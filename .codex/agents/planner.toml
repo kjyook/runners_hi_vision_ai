@@ -1,0 +1,3 @@
+name = "planner"
+description = "기능별 스펙을 계획·작성하고 workitem과 TODO 순서를 정리합니다."
+developer_instructions = "저장소 루트의 docs/agent/subagents/planner.md를 읽고 따르세요."

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>로컬 행동 분류기 비교 실험</title>
+  <style>
+    body{font:16px/1.5 system-ui,sans-serif;max-width:1100px;margin:32px auto;padding:0 20px;color:#162133;background:#f5f7fa}
+    h1{font-size:26px}fieldset,article{background:white;border:1px solid #ccd4df;border-radius:10px;padding:16px;margin:16px 0}
+    label{display:inline-block;margin:8px 18px 8px 0}select,input,button{font:inherit;padding:7px}button{margin-right:8px;cursor:pointer}
+    button:disabled{cursor:default;opacity:.5}#status{font-weight:600;white-space:pre-wrap}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eef2f7;padding:16px;max-height:500px;overflow:auto}
+    .note{color:#4c586b}.error{color:#ad2020}table{border-collapse:collapse;width:100%;font-size:14px}th,td{padding:8px;border-bottom:1px solid #ddd;text-align:left}
+  </style>
+</head>
+<body>
+  <h1>로컬 행동 분류기 비교 실험</h1>
+  <p class="note">격리된 연구 실험입니다. 사진의 네 관찰 축을 평가하며 집중도나 학습 성과를 측정하지 않습니다. WASM CPU 1스레드를 기본으로 사용합니다.</p>
+  <fieldset><legend>고정 데이터와 실행 방식</legend>
+    <button id="refresh">manifest 다시 읽기</button><span id="inventory">준비 중</span><br>
+    <label>실행 <select id="mode"><option value="feature-extraction">YOLO 숫자 특징 추출</option><option value="classification">학습한 분류 모델 평가</option></select></label>
+    <label>분류 모델 <select id="model"><option value="">모델 미준비</option></select></label>
+    <label>실행 장치 <select id="provider"><option value="wasm">WASM CPU / 1 thread</option><option value="webgpu">WebGPU / 명시적 선택</option></select></label>
+    <label>사진별 반복 <input id="repeats" type="number" min="1" max="10" value="1" size="3"></label>
+    <label>준비 워밍업 <input id="warmups" type="number" min="0" max="10" value="2" size="3"></label><br>
+    <label>분류 실행 용도 <select id="phase"><option value="evaluation">보류한 사진 평가</option><option value="diagnostic">train/validation 진단 (품질 집계 제외)</option></select></label>
+    <div id="splits"></div>
+    <p class="note">학습 모델은 validation에서 정한 기준, zero-shot 모델은 학습 없이 사전에 고정한 기준을 사용합니다. 평가 화면에서는 수정하지 않습니다.</p>
+    <button id="run" disabled>선택한 사진 실행</button><button id="cancel" disabled>현재 사진 후 중단</button>
+  </fieldset>
+  <article><div id="status" role="status" aria-live="polite">데이터를 기다립니다.</div><p id="progress"></p></article>
+  <article><h2>최종 결과</h2><p id="receipt">실행 결과 없음</p>
+    <button id="json" disabled>JSON 다운로드</button><button id="csv" disabled>CSV 다운로드</button>
+    <pre id="summary">train/validation 추출과 워밍업은 평가 정확도에 포함하지 않습니다.</pre>
+  </article>
+  <script type="module" src="/ui.mjs"></script>
+</body>
+</html>

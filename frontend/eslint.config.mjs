@@ -1,0 +1,15 @@
+import eslint from "@eslint/js";
+import { defineConfig, globalIgnores } from "eslint/config";
+import tseslint from "typescript-eslint";
+
+export default defineConfig([
+  globalIgnores([".next/**", "next-env.d.ts"]),
+  eslint.configs.recommended,
+  {
+    files: ["**/*.{ts,tsx}"],
+    extends: [tseslint.configs.recommended],
+    languageOptions: {
+      globals: { process: "readonly", URL: "readonly", AbortSignal: "readonly", fetch: "readonly" },
+    },
+  },
+]);

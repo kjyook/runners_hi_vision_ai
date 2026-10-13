@@ -1,0 +1,62 @@
+{
+  "imported_on": "2026-10-10",
+  "timezone": "Asia/Seoul",
+  "source_root": "/Users/kjyook/Documents/Codex/2026-09-29/new-chat",
+  "purpose": "개발 준비를 위한 원본 참고 자료 보존. 운영 사양과 실서비스 검증 결과가 아님.",
+  "files": [
+    {
+      "path": "references/prototype/runners-high.html",
+      "source": "outputs/runners-high.html",
+      "bytes": 74704,
+      "sha256": "de13945a609b01c444ce1db668c72ab656a158293c551a6b74a83231af85c4f3"
+    },
+    {
+      "path": "references/prototype/app.js",
+      "source": "work/app.js",
+      "bytes": 31845,
+      "sha256": "b92a5dc3615be58c48e841715087cf7b26420f8c032aa5495afd943c400bc8e4"
+    },
+    {
+      "path": "references/prototype/runners-high-preview.png",
+      "source": "outputs/runners-high-preview.png",
+      "bytes": 66529,
+      "sha256": "283fc5d159ba7ef07d9993cbf6c4a62e39645924816d681b98f13aaee8de044d"
+    },
+    {
+      "path": "references/presentation/runners-high-presentation.html",
+      "source": "outputs/runners-high-presentation.html",
+      "bytes": 140582,
+      "sha256": "b186b63652695283c210710927473aa324f4dd241c02afe18edb95badf92b95f"
+    },
+    {
+      "path": "references/presentation/runners-high-presentation.template.html",
+      "source": "work/runners-high-presentation.template.html",
+      "bytes": 51872,
+      "sha256": "6d84140353fbd9c0ae22aef2f05dc2396cda8372c542a1d55d494cf678370d1b"
+    },
+    {
+      "path": "references/presentation/build_presentation.py",
+      "source": "work/build_presentation.py",
+      "bytes": 582,
+      "sha256": "3378d8f5d56208984b822cf39e68d3f6149b080546bfbf7c5dbe2bcf4bacb8b7"
+    },
+    {
+      "path": "references/presentation/presentation.js",
+      "source": "work/presentation.js",
+      "bytes": 10446,
+      "sha256": "eff74e6d317b34c64a27db878d157e19b9a2cc48af6f1fa24c06ee599fccd364"
+    },
+    {
+      "path": "references/presentation/runners-high-presentation-updated.png",
+      "source": "outputs/runners-high-presentation-updated.png",
+      "bytes": 45628,
+      "sha256": "546e76697a057390d2f7b005d9c044a6693cd9f5c5acbc25ecc73a26cd107dcc"
+    },
+    {
+      "path": "docs/handoff/original-development-handoff.txt",
+      "source": "outputs/runners-high-development-handoff.txt",
+      "bytes": 21172,
+      "sha256": "225730170bbbad3ad64854a118a7c41b0f0f4ab31381a82553893c8a7ca68148"
+    }
+  ]
+}

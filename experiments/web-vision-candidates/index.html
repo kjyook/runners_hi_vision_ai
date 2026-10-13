@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Vision 추가 후보 비교</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#20332b;background:#f4f6f2}body{max-width:1180px;margin:32px auto;padding:0 24px}h1{font-size:30px;margin-bottom:8px}h2{font-size:19px}p{line-height:1.6}.muted{color:#617368}.card{background:white;border:1px solid #d9e2d8;border-radius:14px;padding:20px;margin:18px 0}.controls{display:flex;gap:12px;align-items:end;flex-wrap:wrap}label{display:grid;gap:6px;font-size:14px}button,select,input{font:inherit;border-radius:7px;padding:10px 14px;border:1px solid #b8c8bc}button{background:#e8eee8;cursor:pointer}button.primary{background:#23644b;color:white}button:disabled{opacity:.45;cursor:default}#status{font-weight:650;color:#226345}#progress{font-size:13px;max-width:100%;overflow-wrap:anywhere}table{border-collapse:collapse;width:100%;font-size:13px}th,td{padding:9px;text-align:left;border-bottom:1px solid #e1e8de}th{background:#f2f5ef}.scroll{overflow:auto}textarea{width:100%;box-sizing:border-box;font:12px monospace;height:180px;border:1px solid #d1ddd0;border-radius:8px}#log{white-space:pre-wrap;font:12px monospace;max-height:200px;overflow:auto}.badge{display:inline-block;padding:4px 9px;background:#e7efe7;border-radius:20px;font-size:12px;margin-right:5px}.summary{line-height:1.8}summary{cursor:pointer}#current-image{max-width:230px;max-height:170px;object-fit:contain}#environment{font-size:12px}#sample-grid{display:flex;gap:10px;flex-wrap:wrap}figure{margin:0;width:128px}figure img{width:128px;height:96px;object-fit:contain;background:#eee}figcaption{font-size:11px}
+</style></head>
+<body>
+<span class="badge">SPEC-002 v1</span><span class="badge">브라우저 로컬 추론</span><span class="badge">재학습 없음</span>
+<h1>추가 후보 웹 비교</h1><p class="muted">Qwen3.5-0.8B · YOLO26n 객체/자세. 기존 사람 정답 4장과 생성 사진 8장을 따로 평가합니다.</p>
+<div class="card"><div class="controls">
+<label>후보<select id="candidate"><option value="qwen">Qwen3.5-0.8B</option><option value="yolo">YOLO26n + pose</option></select></label>
+<button id="prepare" class="primary">모델 준비</button><button id="dispose" disabled>모델 해제</button>
+<label>사진 묶음<select id="phase"><option value="preparation">준비 사진 4장</option><option value="human">사람 정답 사진 4장</option><option value="synthetic">생성 사진 8장</option></select></label>
+<label>반복<input id="repetitions" type="number" min="1" max="3" value="1" style="width:50px"></label>
+<button id="run" class="primary" disabled>선택 묶음 실행</button><button id="cancel" disabled>중지</button>
+</div><p id="status" role="status">입력 확인 중</p><p id="progress" aria-live="polite"></p><p id="environment" class="muted"></p></div>
+<div class="card"><h2>결과 요약</h2><p class="muted">품질은 각 사진의 첫 회차를 사용합니다. 반복 회차는 지연·일관성 확인용입니다. YOLO의 휴대전화/책 검출을 사용/독서로 바꾸지 않습니다.</p><div id="summary" class="summary">실행 전</div><div id="quality" class="scroll"></div></div>
+<div class="card"><h2>관찰 원문</h2><div class="controls"><img id="current-image" alt="마지막 입력 사진"><p id="current-result"></p></div><div class="scroll"><table><thead><tr><th>후보/묶음</th><th>사진/회차</th><th>상태</th><th>사람</th><th>머리 숙임</th><th>전화 사용</th><th>읽기/필기</th><th>전체 ms</th></tr></thead><tbody id="rows"></tbody></table></div></div>
+<div class="card"><h2>기록 내보내기</h2><div class="controls"><button id="download-json">JSON 다운로드</button><button id="download-csv">CSV 다운로드</button></div><p class="muted">사진 픽셀은 내보내기에 포함되지 않습니다. 생성문·검출 좌표는 로컬 시험 기록에 포함됩니다.</p><details><summary>JSON 원문</summary><textarea id="raw-json" readonly aria-label="JSON 원문"></textarea></details><details><summary>CSV 원문</summary><textarea id="raw-csv" readonly aria-label="CSV 원문"></textarea></details></div>
+<details class="card"><summary>사진 묶음·실행 로그</summary><p>기존에 출력이 노출된 사진을 재사용합니다. 새 미노출 평가셋이나 실제 학생 정확도 시험이 아닙니다.</p><div id="sample-grid"></div><pre id="log"></pre></details>
+<script type="module" src="./ui.mjs"></script>
+</body></html>

@@ -1,0 +1,121 @@
+# 로컬 실행과 검증
+
+## 런타임과 설치
+
+Node.js 24.19.0(`.node-version`), pnpm 11.19.0(`packageManager`)을 사용합니다. 하나의 pnpm-lock.yaml로 frontend/backend/packages 의존성을 관리합니다. 루트에서 실행합니다.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+프론트 `http://localhost:3000`, API `http://127.0.0.1:3001/health`. frontend가 연결 상태를 읽으며 API가 꺼져도 실제 분석/학생 결과를 만들지 않습니다. business 기능은 아직 구현하지 않았습니다.
+
+## 환경 변수
+
+웹 로컬 Vision 실험은 `/vision-lab`에서 실행하며 backend에 의존하지 않습니다. 고정 모델 자산·실제 독서실 사진·정답/split·측정 재현은 [웹 실험 안내](web-vision-lab.md)를 따릅니다.
+
+| 영역 | 변수·기본값 | 의미 |
+| --- | --- | --- |
+| frontend | API_URL=http://127.0.0.1:3001 | 서버에서 health를 읽는 backend 주소; public 변수 아님 |
+| backend | PORT=3001 | API 포트 |
+| backend | HOST=127.0.0.1 | API listen 주소 |
+
+기본 실행에는 별도 env 파일이 필요하지 않습니다. 설정을 바꿀 때 각 영역의 예제를 복사합니다.
+
+```sh
+cp frontend/.env.example frontend/.env.local
+cp backend/.env.example backend/.env
+```
+
+Next.js가 frontend/.env.local을 읽고, backend의 dev/start 명령은 Node의 `--env-file-if-exists=.env`로 backend/.env를 읽습니다. backend/.env 변경 후에는 프로세스를 다시 시작합니다. 실제 key·이미지·학생 데이터는 넣지 않습니다. PORT는 backend 범위에만 설정하고 두 앱에 같은 포트 값을 공유하지 않습니다. API 포트를 바꾸면 frontend의 API_URL도 해당 주소에 맞춥니다.
+
+## 검증 명령
+
+| 명령 | 범위 |
+| --- | --- |
+| pnpm docs:check | 문서 링크/역할/템플릿/의존성·참고 파일 무결성 |
+| pnpm lint | workspace ESLint |
+| pnpm typecheck | workspace TypeScript |
+| pnpm test | backend 등 실제 정의된 테스트; 모든 영역의 UI 검증을 의미하지 않음 |
+| pnpm build | 공유 계약 선행 후 frontend/backend build |
+| pnpm check | 문서 검사·하네스 회귀 테스트 후 lint/typecheck/test/build 순차 실행, 마지막 문서 연결 재검사 |
+
+CI는 [ci.yml](../../.github/workflows/ci.yml)에 같은 lockfile 설치·check 흐름을 정의합니다. 현재 로컬 성공과 원격 CI 실행 결과는 구분합니다. 외부 모델 API·실사진 성능 검증은 포함되지 않습니다. 실제 수행/한계는 [bootstrap](../reports/bootstrap.md)에 기록합니다.
+
+## 게시 전 확인
+
+pre-pr는 원격 target fetch·정확한 base·깨끗한 committed source·현재 verifier/reviewer 근거·스펙/작업 범위와 실제 check를 확인하는 기술 검사입니다. 아직 commit/base가 없으면 실패하는 것이 정상이며 최초 게시 절차는 [workflow bootstrap](../agent/workflow.md#빈-저장소-bootstrap)을 따릅니다. 검사 통과는 게시·상태 변경·병합 권한이 아닙니다.
+
+```sh
+pnpm pre-pr --help
+pnpm pre-pr --base develop --mode feature --workitem docs/spec/001-feature/workitem/wi-01.md --evidence .local/pre-pr/evidence.json
+pnpm pre-pr --base develop --mode docs --evidence .local/pre-pr/evidence.json
+```
+
+위 feature 경로는 사용법 예시이며 현재 해당 기능 문서는 없습니다. feature 모드는 승인된 현재 버전과 WI, TODO의 reviewing 상태, 필수 의존성의 실제 base 반영까지 확인합니다. docs 모드는 문서와 하네스 연결만 허용하며 코드·실행 설정 변경에는 사용할 수 없습니다. `--base`는 develop 또는 main입니다.
+
+커밋과 fetch한 base가 있는 뒤 verifier/reviewer의 실제 결과를 아래 형식으로 모읍니다. 보고서와 JSON은 Git 제외된 `.local/pre-pr/` 안 일반 파일로 둡니다. 표시된 자리표시자를 실제 값으로 바꿔야 하며, 파일이 존재하는 것만으로 검증·리뷰를 대신할 수 없습니다.
+
+```json
+{
+  "schemaVersion": 1,
+  "mode": "feature",
+  "sourceSha": "<검증한 source commit SHA>",
+  "baseSha": "<fetch한 target commit SHA>",
+  "specId": "SPEC-001",
+  "workitemId": "SPEC-001-WI-01",
+  "requirementsVersion": 1,
+  "verifier": {
+    "status": "pass",
+    "sourceSha": "<동일 source SHA>",
+    "baseSha": "<동일 base SHA>",
+    "reportPath": ".local/pre-pr/verifier.md"
+  },
+  "reviewer": {
+    "status": "pass",
+    "sourceSha": "<동일 source SHA>",
+    "baseSha": "<동일 base SHA>",
+    "reportPath": ".local/pre-pr/reviewer.md"
+  }
+}
+```
+
+docs 모드는 mode를 docs로 바꾸고 specId/workitemId/requirementsVersion을 생략합니다. 검사는 실제 pnpm check 후 source·근거 파일·원격 base가 그대로인지 다시 확인합니다. base가 바뀌면 fetch와 필요한 verifier/reviewer 근거 갱신 후 전체 gate를 다시 실행합니다. sandbox의 Git network 실패는 자격증명 변경 전에 좁은 권한으로 재시도합니다.
+
+### develop → main 통합 검사
+
+현재 pre-pr wrapper는 단일 workitem과 문서 정비를 지원합니다. 완료된 WI를 모은 develop → main 통합 PR은 아래 동등한 수동 gate를 사용합니다. done을 reviewing으로 되돌리거나 제품 변경을 docs 모드로 통과시키지 않습니다. 아직 실제 통합 PR에 실행한 절차가 아니며, 현재 unborn HEAD에는 적용할 수 없습니다.
+
+1. 부모가 게시 요청 범위와 포함 WI 목록을 확정하고 PR 템플릿 전체를 읽습니다. 각 WI의 승인 버전·done·실제 PR 리뷰·병합/squash SHA와 기능 전체 통합 검증 기록을 확인합니다. 포함 목록과 제외한 후속 작업을 기록합니다.
+2. 아래 명령을 같은 shell에서 순서대로 실행해 main/develop을 각각 fetch하고 즉시 SHA를 기록합니다. 현재 HEAD가 실제 원격 develop source와 같고 작업 공간이 깨끗해야 합니다. 하나라도 실패하면 gate를 중단합니다. Git network는 필요한 scoped 권한으로 실행합니다.
+
+```sh
+git fetch --no-tags origin refs/heads/main
+release_main_base_sha="$(git rev-parse --verify 'FETCH_HEAD^{commit}')"
+git fetch --no-tags origin refs/heads/develop
+release_develop_sha="$(git rev-parse --verify 'FETCH_HEAD^{commit}')"
+test "$(git rev-parse --verify 'HEAD^{commit}')" = "$release_develop_sha"
+test -z "$(git status --porcelain=v1 --untracked-files=all)"
+git merge-base --is-ancestor "$release_main_base_sha" "$release_develop_sha"
+git diff --name-status --no-renames "$release_main_base_sha" "$release_develop_sha"
+```
+
+3. main base 포함 여부가 실패하면 squash 뒤 이력·tree와 필요한 동기화를 검토합니다. 동기화의 커밋·게시·원격 강제 갱신은 별도 권한이며, 허가된 방법으로 해결한 뒤 SHA 확보부터 다시 시작합니다. 변경이 없으면 통합 PR을 만들지 않습니다. 각 포함 WI의 실제 squash SHA가 release_develop_sha의 ancestor인지 `git merge-base --is-ancestor`로 확인하고, base와 source 사이 전체 코드·문서 diff가 요청한 통합 범위와 일치하는지 리뷰합니다.
+4. 독립 verifier가 해당 source와 main base를 기준으로 pnpm check와 필요한 전체 AC·실제 통합 검증을 직접 실행합니다. reviewer가 같은 두 SHA와 그 근거로 포함 WI·범위·문서·미해결 지적을 대조합니다. 두 보고서에 sourceSha/baseSha, 포함 WI의 ID·요구사항 버전·squash SHA, 명령·결과·한계·통과 판정을 남깁니다. 근거는 Git 제외된 `.local/pre-pr/`에 두고 이 절차가 수동 gate임을 표시합니다.
+5. 게시 직전에 HEAD·작업 공간과 두 원격 SHA를 다시 확인합니다. 검증·리뷰 보고서의 내용도 그대로여야 합니다. 아래 확인 중 하나라도 달라지면 이전 통과를 재사용하지 않고 fetch·범위/영향 검토·근거 갱신·전체 gate를 다시 실행합니다.
+
+```sh
+test "$(git rev-parse --verify 'HEAD^{commit}')" = "$release_develop_sha"
+test -z "$(git status --porcelain=v1 --untracked-files=all)"
+git fetch --no-tags origin refs/heads/main
+test "$(git rev-parse --verify 'FETCH_HEAD^{commit}')" = "$release_main_base_sha"
+git fetch --no-tags origin refs/heads/develop
+test "$(git rev-parse --verify 'FETCH_HEAD^{commit}')" = "$release_develop_sha"
+```
+
+6. PR 템플릿에 정확한 main base·develop source·포함 WI·위 실제 결과와 리뷰 근거를 채웁니다. gate 통과와 커밋·푸시·PR 생성/상태 변경·병합의 권한은 각각 확인합니다. PR이 생긴 뒤 실제 PR 검사·리뷰도 별도로 기록합니다.
+
+## 현재 환경의 실행 확인
+
+이 작업의 shell 기본 PATH에는 Node 명령이 없었으며 검증에는 로컬 제공 Node 24.19.0의 bin을 PATH에 추가합니다. 해당 절대경로를 repository 설정이나 CI에 하드코딩하지 않습니다. 다른 환경에서는 위 런타임을 준비합니다. 실제 검증 결과·실행 환경은 bootstrap 보고에 남깁니다.

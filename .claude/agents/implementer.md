@@ -1,0 +1,1 @@
+../../docs/agent/subagents/implementer.md

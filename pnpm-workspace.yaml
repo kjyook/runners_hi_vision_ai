@@ -1,0 +1,12 @@
+packages:
+  - frontend
+  - backend
+  - packages/*
+
+strictDepBuilds: true
+allowBuilds:
+  '@nestjs/core': false
+  onnxruntime-node: false
+  protobufjs: false
+  sharp: false
+  unrs-resolver: false

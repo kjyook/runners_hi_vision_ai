@@ -1,0 +1,1637 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>러너스 하이 · 모델 선정과 학습 성과</title>
+<style>
+*{box-sizing:border-box}html{scroll-behavior:auto;scroll-padding-top:24px}body{margin:0;color:#25282d;background:#fff;font:16px/1.75 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;word-break:keep-all}
+a{color:inherit;text-underline-offset:4px}button{font:inherit;color:inherit;background:white;border:1px solid #cfd2d6;border-radius:4px;padding:7px 14px;cursor:pointer}button:hover{background:#f4f5f6}button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid #25282d;outline-offset:4px}
+.page{width:min(1120px,100% - 80px);margin:0 auto;padding:48px 0 64px}.meta{display:flex;justify-content:space-between;align-items:center;gap:24px;font-size:12px;letter-spacing:.05em;color:#62666d}.brand{font-weight:700}h1{font-size:42px;line-height:1.28;letter-spacing:-.05em;margin:38px 0 14px;font-weight:750}.lead{max-width:860px;font-size:18px;color:#555b62;margin:0}.intro{margin-top:32px;border-top:2px solid #25282d;border-bottom:1px solid #dfe1e4;display:grid;grid-template-columns:1.25fr 1fr 1fr}.intro>div{padding:21px 20px 22px 0}.intro>div+div{border-left:1px solid #e4e5e7;padding-left:24px}.eyebrow{display:block;font-size:12px;color:#656a72;margin-bottom:5px;letter-spacing:.015em}.intro strong{font-size:18px;line-height:1.5;display:block}.intro small{font-size:13px;display:block;color:#666b72;margin-top:4px}
+nav{display:flex;gap:24px;flex-wrap:wrap;padding:18px 0;border-bottom:1px solid #e1e3e5;font-size:13px}nav a{text-decoration:none}nav a:hover{text-decoration:underline}section{margin-top:62px}.section-heading{display:flex;gap:16px;align-items:baseline;margin-bottom:18px}.section-no{font-size:12px;color:#7a7f86;letter-spacing:.06em}h2{font-size:26px;line-height:1.35;letter-spacing:-.035em;margin:0}h3{font-size:19px;line-height:1.4;letter-spacing:-.025em;margin:32px 0 12px}p{margin:10px 0 16px}.muted,.caption{color:#626870}.caption{font-size:13px;line-height:1.65;margin:10px 0 20px}.scope{font-size:12px;display:inline-block;padding:3px 9px;background:#f0f1f3;border:1px solid #e0e2e5;border-radius:3px;font-weight:600;white-space:nowrap}.scope.outline{background:white;border-style:dashed}.subhead{display:flex;align-items:center;justify-content:space-between;gap:14px}.subhead h3{margin-bottom:12px}
+.decision{padding:22px 26px;background:#f6f7f8;border-left:3px solid #25282d;margin:26px 0}.decision p:last-child{margin-bottom:0}.reasons{display:grid;grid-template-columns:repeat(3,1fr);gap:26px;margin:26px 0}.reasons strong{display:block;font-size:16px}.reasons p{font-size:14px;color:#626870;margin:8px 0 0}.flow{display:flex;align-items:stretch;gap:10px;margin:22px 0;flex-wrap:wrap}.flow>div{flex:1;min-width:130px;border:1px solid #dfe1e4;padding:14px 16px;text-align:center;font-size:14px}.flow span{font-size:11px;display:block;color:#737980}.flow>b{align-self:center;font-weight:400;color:#999}
+.table-wrap{overflow-x:auto;margin:14px 0 8px;border-top:1px solid #bfc3c9}table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}th,td{padding:13px 12px;border-bottom:1px solid #e3e5e8;vertical-align:top;text-align:right;white-space:nowrap}thead th{font-size:12px;color:#646971;font-weight:600;background:#f7f8f9}th:first-child,td:first-child{text-align:left}tbody th{font-weight:500;white-space:normal;min-width:138px}td.note,th.note{text-align:left;white-space:normal;min-width:190px}.wide-name tbody th{min-width:225px}.compact td,.compact th{padding:10px 12px}td small{display:block;font-size:11px;color:#737980;margin-top:3px}.text-table td:last-child{white-space:normal;text-align:left;min-width:240px}.center td{text-align:center}.table-wrap:focus-visible{outline:2px solid #25282d}
+figure{margin:24px 0 16px;border:1px solid #e0e2e5;border-radius:3px;padding:22px 24px 10px;break-inside:avoid}figcaption{font-size:15px;font-weight:650;margin-bottom:9px}.chart-sub{font-size:12px;font-weight:400;color:#6c727a;display:block;margin-top:4px}svg{display:block;width:100%;height:auto}svg text{font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif!important}.legend{display:flex;gap:22px;font-size:12px;color:#5c626a;margin:8px 0 0}.legend i{display:inline-block;width:14px;height:9px;background:#afb3b9;margin-right:7px}.legend .current{background:#25282d}.figure-table{margin-top:6px}.callouts{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid #e1e3e5;border-bottom:1px solid #e1e3e5;margin:22px 0}.callouts>div{padding:20px 16px}.callouts>div:first-child{padding-left:0}.callouts strong{font-size:25px;letter-spacing:-.04em;font-weight:650;display:block}.callouts span{font-size:13px;color:#656b73;display:block}.note-box{background:#f7f8f9;border:1px solid #e3e5e8;padding:18px 22px;font-size:14px;margin:20px 0}.note-box strong{font-weight:650}details{border-top:1px solid #e0e2e5;border-bottom:1px solid #e0e2e5;margin-top:22px;padding:14px 0}details+details{border-top:0;margin-top:0}summary{cursor:pointer;font-size:14px;font-weight:600}details[open] summary{margin-bottom:16px}details p{font-size:14px}.definitions{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;font-size:13px;padding:18px 0;border-bottom:1px solid #e1e3e5}.definitions strong{display:block;font-size:14px;margin-bottom:4px}.definitions p{margin:0;color:#646b73}.sources{padding-left:0;list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:12px 30px;font-size:13px}.sources span{display:block;color:#7c8188;font-size:11px;overflow-wrap:anywhere}footer{border-top:1px solid #dfe1e4;margin-top:36px;padding-top:18px;font-size:12px;color:#787e86}.print-only{display:none}
+@media(max-width:760px){.page{width:calc(100% - 36px);padding-top:24px}h1{font-size:32px;margin-top:28px}.lead{font-size:16px}.meta{align-items:flex-start;gap:12px}.meta button{font-size:12px}.intro{grid-template-columns:1fr}.intro>div{padding:16px 0}.intro>div+div{border-left:0;border-top:1px solid #e4e5e7;padding:16px 0}.reasons,.definitions{grid-template-columns:1fr;gap:16px}section{margin-top:42px}h2{font-size:23px}.subhead{align-items:flex-start;flex-direction:column;gap:0}.subhead .scope{margin-bottom:12px}figure{padding:16px 8px 6px}.chart-scroll{overflow-x:auto}.chart-scroll svg{min-width:650px}.callouts{grid-template-columns:1fr}.callouts>div,.callouts>div:first-child{padding:14px 0}.callouts>div+div{border-top:1px solid #e4e5e7}.sources{grid-template-columns:1fr}th,td{padding:11px 9px;font-size:13px}.flow>b{display:none}nav{gap:12px 18px}.note-box,.decision{padding:16px 18px}}
+@page{size:A4;margin:14mm 13mm}@media print{html{scroll-behavior:auto}body{font-size:10pt;line-height:1.55;-webkit-print-color-adjust:exact;print-color-adjust:exact}.page{width:100%;padding:0}.no-print,nav,button{display:none!important}.print-only{display:block}h1{font-size:28pt;margin-top:20px}h2{font-size:18pt}h3{font-size:13pt;margin-top:22px}.lead{font-size:12pt}section{margin-top:28px}.section-heading,h2,h3,figcaption{break-after:avoid}figure{break-inside:avoid;padding:10px 12px}.table-wrap{overflow:visible}table{font-size:9pt}thead{display:table-header-group}tr{break-inside:avoid}th,td{padding:7px 6px;font-size:9pt}th,td,tbody th{white-space:normal;min-width:0!important}.wide-name tbody th{min-width:0}details>div,details>p{display:block!important}details{break-inside:auto}summary{font-size:10pt}.caption{font-size:9pt}.reasons p,.note-box,.decision,.definitions,.sources{font-size:9pt}.intro strong{font-size:12pt}.intro small,.intro .eyebrow,.meta{font-size:8pt}.callouts strong{font-size:18pt}.chart-scroll{overflow:visible}.chart-scroll svg{min-width:0}.sources{gap:8px 20px}a{text-decoration:none}}
+</style>
+</head>
+<body><main class="page">
+<header>
+<div class="meta"><span class="brand">RUNNERS' HI · VISION AI</span><span>보고일 2026.10.13 · 실험 기록 2026.10.12까지</span><button type="button" class="no-print" onclick="window.print()">인쇄 / PDF 저장</button></div>
+<h1>모델 선정과 학습 성과</h1>
+<p class="lead">학생 자리의 태블릿 카메라 사진을 웹에서 분석하기 위한 모델 비교와 학습 결과.<br>개발 구조의 선택, 확인된 성능 향상, 최신 학습의 현재 상태를 정리했습니다.</p>
+<div class="intro"><div><span class="eyebrow">선택한 개발 구조</span><strong>EfficientNet-B0 + MLP128</strong><small>전체 사진 1회 입력 · FP32 · 행동 4축</small></div><div><span class="eyebrow">최종 시험까지 완료한 기준 모델</span><strong>v5 T1</strong><small>새 합성72장 · 실제 웹 CPU/GPU 확인</small></div><div><span class="eyebrow">가장 최근 학습 상태</span><strong>v6 T0 · 중단 후 보존</strong><small>최적35회차 저장 · 최종 시험 미실행</small></div></div>
+<nav aria-label="보고서 목차"><a href="#selection">01 모델 선정</a><a href="#results">02 확인된 학습 성과</a><a href="#latest">03 최신 학습 v6</a><a href="#resources">04 웹 실행 비용</a><a href="#sources">근거 자료</a></nav>
+</header>
+
+<div class="definitions" aria-label="지표 읽는 방법"><div><strong>정답 수 / 평가 가능한 사진 수</strong><p>YES와 NO를 모두 포함합니다. 정답이 불명확한 축은 분모에서 제외하며, 모델의 보류 성공으로 세지 않습니다.</p></div><div><strong>균형 정확도 · BA</strong><p>(실제 YES 발견율 + 실제 NO 구분율) ÷ 2. ‘항상 NO’ 같은 편향을 확인하기 위해 함께 봅니다.</p></div><div><strong>검증과 최종 시험</strong><p>validation은 모델·판정 기준을 고르는 자료, test는 선정 후 평가 자료입니다. 서로 다른 세트의 점수는 한 추세로 합치지 않습니다.</p></div></div>
+
+<section id="selection"><div class="section-heading"><span class="section-no">01</span><h2>모델을 어떻게 선정했는가</h2></div>
+<p>먼저 사전학습 모델의 기본 판독을 비교하고, 이후 사진 특징에 작은 행동 분류기를 붙여 직접 학습했습니다. 최종적으로 <strong>합성 행동 판독 품질과 로컬 웹 실행 비용을 함께 고려해 EfficientNet-B0 구조를 선택</strong>했습니다. <a href="#sources">[1–5, 9]</a></p>
+<h3>첫 단계 · 사전학습 모델 5개 방식</h3>
+<p class="caption">이 단계는 행동 분류기를 추가 학습하기 전의 시험입니다. 모델이 지원하지 않는 관찰과 오답을 구분했습니다.</p>
+<div class="table-wrap"><table class="wide-name"><thead><tr><th scope="col">사전학습 모델 / 방식</th><th scope="col">사람</th><th scope="col">머리</th><th scope="col">전화</th><th scope="col">읽기·필기</th></tr></thead><tbody>
+<tr><th scope="row">MediaPipe<br><span class="muted">EfficientDet-Lite0 + Pose Lite</span></th><td>7/8<small>보류 1</small></td><td>0/7<small>모두 보류</small></td><td>1/8<small>보류 7</small></td><td>미지원</td></tr>
+<tr><th scope="row">SmolVLM-500M<br><span class="muted">q4f16 · 이미지 언어모델</span></th><td>0/8<small>모두 보류</small></td><td>0/7<small>모두 보류</small></td><td>0/8<small>모두 보류</small></td><td>0/8<small>모두 보류</small></td></tr>
+<tr><th scope="row">Gemma 4 E2B<br><span class="muted">q4f16 · 이미지 언어모델</span></th><td>7/8<small>보류 1</small></td><td>7/7</td><td>7/8<small>보류 1</small></td><td>3/8</td></tr>
+<tr><th scope="row">Qwen3.5-0.8B<br><span class="muted">이미지 언어모델</span></th><td>7/8</td><td>5/7</td><td>3/8<small>보류 5</small></td><td>3/8</td></tr>
+<tr><th scope="row">YOLO26n<br><span class="muted">물체 검출 + 자세 추출</span></th><td>7/8<small>보류 1</small></td><td>미지원</td><td>미지원</td><td>미지원</td></tr>
+</tbody></table></div>
+<p class="caption">동일한 기존 합성8장, 첫 반복 기준. 빈자리의 머리 정답1개는 미상으로 제외했습니다. 분수는 ‘정답 일치 / 정답이 알려진 수’이고, 분모에는 예측 보류도 포함합니다. 미지원은 모델이 해당 행동을 출력하지 않는 상태로, 오답0점과 구분합니다. 후속2후보는 동일 사진의 별도 시험이며 입력 처리·실행 설정은 다릅니다. <a href="#sources">[2, 3]</a></p>
+<p class="caption">읽기 참조가 모호한 사진1장은 초기 원문에 제외한 보조 분석도 있습니다. 이 표는 모델마다 사진을 다르게 빼지 않고 전체8장 원문을 유지했습니다.</p>
+<p><strong>Gemma는 머리·전화 판독에 유망했지만 읽기를8장 모두 YES로 답해3/8에 그쳤습니다.</strong> Qwen도 읽기를 모두 YES로 답했습니다. SmolVLM은 당시 설정에서 네 축을 모두 보류했고, MediaPipe와 기본 YOLO는 물체·자세 추출만으로 행동4축을 충분히 판정하지 못했습니다.</p>
+<details><summary>초기 모델의 파일 크기와 웹 지연</summary><div>
+<div class="table-wrap"><table><thead><tr><th scope="col">후보</th><th scope="col">모델·런타임 파일 합계</th><th scope="col">추론 p50 / p95</th><th scope="col">파일 수치의 성격</th></tr></thead><tbody>
+<tr><th scope="row">MediaPipe</th><td>약23.87 MB</td><td>248.75 / 265.18 ms</td><td class="note">초기 실험의 참고 추정치</td></tr>
+<tr><th scope="row">SmolVLM-500M</th><td>약391.00 MB</td><td>1,814.35 / 2,167.87 ms</td><td class="note">초기 실험의 참고 추정치</td></tr>
+<tr><th scope="row">Gemma 4 E2B</th><td>약3,430.42 MB</td><td>1,288.95 / 1,365.47 ms</td><td class="note">초기 실험의 참고 추정치</td></tr>
+<tr><th scope="row">Qwen3.5-0.8B</th><td>899.56 MB</td><td>617.60 / 790.42 ms</td><td class="note">선택 파일 확인 · 모델만871.37 MB</td></tr>
+<tr><th scope="row">YOLO26n 검출 + 자세</th><td>49.10 MB</td><td>31.30 / 47.11 ms</td><td class="note">선택 파일 확인 · 모델만22.07 MB</td></tr>
+</tbody></table></div>
+<p class="caption">각각 합성8장×3회, 성공24행의 당시 로컬 웹 측정. 동일 태블릿의 통제된 벤치마크가 아니며, 보류·미지원 출력의 실행 시간도 포함합니다. 추론 시간은 준비·인터넷 다운로드 시간과 다릅니다. 파일 합계는 압축·캐시를 반영한 전송량이 아닙니다. 초기3후보의 참고 추정과 후속2후보의 실제 선택 파일 합계를 정확도가 동일한 측정처럼 취급하지 않습니다.</p>
+</div></details>
+
+
+<h3>두 번째 단계 · 학습 가능한 행동 분류기 비교</h3>
+<p>같은 새 합성16장에서 EfficientNet이 네 축의 알려진 정답을 모두 맞혔습니다. MobileNet은 작고 빨랐지만 행동 판독에서 누락이 있었고, YOLO 조합은 이미지 전체 정보 대신 검출된 좌표에 의존했습니다.</p>
+<div class="table-wrap"><table class="wide-name"><thead><tr><th scope="col">모델 구성</th><th scope="col">사람</th><th scope="col">머리</th><th scope="col">전화</th><th scope="col">읽기·필기</th><th scope="col">모델 파일</th><th scope="col">CPU 추론 p50</th></tr></thead><tbody><tr><th scope="row">MobileNetV3-Small + MLP</th><td>16/16</td><td>10/11</td><td>15/16</td><td>14/16</td><td>6.62 MB</td><td>19.0 ms</td></tr><tr><th scope="row"><strong>EfficientNet-B0 + MLP</strong></th><td>16/16</td><td>11/11</td><td>16/16</td><td>16/16</td><td>16.68 MB</td><td>98.0 ms</td></tr><tr><th scope="row">TinyCLIP · 고정 문구</th><td>16/16</td><td>9/11</td><td>14/16</td><td>11/16</td><td>33.31 MB</td><td>254.4 ms</td></tr><tr><th scope="row">TinyCLIP + MLP</th><td>16/16</td><td>10/11</td><td>15/16</td><td>16/16</td><td>33.57 MB</td><td>66.3 ms</td></tr><tr><th scope="row">YOLO 검출·자세 + MLP</th><td>16/16</td><td>10/11</td><td>16/16</td><td>16/16</td><td>22.08 MB</td><td>259.5 ms</td></tr></tbody></table></div>
+<p class="caption">품질: v1 새 평가16장 / 1생성 가족. 머리는 정답 미상5장을 제외해11장. 비용: 당시 Mac·Chrome의 WASM 1스레드, 고유28장×3회 지연 집계. 표의 파일 크기는 모델만이며 런타임을 제외합니다. TinyCLIP 고정 문구는 행동 학습을 하지 않았습니다. FP32 기준. <a href="#sources">[4]</a></p>
+<p class="caption">초기 v1 탐색은 단일 생성 가족이며, 선정 파일의 평가 전 봉인 시각이 입증되지 않았습니다. 후속 v3의 사전 선정·새 구도 시험으로 선택 근거를 보강했습니다.</p>
+
+<h3>선정 근거 보강 · 새로운 구도에서 다시 비교</h3>
+<p>초기16장만으로 선택을 끝내지 않고 v2·v3에서 반례와 구도 다양성을 시험했습니다. 아래는 <strong>동일한 v3 새 시험48장</strong>에 각 모델을 적용한 결과입니다. v3 C와 D는 모두136장으로 학습했으며, D에는 다양한 구도24장을 추가했습니다.</p>
+<figure><figcaption>구도가 달라졌을 때의 행동 평균 균형 정확도<span class="chart-sub">v3 새 test48장 · 사람 제외 세 행동 평균 · 높을수록 좋음 · 막대 축 0–100%</span></figcaption><div class="chart-scroll"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 290" role="img" aria-label="v3-selection-balanced-accuracy"><title>v3-selection-balanced-accuracy</title><desc>가로축은 0에서 시작합니다. 정확한 값과 평가 조건은 인접 표 및 설명에 제공합니다.</desc>
+	<title>...</title>
+	<desc>...</desc>
+	<clipPath id="v3-selection-balanced-accuracy-clip">
+		<rect x="0" y="0" width="920" height="290"/>
+	</clipPath>
+	<g id="v3-selection-balanced-accuracy-group" transform="scale(1,-1) translate(0,-290)" style="clip-path: url(#v3-selection-balanced-accuracy-clip)">
+		<g transform="">
+			<g transform="">
+				<path d="M 166,34 L 166,270 Z" style="stroke: rgb(90%,90%,91%); stroke-linecap: butt; stroke-width: 0.5;"/>
+				<path d="M 294,34 L 294,270 Z" style="stroke: rgb(90%,90%,91%); stroke-linecap: butt; stroke-width: 0.5;"/>
+				<path d="M 422,34 L 422,270 Z" style="stroke: rgb(90%,90%,91%); stroke-linecap: butt; stroke-width: 0.5;"/>
+				<path d="M 550,34 L 550,270 Z" style="stroke: rgb(90%,90%,91%); stroke-linecap: butt; stroke-width: 0.5;"/>
+				<path d="M 678,34 L 678,270 Z" style="stroke: rgb(90%,90%,91%); stroke-linecap: butt; stroke-width: 0.5;"/>
+				<path d="M 806,34 L 806,270 Z" style="stroke: rgb(90%,90%,91%); stroke-linecap: butt; stroke-width: 0.5;"/>
+				<g transform="">
+					<rect x="166.0" y="50.09090909090909" width="595.3439153439153" height="26.818181818181813" style="stroke: rgb(0%,0%,0%); stroke-linecap: butt; stroke-width: 0; fill: rgb(14%,15%,17%); fill-rule: evenodd;"/>
+					<rect x="166.0" y="109.0909090909091" width="586.1064425770309" height="26.818181818181813" style="stroke: rgb(0%,0%,0%); stroke-linecap: butt; stroke-width: 0; fill: rgb(68%,70%,72%); fill-rule: evenodd;"/>
+					<rect x="166.0" y="168.0909090909091" width="550.7625272331155" height="26.818181818181813" style="stroke: rgb(0%,0%,0%); stroke-linecap: butt; stroke-width: 0; fill: rgb(68%,70%,72%); fill-rule: evenodd;"/>
+					<rect x="166.0" y="227.0909090909091" width="493.4080298786181" height="26.818181818181813" style="stroke: rgb(0%,0%,0%); stroke-linecap: butt; stroke-width: 0; fill: rgb(68%,70%,72%); fill-rule: evenodd;"/>
+					<g transform="">
+						<g transform=" matrix(1,0,0,1,767.343915,63.5)">
+							<text x="0.0" y="-4.4" style="font-family: Times-Roman; font-size: 11px;fill: rgb(14%,15%,17%); stroke:none;" transform="translate(0,-8) scale(1,-1)">93.02%</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,758.106443,122.5)">
+							<text x="0.0" y="-4.4" style="font-family: Times-Roman; font-size: 11px;fill: rgb(14%,15%,17%); stroke:none;" transform="translate(0,-8) scale(1,-1)">91.58%</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,722.762527,181.5)">
+							<text x="0.0" y="-4.4" style="font-family: Times-Roman; font-size: 11px;fill: rgb(14%,15%,17%); stroke:none;" transform="translate(0,-8) scale(1,-1)">86.06%</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,665.40803,240.5)">
+							<text x="0.0" y="-4.4" style="font-family: Times-Roman; font-size: 11px;fill: rgb(14%,15%,17%); stroke:none;" transform="translate(0,-8) scale(1,-1)">77.10%</text>
+						</g>
+					</g>
+				</g>
+				<g transform="">
+					<g transform="">
+						<path d="M 166,34 L 166,270 Z" style="stroke: rgb(0%,0%,0%); stroke-linecap: butt; stroke-width: 0;"/>
+					</g>
+					<g transform=""/>
+					<g transform="">
+						<g transform=" matrix(1,0,0,1,156,63.5)">
+							<text x="-81.324" y="-4.800000000000001" style="font-family: Times-Roman; font-size: 12px;fill: rgb(14%,15%,17%); stroke:none;" transform="translate(0,-9) scale(1,-1)">v3 D · 다양한 구도</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,156,122.5)">
+							<text x="-71.53200000000001" y="-4.800000000000001" style="font-family: Times-Roman; font-size: 12px;fill: rgb(14%,15%,17%); stroke:none;" transform="translate(0,-9) scale(1,-1)">v3 C · 정면 추가</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,156,181.5)">
+							<text x="-74.316" y="-4.800000000000001" style="font-family: Times-Roman; font-size: 12px;fill: rgb(14%,15%,17%); stroke:none;" transform="translate(0,-9) scale(1,-1)">v2 EfficientNet</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,156,240.5)">
+							<text x="-66.99600000000001" y="-4.800000000000001" style="font-family: Times-Roman; font-size: 12px;fill: rgb(14%,15%,17%); stroke:none;" transform="translate(0,-9) scale(1,-1)">v2 MobileNet</text>
+						</g>
+					</g>
+				</g>
+				<g transform="">
+					<g transform="">
+						<path d="M 166,34 L 806,34 Z" style="stroke: rgb(0%,0%,0%); stroke-linecap: butt; stroke-width: 0;"/>
+					</g>
+					<g transform=""/>
+					<g transform="">
+						<g transform=" matrix(1,0,0,1,166,29)">
+							<text x="-6.665" y="-10.0" style="font-family: Times-Roman; font-size: 10px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-20) scale(1,-1)">0%</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,294,29)">
+							<text x="-9.165" y="-10.0" style="font-family: Times-Roman; font-size: 10px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-20) scale(1,-1)">20%</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,422,29)">
+							<text x="-9.165" y="-10.0" style="font-family: Times-Roman; font-size: 10px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-20) scale(1,-1)">40%</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,550,29)">
+							<text x="-9.165" y="-10.0" style="font-family: Times-Roman; font-size: 10px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-20) scale(1,-1)">60%</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,678,29)">
+							<text x="-9.165" y="-10.0" style="font-family: Times-Roman; font-size: 10px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-20) scale(1,-1)">80%</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,806,29)">
+							<text x="-11.665000000000001" y="-10.0" style="font-family: Times-Roman; font-size: 10px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-20) scale(1,-1)">100%</text>
+						</g>
+					</g>
+				</g>
+			</g>
+		</g>
+	</g>
+</svg>
+</div></figure>
+<div class="table-wrap"><table class=""><thead><tr><th scope="col">고정 후보</th><th scope="col">사람</th><th scope="col">머리</th><th scope="col">전화</th><th scope="col">읽기·필기</th><th scope="col">행동 평균 BA</th></tr></thead><tbody><tr><th scope="row">v2 MobileNet</th><td>46/46</td><td>36/41</td><td>38/46</td><td>34/46</td><td>77.10%</td></tr><tr><th scope="row">v2 EfficientNet</th><td>46/46</td><td>35/41</td><td>43/46</td><td>38/46</td><td>86.06%</td></tr><tr><th scope="row">v3 C · 정면 추가</th><td>46/46</td><td>38/41</td><td>43/46</td><td>41/46</td><td>91.58%</td></tr><tr><th scope="row">v3 D · 다양한 구도</th><td>46/46</td><td>36/41</td><td>45/46</td><td>43/46</td><td>93.02%</td></tr></tbody></table></div>
+<p class="caption">전축 정답 미상2장과 머리 추가 미상5장을 제외했습니다. D는 전체 및 세 구도 범주의 사전 연구 기준을 모두 통과했습니다. 개별 생성 가족은6개 중4개만 통과했고, 머리 판독은 C보다 낮았습니다. test 성적을 보고 모델을 다시 고르지 않았습니다. <a href="#sources">[5]</a></p>
+
+<div class="decision"><strong>최종 개발 선택 · EfficientNet-B0 + MLP128, 전체 사진 1회</strong><p>1280개 이미지 특징을 작은 분류기가 받아 네 관찰을 판정하는 구조입니다. 개발 환경에서 학습을 마친 뒤 하나의 ONNX 파일로 내보내 학생 웹앱에서 추론합니다.</p></div>
+<p class="caption">선정 당시 EfficientNet v3 D도 이미 노출된 실사진 진단4장에서 전화2/4·읽기2/4에 그쳤습니다. 이는 개발 구조의 선택이며 당시 가중치의 운영 자동 판정을 승인한 결과가 아닙니다. 이후 v5·v6는 사용자 방향에 따라 이 실사진4장을 제외하고 새 합성 자료를 중심으로 평가했습니다. <a href="#sources">[5, 9]</a></p>
+<div class="flow" aria-label="선택 모델의 처리 과정"><div>카메라 사진<span>RGB · 224×224 입력</span></div><b aria-hidden="true">→</b><div>EfficientNet-B0<span>이미지 특징1280개</span></div><b aria-hidden="true">→</b><div>MLP128<span>작은 행동 분류기</span></div><b aria-hidden="true">→</b><div>네 관찰 결과<span>사람 · 머리 · 전화 · 읽기</span></div></div>
+<div class="reasons"><div><strong>1. 행동에 맞춘 직접 학습</strong><p>책·전화가 보이는 것과 사용하는 것을 구분하는 반례를 학습할 수 있습니다. 별도 언어모델 단계는 필요하지 않습니다.</p></div><div><strong>2. 품질과 용량의 균형</strong><p>MobileNet보다 무겁지만 새 구도에서 전화·읽기 판독이 좋았습니다. 최종 FP32 모델은16.68 MB이며 구조를 유지한 추가 학습으로 크기가 늘지 않았습니다.</p></div><div><strong>3. 실제 웹 실행 확인</strong><p>WASM과 WebGPU에서 실행 및 판정 일치를 확인했습니다. 실패한 초기 FP16 WebGPU 경로는 제외하고 FP32를 유지했습니다.</p></div></div>
+<details><summary>주력에서 제외하거나 대안으로 남긴 구성</summary><div>
+<div class="table-wrap"><table class="text-table"><thead><tr><th scope="col">구성</th><th scope="col">결정과 이유</th></tr></thead><tbody><tr><th scope="row">MobileNetV3-Small</th><td>저자원 비교 후보 유지. v3 같은 새 시험에서 전화38/46·읽기34/46으로 품질 차이가 남음.</td></tr><tr><th scope="row">전체 + 하단, 두 화면 입력</th><td>v2 validation의 사전 추가 비용 기준을 충족하지 못해 1-view 선택.</td></tr><tr><th scope="row">TinyCLIP 고정 문구 / 학습 분류기</th><td>초기 실사진4장에서는 전화 양성을 놓침. 학습 분류기는 세 행동을 모두 NO로 답함.</td></tr><tr><th scope="row">YOLO 검출·자세 + 분류기</th><td>새 합성에는 유망했지만 초기 실사진 읽기1/4, 전화 양성 누락. 검출기2개 비용과 좌표에서 사라진 세부 정보의 한계.</td></tr><tr><th scope="row">EfficientNet FP16 WebGPU</th><td>초기28장 전부에서 native와 판정 불일치. 작은 파일 크기만으로 채택하지 않음.</td></tr><tr><th scope="row">조사만 한 후보</th><td>OpenCLIP RN50, MobileCLIP, 원저자 CLIP, SigLIP2 base, EfficientNet-Lite0, YOLO-cls 등은 실행 점수와 순위에 포함하지 않음.</td></tr></tbody></table></div>
+<p class="caption">특정 모델 계열의 가능성 전체를 배제하는 결론은 아닙니다. 위 판단은 당시 구현·가중치·프롬프트와 데이터의 범위에 한정합니다.</p></div></details>
+</section>
+
+<section id="results"><div class="section-heading"><span class="section-no">02</span><h2>최종 시험으로 확인한 학습 성과</h2></div>
+<div class="subhead"><h3>v5 T1 · 현재 발표 기준 모델</h3><span class="scope">선정 후 최종 시험 완료</span></div>
+<p>학습 자료를160→256장으로 늘리고 균형 손실과 부분 미세조정을 적용했습니다. <strong>같은 새 합성72장에서 이전 v4와 비교</strong>했을 때 전화·읽기가 개선됐습니다. 반복 횟수 증가만의 효과를 분리한 실험은 아닙니다. <a href="#sources">[7]</a></p>
+<div class="callouts"><div><span>휴대전화 사용 · 정답 수</span><strong>69/71 → 70/71</strong><span>오탐 2건 → 1건 · 누락 0건</span></div><div><span>읽기·필기 · 정답 수</span><strong>66/72 → 69/72</strong><span>오탐 3건 → 1건 · 누락 3건 → 2건</span></div><div><span>세 행동 평균 균형 정확도</span><strong>94.95% → 97.07%</strong><span>+2.11%p · 같은 시험 세트</span></div></div>
+<figure><figcaption>같은 사진에서 확인한 v4 → v5 변화<span class="chart-sub">v5 새 test72장 · 균형 정확도 · 높을수록 좋음</span></figcaption><div class="legend"><span><i></i>이전 v4 · R0</span><span><i class="current"></i>새 학습 v5 · T1</span></div><div class="chart-scroll"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 290" role="img" aria-label="v5-heldout-balanced-accuracy"><title>v5-heldout-balanced-accuracy</title><desc>가로축은 0에서 시작합니다. 정확한 값과 평가 조건은 인접 표 및 설명에 제공합니다.</desc>
+	<title>...</title>
+	<desc>...</desc>
+	<clipPath id="v5-heldout-balanced-accuracy-clip">
+		<rect x="0" y="0" width="920" height="290"/>
+	</clipPath>
+	<g id="v5-heldout-balanced-accuracy-group" transform="scale(1,-1) translate(0,-290)" style="clip-path: url(#v5-heldout-balanced-accuracy-clip)">
+		<g transform="">
+			<g transform="">
+				<path d="M 166,34 L 166,270 Z" style="stroke: rgb(90%,90%,91%); stroke-linecap: butt; stroke-width: 0.5;"/>
+				<path d="M 294,34 L 294,270 Z" style="stroke: rgb(90%,90%,91%); stroke-linecap: butt; stroke-width: 0.5;"/>
+				<path d="M 422,34 L 422,270 Z" style="stroke: rgb(90%,90%,91%); stroke-linecap: butt; stroke-width: 0.5;"/>
+				<path d="M 550,34 L 550,270 Z" style="stroke: rgb(90%,90%,91%); stroke-linecap: butt; stroke-width: 0.5;"/>
+				<path d="M 678,34 L 678,270 Z" style="stroke: rgb(90%,90%,91%); stroke-linecap: butt; stroke-width: 0.5;"/>
+				<path d="M 806,34 L 806,270 Z" style="stroke: rgb(90%,90%,91%); stroke-linecap: butt; stroke-width: 0.5;"/>
+				<g transform="">
+					<rect x="166.0" y="44.114285714285714" width="607.7079978529254" height="16.85714285714286" style="stroke: rgb(0%,0%,0%); stroke-linecap: butt; stroke-width: 0; fill: rgb(68%,70%,72%); fill-rule: evenodd;"/>
+					<rect x="166.0" y="103.11428571428571" width="568.8888888888889" height="16.85714285714286" style="stroke: rgb(0%,0%,0%); stroke-linecap: butt; stroke-width: 0; fill: rgb(68%,70%,72%); fill-rule: evenodd;"/>
+					<rect x="166.0" y="162.1142857142857" width="628.1481481481482" height="16.85714285714286" style="stroke: rgb(0%,0%,0%); stroke-linecap: butt; stroke-width: 0; fill: rgb(68%,70%,72%); fill-rule: evenodd;"/>
+					<rect x="166.0" y="221.1142857142857" width="626.0869565217391" height="16.85714285714286" style="stroke: rgb(0%,0%,0%); stroke-linecap: butt; stroke-width: 0; fill: rgb(68%,70%,72%); fill-rule: evenodd;"/>
+					<rect x="166.0" y="66.02857142857142" width="621.2345679012346" height="16.85714285714286" style="stroke: rgb(0%,0%,0%); stroke-linecap: butt; stroke-width: 0; fill: rgb(14%,15%,17%); fill-rule: evenodd;"/>
+					<rect x="166.0" y="125.02857142857142" width="598.5185185185185" height="16.857142857142847" style="stroke: rgb(0%,0%,0%); stroke-linecap: butt; stroke-width: 0; fill: rgb(14%,15%,17%); fill-rule: evenodd;"/>
+					<rect x="166.0" y="184.0285714285714" width="634.0740740740741" height="16.85714285714286" style="stroke: rgb(0%,0%,0%); stroke-linecap: butt; stroke-width: 0; fill: rgb(14%,15%,17%); fill-rule: evenodd;"/>
+					<rect x="166.0" y="243.0285714285714" width="631.1111111111112" height="16.857142857142833" style="stroke: rgb(0%,0%,0%); stroke-linecap: butt; stroke-width: 0; fill: rgb(14%,15%,17%); fill-rule: evenodd;"/>
+					<g transform="">
+						<g transform=" matrix(1,0,0,1,779.707998,52.542857)">
+							<text x="0.0" y="-4.4" style="font-family: Times-Roman; font-size: 11px;fill: rgb(14%,15%,17%); stroke:none;" transform="translate(0,-8) scale(1,-1)">94.95%</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,740.888889,111.542857)">
+							<text x="0.0" y="-4.4" style="font-family: Times-Roman; font-size: 11px;fill: rgb(14%,15%,17%); stroke:none;" transform="translate(0,-8) scale(1,-1)">88.89%</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,800.148148,170.542857)">
+							<text x="0.0" y="-4.4" style="font-family: Times-Roman; font-size: 11px;fill: rgb(14%,15%,17%); stroke:none;" transform="translate(0,-8) scale(1,-1)">98.15%</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,798.086957,229.542857)">
+							<text x="0.0" y="-4.4" style="font-family: Times-Roman; font-size: 11px;fill: rgb(14%,15%,17%); stroke:none;" transform="translate(0,-8) scale(1,-1)">97.83%</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,793.234568,74.457143)">
+							<text x="0.0" y="-4.4" style="font-family: Times-Roman; font-size: 11px;fill: rgb(14%,15%,17%); stroke:none;" transform="translate(0,-8) scale(1,-1)">97.07%</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,770.518519,133.457143)">
+							<text x="0.0" y="-4.4" style="font-family: Times-Roman; font-size: 11px;fill: rgb(14%,15%,17%); stroke:none;" transform="translate(0,-8) scale(1,-1)">93.52%</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,806.074074,192.457143)">
+							<text x="0.0" y="-4.4" style="font-family: Times-Roman; font-size: 11px;fill: rgb(14%,15%,17%); stroke:none;" transform="translate(0,-8) scale(1,-1)">99.07%</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,803.111111,251.457143)">
+							<text x="0.0" y="-4.4" style="font-family: Times-Roman; font-size: 11px;fill: rgb(14%,15%,17%); stroke:none;" transform="translate(0,-8) scale(1,-1)">98.61%</text>
+						</g>
+					</g>
+				</g>
+				<g transform="">
+					<g transform="">
+						<path d="M 166,34 L 166,270 Z" style="stroke: rgb(0%,0%,0%); stroke-linecap: butt; stroke-width: 0;"/>
+					</g>
+					<g transform=""/>
+					<g transform="">
+						<g transform=" matrix(1,0,0,1,156,63.5)">
+							<text x="-51.66" y="-4.800000000000001" style="font-family: Times-Roman; font-size: 12px;fill: rgb(14%,15%,17%); stroke:none;" transform="translate(0,-9) scale(1,-1)">세 행동 평균</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,156,122.5)">
+							<text x="-39.528" y="-4.800000000000001" style="font-family: Times-Roman; font-size: 12px;fill: rgb(14%,15%,17%); stroke:none;" transform="translate(0,-9) scale(1,-1)">읽기·필기</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,156,181.5)">
+							<text x="-57.792" y="-4.800000000000001" style="font-family: Times-Roman; font-size: 12px;fill: rgb(14%,15%,17%); stroke:none;" transform="translate(0,-9) scale(1,-1)">휴대전화 사용</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,156,240.5)">
+							<text x="-39.528" y="-4.800000000000001" style="font-family: Times-Roman; font-size: 12px;fill: rgb(14%,15%,17%); stroke:none;" transform="translate(0,-9) scale(1,-1)">머리 숙임</text>
+						</g>
+					</g>
+				</g>
+				<g transform="">
+					<g transform="">
+						<path d="M 166,34 L 806,34 Z" style="stroke: rgb(0%,0%,0%); stroke-linecap: butt; stroke-width: 0;"/>
+					</g>
+					<g transform=""/>
+					<g transform="">
+						<g transform=" matrix(1,0,0,1,166,29)">
+							<text x="-6.665" y="-10.0" style="font-family: Times-Roman; font-size: 10px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-20) scale(1,-1)">0%</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,294,29)">
+							<text x="-9.165" y="-10.0" style="font-family: Times-Roman; font-size: 10px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-20) scale(1,-1)">20%</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,422,29)">
+							<text x="-9.165" y="-10.0" style="font-family: Times-Roman; font-size: 10px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-20) scale(1,-1)">40%</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,550,29)">
+							<text x="-9.165" y="-10.0" style="font-family: Times-Roman; font-size: 10px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-20) scale(1,-1)">60%</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,678,29)">
+							<text x="-9.165" y="-10.0" style="font-family: Times-Roman; font-size: 10px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-20) scale(1,-1)">80%</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,806,29)">
+							<text x="-11.665000000000001" y="-10.0" style="font-family: Times-Roman; font-size: 10px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-20) scale(1,-1)">100%</text>
+						</g>
+					</g>
+				</g>
+			</g>
+		</g>
+	</g>
+</svg>
+</div></figure>
+<div class="table-wrap"><table class=""><thead><tr><th scope="col">관찰 항목</th><th scope="col">이전 v4</th><th scope="col">v5 T1</th><th scope="col">실제 YES 발견</th><th scope="col">실제 NO 구분</th><th scope="col">균형 정확도</th></tr></thead><tbody><tr><th scope="row">사람 존재</th><td>72/72</td><td><strong>72/72</strong></td><td>60/60</td><td>12/12</td><td>100.00%</td></tr><tr><th scope="row">머리 숙임</th><td>58/59</td><td><strong>58/59</strong></td><td>35/36</td><td>23/23</td><td>98.61%</td></tr><tr><th scope="row">휴대전화 사용</th><td>69/71</td><td><strong>70/71</strong></td><td>17/17</td><td>53/54</td><td>99.07%</td></tr><tr><th scope="row">읽기·필기</th><td>66/72</td><td><strong>69/72</strong></td><td>16/18</td><td>53/54</td><td>93.52%</td></tr></tbody></table></div>
+<p class="caption">머리 정답 미상13장, 전화 미상1장을 제외했습니다. 머리 정답 수는58/59로 같지만 오탐1→0, 누락0→1로 바뀌었습니다. 사전 주목표인 머리·전화 평균 BA는97.99→98.84%이며 개선 조건을 통과했습니다.</p>
+
+<h3>잘 맞는 장면과 남은 오답</h3>
+<div class="table-wrap"><table class=""><thead><tr><th scope="col">촬영 구도 태그</th><th scope="col">사진 수</th><th scope="col">사람</th><th scope="col">머리</th><th scope="col">전화</th><th scope="col">읽기·필기</th></tr></thead><tbody><tr><th scope="row">정면</th><td>24</td><td>24/24</td><td>19/19</td><td>24/24</td><td>24/24</td></tr><tr><th scope="row">좌우 치우침</th><td>24</td><td>24/24</td><td>19/20</td><td>22/23</td><td>21/24</td></tr><tr><th scope="row">거리·높이 변화</th><td>24</td><td>24/24</td><td>20/20</td><td>24/24</td><td>24/24</td></tr></tbody></table></div>
+<div class="note-box"><strong>남은 오류는 치우친 구도의4개 사진, 5개 축 판정에 집중됐습니다.</strong><br>머리를 손으로 받친 자세를 읽기로 오인하거나 머리 숙임을 놓쳤고, 책상 위 독서를 놓쳤습니다. 세워 든 책을 전화로 오인하면서 읽기도 놓친 사례가 있었습니다. 구도는 생성 요청 태그이며 실측 카메라 각도가 아닙니다.</div>
+<details><summary>이전 학습 단계와 선정의 한계</summary><div>
+<div class="table-wrap"><table class="text-table"><thead><tr><th scope="col">단계</th><th scope="col">원본 학습 수</th><th scope="col">평가와 해석</th></tr></thead><tbody><tr><th scope="row">v1 · 분류기 탐색</th><td>48장</td><td>새 합성16장. EfficientNet의 알려진 네 축 정답 일치.</td></tr><tr><th scope="row">v2 · 물체 존재/사용 반례</th><td>112장</td><td>새 합성32장. MobileNet·EfficientNet 1-view 선정. 두 화면은 추가 비용 기준 미달.</td></tr><tr><th scope="row">v3 · 구도 다양화</th><td>136장</td><td>새 합성48장. EfficientNet D의 행동 평균 BA93.02%, 같은 세트의 기존 EfficientNet86.06%.</td></tr><tr><th scope="row">v4 · 자료 합치기</th><td>160장</td><td>별도 새 합성48장. 이전 D→A의 정답 수는 같음. 행동 BA94.525→95.451%, 전화 누락·오탐 교환.</td></tr><tr><th scope="row">v5 · 보강 + 부분 미세조정</th><td>256장</td><td>별도 새 합성72장. 이전 v4→T1의 전화·읽기 개선.</td></tr><tr><th scope="row">v6 · 추가 보강</th><td>352장</td><td>새 validation48장만 확인. 새 test96장과 웹 평가 미실행.</td></tr></tbody></table></div>
+<p>각 단계의 시험 세트가 달라 위 수치를 이어 붙인 학습 성장 곡선으로 해석하지 않습니다. v4의 부분 미세조정은 개선되지 않아 시작 가중치로 복원됐습니다. v5는 validation에서 미리 선정한 T1을 유지했으며, 최종 시험에서 일부 분류기 전용 후보가 전화71/71로 T1보다1장을 더 맞힌 사실도 남깁니다.</p></div></details>
+</section>
+
+<section id="latest"><div class="section-heading"><span class="section-no">03</span><h2>가장 최근 학습 · v6 중단 시점</h2></div>
+<div class="subhead"><h3>검증 오차는 감소, 최종 시험은 대기</h3><span class="scope outline">validation 결과 · 최종 시험 아님</span></div>
+<p>학습352장과 새 validation48장으로 추가 학습했습니다. 분류기 H0·H1은 각각600회까지 실행했고, H0를 시작점으로 한 T0 부분 미세조정은 사용자 요청에 따라35회차 최적 가중치를 보존하고 종료했습니다.</p>
+<figure><figcaption>T0 부분 미세조정의 검증 오차 변화<span class="chart-sub">같은 validation48장 · 균형 BCE · 낮을수록 좋음 · 실제 완료 epoch 기록</span></figcaption><div class="chart-scroll"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 302" role="img" aria-label="v6-T0-validation-loss"><title>v6-T0-validation-loss</title><desc>별도 검증 사진48장에서 측정한 균형 BCE. 0회차0.01252019에서35회차0.00599961로 감소. 최종 시험 결과가 아닙니다.</desc>
+	<title>...</title>
+	<desc>...</desc>
+	<clipPath id="v6-T0-validation-loss-clip">
+		<rect x="0" y="0" width="920" height="302"/>
+	</clipPath>
+	<g id="v6-T0-validation-loss-group" transform="scale(1,-1) translate(0,-302)" style="clip-path: url(#v6-T0-validation-loss-clip)">
+		<g transform="">
+			<g transform="">
+				<g transform="">
+					<g transform="">
+						<path d="M 75,47 L 820,47 Z" style="stroke: rgb(90%,90%,91%); stroke-linecap: butt; stroke-width: 1;"/>
+					</g>
+					<g transform=""/>
+					<g transform="">
+						<g transform=" matrix(1,0,0,1,75,42)">
+							<text x="-2.75" y="-11.0" style="font-family: Times-Roman; font-size: 11px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-22) scale(1,-1)">0</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,181.428571,42)">
+							<text x="-2.75" y="-11.0" style="font-family: Times-Roman; font-size: 11px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-22) scale(1,-1)">5</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,287.857143,42)">
+							<text x="-5.5" y="-11.0" style="font-family: Times-Roman; font-size: 11px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-22) scale(1,-1)">10</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,394.285714,42)">
+							<text x="-5.5" y="-11.0" style="font-family: Times-Roman; font-size: 11px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-22) scale(1,-1)">15</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,500.714286,42)">
+							<text x="-5.5" y="-11.0" style="font-family: Times-Roman; font-size: 11px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-22) scale(1,-1)">20</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,607.142857,42)">
+							<text x="-5.5" y="-11.0" style="font-family: Times-Roman; font-size: 11px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-22) scale(1,-1)">25</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,713.571429,42)">
+							<text x="-5.5" y="-11.0" style="font-family: Times-Roman; font-size: 11px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-22) scale(1,-1)">30</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,820,42)">
+							<text x="-5.5" y="-11.0" style="font-family: Times-Roman; font-size: 11px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-22) scale(1,-1)">35</text>
+						</g>
+					</g>
+				</g>
+				<g transform="">
+					<g transform="">
+						<path d="M 75,47 L 75,262 Z" style="stroke: rgb(90%,90%,91%); stroke-linecap: butt; stroke-width: 1;"/>
+					</g>
+					<g transform=""/>
+					<g transform="">
+						<g transform=" matrix(1,0,0,1,70,47)">
+							<text x="-24.75" y="-4.4" style="font-family: Times-Roman; font-size: 11px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-8) scale(1,-1)">0.000</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,70,77.714286)">
+							<text x="-24.75" y="-4.4" style="font-family: Times-Roman; font-size: 11px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-8) scale(1,-1)">0.002</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,70,108.428571)">
+							<text x="-24.75" y="-4.4" style="font-family: Times-Roman; font-size: 11px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-8) scale(1,-1)">0.004</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,70,139.142857)">
+							<text x="-24.75" y="-4.4" style="font-family: Times-Roman; font-size: 11px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-8) scale(1,-1)">0.006</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,70,169.857143)">
+							<text x="-24.75" y="-4.4" style="font-family: Times-Roman; font-size: 11px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-8) scale(1,-1)">0.008</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,70,200.571429)">
+							<text x="-24.75" y="-4.4" style="font-family: Times-Roman; font-size: 11px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-8) scale(1,-1)">0.010</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,70,231.285714)">
+							<text x="-24.75" y="-4.4" style="font-family: Times-Roman; font-size: 11px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-8) scale(1,-1)">0.012</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,70,262)">
+							<text x="-24.75" y="-4.4" style="font-family: Times-Roman; font-size: 11px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,-8) scale(1,-1)">0.014</text>
+						</g>
+					</g>
+				</g>
+				<path d="M 75,77.714286 L 820,77.714286 Z" style="stroke: rgb(90%,90%,91%); stroke-linecap: butt; stroke-width: 0.5;"/>
+				<path d="M 75,108.428571 L 820,108.428571 Z" style="stroke: rgb(90%,90%,91%); stroke-linecap: butt; stroke-width: 0.5;"/>
+				<path d="M 75,139.142857 L 820,139.142857 Z" style="stroke: rgb(90%,90%,91%); stroke-linecap: butt; stroke-width: 0.5;"/>
+				<path d="M 75,169.857143 L 820,169.857143 Z" style="stroke: rgb(90%,90%,91%); stroke-linecap: butt; stroke-width: 0.5;"/>
+				<path d="M 75,200.571429 L 820,200.571429 Z" style="stroke: rgb(90%,90%,91%); stroke-linecap: butt; stroke-width: 0.5;"/>
+				<path d="M 75,231.285714 L 820,231.285714 Z" style="stroke: rgb(90%,90%,91%); stroke-linecap: butt; stroke-width: 0.5;"/>
+				<path d="M 75,262 L 820,262 Z" style="stroke: rgb(90%,90%,91%); stroke-linecap: butt; stroke-width: 0.5;"/>
+				<g transform="">
+					<polyline points="75 239.2744, 96.28571 248.6322, 117.5714 218.8089, 138.8571 217.1087, 160.1429 204.8853, 181.4286 199.0882, 202.7143 200.9189, 224 196.3061, 245.2857 186.3516, 266.5714 184.5172, 287.8571 180.958, 309.1429 176.7645, 330.4286 174.5043, 351.7143 173.3818, 373 170.8208, 394.2857 167.1055, 415.5714 166.9675, 436.8571 164.8679, 458.1429 163.8257, 479.4286 162.7053, 500.7143 161.3537, 522 159.3186, 543.2857 157.9052, 564.5714 156.719, 585.8571 154.6342, 607.1429 153.1411, 628.4286 151.8166, 649.7143 149.7191, 671 149.2014, 692.2857 146.3727, 713.5714 143.9798, 734.8571 142.9377, 756.1429 141.8374, 777.4286 141.8714, 798.7143 140.7919, 820 139.1368" style="stroke: rgb(14%,15%,17%); stroke-linecap: round; stroke-width: 2.1; fill: None; fill-rule: evenodd;"/>
+				</g>
+			</g>
+			<text x="793.732" y="20" style="font-family: Times-Roman; font-size: 11px;fill: rgb(40%,41%,44%); stroke:none;" transform="translate(0,40) scale(1,-1)">epoch</text>
+			<text x="75" y="283" style="font-family: Times-Roman; font-size: 12px;fill: rgb(14%,15%,17%); stroke:none;" transform="translate(0,566) scale(1,-1)">시작 0.01252</text>
+			<text x="747.736" y="283" style="font-family: Times-Roman; font-size: 12px;fill: rgb(14%,15%,17%); stroke:none;" transform="translate(0,566) scale(1,-1)">35회차 0.00600</text>
+		</g>
+	</g>
+</svg>
+</div></figure>
+<p class="caption">시작0.01252019 → 35회차0.00599961, 약52.1% 감소. BCE 감소율은 정확도 향상률이 아닙니다. 당시에도 개선 중이었으며 수렴을 확인한 종료가 아닙니다. 미완성36회차는 그래프와 저장 모델에 포함하지 않았습니다. <a href="#sources">[8]</a></p>
+<div class="table-wrap"><table class=""><thead><tr><th scope="col">관찰 항목</th><th scope="col">기존 v5 T1</th><th scope="col">H0 분류기 학습</th><th scope="col">H1 분류기 학습</th><th scope="col">T0 부분 미세조정</th></tr></thead><tbody><tr><th scope="row">사람 존재</th><td>48/48</td><td>48/48</td><td>48/48</td><td>48/48</td></tr><tr><th scope="row">머리 숙임</th><td>41/44</td><td>44/44</td><td>44/44</td><td>44/44</td></tr><tr><th scope="row">휴대전화 사용</th><td>45/48</td><td>48/48</td><td>48/48</td><td>48/48</td></tr><tr><th scope="row">읽기·필기</th><td>45/46</td><td>46/46</td><td>46/46</td><td>46/46</td></tr></tbody></table></div>
+<p class="caption">위48장은 후보·체크포인트·판정 기준을 고르는 데 사용했습니다. 머리4개·읽기2개의 정답 미상을 제외합니다. 알려진 정답의 전부 일치를 새로운 사진이나 실제 학생의100% 정확도로 해석하지 않습니다.</p>
+<div class="table-wrap"><table class=""><thead><tr><th scope="col">v6 후보</th><th scope="col">완료 학습 횟수</th><th scope="col">보존한 최적 회차</th><th scope="col">검증 오차 BCE</th><th scope="col">상태</th></tr></thead><tbody><tr><th scope="row">H0</th><td>600</td><td>593</td><td>0.01252024</td><td>600회 상한 도달</td></tr><tr><th scope="row">H1</th><td>600</td><td>600</td><td>0.01510732</td><td>600회 상한 도달</td></tr><tr><th scope="row">T0</th><td>35</td><td>35</td><td>0.00599961</td><td>사용자 중단 · 가중치 보존</td></tr></tbody></table></div>
+<div class="note-box"><strong>현재 상태: 학습 중단·기록 완료, 최종 비교 미완료.</strong><br>새 test96장, 과거 진단72/48장, 독립 재현과 실제 웹 평가는 수행하지 않았습니다. 따라서 발표 기준은 v5 T1을 유지합니다. 다음 재개 시 best35 가중치를 시작점으로 쓰되, optimizer·난수 상태가 저장되지 않아 새 학습 상태로 시작해야 합니다.</div>
+</section>
+
+<section id="resources"><div class="section-heading"><span class="section-no">04</span><h2>웹에서 실행할 때의 비용</h2></div>
+<p><strong>v5 T1을 실제 Chrome155에서 실행한 측정</strong>입니다. Apple M5 Pro·물리 RAM24 GiB의 Mac 기준이며 학생 태블릿 측정값은 아닙니다. 웹앱은 학습된 모델과 실행 파일을 내려받아 로컬에서 계산합니다.</p>
+<div class="table-wrap"><table class="text-table"><thead><tr><th scope="col">자산</th><th scope="col">파일 크기</th><th scope="col">범위</th></tr></thead><tbody><tr><th scope="row">학습된 ONNX 모델</th><td>16.68 MB</td><td>16,680,989 bytes · FP32</td></tr><tr><th scope="row">실행 런타임</th><td>27.03 MB</td><td>실제 요청 파일3개</td></tr><tr><th scope="row">모델 + 런타임</th><td>43.71 MB</td><td>앱 코드·사진·JSON 제외</td></tr></tbody></table></div>
+<div class="table-wrap"><table class=""><thead><tr><th scope="col">v5 실제 실행 지표</th><th scope="col">WASM CPU 1스레드</th><th scope="col">WebGPU</th></tr></thead><tbody><tr><th scope="row">모델 준비</th><td>1.207초</td><td>1.359초</td></tr><tr><th scope="row">추론만 p50 / p95</th><td>99.88 / 124.25 ms</td><td>8.38 / 11.20 ms</td></tr><tr><th scope="row">사진 읽기부터 결과까지 p50 / p95</th><td>115.71 / 142.71 ms</td><td>18.81 / 25.95 ms</td></tr><tr><th scope="row">native·웹 / CPU·GPU 판정 일치</th><td>확인</td><td>확인</td></tr></tbody></table></div>
+<p class="caption">새72장+기존 진단48장, 고유120장을3회 반복한360행씩. 준비 워밍업은 제외했습니다. p50은 중앙값, p95는95% 지점입니다. 각 방식1배치이며 CPU 다음 GPU 순서로 실행해 캐시·열 상태를 통제한 비교는 아닙니다. CPU/GPU360쌍·1,440축 판정 차이0은 실행 정합성이며 행동 정확도100%라는 뜻이 아닙니다.</p>
+<p class="caption">MB는1,000,000 bytes. 파일 합계는 압축·캐시를 반영한 실제 통신량이나 전체 앱 크기가 아닙니다. 페이지+Worker 메모리는 CPU 준비 후61.48 MB, GPU 실행 후62.99 MB가 관측됐고 나머지 일부는 timeout이었습니다. 서로 다른 시점의 값이며 모델 단독 RAM·peak·GPU VRAM으로 사용할 수 없습니다. <a href="#sources">[7]</a></p>
+</section>
+
+<section id="next"><div class="section-heading"><span class="section-no">05</span><h2>판단과 다음 확인 사항</h2></div>
+<p><strong>개발 구조는 EfficientNet-B0 + MLP128로 유지합니다.</strong> 현재 발표 가능한 최신 최종 시험 결과는 v5 T1이며, v6는 검증 지표가 좋아진 보존 후보입니다. v6의 성능 향상 확정은 재개 후 별도 최종 시험을 마친 뒤 판단합니다.</p>
+<div class="reasons"><div><strong>학습 재개</strong><p>사용자가 요청하면 저장 가중치에서 새 실행을 시작합니다. 먼저 주기적 체크포인트와 정상 중단 처리를 보완합니다.</p></div><div><strong>v6 최종 시험</strong><p>후보와 판정 기준을 고정한 뒤 새96장과 과거 진단을 나눠 평가하고, 웹 CPU/GPU 정합성과 자원을 확인합니다.</p></div><div><strong>서비스 적용 전</strong><p>태블릿 지연·RAM·발열·배터리와 실제 촬영 구도 품질을 확인해야 합니다. 사진 관찰은 집중도·수면·학습 성과의 측정값이 아닙니다.</p></div></div>
+<p class="caption">사용자 방향에 따라 v5·v6 성과의 중심은 새 합성 자료입니다. 합성 사진은 가상의 성인과 독서실 구도로 생성했으며, 같은 생성 방식과 가족 안의 표현 상관이 남습니다. 라벨은 모델 출력 전 검사자들이 판독했지만 사람의 정답 검수는 없었습니다. 초기 실사진4장은 선정 과정의 진단 근거이고, v5·v6 학습·선정·평가에서 제외했습니다.</p>
+</section>
+
+<section id="sources"><div class="section-heading"><span class="section-no">REF</span><h2>근거와 기록</h2></div>
+<p class="caption">기존 보고서와 저장된 평가 JSON·학습 history를 바탕으로 작성했습니다. 이번 보고서 제작을 위해 모델을 다시 실행하거나 학습하지 않았습니다. 차트·스타일은 이 HTML에 포함돼 있어 인터넷 연결 없이 볼 수 있습니다. 아래 원문 링크는 저장소 폴더 구조가 함께 있을 때 열립니다.</p>
+<ol class="sources"><li><a href="web-vision-results.md">01. 초기 웹 3후보</a><span>web-vision-results.md</span></li><li><a href="web-vision-synthetic-results.md">02. 초기 후보의 합성8장</a><span>web-vision-synthetic-results.md</span></li><li><a href="web-vision-candidates-results.md">03. 추가 후보 Qwen·YOLO</a><span>web-vision-candidates-results.md</span></li><li><a href="web-vision-classifier-results.md">04. 행동 분류기 5구성</a><span>web-vision-classifier-results.md</span></li><li><a href="web-vision-followup-results.md">05. v2·v3 구조 비교</a><span>web-vision-followup-results.md</span></li><li><a href="efficientnet-training-results.md">06. v4 추가 학습</a><span>efficientnet-training-results.md</span></li><li><a href="efficientnet-training-v5-results.md">07. v5 최종 시험·웹 실측</a><span>efficientnet-training-v5-results.md</span></li><li><a href="efficientnet-training-v6-results.md">08. v6 학습 중단·보존</a><span>efficientnet-training-v6-results.md</span></li><li><a href="../adr/0002-efficientnet-behavior-classifier.md">09. 구조 선정 기록 ADR-0002</a><span>0002-efficientnet-behavior-classifier.md</span></li></ol>
+<details><summary>보고서 데이터의 평가 범위</summary><div><p>초기5방식은 기존 합성8장·실사진4장의 별도 시험, 분류기 탐색은 새 합성16장, 구조 선정 보강은 v3 새48장, 최종 학습 비교는 v5 새72장, 최신 곡선은 v6 validation48장입니다. 각 분모와 unknown 제외를 유지했고 세트를 합산한 통합 정확도는 만들지 않았습니다.</p><p>v5 차트와 표는 저장된 혼동행렬, v6 표는 저장된 후보별 검증 결과, v6 곡선은 완료 epoch0~35의 원문에서 생성했습니다. v3 표와 차트는 저장된 같은 시험의 혼동행렬과 균형 정확도에서 생성했습니다. 소스 파일 해시와 수치 데이터는 HTML 내부에 함께 기록했습니다.</p></div></details>
+</section>
+<footer>러너스 하이 Vision AI · 로컬 연구 보고서 · 2026.10.13<br>개발 구조 선정 및 합성 평가의 기록. 운영 배포·백엔드·최종 서비스 라벨 계약은 별도 범위입니다.</footer>
+</main>
+<script type="application/json" id="report-data">{
+  "reportDate": "2026-10-13",
+  "resultsThrough": "2026-10-12",
+  "newTrainingOrInferencePerformed": false,
+  "currentPresentationModel": "v5-t1-eff1",
+  "latestPausedModel": "v6-t0-eff1",
+  "v3SameTest48": [
+    [
+      "v2 MobileNet",
+      "46/46",
+      "36/41",
+      "38/46",
+      "34/46",
+      77.09500466853407
+    ],
+    [
+      "v2 EfficientNet",
+      "46/46",
+      "35/41",
+      "43/46",
+      "38/46",
+      86.05664488017429
+    ],
+    [
+      "v3 C · 정면 추가",
+      "46/46",
+      "38/41",
+      "43/46",
+      "41/46",
+      91.57913165266106
+    ],
+    [
+      "v3 D · 다양한 구도",
+      "46/46",
+      "36/41",
+      "45/46",
+      "43/46",
+      93.02248677248677
+    ]
+  ],
+  "classifierNew16": [
+    [
+      "MobileNetV3-Small + MLP",
+      "16/16",
+      "10/11",
+      "15/16",
+      "14/16",
+      "6.62 MB",
+      "19.0 ms"
+    ],
+    [
+      "<strong>EfficientNet-B0 + MLP<\/strong>",
+      "16/16",
+      "11/11",
+      "16/16",
+      "16/16",
+      "16.68 MB",
+      "98.0 ms"
+    ],
+    [
+      "TinyCLIP · 고정 문구",
+      "16/16",
+      "9/11",
+      "14/16",
+      "11/16",
+      "33.31 MB",
+      "254.4 ms"
+    ],
+    [
+      "TinyCLIP + MLP",
+      "16/16",
+      "10/11",
+      "15/16",
+      "16/16",
+      "33.57 MB",
+      "66.3 ms"
+    ],
+    [
+      "YOLO 검출·자세 + MLP",
+      "16/16",
+      "10/11",
+      "16/16",
+      "16/16",
+      "22.08 MB",
+      "259.5 ms"
+    ]
+  ],
+  "v5NewTest72": {
+    "R0": {
+      "modelId": "v5-r0-eff1",
+      "metrics": {
+        "person_visible": {
+          "tp": 60,
+          "tn": 12,
+          "fp": 0,
+          "fn": 0,
+          "known": 72,
+          "correct": 72,
+          "accuracy": 1.0,
+          "groundTruthUnknown": 0,
+          "recall": 1.0,
+          "sensitivity": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0,
+          "threshold": 0.5
+        },
+        "head_down": {
+          "tp": 36,
+          "tn": 22,
+          "fp": 1,
+          "fn": 0,
+          "known": 59,
+          "correct": 58,
+          "accuracy": 0.9830508474576272,
+          "groundTruthUnknown": 13,
+          "recall": 1.0,
+          "sensitivity": 1.0,
+          "specificity": 0.9565217391304348,
+          "balancedAccuracy": 0.9782608695652174,
+          "threshold": 0.85
+        },
+        "phone_interaction": {
+          "tp": 17,
+          "tn": 52,
+          "fp": 2,
+          "fn": 0,
+          "known": 71,
+          "correct": 69,
+          "accuracy": 0.971830985915493,
+          "groundTruthUnknown": 1,
+          "recall": 1.0,
+          "sensitivity": 1.0,
+          "specificity": 0.9629629629629629,
+          "balancedAccuracy": 0.9814814814814814,
+          "threshold": 0.5
+        },
+        "reading_or_writing": {
+          "tp": 15,
+          "tn": 51,
+          "fp": 3,
+          "fn": 3,
+          "known": 72,
+          "correct": 66,
+          "accuracy": 0.9166666666666666,
+          "groundTruthUnknown": 0,
+          "recall": 0.8333333333333334,
+          "sensitivity": 0.8333333333333334,
+          "specificity": 0.9444444444444444,
+          "balancedAccuracy": 0.8888888888888888,
+          "threshold": 0.875
+        }
+      }
+    },
+    "R1": {
+      "modelId": "v5-r1-eff1",
+      "metrics": {
+        "person_visible": {
+          "tp": 60,
+          "tn": 12,
+          "fp": 0,
+          "fn": 0,
+          "known": 72,
+          "correct": 72,
+          "accuracy": 1.0,
+          "groundTruthUnknown": 0,
+          "recall": 1.0,
+          "sensitivity": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0,
+          "threshold": 0.5
+        },
+        "head_down": {
+          "tp": 35,
+          "tn": 22,
+          "fp": 1,
+          "fn": 1,
+          "known": 59,
+          "correct": 57,
+          "accuracy": 0.9661016949152542,
+          "groundTruthUnknown": 13,
+          "recall": 0.9722222222222222,
+          "sensitivity": 0.9722222222222222,
+          "specificity": 0.9565217391304348,
+          "balancedAccuracy": 0.9643719806763285,
+          "threshold": 0.9
+        },
+        "phone_interaction": {
+          "tp": 17,
+          "tn": 50,
+          "fp": 4,
+          "fn": 0,
+          "known": 71,
+          "correct": 67,
+          "accuracy": 0.9436619718309859,
+          "groundTruthUnknown": 1,
+          "recall": 1.0,
+          "sensitivity": 1.0,
+          "specificity": 0.9259259259259259,
+          "balancedAccuracy": 0.962962962962963,
+          "threshold": 0.15
+        },
+        "reading_or_writing": {
+          "tp": 16,
+          "tn": 50,
+          "fp": 4,
+          "fn": 2,
+          "known": 72,
+          "correct": 66,
+          "accuracy": 0.9166666666666666,
+          "groundTruthUnknown": 0,
+          "recall": 0.8888888888888888,
+          "sensitivity": 0.8888888888888888,
+          "specificity": 0.9259259259259259,
+          "balancedAccuracy": 0.9074074074074074,
+          "threshold": 0.525
+        }
+      }
+    },
+    "T1": {
+      "modelId": "v5-t1-eff1",
+      "metrics": {
+        "person_visible": {
+          "tp": 60,
+          "tn": 12,
+          "fp": 0,
+          "fn": 0,
+          "known": 72,
+          "correct": 72,
+          "accuracy": 1.0,
+          "groundTruthUnknown": 0,
+          "recall": 1.0,
+          "sensitivity": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0,
+          "threshold": 0.5
+        },
+        "head_down": {
+          "tp": 35,
+          "tn": 23,
+          "fp": 0,
+          "fn": 1,
+          "known": 59,
+          "correct": 58,
+          "accuracy": 0.9830508474576272,
+          "groundTruthUnknown": 13,
+          "recall": 0.9722222222222222,
+          "sensitivity": 0.9722222222222222,
+          "specificity": 1.0,
+          "balancedAccuracy": 0.9861111111111112,
+          "threshold": 0.5
+        },
+        "phone_interaction": {
+          "tp": 17,
+          "tn": 53,
+          "fp": 1,
+          "fn": 0,
+          "known": 71,
+          "correct": 70,
+          "accuracy": 0.9859154929577465,
+          "groundTruthUnknown": 1,
+          "recall": 1.0,
+          "sensitivity": 1.0,
+          "specificity": 0.9814814814814815,
+          "balancedAccuracy": 0.9907407407407407,
+          "threshold": 0.775
+        },
+        "reading_or_writing": {
+          "tp": 16,
+          "tn": 53,
+          "fp": 1,
+          "fn": 2,
+          "known": 72,
+          "correct": 69,
+          "accuracy": 0.9583333333333334,
+          "groundTruthUnknown": 0,
+          "recall": 0.8888888888888888,
+          "sensitivity": 0.8888888888888888,
+          "specificity": 0.9814814814814815,
+          "balancedAccuracy": 0.9351851851851851,
+          "threshold": 0.85
+        }
+      }
+    }
+  },
+  "v5ActionMeanBA": {
+    "beforePercent": 94.95437466451959,
+    "afterPercent": 97.0679012345679,
+    "percentagePointChange": 2.1135265700483075
+  },
+  "v5ByView": {
+    "front": {
+      "sampleCount": 24,
+      "metrics": {
+        "person_visible": {
+          "tp": 20,
+          "tn": 4,
+          "fp": 0,
+          "fn": 0,
+          "known": 24,
+          "correct": 24,
+          "accuracy": 1.0,
+          "groundTruthUnknown": 0,
+          "recall": 1.0,
+          "sensitivity": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0,
+          "threshold": 0.5
+        },
+        "head_down": {
+          "tp": 12,
+          "tn": 7,
+          "fp": 0,
+          "fn": 0,
+          "known": 19,
+          "correct": 19,
+          "accuracy": 1.0,
+          "groundTruthUnknown": 5,
+          "recall": 1.0,
+          "sensitivity": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0,
+          "threshold": 0.5
+        },
+        "phone_interaction": {
+          "tp": 6,
+          "tn": 18,
+          "fp": 0,
+          "fn": 0,
+          "known": 24,
+          "correct": 24,
+          "accuracy": 1.0,
+          "groundTruthUnknown": 0,
+          "recall": 1.0,
+          "sensitivity": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0,
+          "threshold": 0.775
+        },
+        "reading_or_writing": {
+          "tp": 6,
+          "tn": 18,
+          "fp": 0,
+          "fn": 0,
+          "known": 24,
+          "correct": 24,
+          "accuracy": 1.0,
+          "groundTruthUnknown": 0,
+          "recall": 1.0,
+          "sensitivity": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0,
+          "threshold": 0.85
+        }
+      },
+      "support": {
+        "person_visible": {
+          "yes": 20,
+          "no": 4,
+          "unknown": 0
+        },
+        "head_down": {
+          "yes": 12,
+          "no": 7,
+          "unknown": 5
+        },
+        "phone_interaction": {
+          "yes": 6,
+          "no": 18,
+          "unknown": 0
+        },
+        "reading_or_writing": {
+          "yes": 6,
+          "no": 18,
+          "unknown": 0
+        }
+      },
+      "allNoBaseline": {
+        "person_visible": {
+          "tp": 0,
+          "tn": 4,
+          "fp": 0,
+          "fn": 20,
+          "known": 24,
+          "correct": 4,
+          "accuracy": 0.16666666666666666,
+          "groundTruthUnknown": 0,
+          "recall": 0.0,
+          "sensitivity": 0.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 0.5,
+          "threshold": 0.5
+        },
+        "head_down": {
+          "tp": 0,
+          "tn": 7,
+          "fp": 0,
+          "fn": 12,
+          "known": 19,
+          "correct": 7,
+          "accuracy": 0.3684210526315789,
+          "groundTruthUnknown": 5,
+          "recall": 0.0,
+          "sensitivity": 0.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 0.5,
+          "threshold": 0.5
+        },
+        "phone_interaction": {
+          "tp": 0,
+          "tn": 18,
+          "fp": 0,
+          "fn": 6,
+          "known": 24,
+          "correct": 18,
+          "accuracy": 0.75,
+          "groundTruthUnknown": 0,
+          "recall": 0.0,
+          "sensitivity": 0.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 0.5,
+          "threshold": 0.775
+        },
+        "reading_or_writing": {
+          "tp": 0,
+          "tn": 18,
+          "fp": 0,
+          "fn": 6,
+          "known": 24,
+          "correct": 18,
+          "accuracy": 0.75,
+          "groundTruthUnknown": 0,
+          "recall": 0.0,
+          "sensitivity": 0.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 0.5,
+          "threshold": 0.85
+        }
+      },
+      "scope": "fixed post-selection assessment; never changes model or thresholds"
+    },
+    "offset": {
+      "sampleCount": 24,
+      "metrics": {
+        "person_visible": {
+          "tp": 20,
+          "tn": 4,
+          "fp": 0,
+          "fn": 0,
+          "known": 24,
+          "correct": 24,
+          "accuracy": 1.0,
+          "groundTruthUnknown": 0,
+          "recall": 1.0,
+          "sensitivity": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0,
+          "threshold": 0.5
+        },
+        "head_down": {
+          "tp": 11,
+          "tn": 8,
+          "fp": 0,
+          "fn": 1,
+          "known": 20,
+          "correct": 19,
+          "accuracy": 0.95,
+          "groundTruthUnknown": 4,
+          "recall": 0.9166666666666666,
+          "sensitivity": 0.9166666666666666,
+          "specificity": 1.0,
+          "balancedAccuracy": 0.9583333333333333,
+          "threshold": 0.5
+        },
+        "phone_interaction": {
+          "tp": 5,
+          "tn": 17,
+          "fp": 1,
+          "fn": 0,
+          "known": 23,
+          "correct": 22,
+          "accuracy": 0.9565217391304348,
+          "groundTruthUnknown": 1,
+          "recall": 1.0,
+          "sensitivity": 1.0,
+          "specificity": 0.9444444444444444,
+          "balancedAccuracy": 0.9722222222222222,
+          "threshold": 0.775
+        },
+        "reading_or_writing": {
+          "tp": 4,
+          "tn": 17,
+          "fp": 1,
+          "fn": 2,
+          "known": 24,
+          "correct": 21,
+          "accuracy": 0.875,
+          "groundTruthUnknown": 0,
+          "recall": 0.6666666666666666,
+          "sensitivity": 0.6666666666666666,
+          "specificity": 0.9444444444444444,
+          "balancedAccuracy": 0.8055555555555556,
+          "threshold": 0.85
+        }
+      },
+      "support": {
+        "person_visible": {
+          "yes": 20,
+          "no": 4,
+          "unknown": 0
+        },
+        "head_down": {
+          "yes": 12,
+          "no": 8,
+          "unknown": 4
+        },
+        "phone_interaction": {
+          "yes": 5,
+          "no": 18,
+          "unknown": 1
+        },
+        "reading_or_writing": {
+          "yes": 6,
+          "no": 18,
+          "unknown": 0
+        }
+      },
+      "allNoBaseline": {
+        "person_visible": {
+          "tp": 0,
+          "tn": 4,
+          "fp": 0,
+          "fn": 20,
+          "known": 24,
+          "correct": 4,
+          "accuracy": 0.16666666666666666,
+          "groundTruthUnknown": 0,
+          "recall": 0.0,
+          "sensitivity": 0.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 0.5,
+          "threshold": 0.5
+        },
+        "head_down": {
+          "tp": 0,
+          "tn": 8,
+          "fp": 0,
+          "fn": 12,
+          "known": 20,
+          "correct": 8,
+          "accuracy": 0.4,
+          "groundTruthUnknown": 4,
+          "recall": 0.0,
+          "sensitivity": 0.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 0.5,
+          "threshold": 0.5
+        },
+        "phone_interaction": {
+          "tp": 0,
+          "tn": 18,
+          "fp": 0,
+          "fn": 5,
+          "known": 23,
+          "correct": 18,
+          "accuracy": 0.782608695652174,
+          "groundTruthUnknown": 1,
+          "recall": 0.0,
+          "sensitivity": 0.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 0.5,
+          "threshold": 0.775
+        },
+        "reading_or_writing": {
+          "tp": 0,
+          "tn": 18,
+          "fp": 0,
+          "fn": 6,
+          "known": 24,
+          "correct": 18,
+          "accuracy": 0.75,
+          "groundTruthUnknown": 0,
+          "recall": 0.0,
+          "sensitivity": 0.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 0.5,
+          "threshold": 0.85
+        }
+      },
+      "scope": "fixed post-selection assessment; never changes model or thresholds"
+    },
+    "scale": {
+      "sampleCount": 24,
+      "metrics": {
+        "person_visible": {
+          "tp": 20,
+          "tn": 4,
+          "fp": 0,
+          "fn": 0,
+          "known": 24,
+          "correct": 24,
+          "accuracy": 1.0,
+          "groundTruthUnknown": 0,
+          "recall": 1.0,
+          "sensitivity": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0,
+          "threshold": 0.5
+        },
+        "head_down": {
+          "tp": 12,
+          "tn": 8,
+          "fp": 0,
+          "fn": 0,
+          "known": 20,
+          "correct": 20,
+          "accuracy": 1.0,
+          "groundTruthUnknown": 4,
+          "recall": 1.0,
+          "sensitivity": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0,
+          "threshold": 0.5
+        },
+        "phone_interaction": {
+          "tp": 6,
+          "tn": 18,
+          "fp": 0,
+          "fn": 0,
+          "known": 24,
+          "correct": 24,
+          "accuracy": 1.0,
+          "groundTruthUnknown": 0,
+          "recall": 1.0,
+          "sensitivity": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0,
+          "threshold": 0.775
+        },
+        "reading_or_writing": {
+          "tp": 6,
+          "tn": 18,
+          "fp": 0,
+          "fn": 0,
+          "known": 24,
+          "correct": 24,
+          "accuracy": 1.0,
+          "groundTruthUnknown": 0,
+          "recall": 1.0,
+          "sensitivity": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0,
+          "threshold": 0.85
+        }
+      },
+      "support": {
+        "person_visible": {
+          "yes": 20,
+          "no": 4,
+          "unknown": 0
+        },
+        "head_down": {
+          "yes": 12,
+          "no": 8,
+          "unknown": 4
+        },
+        "phone_interaction": {
+          "yes": 6,
+          "no": 18,
+          "unknown": 0
+        },
+        "reading_or_writing": {
+          "yes": 6,
+          "no": 18,
+          "unknown": 0
+        }
+      },
+      "allNoBaseline": {
+        "person_visible": {
+          "tp": 0,
+          "tn": 4,
+          "fp": 0,
+          "fn": 20,
+          "known": 24,
+          "correct": 4,
+          "accuracy": 0.16666666666666666,
+          "groundTruthUnknown": 0,
+          "recall": 0.0,
+          "sensitivity": 0.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 0.5,
+          "threshold": 0.5
+        },
+        "head_down": {
+          "tp": 0,
+          "tn": 8,
+          "fp": 0,
+          "fn": 12,
+          "known": 20,
+          "correct": 8,
+          "accuracy": 0.4,
+          "groundTruthUnknown": 4,
+          "recall": 0.0,
+          "sensitivity": 0.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 0.5,
+          "threshold": 0.5
+        },
+        "phone_interaction": {
+          "tp": 0,
+          "tn": 18,
+          "fp": 0,
+          "fn": 6,
+          "known": 24,
+          "correct": 18,
+          "accuracy": 0.75,
+          "groundTruthUnknown": 0,
+          "recall": 0.0,
+          "sensitivity": 0.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 0.5,
+          "threshold": 0.775
+        },
+        "reading_or_writing": {
+          "tp": 0,
+          "tn": 18,
+          "fp": 0,
+          "fn": 6,
+          "known": 24,
+          "correct": 18,
+          "accuracy": 0.75,
+          "groundTruthUnknown": 0,
+          "recall": 0.0,
+          "sensitivity": 0.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 0.5,
+          "threshold": 0.85
+        }
+      },
+      "scope": "fixed post-selection assessment; never changes model or thresholds"
+    }
+  },
+  "v6Validation48": {
+    "R0": {
+      "metrics": {
+        "person_visible": {
+          "correct": 48,
+          "known": 48,
+          "groundTruthUnknown": 0,
+          "tp": 44,
+          "tn": 4,
+          "fp": 0,
+          "fn": 0,
+          "recall": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0
+        },
+        "head_down": {
+          "correct": 41,
+          "known": 44,
+          "groundTruthUnknown": 4,
+          "tp": 22,
+          "tn": 19,
+          "fp": 1,
+          "fn": 2,
+          "recall": 0.9166666666666666,
+          "specificity": 0.95,
+          "balancedAccuracy": 0.9333333333333333
+        },
+        "phone_interaction": {
+          "correct": 45,
+          "known": 48,
+          "groundTruthUnknown": 0,
+          "tp": 10,
+          "tn": 35,
+          "fp": 1,
+          "fn": 2,
+          "recall": 0.8333333333333334,
+          "specificity": 0.9722222222222222,
+          "balancedAccuracy": 0.9027777777777778
+        },
+        "reading_or_writing": {
+          "correct": 45,
+          "known": 46,
+          "groundTruthUnknown": 2,
+          "tp": 16,
+          "tn": 29,
+          "fp": 1,
+          "fn": 0,
+          "recall": 1.0,
+          "specificity": 0.9666666666666667,
+          "balancedAccuracy": 0.9833333333333334
+        }
+      },
+      "loss": {
+        "balancedBCE": 0.06768891960382462,
+        "unweightedMaskedBCE": 0.060147691518068314
+      }
+    },
+    "H0": {
+      "metrics": {
+        "person_visible": {
+          "correct": 48,
+          "known": 48,
+          "groundTruthUnknown": 0,
+          "tp": 44,
+          "tn": 4,
+          "fp": 0,
+          "fn": 0,
+          "recall": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0
+        },
+        "head_down": {
+          "correct": 44,
+          "known": 44,
+          "groundTruthUnknown": 4,
+          "tp": 24,
+          "tn": 20,
+          "fp": 0,
+          "fn": 0,
+          "recall": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0
+        },
+        "phone_interaction": {
+          "correct": 48,
+          "known": 48,
+          "groundTruthUnknown": 0,
+          "tp": 12,
+          "tn": 36,
+          "fp": 0,
+          "fn": 0,
+          "recall": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0
+        },
+        "reading_or_writing": {
+          "correct": 46,
+          "known": 46,
+          "groundTruthUnknown": 2,
+          "tp": 16,
+          "tn": 30,
+          "fp": 0,
+          "fn": 0,
+          "recall": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0
+        }
+      },
+      "loss": {
+        "balancedBCE": 0.012520238757133484,
+        "unweightedMaskedBCE": 0.011402595788240433
+      }
+    },
+    "H1": {
+      "metrics": {
+        "person_visible": {
+          "correct": 48,
+          "known": 48,
+          "groundTruthUnknown": 0,
+          "tp": 44,
+          "tn": 4,
+          "fp": 0,
+          "fn": 0,
+          "recall": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0
+        },
+        "head_down": {
+          "correct": 44,
+          "known": 44,
+          "groundTruthUnknown": 4,
+          "tp": 24,
+          "tn": 20,
+          "fp": 0,
+          "fn": 0,
+          "recall": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0
+        },
+        "phone_interaction": {
+          "correct": 48,
+          "known": 48,
+          "groundTruthUnknown": 0,
+          "tp": 12,
+          "tn": 36,
+          "fp": 0,
+          "fn": 0,
+          "recall": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0
+        },
+        "reading_or_writing": {
+          "correct": 46,
+          "known": 46,
+          "groundTruthUnknown": 2,
+          "tp": 16,
+          "tn": 30,
+          "fp": 0,
+          "fn": 0,
+          "recall": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0
+        }
+      },
+      "loss": {
+        "balancedBCE": 0.015107321552932262,
+        "unweightedMaskedBCE": 0.01350044459104538
+      }
+    },
+    "T0": {
+      "metrics": {
+        "person_visible": {
+          "correct": 48,
+          "known": 48,
+          "groundTruthUnknown": 0,
+          "tp": 44,
+          "tn": 4,
+          "fp": 0,
+          "fn": 0,
+          "recall": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0
+        },
+        "head_down": {
+          "correct": 44,
+          "known": 44,
+          "groundTruthUnknown": 4,
+          "tp": 24,
+          "tn": 20,
+          "fp": 0,
+          "fn": 0,
+          "recall": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0
+        },
+        "phone_interaction": {
+          "correct": 48,
+          "known": 48,
+          "groundTruthUnknown": 0,
+          "tp": 12,
+          "tn": 36,
+          "fp": 0,
+          "fn": 0,
+          "recall": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0
+        },
+        "reading_or_writing": {
+          "correct": 46,
+          "known": 46,
+          "groundTruthUnknown": 2,
+          "tp": 16,
+          "tn": 30,
+          "fp": 0,
+          "fn": 0,
+          "recall": 1.0,
+          "specificity": 1.0,
+          "balancedAccuracy": 1.0
+        }
+      },
+      "loss": {
+        "balancedBCE": 0.005999606568366289,
+        "unweightedMaskedBCE": 0.006495978217571974
+      }
+    }
+  },
+  "v6T0History": [
+    [
+      0,
+      0.012520194984972477
+    ],
+    [
+      1,
+      0.013129540719091892
+    ],
+    [
+      2,
+      0.011187553405761719
+    ],
+    [
+      3,
+      0.011076848022639751
+    ],
+    [
+      4,
+      0.010280906222760677
+    ],
+    [
+      5,
+      0.00990341603755951
+    ],
+    [
+      6,
+      0.010022624395787716
+    ],
+    [
+      7,
+      0.009722256101667881
+    ],
+    [
+      8,
+      0.009074059315025806
+    ],
+    [
+      9,
+      0.008954607881605625
+    ],
+    [
+      10,
+      0.00872284360229969
+    ],
+    [
+      11,
+      0.008449781686067581
+    ],
+    [
+      12,
+      0.008302606642246246
+    ],
+    [
+      13,
+      0.008229510858654976
+    ],
+    [
+      14,
+      0.008062749169766903
+    ],
+    [
+      15,
+      0.007820825092494488
+    ],
+    [
+      16,
+      0.007811836898326874
+    ],
+    [
+      17,
+      0.0076751201413571835
+    ],
+    [
+      18,
+      0.00760725699365139
+    ],
+    [
+      19,
+      0.00753429951146245
+    ],
+    [
+      20,
+      0.0074462867341935635
+    ],
+    [
+      21,
+      0.007313770707696676
+    ],
+    [
+      22,
+      0.007221733685582876
+    ],
+    [
+      23,
+      0.007144490722566843
+    ],
+    [
+      24,
+      0.007008738350123167
+    ],
+    [
+      25,
+      0.006911513861268759
+    ],
+    [
+      26,
+      0.006825266405940056
+    ],
+    [
+      27,
+      0.006688687950372696
+    ],
+    [
+      28,
+      0.006654977332800627
+    ],
+    [
+      29,
+      0.006470782216638327
+    ],
+    [
+      30,
+      0.00631496449932456
+    ],
+    [
+      31,
+      0.006247108336538076
+    ],
+    [
+      32,
+      0.006175456568598747
+    ],
+    [
+      33,
+      0.006177671253681183
+    ],
+    [
+      34,
+      0.006107380613684654
+    ],
+    [
+      35,
+      0.005999606568366289
+    ]
+  ],
+  "v6T0LossReductionPercent": 52.08056603297797,
+  "v6FinalTestAndWebPerformed": false,
+  "sources": {
+    ".local/vision-classifiers-v5/training/evaluation-run3/evaluation-result.json": {
+      "bytes": 1216105,
+      "sha256": "09c37c086ce7c656f5412e5949c77195ca5faee403df5bdcef43277e208d7c90"
+    },
+    ".local/vision-classifiers-v6/integration/recovered-candidate-summary.json": {
+      "bytes": 21118,
+      "sha256": "3e096cda6b77cb3765822d82be333cc90cdfb5733e2b63ef9b1e5d9a81d59576"
+    },
+    ".local/vision-classifiers-v6/training/run1/history/T0.jsonl": {
+      "bytes": 11024,
+      "sha256": "da555856ca50c99a3720e39ece5d35bb0aef5aab2c0015ab911f773be2f7aede"
+    },
+    ".local/vision-classifiers-v6/integration/pause-closeout.json": {
+      "bytes": 8208,
+      "sha256": "a9bd54883a145b3070faecb87c9cb6e6daab199894eea4adf3cd0f89627d36b8"
+    },
+    "docs/setup/web-vision-results.md": {
+      "bytes": 37466,
+      "sha256": "99ea2a8b5c1132759c4d0e76115f133db26d310a19d75af6bf09643d9f67c8ff"
+    },
+    "docs/setup/web-vision-synthetic-results.md": {
+      "bytes": 12105,
+      "sha256": "ea951e23abb825645de5a80901dec172412a2bec84c9f361b031c629cdd98fdc"
+    },
+    "docs/setup/web-vision-candidates-results.md": {
+      "bytes": 17690,
+      "sha256": "7a823cbfe90b6a9effe65a5a6d6b7f61180b38f387a413c9386f5680dcc603a9"
+    },
+    "docs/setup/web-vision-classifier-results.md": {
+      "bytes": 32229,
+      "sha256": "1ea214e7afb7ac0c2da3578bd89c168471ef49d1b1de8d09469eaf27d29e3534"
+    },
+    "docs/setup/web-vision-followup-results.md": {
+      "bytes": 17869,
+      "sha256": "9a09077f4ddc544e7dd5365d86f22978e623853aea092494892b106cddf3d650"
+    },
+    "docs/setup/efficientnet-training-results.md": {
+      "bytes": 15604,
+      "sha256": "f4e93857011c0ad197c8bd10b4f9a23cd9c88439a0750f368c2b7506f1dad3cd"
+    },
+    "docs/setup/efficientnet-training-v5-results.md": {
+      "bytes": 20202,
+      "sha256": "f3888d106d3398d5dafdc31eda27a0036eb4b5478c45f863221b2e9b3ef18b56"
+    },
+    "docs/setup/efficientnet-training-v6-results.md": {
+      "bytes": 15963,
+      "sha256": "7dea7e717400f8cef392f1936f48e7002c503de1ed4343fa5a269b862d06c3c4"
+    },
+    "docs/adr/0002-efficientnet-behavior-classifier.md": {
+      "bytes": 4077,
+      "sha256": "8431515feb8e47af12dfd62f424bdd78af7f7c48b6dcfd5c56edcdf707e882dd"
+    },
+    ".local/vision-classifiers-v3/training/heldout-handover.json": {
+      "bytes": 167566,
+      "sha256": "bc8a0daf5e84832d0150776820c18ed884201169b7dcb1b68adf2e9c05c42e99"
+    },
+    ".local/vision-report-2026-10-13/selection-evidence.json": {
+      "bytes": 135195,
+      "sha256": "d8f1219bacb3f8dd555dfa7031cf0aa1fae5ffa1dfd5464245e12190ad704239"
+    }
+  },
+  "selectionEvidence": {
+    "status": "VERIFIED_HISTORICAL_SELECTION_EVIDENCE",
+    "axisOrder": [
+      "person_visible",
+      "head_down",
+      "phone_interaction",
+      "reading_or_writing"
+    ],
+    "cohorts": [
+      {
+        "id": "legacy-human4",
+        "uniquePhotos": 4,
+        "knownNByAxis": [
+          4,
+          4,
+          4,
+          4
+        ],
+        "groups": 2,
+        "labelKind": "human16 answers before initial output",
+        "limitation": "Pexels scene photos; not operating students; old exposure; person-negative0"
+      },
+      {
+        "id": "legacy-synthetic8",
+        "uniquePhotos": 8,
+        "knownNByAxis": [
+          8,
+          7,
+          8,
+          8
+        ],
+        "groups": 1,
+        "labelKind": "agent reference, humanReviewed=false",
+        "limitation": "one generated family; reading004 ambiguous; initial stages prespecified reading-only004 exclusion N7"
+      },
+      {
+        "id": "classifier-v1-new16",
+        "uniquePhotos": 16,
+        "knownNByAxis": [
+          16,
+          11,
+          16,
+          16
+        ],
+        "groups": 1,
+        "labelKind": "agent synthetic reference",
+        "limitation": "single evaluation family; four empty plus one ambiguous head unknown; not human accuracy"
+      }
+    ],
+    "rawMath": {
+      "cohortCountsConfusionAndQuantilesRecalculated": true,
+      "existingSummaryDiscrepancies": [],
+      "legacyImageShaAndLabelsMatchAcrossStages": true
+    },
+    "modelInferencePerformed": false,
+    "newTrainingPerformed": false
+  }
+}</script>
+<script>document.querySelectorAll('.table-wrap,.chart-scroll').forEach(el=>{el.setAttribute('tabindex','0');el.setAttribute('role','region');el.setAttribute('aria-label',el.classList.contains('table-wrap')?'가로 스크롤 가능한 결과 표':'가로 스크롤 가능한 차트');});</script>
+</body></html>

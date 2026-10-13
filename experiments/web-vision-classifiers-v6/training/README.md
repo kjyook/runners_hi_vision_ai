@@ -1,0 +1,27 @@
+# v6 EfficientNet-B0 warmstart research
+
+This directory implements the parent's adopted v6 protocol. It is isolated from the product and v1–v5. Actual fitting requires the exact train/validation seal, independent preflight PASS, reviewed source freeze and separate parent GO. Heldout inference has a different entrypoint and GO.
+
+The fixed candidate order is R0/R1 (preserved v5 T1 at original/new-validation thresholds), R2/R3 (preserved v5 H2 at original/new-validation thresholds), H0/H1 (same H2 head warmstart, lr0.001/0.0003), T0 (validation-ranked head plus tail3e-6/head3e-5). Architecture remains EfficientNet-B0 + MLP128, 4,172,032 total parameters, single RGB 224 view, standalone FP32 ONNX opset17.
+
+The fitting interface accepts only train352 (old256 plus new96) and new validation48. Old validation/test and real photos cannot enter fitting or selection. `trainval-seal.json` carries the original v5 manifest record, eight forbidden test family IDs and 196 label-free excluded identities including decoded RGB SHA. Identity SHA matches the builder exactly: `SHA256("RGB:<width>x<height>:" + image.convert("RGB").tobytes())`, before EXIF orientation. Model input preprocessing separately preserves EXIF transpose. Re-encoding or changing EXIF metadata cannot bypass an excluded RGB identity. Fit opens no excluded images. Source pins include the adopted Markdown, numerical protocol, parity criteria and generation-v3 definitions.
+
+Mean/scale remain the original v5 H2 train256×4 tensors, with exact hash checks. Current train352 supplies balanced masked BCE class coefficients; unknown labels supply no gradient. Validation's own known positive/negative classes define validation balanced BCE. Both heads copy the same sealed H2 weights and reset AdamW. The tail freezes all prefix/BatchNorm/normalization tensors. T1 controls use its actual tail on the shared prefix; pretrained full features are valid only for H2/head candidates.
+
+Cache reuse authenticates old train1024 rows by encoder state, image/input SHA, preprocessing, augmentation/order and FP32 shape. It never imports old validation arrays. Failed authentication falls back to the same complete extraction protocol, with the rejection recorded. Fresh train384+validation48 rows are extracted; full/prefix/cache and batched/single-image parity and throwaway train-only gradient checks run during authorized fit.
+
+Epoch0 is eligible. A completed epoch replaces best only when balanced validation BCE is strictly less than best minus1e-5; ties retain the earlier state. Heads allow600 epochs/patience60, tail60/patience8. Loop budgets are300s/head and1800s/tail, include epoch0 and per-epoch validation/decisions, and check before and after batch/epoch work. A partial epoch is discarded. A validation already in flight may finish beyond the deadline and remain a completed epoch; the overrun is recorded. Restoration, invariant checks and export are separate timed phases. A time/epoch cap is not convergence. Histories and artifacts use exclusive creation; reruns need a new output directory.
+
+Threshold selection and candidate ranking are implemented once in `selection.py`. All four axes must avoid balanced-accuracy regression against R0 on the same new validation. Phone/reading mean BA ranks first after eligibility; the protocol's remaining tie breaks follow. No eligible model yields `selected=null` and a report-only model. Export manifest is an exact mirror of final selection model entries. R0/R2 preserve old-v5 calibration provenance; every candidate's selection cohort is the new v6 validation48.
+
+Run the synthetic contract tests from the repository root using the existing Python environment:
+
+```sh
+.local/vision-classifiers-v1/env/bin/python -B -m unittest discover -s experiments/web-vision-classifiers-v6/training -p 'test_*.py' -v
+```
+
+`fit.py --help` documents the required manifest/seal/preflight/source-freeze SHA arguments. Fit sources are an explicit eleven-file list in `contract.py` plus the pinned read-only v2 core. The source-freeze JSON contains `sourceRecords`, `protocol`, `numericalProtocol`, `definitions`, `parityCriteria` and `unitEvidence`. Exact source/hash and independent review precede fit; these instructions do not authorize an execution.
+
+`evaluate.py` is prepared separately and requires `--evaluation-go` plus exact selection, evaluation source, dataset seal and independent preflight SHA. It evaluates all seven frozen logical candidates (at most five unique weights) on new96, exposed v5 72 and exposed v4 48 separately. It accepts `evaluationRole=test|diagnostic` with `diagnosticKind=prior-v5-test|prior-v4-test`; board `split` retains generation provenance. Identical state plus ONNX SHA permit documented raw reuse. Common original T1 thresholds are an additional raw-only comparison; no new forwards or threshold selection occur. The improvement criterion requires strictly higher phone/reading mean BA and nondecreasing BA on every axis. Failure to meet it retains v5 T1 as presentation default without reselecting from test. Source fixtures cover this interface without opening heldout data.
+
+Native memory is process RSS/peak observation, not browser GPU memory or student-device requirements. Generated-family correlation and lack of human gold labels remain limitations even if validation/test metrics improve. No Git, publishing or product change is part of this directory's scope.
