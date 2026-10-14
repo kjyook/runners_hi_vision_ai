@@ -8,7 +8,7 @@
 2. 제품 방향과 미정은 `docs/service/overview.md`, 설치·명령은 `docs/setup/local-development.md`를 확인합니다.
 3. 맡은 `docs/agent/subagents/` 역할과 작업 영역의 `docs/agent/rules/`를 읽습니다. 공통 계약 작업은 프론트·백엔드 규칙을 함께 읽습니다.
 4. 기능 작업은 `docs/spec/README.md`, `docs/spec/todo.md`, 해당 스펙·WI·사람의 승인 기록을 대조합니다. 해당 버전과 범위의 명시적 승인 후 구현하며, 미정·데모 수치를 운영 계약으로 바꾸지 않습니다.
-5. 스펙·WI·TODO·ADR·PR을 작성하기 직전에 현재 양식 전체를 읽고 필수 항목을 유지합니다. 문서 정비도 reviewer가 기존 스펙·계약과 대조합니다.
+5. 스펙·WI·TODO·ADR·PR을 작성하기 직전에 현재 양식 전체를 읽고 필수 항목을 유지합니다. **PR 게시 전에는 verifier의 검증 통과와 reviewer의 승인이 필수**이며 PR 템플릿에 기록합니다. 사용자와 함께 하는 작은 수정은 부모가 자체 검사·영향 확인·결과 기록을 수행하며 두 역할을 필수 호출하지 않습니다.
 6. 이번 저장소의 최초 기반 세팅 권한과 검증은 `docs/reports/bootstrap.md`에 보존합니다. 초기 세팅 권한을 사업 기능·외부 모델 호출·커밋·게시 권한으로 확대하지 않습니다.
 
 ## 무엇을 어디에서 바꾸는가
@@ -27,10 +27,11 @@
 
 부모 세션이 배정·승인·공유 상태·역할 호출·결과 통합을 관리합니다. 서브에이전트는 지정 영역만 수정하고 부모에게 반환하며 다음 역할을 호출하거나 공유 TODO를 변경하지 않습니다. 준비된 독립 WI는 병렬로 진행하고, 자세한 파일 소유권·작업 공간·검증 근거 인계는 [협업 절차](workflow.md#협업과-인수인계)를 따릅니다.
 
-## 단일 진입과 도구 연결
+## 공통 원본과 도구 연결
 
 ```text
 AGENTS.md ──→ docs/agent/README.md  (이 문서)
+CLAUDE.md ──→ docs/agent/README.md  (같은 원본)
 .claude/agents/<역할>.md ──→ docs/agent/subagents/<역할>.md
 .claude/rules/<영역>.md ──→ docs/agent/rules/<영역>.md
 
@@ -38,7 +39,7 @@ AGENTS.md ──→ docs/agent/README.md  (이 문서)
 .claude/settings.json     (도구 전용 설정 파일)
 ```
 
-`docs/agent/`에는 Markdown만 둡니다. 역할 본문은 `subagents/*.md` 네 개가 원본이며, TOML·JSON 사본이나 별도 `adapters/` 폴더를 두지 않습니다. 위 화살표로 표시한 Markdown 진입 파일 일곱 개는 상대 symlink입니다.
+`docs/agent/`에는 Markdown만 둡니다. 역할 본문은 `subagents/*.md` 네 개가 원본이며, TOML·JSON 사본이나 별도 `adapters/` 폴더를 두지 않습니다. 위 화살표로 표시한 Markdown 진입 파일 여덟 개는 상대 symlink입니다.
 
 Codex 역할 등록은 `.codex/agents/*.toml`의 일반 파일로만 관리합니다. 필수 이름·설명과 해당 역할 Markdown을 읽으라는 지침, 총 세 줄만 둡니다. 역할 Markdown은 이 문서의 작업 시작 절차를 연결합니다. 예를 들어 implementer 등록 내용은 다음과 같습니다.
 
@@ -50,9 +51,9 @@ developer_instructions = "저장소 루트의 docs/agent/subagents/implementer.m
 
 Claude 역할·영역 규칙은 Markdown symlink로 공유하고, `.claude/settings.json`만 도구가 요구하는 일반 JSON 파일로 둡니다. 공통 규칙이나 역할 본문을 도구 폴더에 복제하지 않습니다.
 
-루트·`.claude/`·docs의 `CLAUDE.md` 계열 문서와 별도 `entry.md`를 두지 않습니다. Codex와 Claude의 공동 진입은 `AGENTS.md` 하나이며, 스크립트는 docs의 검사 기준을 실행합니다.
+루트 `AGENTS.md`와 `CLAUDE.md`는 같은 원본을 가리킵니다. `.claude/CLAUDE.md`, docs의 별도 Claude 지침과 `entry.md`는 두지 않습니다. 스크립트는 docs의 검사 기준을 실행합니다.
 
-Claude Code는 `AGENTS.md` 직접 로딩을 지원하는 버전을 사용합니다. 이번 확인 버전은 2.1.296입니다. 2.1.281 이상을 기준으로 하며, 프로젝트와 상위 폴더에 `CLAUDE.md`·`.claude/CLAUDE.md`·`CLAUDE.local.md`를 추가하면 기본 로딩 선택이 달라질 수 있습니다. 새 세션의 `/context`에서 실제 로딩을 확인하고, 개인 설정으로 가려진 경우 `/config`의 Project instructions를 확인합니다. 이 개인 설정을 프로젝트 JSON에 넣어 강제 적용된다고 가정하지 않습니다. [Claude 공식 AGENTS.md 안내](https://code.claude.com/docs/en/memory#agentsmd).
+Claude Code의 프로젝트 진입 파일은 루트 `CLAUDE.md`로 둡니다. 새 세션의 `/context`에서 공동 지침이 실제로 로딩되는지 확인합니다. 파일 연결 검사와 실제 모델 실행 결과는 구분합니다. [Claude 공식 메모리 안내](https://code.claude.com/docs/en/memory).
 
 Codex는 기본 `AGENTS.md` 탐색을 사용합니다. 모델·추론 강도·권한·동시 실행 수는 도구별 실행 환경을 따릅니다. [Codex 공식 AGENTS.md 안내](https://learn.chatgpt.com/docs/agent-configuration/agents-md), [역할 TOML 필수 형식](https://learn.chatgpt.com/docs/agent-configuration/subagents#custom-agents).
 

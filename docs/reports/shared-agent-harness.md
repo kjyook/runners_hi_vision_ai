@@ -2,6 +2,19 @@
 
 현재 사용법의 원본은 [공동 작업 지침](../agent/README.md), 전체 위치 안내는 [문서 지도](../README.md)다. 이 문서는 수행한 변경과 검증을 기록하며 별도 규칙 원본으로 쓰지 않는다.
 
+## 2026-10-14 루트 Claude 연결·PR 필수 승인·CI 링크 수정
+
+사용자가 루트 `CLAUDE.md` 추가와 CI 실패 수정을 요청하고, verifier·reviewer는 PR을 올릴 때 필수이며 함께 하는 작은 수정에는 필요하지 않다고 명시했다. 이 요청에 따라 부모가 직접 수정·검사·기록했다. 이번 작업에 독립 verifier·reviewer를 호출하거나 두 역할의 승인을 기록하지 않았다.
+
+- 루트 `CLAUDE.md`를 `AGENTS.md`와 같은 `docs/agent/README.md`의 상대 symlink로 추가했다. 현재 연결은 여덟 개이며 docs 원본은 Markdown으로 유지한다. 아래 과거 기록의 루트 CLAUDE 금지·일곱 개 연결은 당시 상태다.
+- 공통 규칙·워크플로우·역할·스펙/실행 안내에 **PR 게시 전 verifier 검증 통과와 reviewer 승인 필수**를 명시했다. PR 없는 작은 공동 수정은 자체 검사·영향 확인·결과 기록으로 진행한다. 사람의 기능 승인과 필요한 테스트는 유지한다.
+- [PR 템플릿](../pull_request_template.md)에 두 역할의 수행자·일시·판정·근거·동일 source/base SHA·승인 이후 변경 기록을 추가하고 WI의 PR 기록에도 두 승인 항목을 연결했다.
+- [최초 CI 실패](https://github.com/kjyook/runners_hi_vision_ai/actions/runs/38446268080)는 Git에서 제외한 `.local/` 자료의 Markdown 링크 52건 때문이다. 비교 보고서 두 개의 링크를 로컬 경로 표기로 바꾸고 위치·제외 이유를 안내했다. 모델 수치·근거 파일·코드와 링크 검사 기준은 유지했다.
+
+부모 자체 검사에서 최초 커밋 `1c291e1`을 `.local/` 없는 임시 checkout으로 내보내 오류 52건을 재현했다. 수정본의 같은 검사는 **67문서·313내부 링크·8symlink, 오류 0건**으로 통과했다. `pnpm check`도 통과했으며 하네스 **31/31**, 프론트 **80/80**, 백엔드 HTTP **1/1**을 직접 실행했다. lint·typecheck·build는 변경 없는 코드의 Turbo 캐시를 재사용했다. 첫 sandbox 실행의 HTTP listen `EPERM`은 해당 로컬 포트 권한으로 재실행해 확인했다.
+
+근거는 `.local/ci-docs-2026-10-14/`의 `link-migration.json`, `clean-checkout.json`, `clean-before.log`, `clean-after.log`, `pnpm-check-network.log`에 보존한다. 이 절은 로컬 검증 결과이며 게시 후 원격 CI 판정은 [해당 커밋의 Actions 실행 기록](https://github.com/kjyook/runners_hi_vision_ai/actions/workflows/ci.yml)을 확인한다. 실제 Claude 모델 실행·모델 학습·운영 성능 검증은 이번 작업에 포함하지 않았다.
+
 ## 2026-10-14 Markdown 지침과 도구 설정 분리
 
 사용자는 docs의 하네스 원본을 Markdown으로만 관리하도록 정정했다. TOML까지 docs에 옮긴 직전 구조를 교체한다. 규칙·역할 본문과 구조 검사 기준은 `docs/agent/`의 Markdown으로 관리하고, 도구가 요구하는 최소 설정 파일은 각 도구 폴더에만 둔다.

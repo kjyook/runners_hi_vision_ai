@@ -15,6 +15,7 @@
   },
   "expectedLinks": {
     "AGENTS.md": "docs/agent/README.md",
+    "CLAUDE.md": "docs/agent/README.md",
     ".claude/agents/planner.md": "../../docs/agent/subagents/planner.md",
     ".claude/agents/implementer.md": "../../docs/agent/subagents/implementer.md",
     ".claude/agents/verifier.md": "../../docs/agent/subagents/verifier.md",
@@ -34,7 +35,7 @@
     "codexInstructionTemplate": "저장소 루트의 docs/agent/subagents/{role}.md를 읽고 따르세요."
   },
   "requiredFiles": [
-    "AGENTS.md", ".claude/settings.json", "docs/pull_request_template.md", "docs/README.md", "docs/reports/README.md",
+    "AGENTS.md", "CLAUDE.md", ".claude/settings.json", "docs/pull_request_template.md", "docs/README.md", "docs/reports/README.md",
     "docs/agent/harness.md", "docs/agent/common.md", "docs/agent/workflow.md", "docs/agent/naming.md",
     "docs/agent/README.md", "docs/agent/coordination.md", "docs/agent/rules/frontend.md", "docs/agent/rules/backend.md",
     "docs/reports/bootstrap.md", "docs/setup/local-development.md", "docs/service/overview.md",
@@ -42,7 +43,7 @@
     "docs/adr/README.md", "docs/adr/template.md", "references/manifest.json"
   ],
   "forbiddenFiles": [
-    "CLAUDE.md", ".claude/CLAUDE.md", "docs/agent/claude.md", "docs/agent/entry.md", "docs/agent/collaboration.md", "docs/agent/adapters",
+    ".claude/CLAUDE.md", "docs/agent/claude.md", "docs/agent/entry.md", "docs/agent/collaboration.md", "docs/agent/adapters",
     "docs/agent/harness.json", "docs/agent/claude-settings.json"
   ],
   "markdownOnlyDirectories": ["docs/agent"]

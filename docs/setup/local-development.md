@@ -45,6 +45,8 @@ CI는 [ci.yml](../../.github/workflows/ci.yml)에 같은 lockfile 설치·check 
 
 ## 게시 전 확인
 
+이 절은 **PR 게시 전**에 적용합니다. 사용자와 함께 하는 작은 수정은 필요한 자체 검사와 결과 기록으로 진행하며, PR을 올리지 않는 동안 verifier·reviewer 호출과 pre-pr 실행은 필수가 아닙니다. 작은 수정이라도 PR로 올릴 때는 두 역할의 승인을 받아 [PR 템플릿](../pull_request_template.md)에 기록합니다.
+
 pre-pr는 원격 target fetch·정확한 base·깨끗한 committed source·현재 verifier/reviewer 근거·스펙/작업 범위와 실제 check를 확인하는 기술 검사입니다. 아직 commit/base가 없으면 실패하는 것이 정상이며 최초 게시 절차는 [workflow bootstrap](../agent/workflow.md#빈-저장소-bootstrap)을 따릅니다. 검사 통과는 게시·상태 변경·병합 권한이 아닙니다.
 
 ```sh

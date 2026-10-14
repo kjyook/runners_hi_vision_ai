@@ -1,5 +1,7 @@
 # 공개 모델 행동 분류기 비교 및 추천
 
+> 로컬 근거 경로: 이 보고서의 `.local/` 파일·폴더는 저장소 루트 기준이며 Git에서 제외한 로컬 보존 자료입니다. 새 checkout이나 GitHub에는 포함되지 않으므로 클릭 링크 대신 경로로 표시합니다.
+
 2026-10-12(KST) · 로컬 연구 결과. 새 공개 모델 조사·합성 사진 생성·행동 head 학습·실제 Chrome 웹 시험을 수행했습니다. 운영 모델·백엔드 선정과 실제 학생 태블릿 검증은 미확정입니다. 독립 검증·최종 리뷰 결과는 마지막의 근거 기록에 연결합니다.
 
 **다음 실제 사진 학습의 1차 후보는 EfficientNet-B0 + 작은 행동 분류기입니다.** 모델을 FP16으로 내보내면 약8.39MB이며 새 합성 평가에는 잘 맞았지만, 기존 사용자 정답 4장의 읽기·필기는 2/4였습니다. 즉시 운영 판정에 쓸 수준을 입증하지 못했습니다. 최소 다운로드·연산 비교 기준은 MobileNetV3-Small, 학습 없이 문구를 바꿔 시험할 예비 방식은 TinyCLIP입니다. YOLO 좌표 조합은 읽기·필기 일반화와 총 연산 비용 때문에 현재 과제의 우선순위를 낮춥니다.
@@ -145,11 +147,11 @@ TinyCLIP 고정 문구의 최초/재측정 연산 p50은 254.43/214.06ms입니�
 
 | 목적 | 원문 |
 | --- | --- |
-| GPU precision 경로 비교 | [efficientnet_b0-mlp-fp16-webgpu-1791739754870-749539f4](../../.local/vision-classifiers-v1/web-runner/efficientnet_b0-mlp-fp16-webgpu-1791739754870-749539f4.json) |
-| GPU precision 경로 비교 | [efficientnet_b0-mlp-webgpu-1791740007458-0ccf4ba4](../../.local/vision-classifiers-v1/web-runner/efficientnet_b0-mlp-webgpu-1791740007458-0ccf4ba4.json) |
-| 지연 차이 재측정 | [tinyclip-vit8m16-zero-shot-fp32-wasm-1791739857446-8692b004](../../.local/vision-classifiers-v1/web-runner/tinyclip-vit8m16-zero-shot-fp32-wasm-1791739857446-8692b004.json) |
+| GPU precision 경로 비교 | efficientnet_b0-mlp-fp16-webgpu-1791739754870-749539f4 (`.local/vision-classifiers-v1/web-runner/efficientnet_b0-mlp-fp16-webgpu-1791739754870-749539f4.json`) |
+| GPU precision 경로 비교 | efficientnet_b0-mlp-webgpu-1791740007458-0ccf4ba4 (`.local/vision-classifiers-v1/web-runner/efficientnet_b0-mlp-webgpu-1791740007458-0ccf4ba4.json`) |
+| 지연 차이 재측정 | tinyclip-vit8m16-zero-shot-fp32-wasm-1791739857446-8692b004 (`.local/vision-classifiers-v1/web-runner/tinyclip-vit8m16-zero-shot-fp32-wasm-1791739857446-8692b004.json`) |
 
-[추가 측정 목록](../../.local/vision-classifiers-v1/analysis/additional-comparisons.json).
+추가 측정 목록 (`.local/vision-classifiers-v1/analysis/additional-comparisons.json`).
 
 
 ## 메모리: 확보한 것과 확보하지 못한 것
@@ -166,7 +168,7 @@ TinyCLIP 고정 문구의 최초/재측정 연산 p50은 254.43/214.06ms입니�
 | TinyCLIP + 학습 MLP | 미확보/timeout | 4.07MB | 117.59MB | 미확보/timeout |
 | YOLO det·pose + MLP32 | 6.40MB | 미확보/timeout | 89.60MB | 미확보/timeout |
 
-FP16 MobileNet은 준비 후와 실행 후 추정이 크게 다릅니다. 메모리 측정 시점·브라우저 회수/arena 등 때문에 파일 크기에 비례한 고정 RAM이라고 해석하지 않습니다. 해제 API와 Worker terminate는 완료했지만 해제 후 메모리 반환량은 timeout 등으로 확정하지 못했습니다. 별도 fresh native CPU process RSS/속도도 보존했으나 브라우저/태블릿 값으로 대체하지 않았습니다. [native 프로파일 기록](../../.local/vision-classifiers-v1/training/handover.json).
+FP16 MobileNet은 준비 후와 실행 후 추정이 크게 다릅니다. 메모리 측정 시점·브라우저 회수/arena 등 때문에 파일 크기에 비례한 고정 RAM이라고 해석하지 않습니다. 해제 API와 Worker terminate는 완료했지만 해제 후 메모리 반환량은 timeout 등으로 확정하지 못했습니다. 별도 fresh native CPU process RSS/속도도 보존했으나 브라우저/태블릿 값으로 대체하지 않았습니다. native 프로파일 기록 (`.local/vision-classifiers-v1/training/handover.json`).
 
 ## 무료 공개 후보 조건과 보류
 
@@ -186,7 +188,7 @@ YOLO는 AGPL 조건을 유지하는 무료 경로입니다. 폐쇄형 배포에�
 | 원저자 OpenAI CLIP | 이용 조건 근거 확인 전 보류 | 코드 MIT와 별도 가중치 이용 허락을 혼동하지 않음; 실행 미수행 |
 | SigLIP2 base / EfficientNet-Lite0 / YOLO-cls | 후순위 조사 | 각각 용량·특정 가중치 조건·AGPL 및 새 head 필요; 실행 미수행 |
 
-각 후보의 코드·가중치 조건, pinned revision과 공식 근거46개는 [조사 보고](../../.local/vision-classifiers-v1/research/research.md), [기계 판독 목록](../../.local/vision-classifiers-v1/research/candidates.json)에 있습니다. MobileCLIP 현재 이용 조건은 [공식 LICENSE_MODELS](https://github.com/apple-aiml-research/ml-mobileclip/blob/main/LICENSE_MODELS), OpenCLIP 자체 가중치 MIT는 [저자 답변](https://github.com/mlfoundations/open_clip/issues/177)으로 확인했습니다.
+각 후보의 코드·가중치 조건, pinned revision과 공식 근거46개는 조사 보고 (`.local/vision-classifiers-v1/research/research.md`), 기계 판독 목록 (`.local/vision-classifiers-v1/research/candidates.json`)에 있습니다. MobileCLIP 현재 이용 조건은 [공식 LICENSE_MODELS](https://github.com/apple-aiml-research/ml-mobileclip/blob/main/LICENSE_MODELS), OpenCLIP 자체 가중치 MIT는 [저자 답변](https://github.com/mlfoundations/open_clip/issues/177)으로 확인했습니다.
 
 ## 실제 태블릿에서 적용하는 방법
 
@@ -213,23 +215,23 @@ VISION_CLASSIFIER_MODEL_MANIFEST="$PWD/.local/vision-classifiers-v1/combined-exp
 
 | 방식 | 원문 JSON |
 | --- | --- |
-| MobileNetV3-Small + MLP / FP32 | [mobilenetv3_small_100-mlp-wasm-1791738801830-a5458d44](../../.local/vision-classifiers-v1/web-runner/mobilenetv3_small_100-mlp-wasm-1791738801830-a5458d44.json) |
-| EfficientNet-B0 + MLP / FP32 | [efficientnet_b0-mlp-wasm-1791738880195-61d5e165](../../.local/vision-classifiers-v1/web-runner/efficientnet_b0-mlp-wasm-1791738880195-61d5e165.json) |
-| MobileNetV3-Small + MLP / FP16 | [mobilenetv3_small_100-mlp-fp16-wasm-1791738964654-57bfe16d](../../.local/vision-classifiers-v1/web-runner/mobilenetv3_small_100-mlp-fp16-wasm-1791738964654-57bfe16d.json) |
-| EfficientNet-B0 + MLP / FP16 | [efficientnet_b0-mlp-fp16-wasm-1791739039745-7e6ddfe2](../../.local/vision-classifiers-v1/web-runner/efficientnet_b0-mlp-fp16-wasm-1791739039745-7e6ddfe2.json) |
-| TinyCLIP / 고정 문구 | [tinyclip-vit8m16-zero-shot-fp32-wasm-1791739155239-93b70fc8](../../.local/vision-classifiers-v1/web-runner/tinyclip-vit8m16-zero-shot-fp32-wasm-1791739155239-93b70fc8.json) |
-| TinyCLIP + 학습 MLP | [tinyclip-vit8m16-mlp-fp32-wasm-1791739571829-ec5e6636](../../.local/vision-classifiers-v1/web-runner/tinyclip-vit8m16-mlp-fp32-wasm-1791739571829-ec5e6636.json) |
-| YOLO det·pose + MLP32 | [yolo26-features-mlp32-wasm-1791739659332-f48967f1](../../.local/vision-classifiers-v1/web-runner/yolo26-features-mlp32-wasm-1791739659332-f48967f1.json) |
+| MobileNetV3-Small + MLP / FP32 | mobilenetv3_small_100-mlp-wasm-1791738801830-a5458d44 (`.local/vision-classifiers-v1/web-runner/mobilenetv3_small_100-mlp-wasm-1791738801830-a5458d44.json`) |
+| EfficientNet-B0 + MLP / FP32 | efficientnet_b0-mlp-wasm-1791738880195-61d5e165 (`.local/vision-classifiers-v1/web-runner/efficientnet_b0-mlp-wasm-1791738880195-61d5e165.json`) |
+| MobileNetV3-Small + MLP / FP16 | mobilenetv3_small_100-mlp-fp16-wasm-1791738964654-57bfe16d (`.local/vision-classifiers-v1/web-runner/mobilenetv3_small_100-mlp-fp16-wasm-1791738964654-57bfe16d.json`) |
+| EfficientNet-B0 + MLP / FP16 | efficientnet_b0-mlp-fp16-wasm-1791739039745-7e6ddfe2 (`.local/vision-classifiers-v1/web-runner/efficientnet_b0-mlp-fp16-wasm-1791739039745-7e6ddfe2.json`) |
+| TinyCLIP / 고정 문구 | tinyclip-vit8m16-zero-shot-fp32-wasm-1791739155239-93b70fc8 (`.local/vision-classifiers-v1/web-runner/tinyclip-vit8m16-zero-shot-fp32-wasm-1791739155239-93b70fc8.json`) |
+| TinyCLIP + 학습 MLP | tinyclip-vit8m16-mlp-fp32-wasm-1791739571829-ec5e6636 (`.local/vision-classifiers-v1/web-runner/tinyclip-vit8m16-mlp-fp32-wasm-1791739571829-ec5e6636.json`) |
+| YOLO det·pose + MLP32 | yolo26-features-mlp32-wasm-1791739659332-f48967f1 (`.local/vision-classifiers-v1/web-runner/yolo26-features-mlp32-wasm-1791739659332-f48967f1.json`) |
 
 | 증거 | 원문 |
 | --- | --- |
-| 고정 데이터92개/라벨/crop | [manifest](../../.local/vision-classifiers-v1/dataset/manifest.json), [seal](../../.local/vision-classifiers-v1/dataset/seal.json) |
-| CNN 학습·4head선택·precision/수치 | [handover](../../.local/vision-classifiers-v1/training/handover.json) |
-| TinyCLIP 문구·head 선택·원graph 정합성 | [프로토콜](../../.local/vision-classifiers-v1/clip/frozen-protocol.json), [결과](../../.local/vision-classifiers-v1/clip/result.json) |
-| YOLO head·사전 특징 추출 예외 | [학습 결과](../../.local/vision-classifiers-v1/web-runner/features-training/training-result.json), [원문 보존 정정 receipt](../../.local/vision-classifiers-v1/web-runner/features-training/handover-provenance-clarification.json) |
-| 통합7모델 파일/SHA | [manifest](../../.local/vision-classifiers-v1/combined-export/manifest.json) |
-| 첫 반복품질·전체84회 지연 재계산 | [summary](../../.local/vision-classifiers-v1/analysis/summary.json), [run-list](../../.local/vision-classifiers-v1/analysis/run-list.json) |
-| 독립 verifier/reviewer | [검증 폴더](../../.local/vision-classifiers-v1/verification), [리뷰 폴더](../../.local/vision-classifiers-v1/review) |
+| 고정 데이터92개/라벨/crop | manifest (`.local/vision-classifiers-v1/dataset/manifest.json`), seal (`.local/vision-classifiers-v1/dataset/seal.json`) |
+| CNN 학습·4head선택·precision/수치 | handover (`.local/vision-classifiers-v1/training/handover.json`) |
+| TinyCLIP 문구·head 선택·원graph 정합성 | 프로토콜 (`.local/vision-classifiers-v1/clip/frozen-protocol.json`), 결과 (`.local/vision-classifiers-v1/clip/result.json`) |
+| YOLO head·사전 특징 추출 예외 | 학습 결과 (`.local/vision-classifiers-v1/web-runner/features-training/training-result.json`), 원문 보존 정정 receipt (`.local/vision-classifiers-v1/web-runner/features-training/handover-provenance-clarification.json`) |
+| 통합7모델 파일/SHA | manifest (`.local/vision-classifiers-v1/combined-export/manifest.json`) |
+| 첫 반복품질·전체84회 지연 재계산 | summary (`.local/vision-classifiers-v1/analysis/summary.json`), run-list (`.local/vision-classifiers-v1/analysis/run-list.json`) |
+| 독립 verifier/reviewer | 검증 폴더 (`.local/vision-classifiers-v1/verification`), 리뷰 폴더 (`.local/vision-classifiers-v1/review`) |
 
 네이티브와 웹의 입력·판정 정합성은 다음과 같습니다. FP16 수치 차이를 완전 동일한 계산으로 부르지 않으며, 동일 tensor여도 backend/precision에 따른 logit 차이가 있습니다.
 
@@ -257,7 +259,7 @@ CNN의 train/validation 계산·고정 encoder와 threshold는 독립 재계산�
 
 2026-10-12(KST), 독립 검증과 최종 리뷰를 마쳤고 필수 수정은 없습니다. 공개 모델 준비·행동 head 학습·웹 비교 시험·추천 보고의 로컬 연구 범위를 완료했습니다. 운영 모델 채택과 실제 학생 태블릿 검증은 후속 과제입니다.
 
-- [독립 검증 보고서](../../.local/vision-classifiers-v1/verification/final-report.md): 주 WASM 7개와 추가 시험의 원문·입력·집계 및 보고 수치 확인. FP16 GPU의 의미 검증 실패는 보존하고 채택에서 제외했습니다.
-- [최종 리뷰 보고서](../../.local/vision-classifiers-v1/review/final-report.md): 추천·이용 조건·측정 한계·기존 계약 보존 확인. 필수 수정·차단 지적은 없습니다.
+- 독립 검증 보고서 (`.local/vision-classifiers-v1/verification/final-report.md`): 주 WASM 7개와 추가 시험의 원문·입력·집계 및 보고 수치 확인. FP16 GPU의 의미 검증 실패는 보존하고 채택에서 제외했습니다.
+- 최종 리뷰 보고서 (`.local/vision-classifiers-v1/review/final-report.md`): 추천·이용 조건·측정 한계·기존 계약 보존 확인. 필수 수정·차단 지적은 없습니다.
 
-검증한 본문 SHA는 `66f1f0f1cd9c99c7a30596c62f5a4fb9b84891b8c731d797c84812d76c92bc6b`입니다. 이 절은 결과 링크와 로컬 완료 기록만 추가하며, 표 수치·추천·한계·실행 코드·모델·사진·원문을 바꾸지 않습니다. [검증 당시 본문](../../.local/vision-classifiers-v1/analysis/report-audited-66f1f0.md)과 [최종 기록 및 변경 해시](../../.local/vision-classifiers-v1/analysis/closeout.json)를 보존했습니다.
+검증한 본문 SHA는 `66f1f0f1cd9c99c7a30596c62f5a4fb9b84891b8c731d797c84812d76c92bc6b`입니다. 이 절은 결과 링크와 로컬 완료 기록만 추가하며, 표 수치·추천·한계·실행 코드·모델·사진·원문을 바꾸지 않습니다. 검증 당시 본문 (`.local/vision-classifiers-v1/analysis/report-audited-66f1f0.md`)과 최종 기록 및 변경 해시 (`.local/vision-classifiers-v1/analysis/closeout.json`)를 보존했습니다.

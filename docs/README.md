@@ -1,6 +1,6 @@
 # 문서 지도
 
-문서는 역할별로 한 곳에서 관리합니다. 전체 안내는 이 문서, 실제 작업 지침은 [agent/README.md](agent/README.md)가 시작점입니다. 루트 `AGENTS.md`도 같은 작업 지침을 연결합니다.
+문서는 역할별로 한 곳에서 관리합니다. 전체 안내는 이 문서, 실제 작업 지침은 [agent/README.md](agent/README.md)가 시작점입니다. 루트 `AGENTS.md`와 `CLAUDE.md`는 모두 이 작업 지침의 상대 symlink입니다.
 
 | 위치 | 관리하는 내용 | 먼저 볼 문서 |
 | --- | --- | --- |

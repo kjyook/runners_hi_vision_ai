@@ -1,5 +1,7 @@
 # 로컬 웹 행동 분류기 후속 비교와 개발 추천
 
+> 로컬 근거 경로: 이 보고서의 `.local/` 파일·폴더는 저장소 루트 기준이며 Git에서 제외한 로컬 보존 자료입니다. 새 checkout이나 GitHub에는 포함되지 않으므로 클릭 링크 대신 경로로 표시합니다.
+
 2026-10-12(KST). 사용자의 가설·후보 실험과 추천 요청에 따른 로컬 연구 결과다. [첫 분류기 비교](web-vision-classifier-results.md)의 모델·사진·원문을 보존하고 v2/v3를 별도 실행했다. 운영 스펙·백엔드 선택·실제 학생 태블릿의 성능 계약을 확정하지 않는다.
 
 **개발 주력 구조는 EfficientNet-B0 + 작은 행동 분류기(MLP128), 전체 사진 1회 입력을 추천한다.** v3의 다양한 구도 학습 모델 D를 연구 프로토타입으로 남긴다. 동일한 새 합성 평가에서 이전 EfficientNet보다 전화·읽기를 더 잘 구분했고, 전체 및 구도별 사전 연구 기준을 통과했다. 그러나 기존 실제 사진에서는 전화와 읽기 오탐·누락이 남아 **현재 가중치를 서비스 자동 판정에 바로 사용하도록 추천하지 않는다.** 개발 후보를 고른 근거와 운영 검증의 한계를 구분한다.
@@ -125,20 +127,20 @@ v2/v3 모두 학습과 ONNX export를 개발 환경에서 끝낸 후 실제 Chro
 
 | 기록 | 원문 |
 | --- | --- |
-| v2 사전 계획·선정 | [protocol](../../.local/vision-classifiers-v2/planning/adopted-protocol.md), [selection](../../.local/vision-classifiers-v2/training/run1/final-selection.json) |
-| v2 native·웹 감사 | [native](../../.local/vision-classifiers-v2/verification/native-audit-report.md), [web](../../.local/vision-classifiers-v2/verification/web-audit-report.md) |
-| v2 실제 웹 배치·통계 | [browser-analysis](../../.local/vision-classifiers-v2/integration/browser-analysis.json), [web 원문 폴더](../../.local/vision-classifiers-v2/web) |
-| v3 사전 계획·입력 검증 | [protocol](../../.local/vision-classifiers-v3/planning/adopted-protocol.md), [dataset 감사](../../.local/vision-classifiers-v3/verification/dataset-preflight-report.md) |
-| v3 학습·평가·baseline | [fit handover](../../.local/vision-classifiers-v3/training/run1-handover.json), [heldout handover](../../.local/vision-classifiers-v3/training/heldout-handover.json) |
-| v3 웹 사전 계획·소스 보존 | [plan](../../.local/vision-classifiers-v3/integration/browser-plan.json), [preparation](../../.local/vision-classifiers-v3/web/preparation.json) |
-| v3 실제 웹 원문 | [WASM](../../.local/vision-classifiers-v3/web/v3-diverse-eff1-wasm-1791747601855-e70c07b9.json), [WebGPU](../../.local/vision-classifiers-v3/web/v3-diverse-eff1-webgpu-1791747749445-48c30064.json), [CPU/GPU 비교](../../.local/vision-classifiers-v3/web/parity-1791747824552-ffa0166d.json) |
-| v3 독립 웹 검증 | [보고서](../../.local/vision-classifiers-v3/verification/web-audit-report.md), [상세 결과](../../.local/vision-classifiers-v3/verification/web-audit-result.json) |
-| v3 독립 학습·native 검증 | [보고서](../../.local/vision-classifiers-v3/verification/native-report.md), [상세 결과](../../.local/vision-classifiers-v3/verification/native-result.json) |
+| v2 사전 계획·선정 | protocol (`.local/vision-classifiers-v2/planning/adopted-protocol.md`), selection (`.local/vision-classifiers-v2/training/run1/final-selection.json`) |
+| v2 native·웹 감사 | native (`.local/vision-classifiers-v2/verification/native-audit-report.md`), web (`.local/vision-classifiers-v2/verification/web-audit-report.md`) |
+| v2 실제 웹 배치·통계 | browser-analysis (`.local/vision-classifiers-v2/integration/browser-analysis.json`), web 원문 폴더 (`.local/vision-classifiers-v2/web`) |
+| v3 사전 계획·입력 검증 | protocol (`.local/vision-classifiers-v3/planning/adopted-protocol.md`), dataset 감사 (`.local/vision-classifiers-v3/verification/dataset-preflight-report.md`) |
+| v3 학습·평가·baseline | fit handover (`.local/vision-classifiers-v3/training/run1-handover.json`), heldout handover (`.local/vision-classifiers-v3/training/heldout-handover.json`) |
+| v3 웹 사전 계획·소스 보존 | plan (`.local/vision-classifiers-v3/integration/browser-plan.json`), preparation (`.local/vision-classifiers-v3/web/preparation.json`) |
+| v3 실제 웹 원문 | WASM (`.local/vision-classifiers-v3/web/v3-diverse-eff1-wasm-1791747601855-e70c07b9.json`), WebGPU (`.local/vision-classifiers-v3/web/v3-diverse-eff1-webgpu-1791747749445-48c30064.json`), CPU/GPU 비교 (`.local/vision-classifiers-v3/web/parity-1791747824552-ffa0166d.json`) |
+| v3 독립 웹 검증 | 보고서 (`.local/vision-classifiers-v3/verification/web-audit-report.md`), 상세 결과 (`.local/vision-classifiers-v3/verification/web-audit-result.json`) |
+| v3 독립 학습·native 검증 | 보고서 (`.local/vision-classifiers-v3/verification/native-report.md`), 상세 결과 (`.local/vision-classifiers-v3/verification/native-result.json`) |
 
 공개 backbone 가중치는 [EfficientNet-B0 공식 모델 카드](https://huggingface.co/timm/efficientnet_b0.ra_in1k), [MobileNetV3-Small 공식 모델 카드](https://huggingface.co/timm/mobilenetv3_small_100.lamb_in1k)의 고정 revision을 사용했다. ImageNet의 원래 분류 head를 제거하고 행동4축 head를 학습했으므로 원래 모델의 분류 성능이나 파일 크기를 우리 모델 수치로 대신하지 않는다. 브라우저 지원은 [ORT Web 공식 안내](https://onnxruntime.ai/docs/get-started/with-javascript/web.html)와 별도로 실제 기기에서 검증해야 한다.
 
 v3 protocol SHA `3ef82ccfe5a27d2db83a9a444495a5a846e52088b942ef727be4ff9f39dc53c7`, selection `5a45a821c3c3324b2345e7c4924a51f1113838b41f1403d77e952c19c1947a22`, dataset156 `d116f058197ecd62d5afb234246ffa21c46fa295b9b7691f202608a905768c20`, 웹 source `023961fb6c59dfd76749a829242bbca6fa2c110862d0ae91384ab6f44e77c86a`로 식별한다. Git은 unborn HEAD/base 없음이며 커밋·푸시·PR·배포는 하지 않았다. SPEC-001/002·공유 TODO·제품 코드·원본 결과는 변경하지 않았다.
 
-독립 입력·학습·native·웹 검증과 [최종 영향 리뷰](../../.local/vision-classifiers-v3/review/final-report.md)를 통과했다. 필수 수정·선택적 제안은0건이며, 후보 선별·새 가설 실험·실제 웹 비교·개발 추천 보고의 로컬 연구 범위를 완료했다. 실제 학생 데이터 학습·태블릿 검증·서비스 운영 채택은 후속 범위다.
+독립 입력·학습·native·웹 검증과 최종 영향 리뷰 (`.local/vision-classifiers-v3/review/final-report.md`)를 통과했다. 필수 수정·선택적 제안은0건이며, 후보 선별·새 가설 실험·실제 웹 비교·개발 추천 보고의 로컬 연구 범위를 완료했다. 실제 학생 데이터 학습·태블릿 검증·서비스 운영 채택은 후속 범위다.
 
-리뷰한 본문 SHA는 `0e6d108212610e2a09037a8101295dcc44aef6a8448779ea0041167cfa6322cb`다. 이 완료 기록은 실험 수치·후보 선정·추천 본문을 바꾸지 않는다. [검토 당시 사본](../../.local/vision-classifiers-v3/integration/report-under-review.md), [최종 변경 및 해시 기록](../../.local/vision-classifiers-v3/integration/closeout.json)을 보존했다.
+리뷰한 본문 SHA는 `0e6d108212610e2a09037a8101295dcc44aef6a8448779ea0041167cfa6322cb`다. 이 완료 기록은 실험 수치·후보 선정·추천 본문을 바꾸지 않는다. 검토 당시 사본 (`.local/vision-classifiers-v3/integration/report-under-review.md`), 최종 변경 및 해시 기록 (`.local/vision-classifiers-v3/integration/closeout.json`)을 보존했다.
