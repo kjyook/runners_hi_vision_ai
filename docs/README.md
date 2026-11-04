@@ -20,7 +20,7 @@
 ## 현재 작업에 필요한 기준
 
 - [집중 추정·보고 방향 결정](adr/0004-parallel-focus-analysis-and-reports.md)은 기존 관찰과 새 분류기를 나눠 최근 30/60분 대시보드와 운영일 전체 보고를 제공하는 방향입니다. 기존 간격 사진·학생 보정 없는 자동 분석·기존/합성 자료·PC Chrome 연구를 유지합니다. 한국 시간 22시 1차 보고·지연 자료가 있으면 02시 새 버전 보완, 반복 관찰 사유에 따른 관리 대상 선정·집중 점수 참고 표시가 확정됐습니다. 기존 일일 보고 draft의 구현 승인과는 별개입니다.
-- [전체 서비스 개발 계획](service/development-plan.md)은 학생 접속·명부 → 학습 세션/촬영 → 기존/새 모델 → 전송/근거 → 대시보드/일일 보고 → 교사 기록 → 운영/현장 검증을 **8개 기능·28개 WI**로 연결합니다. [스펙 목록](spec/README.md)과 [TODO](spec/todo.md)에 계약 소유·의존성·검증을 기록했고 SPEC-004 v2는 2026-11-02 사용자 직접 실행 승인으로 연구 착수했으며 다른 서비스 스펙은 draft/pending입니다.
+- [전체 서비스 개발 계획](service/development-plan.md)은 학생 접속·명부 → 학습 세션/촬영 → 기존/새 모델 → 전송/근거 → 대시보드/일일 보고 → 교사 기록 → 운영/현장 검증을 **8개 기능·28개 WI**로 연결합니다. [스펙 목록](spec/README.md)에서 기능별 승인 기록을, [TODO](spec/todo.md)에서 각 작업의 의존성과 진행 상태를 확인할 수 있습니다.
 - 2026-11-01 사용자의 전체 계획 요청에 따라 구현 담당 미정인 기능도 계획에 포함했습니다. SPEC-003은 v3, SPEC-005는 v2로 실제 공급자·교사 기록 책임을 연결하고 SPEC-006~010 v1을 추가했습니다. 현장 파일럿은 전체 서비스 연결 뒤 SPEC-010에서 수행합니다.
 - 모델 개발 구조는 [ADR-0002](adr/0002-efficientnet-behavior-classifier.md), 현재 관찰 요소와 추가 자세 분류 보류는 [ADR-0003](adr/0003-observation-scope-and-posture-deferral.md), 최신 학습 검증은 [v7 엎드림 추가 결과](reports/efficientnet-training-v7-results.md)에서 확인합니다.
 - 비교 실험의 승인 범위는 [SPEC-001](spec/001-web-vision-comparison/spec.md)과 [SPEC-002](spec/002-web-vision-candidates/spec.md), 실행 상태는 TODO와 해당 WI가 원본입니다. 이 지도에 별도 진행 상태를 복제하지 않습니다.
