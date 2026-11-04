@@ -1,5 +1,7 @@
 # 로컬 실행과 검증
 
+2026-11-03에 정한 서비스 개발 기준은 [ADR-0007](../adr/0007-service-stack-and-account-auth.md)의 React·Vite / Java·Spring Boot·Gradle / MySQL이다. [계정 서비스 실행 안내](service-auth.md)는 해당 구현이 들어 있는 로컬 작업본을 대상으로 한다. 아래 명령은 현재 저장소에 반영된 Next.js/NestJS 실행 골격에 적용된다.
+
 ## 런타임과 설치
 
 Node.js 24.19.0(`.node-version`), pnpm 11.19.0(`packageManager`)을 사용합니다. 하나의 pnpm-lock.yaml로 frontend/backend/packages 의존성을 관리합니다. 루트에서 실행합니다.

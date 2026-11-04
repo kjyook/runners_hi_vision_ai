@@ -6,7 +6,9 @@ paths:
 
 # 백엔드 개발 규칙
 
-현재 API 실행 골격은 NestJS·TypeScript이며 최종 백엔드는 미정입니다. 사용자가 기술 스택을 검토 중이라고 명시했으므로 이 골격을 채택 결정으로 취급하지 않습니다. 연구 개발의 모델 구조는 [ADR-0002](../../adr/0002-efficientnet-behavior-classifier.md)를 따릅니다. DB·학생 서비스에 적용할 모델/연동 계약·사진 입력 공급자는 아직 확정하지 않았습니다.
+2026-11-03: 서비스의 최신 개발 기준은 Java·Spring Boot·Gradle·MySQL이다. 기존 NestJS/TypeScript 설명은 이전 골격에만 적용하며 계약·검증 사례를 보존해 이전한다. [ADR-0007](../../adr/0007-service-stack-and-account-auth.md)을 따른다.
+
+기존 NestJS·TypeScript/SQLite 산출물은 계약과 검증 사례의 이전 원본입니다. 새 서비스의 서버·DB 검증은 Spring Boot·MySQL에서 수행합니다. 연구 개발의 모델 구조는 [ADR-0002](../../adr/0002-efficientnet-behavior-classifier.md)를 따르며 학생 서비스의 모델 채택·실제 기기 검증은 별도입니다.
 
 - 사진 입력·학생/좌석 귀속·분류 결과·유효 관찰 집계·규칙 평가·주기적 발행·교사 기록의 책임을 구분합니다.
 - 요청·외부 응답을 경계에서 검증하고 API 계약을 frontend와 공유합니다. 모델 실패·사진 판독 불가·누락·자리 비움을 같은 상태로 저장하지 않습니다.
