@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import com.runnershigh.service.access.AccessDecision;
 import com.runnershigh.service.access.DirectoryTransactions;
@@ -161,7 +162,21 @@ public class RosterService {
     }
     public Map<String,Object> managed(AccountPrincipal actor,String facility) {
         return tx.read(actor,"roster.manage",facility,null,c->{
-            var rows=jdbc.queryForList("SELECT m.*,a.login_id,a.status AS account_status FROM (SELECT m.*,ROW_NUMBER() OVER(PARTITION BY account_id,role ORDER BY valid_from DESC,membership_id DESC) AS rn FROM rhv_membership m WHERE "+MANAGED_MEMBERSHIPS+") m JOIN rhv_account a ON a.account_id=m.account_id WHERE m.rn=1 ORDER BY m.account_id,m.role LIMIT ?",facility,MAX_MANAGED_ACCOUNTS+1);
+            // The membership timestamps have millisecond precision. Keep JDBC rounding from crossing the boundary.
+            var asOf=stamp(c.now().truncatedTo(ChronoUnit.MILLIS));
+            var rows=jdbc.queryForList("""
+                    SELECT m.*,a.login_id,a.status AS account_status
+                    FROM (
+                        SELECT m.*,ROW_NUMBER() OVER (
+                            PARTITION BY account_id,role
+                            ORDER BY CASE WHEN valid_from<=? AND (valid_until IS NULL OR valid_until>?)
+                                          THEN 0 ELSE 1 END,
+                                     valid_from DESC,membership_id DESC
+                        ) AS rn
+                        FROM rhv_membership m WHERE %s
+                    ) m JOIN rhv_account a ON a.account_id=m.account_id
+                    WHERE m.rn=1 ORDER BY m.account_id,m.role LIMIT ?
+                    """.formatted(MANAGED_MEMBERSHIPS),asOf,asOf,facility,MAX_MANAGED_ACCOUNTS+1);
             if(rows.size()>MAX_MANAGED_ACCOUNTS) throw new RosterFailure(409,"capacity_exceeded"); List<Map<String,Object>> result=new ArrayList<>();
             for(var row:rows) result.add(map("accountId",row.get("account_id"),"loginId",row.get("login_id"),"role",row.get("role"),"studentId",row.get("student_id"),"membershipId",row.get("membership_id"),"membershipActive",effective(row,c.now()),"accountStatus",row.get("account_status"),"passwordResetAllowed",resetAllowed(actor,facility,(String)row.get("account_id"))));
             return map("directoryVersion",c.directoryVersion(),"facilityId",facility,"effectiveAt",ServiceTime.format(c.now()),"accounts",result);
