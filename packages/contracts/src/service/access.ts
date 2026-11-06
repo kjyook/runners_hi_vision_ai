@@ -121,3 +121,19 @@ export function authorizeServiceAccess(context: unknown, requestInput: unknown, 
   return allow({ kind: "students", facilityId: request.facilityId,
     studentIds: request.studentId === null ? [...ids].sort() : [request.studentId] });
 }
+
+/**
+ * Recheck temporal boundaries immediately before committing/returning after asynchronous work.
+ * This does NOT refresh revocations or authorize a cached directory: the handler must still load
+ * a fresh provider context for this request. The original freshness contract above is unchanged.
+ */
+export function revalidateServiceAccessTime(context: unknown, requestInput: unknown, now: string): ServiceAccessDecision {
+  if (!isServiceRecord(context)) return { allowed: false, reason: "untrusted_context" };
+  const state = authoritativeContexts.get(context);
+  if (!state) return { allowed: false, reason: "untrusted_context" };
+  if (!isServiceInstant(now) || !isServiceInstant(context.checkedAt) || now < context.checkedAt)
+    return { allowed: false, reason: "invalid_request" };
+  const current = Object.freeze({ directoryVersion: context.directoryVersion, checkedAt: now });
+  authoritativeContexts.set(current, state);
+  return authorizeServiceAccess(current, requestInput, now);
+}

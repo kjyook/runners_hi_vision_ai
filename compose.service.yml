@@ -2,6 +2,8 @@ name: rhv-service-local
 services:
   mysql:
     image: mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+    # Disposable single-node development database.
+    command: ["--skip-log-bin"]
     environment:
       MYSQL_DATABASE: rhv_local
       MYSQL_USER: rhv_local

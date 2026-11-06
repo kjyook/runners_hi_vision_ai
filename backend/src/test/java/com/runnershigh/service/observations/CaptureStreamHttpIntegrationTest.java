@@ -27,7 +27,7 @@ import static com.runnershigh.service.observations.ObservationValues.*;
     "rhv.capture-streams.max-concurrent-requests=16","rhv.capture-streams.request-timeout=5s"
 })
 class CaptureStreamHttpIntegrationTest {
-    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902")
+    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withCommand("--skip-log-bin")
             .withDatabaseName("capture_stream_http").withUsername("test").withPassword("test")
             .withUrlParam("connectionTimeZone","UTC").withUrlParam("forceConnectionTimeZoneToSession","true");
     @DynamicPropertySource static void database(DynamicPropertyRegistry properties) {
@@ -77,10 +77,10 @@ class CaptureStreamHttpIntegrationTest {
         var active=active();var request=issue(active,"stream-request");var first=post(active.client,ROUTE,request);assertEquals(200,first.statusCode());
         var result=ObservationCaptureStreamWire.result(body(first));assertEquals("issued",result.get("status"));assertEquals(true,result.get("usable"));var binding=object(result.get("binding"));
         assertEquals(active.device,binding.get("deviceId"));assertEquals(active.session,binding.get("sessionId"));
-        var duplicate=post(active.client,ROUTE,request);assertEquals(200,duplicate.statusCode());assertEquals("duplicate",body(duplicate).get("status"));assertEquals(binding,object(body(duplicate).get("binding")));assertEquals(1,bindings());
+        var duplicate=post(active.client,ROUTE,request);assertEquals(200,duplicate.statusCode());assertEquals("duplicate",body(duplicate).get("status"));assertEquals(binding,ObservationCaptureStreamWire.result(body(duplicate)).get("binding"));assertEquals(1,bindings());
         var changed=new LinkedHashMap<>(request);changed.put("clientInstanceId","different-tab");var conflict=post(active.client,ROUTE,changed);assertEquals(409,conflict.statusCode());assertEquals("idempotency_conflict",body(conflict).get("reason"));
         assertEquals(200,post(active.client,"/api/study/session/commands",command(active.device,"pause","pause",1,active.session)).statusCode());
-        var paused=post(active.client,ROUTE,request);assertEquals(200,paused.statusCode());assertEquals("duplicate",body(paused).get("status"));assertEquals(false,body(paused).get("usable"));assertEquals(binding,object(body(paused).get("binding")));assertEquals(1,bindings());
+        var paused=post(active.client,ROUTE,request);assertEquals(200,paused.statusCode());assertEquals("duplicate",body(paused).get("status"));assertEquals(false,body(paused).get("usable"));assertEquals(binding,ObservationCaptureStreamWire.result(body(paused)).get("binding"));assertEquals(1,bindings());
         assertEquals("private, no-store",first.headers().firstValue("Cache-Control").orElseThrow());
     }
     @Test void currentAuthenticationCsrfRoleStudentScopeAndDeviceProofAreRequired()throws Exception {
@@ -112,8 +112,9 @@ class CaptureStreamHttpIntegrationTest {
         var active=active();String token=csrf(active.client),payload=encode(issue(active,"expired"));
         jdbc.update("UPDATE rhv_device_connection SET expires_at=? WHERE device_id=?",Timestamp.from(Instant.now().minusMillis(1)),active.device);
         var expired=send(active.client,"POST",ROUTE,payload,token,"application/json");assertEquals(403,expired.statusCode());assertEquals("device_denied",body(expired).get("reason"));assertEquals(0,bindings());
-        jdbc.update("UPDATE SPRING_SESSION SET EXPIRY_TIME=? WHERE PRINCIPAL_NAME='student'",System.currentTimeMillis());
-        var denied=send(active.client,"POST",ROUTE,payload,token,"application/json");assertTrue(denied.statusCode()==401||denied.statusCode()==403);assertTrue(Set.of("unauthenticated","csrf_rejected").contains(body(denied).get("code")));assertEquals(0,bindings());
+        jdbc.update("UPDATE rhv_device_connection SET expires_at=? WHERE device_id=?",Timestamp.from(Instant.now().plusSeconds(60)),active.device);
+        assertEquals(1,jdbc.update("UPDATE SPRING_SESSION SET LAST_ACCESS_TIME=0,EXPIRY_TIME=0 WHERE PRINCIPAL_NAME='student'"));
+        var denied=send(active.client,"POST",ROUTE,payload,token,"application/json");assertTrue(denied.statusCode()==401||denied.statusCode()==403);String code=(String)body(denied).get("code");assertTrue("unauthenticated".equals(code)||"csrf_rejected".equals(code),denied::body);assertEquals(0,bindings());
     }
     @Test void incompleteAndAbortedHttpBodiesCannotIssueAndAdmissionRecovers()throws Exception {
         var active=active();String token=csrf(active.client);
