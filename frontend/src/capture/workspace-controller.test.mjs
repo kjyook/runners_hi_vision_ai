@@ -4,6 +4,7 @@ import { CaptureWorkspaceController } from "./workspace-controller.ts";
 import { behaviorV15Model } from "./behavior-v15-policy.ts";
 import { createLocalPhotoStore } from "../../lib/capture/photo-store.ts";
 import { createCaptureTimeSource } from "../../lib/capture/capture-time.ts";
+import { StudyCaptureProducer } from "../../lib/capture/scheduler.ts";
 const { structuredClone, setImmediate, Blob, AbortController, File, DOMException, Buffer, crypto } = globalThis;
 const now=Date.parse("2026-11-04T03:00:00.000Z");
 const owner={accountId:"account",facilityId:"facility",studentId:"student",deviceId:"device"};
@@ -30,6 +31,7 @@ function fixture(overrides={}, options={}){
  const producer=observable({phase:"idle",streamId:null,issue:null,inFlight:false});
  producer.start=async run=>{if(!calls.producerPorts.currentBinding())return false;producer.run=run;producer.set({phase:"running",streamId:run.captureStreamId,issue:null,inFlight:false});return true;};
  producer.stop=()=>{calls.producerStops++;producer.set({phase:"stopped",streamId:producer.getSnapshot().streamId,issue:null,inFlight:false});};
+ producer.whenPlanSettled=async()=>{};
  const protocol=observable({phase:"idle",binding:null,pendingStage:null,issue:null});let activeStream=null,streamId="stream";
  protocol.prepare=async()=>{const authority=calls.protocolOptions.currentAuthority();if(!authority)return false;activeStream={...authority.binding,schemaVersion:1,captureStreamId:streamId,bindingRevision:"binding-v1",issuedAt:new Date(now).toISOString(),validUntil:new Date(now+300000).toISOString()};protocol.set({phase:"ready",binding:activeStream,pendingStage:null,issue:null});return true;};
  protocol.retry=protocol.prepare;protocol.activeBinding=()=>activeStream;
@@ -44,6 +46,7 @@ function fixture(overrides={}, options={}){
   timer:{now:()=>now,set:(cb,delay)=>{const token=++id;timers.set(token,{cb,delay});return token;},clear:token=>timers.delete(token)},
   monotonicNow:()=>mono,nextId:()=>`id_${++id}`,digestOwner:async o=>{assert.deepEqual(o,owner);return "a".repeat(64);},
   openPhotos:async name=>{calls.photos++;calls.dbNames.push(name);return photoIndex;},openDelivery:async name=>{calls.delivery++;calls.dbNames.push(name);return delivery;},
+  openPlans:async name=>{calls.dbNames.push(name);return{start:async()=>{},stop:async()=>{},close(){}};},
   createTransport:()=>({issue:async()=>{},probe:async()=>{},commit:async()=>{},capture:async()=>{},analysis:async()=>{},cancelPending(){calls.transportCancelled++;}}),
   createTime:createCaptureTimeSource,createProtocol:opts=>{calls.protocolOptions=opts;return protocol;},createCamera:()=>camera,
   createStore:ports=>{calls.storePorts=ports;return{save:async()=>{},cleanup:async()=>[],read:async()=>{}};},createLocks:()=>({tryAcquire:async()=>null}),
@@ -64,7 +67,7 @@ test("constructor is inert; actual-shaped settings prepare owner stores, never c
  const f=fixture();assert.equal(f.calls.settings,0);assert.equal(f.calls.photos,0);assert.equal(f.calls.choose,0);assert.equal(f.calls.camera,0);
  assert.equal(await f.controller.prepare(),true);assert.equal(f.calls.settings,1);assert.equal(f.calls.photos,1);assert.equal(f.calls.delivery,1);
  assert.equal(f.calls.choose,0);assert.equal(f.calls.camera,0);assert.equal(f.controller.getSnapshot().canCapture,false);
- assert.deepEqual(f.calls.dbNames,[`rhv-photos-v1-${"a".repeat(64)}`,`rhv-delivery-v1-${"a".repeat(64)}`]);
+ assert.deepEqual(f.calls.dbNames,[`rhv-photos-v1-${"a".repeat(64)}`,`rhv-delivery-v1-${"a".repeat(64)}`,`rhv-capture-plans-v1-${"a".repeat(64)}`]);
  assert.equal(await f.calls.storePorts.freeBytes({}),null);assert.equal(await f.calls.storePorts.authorizeRequest({}),false);
  f.controller.destroy();assert.equal(f.calls.closedPhotos,1);assert.equal(f.calls.closedDelivery,1);assert.equal(f.timers.size,0);assert.equal(f.auth.listeners.size,0);assert.equal(f.host.listeners.size,0);
 });
@@ -315,5 +318,82 @@ test("required policy without its transport fails preparation and closes the sto
  assert.equal(await f.controller.start(), false);
  assert.equal(f.calls.closedPhotos, 1);
  assert.equal(f.calls.closedDelivery, 1);
+ f.controller.destroy();
+});
+
+function calibratedTime(options) {
+ const time = createCaptureTimeSource(options), sample = time.sample();
+ assert.equal(time.install({schemaVersion:1,clockSyncId:"clock-receipt",captureStreamId:"stream",clientClockGeneration:sample.generation,
+  clientReceivedMonoMs:sample.monotonicMs,estimatedServerAtClientReceive:new Date(now+1000).toISOString(),uncertaintyMs:5,
+  validFrom:new Date(now+1000).toISOString(),validUntil:new Date(now+300000).toISOString(),policyVersion:"clock-v1",maxDriftPpm:10},sample,"stream"),true);
+ return time;
+}
+
+test("old student's START and STOP settle in their original journal after logout, without a first frame", async () => {
+ const startEntered=deferred(), startCommit=deferred(), stopEntered=deferred(), stopCommit=deferred();
+ let closed=0, frames=0;
+ const f=fixture({createProducer:ports=>new StudyCaptureProducer(ports), createTime:calibratedTime,
+  openPlans:async()=>({
+   start(record) { startEntered.resolve(record); return startCommit.promise; },
+   stop(record, endpoint) { stopEntered.resolve({record,endpoint}); return stopCommit.promise; },
+   close() { closed++; },
+  }),
+  createPlanPolicyTransport:()=>({
+   async prepare(q) { return {status:"ready",requestId:q.requestId,usable:true,observedAt:new Date(now).toISOString(),
+    policy:{...binding,schemaVersion:1,policyReceiptId:"prepared-policy",captureStreamId:q.captureStreamId,bindingRevision:"binding-v1",
+     settingsVersion:"settings-v2",capture:{...settings.capture,cadenceMs:60000},policyHash:"b".repeat(64),
+     issuedAt:new Date(now).toISOString(),validUntil:new Date(now+300000).toISOString()}}; },
+   cancelPending(){},
+  }),
+  createLocks:()=>({tryAcquire:async()=>({release(){}})}),
+ },{requirePlanPolicy:true});
+ f.camera.capture=async()=>{frames++;throw Error();};
+ assert.equal(await f.controller.prepare(),true);
+ assert.equal(await f.controller.chooseFolder(),true);
+ assert.equal(await f.controller.prepareCamera(),true);
+ const starting=f.controller.start(), start=await startEntered.promise;
+ assert.equal(frames,0);
+ assert.equal(f.controller.getSnapshot().producer.phase,"acquiring");
+ assert.deepEqual(start.binding,binding);
+ assert.equal(start.accountId,"account");
+ assert.equal(start.policyReceiptId,"prepared-policy");
+ assert.equal(start.settingsVersion,"settings-v2");
+ assert.equal(start.cadenceMs,60000);
+ assert.equal(start.reading.capturedAt,new Date(now+1000).toISOString());
+ assert.equal(Object.hasOwn(start,"folderId"),false);
+ f.auth.set({...f.auth.state,phase:"signed_out",session:null});
+ assert.equal(f.camera.getState().status,"idle");
+ assert.equal(closed,0);
+ startCommit.resolve();
+ const stopped=await stopEntered.promise;
+ assert.equal(await starting,false);
+ assert.deepEqual(stopped.record,start);
+ assert.equal(stopped.endpoint.reason,"workspace_changed");
+ assert.equal(stopped.endpoint.captureEnabled,false);
+ assert.equal(stopped.endpoint.reading.generation,start.reading.generation);
+ assert.equal(stopped.endpoint.reading.clockSyncId,"clock-receipt");
+ assert.equal(closed,0);
+ stopCommit.resolve(); await turn();
+ assert.equal(closed,1);
+ assert.equal(frames,0);
+ assert.deepEqual(f.calls.enqueues,[]);
+ assert.equal(f.controller.getSnapshot().visible,false);
+ f.controller.destroy();
+});
+
+test("explicit STOP invalidates START while folder permission is still pending", async () => {
+ const f=fixture();
+ assert.equal(await f.controller.prepare(),true);
+ assert.equal(await f.controller.chooseFolder(),true);
+ assert.equal(await f.controller.prepareCamera(),true);
+ const permission=deferred();
+ f.folder.queryPermission=()=>permission.promise;
+ const oldStart=f.controller.start();
+ f.controller.stop();
+ assert.equal(await f.controller.prepareCamera(),true);
+ permission.resolve("granted");
+ assert.equal(await oldStart,false);
+ assert.equal(f.producer.run,undefined);
+ assert.equal(await f.controller.start(),true);
  f.controller.destroy();
 });
