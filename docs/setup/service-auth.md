@@ -1,8 +1,8 @@
 # 계정 서비스의 로컬 실행
 
-이 문서는 아직 게시되지 않은 계정 서비스 작업본과 후속 합류 작업본의 기록이다. 명령은 각 절에서 지정한 구현 checkout에서 실행한다. 현재 저장소의 `pnpm dev`와 `pnpm check`는 [로컬 실행 안내](local-development.md)를 따른다.
+계정 서비스 실행 명령은 이 구현이 포함된 저장소 루트에서 실행한다. 아래 촬영·보고 이력은 후속 로컬 합류 작업의 기록이다.
 
-현재 source362에는 촬영 설정 확인 경로가 추가됐다. 합류 checkout에서 `rhv.capture-plan-policies.enabled=true`를 설정하려면 `rhv.capture-plan-policies.` 접두사의 `max-policies`, `max-requests`, `max-json-bytes`, `max-concurrent-requests`, `request-timeout`을 모두 명시해야 한다. 서버와 V14 스키마를 준비한 환경에서만 프론트의 `VITE_CAPTURE_PLAN_POLICY_REQUIRED=true`를 함께 사용한다. 이 모드에서 서버의 현재 촬영 정책을 확인한 뒤 시작 버튼이 열린다. 실행 중인 환경에는 새 설정을 적용하지 않았다. [촬영 설정 연결 및 검증](../reports/student-study-capture-results.md#2026-11-04-촬영-설정-확인을-학생-화면에-연결).
+후속 합류 작업본 source362에는 촬영 설정 확인 경로가 추가됐다. 합류 checkout에서 `rhv.capture-plan-policies.enabled=true`를 설정하려면 `rhv.capture-plan-policies.` 접두사의 `max-policies`, `max-requests`, `max-json-bytes`, `max-concurrent-requests`, `request-timeout`을 모두 명시해야 한다. 서버와 V14 스키마를 준비한 환경에서만 프론트의 `VITE_CAPTURE_PLAN_POLICY_REQUIRED=true`를 함께 사용한다. 이 모드에서 서버의 현재 촬영 정책을 확인한 뒤 시작 버튼이 열린다. 실행 중인 환경에는 새 설정을 적용하지 않았다. [촬영 설정 연결 및 검증](../reports/student-study-capture-results.md#2026-11-04-촬영-설정-확인을-학생-화면에-연결).
 
 2026-11-04 source350에는 `CapturePlanPolicyService`와 V14 companion 저장소가 추가됐다. 현재 세션/기기/stream으로 준비 시점의 서버 촬영 정책을 고정하는 명시적 구성 요소이며 자동 Bean/HTTP route가 아니다. 기존 stream에도 현재 시점의 준비는 가능하지만 과거 발급 시점이나 이미 지난 계획 구간으로 시각/정책을 소급하지 않는다. 실제 START/STOP/확인 전송은 아직 붙이지 않았다. Context JDBC 증명이 추가되어 관련 stream/observation 기기 경계는 동일 source·holder·connection·thread를 요구한다. 새 MySQL/Flyway/기기·브라우저 검증은 미실행이다. [후속 결과](../reports/student-study-capture-results.md)를 따른다.
 
@@ -10,13 +10,14 @@
 
 2026-11-04 후속 합류 checkout `.local/worktrees/observation-intake`의 source254에는 내부 보고서 job용 근거 제공자 `JobEvidenceService`가 추가됐다. 실제 job registry와 저장된 선정 intent·정책을 확인하며, metadata 크기/MIME 조회와 멱등 사진 요청을 연결한다. 명시적 `forReport` 구성은 자동 Bean/스케줄러/HTTP 활성화가 아니다. 운영 policy/store·실제 보고 입력 이력·학생 응답·CSRF/HTTP 연결 및 실제 DB/브라우저 검증이 남아 있다. [발행 결과](../reports/report-publication-results.md)를 따른다.
 
-[ADR-0007](../adr/0007-service-stack-and-account-auth.md), [SPEC-006 WI-02](../spec/006-service-access-and-roster/workitem/wi-02.md)에 따른 React·Vite / Spring Boot·MySQL 접속 기능이다. 현재 구현 checkout은 `.local/worktrees/service-auth`이고 이 문서의 명령은 해당 checkout 루트에서 실행한다. 운영 배포·실학생 계정 발급 절차가 아니다.
+[ADR-0007](../adr/0007-service-stack-and-account-auth.md), [SPEC-006 WI-02](../spec/006-service-access-and-roster/workitem/wi-02.md)에 따른 React·Vite / Spring Boot·MySQL 접속 기능이다. 아래 계정 서비스 명령은 저장소 루트에서 실행한다. 운영 배포·실학생 계정 발급 절차가 아니다.
 
 ## 필요한 환경
 
 - Node 24.x(저장소 지정 범위), pnpm 11.19.0, Java 21, Docker 엔진과 Compose.
 - Gradle 9.8.2 wrapper, Spring Boot 4.1.2, Vite 8.3.5와 React plugin 6.1.2를 고정했다. Gradle 배포 SHA-256은 wrapper 설정에서 확인한다.
 - MySQL 8.4 이미지는 `compose.service.yml`과 Testcontainers 테스트에서 같은 digest를 사용한다. 첫 실행에는 공식 패키지/이미지 다운로드가 필요하다.
+- 로컬 Compose와 일회용 테스트 MySQL은 바이너리 로그를 끈다. 바이너리 로그를 사용하는 환경에서는 V8의 트리거를 만들 권한이 있는 배포 계정으로 마이그레이션을 적용한다.
 - 포트 39730(Vite), 39731(Spring Boot), 39732(MySQL). 개발 서버와 DB는 loopback에만 바인딩한다.
 
 ```sh
@@ -78,7 +79,7 @@ pnpm --filter @runners-high/contracts build
 node scripts/service/generate-access-golden.mjs
 ```
 
-계정 서비스 작업본의 `.github/workflows/ci.yml`에 Java 21과 동일 `pnpm check`를 연결했다. 해당 원격 CI 실행은 미수행이다. 브라우저 화면 확인과 네트워크 오류·세션 만료 등 실제 관찰 근거는 작업 결과에서 별도로 기록한다.
+`.github/workflows/ci.yml`에서 Java 21을 설정하고 동일한 `pnpm check`를 실행한다. 브라우저 화면 확인과 네트워크 오류·세션 만료 등 실제 관찰 근거는 작업 결과에서 별도로 기록한다.
 
 ## 세션과 요청 계약
 
