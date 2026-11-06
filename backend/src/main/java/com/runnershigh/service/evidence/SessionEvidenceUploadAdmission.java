@@ -22,7 +22,7 @@ public final class SessionEvidenceUploadAdmission implements EvidenceUploadBodyF
         this.service=Objects.requireNonNull(service);this.devicePolicy=Objects.requireNonNull(devicePolicy);this.policies=Objects.requireNonNull(policies);
     }
     private static EvidenceUploadBodyFilter.AdmissionFailure denied(int status){return new EvidenceUploadBodyFilter.AdmissionFailure(status);}
-    private static AccountPrincipal actor(){
+    static AccountPrincipal actor(){
         var authentication=SecurityContextHolder.getContext().getAuthentication();
         if(authentication==null||!authentication.isAuthenticated()||!(authentication.getPrincipal() instanceof AccountPrincipal actor))throw denied(401);
         return actor;
@@ -32,12 +32,12 @@ public final class SessionEvidenceUploadAdmission implements EvidenceUploadBodyF
         if(values.size()!=1||!id(values.getFirst()))throw denied(400);return values.getFirst();
     }
     private static Map<String,Object> scope(HttpServletRequest request){return map("facilityId",header(request,FACILITY),"studentId",header(request,STUDENT),"deviceId",header(request,DEVICE));}
-    private String proof(HttpServletRequest request){
+    String proof(HttpServletRequest request){
         String proof=null;int count=0;var cookies=request.getCookies();
         if(cookies!=null)for(var cookie:cookies)if(devicePolicy.cookieName().equals(cookie.getName())){proof=cookie.getValue();count++;}
         if(count!=1||proof==null||proof.isEmpty())throw denied(403);return proof;
     }
-    private EvidencePolicy policy(Map<String,Object> scope){
+    EvidencePolicy policy(Map<String,Object> scope){
         final EvidencePolicy selected;
         try{selected=policies.apply((String)scope.get("facilityId"));}catch(RuntimeException unavailable){throw denied(503);}
         if(selected==null)throw denied(503);return selected;
@@ -49,7 +49,13 @@ public final class SessionEvidenceUploadAdmission implements EvidenceUploadBodyF
         try{result=service.authorizeUpload(actor,request.getSession(false),proof(request),scope,id,policy);}
         catch(EvidenceUploadBodyFilter.AdmissionFailure failure){throw failure;}
         catch(RuntimeException unavailable){throw denied(503);}
-        if(!Objects.equals(result.get("status"),"ok"))throw denied(Objects.equals(result.get("status"),"retryable_error")?503:Objects.equals(result.get("reason"),"unauthenticated")?401:403);
+        if(!Objects.equals(result.get("status"),"ok"))throw denied(switch((String)result.get("reason")){
+            case "dependency_failure" -> 503;
+            case "unauthenticated" -> 401;
+            case "receipt_available" -> 409;
+            case "request_expired","local_source_unavailable" -> 410;
+            default -> 403;
+        });
         final Map<String,Object> selected;
         try{selected=EvidenceWire.request(result.get("value"));}catch(RuntimeException malformed){throw denied(503);}
         if(!Objects.equals(selected.get("requestId"),id)||!pick(selected,"facilityId","studentId","deviceId").equals(scope))throw denied(503);

@@ -9,6 +9,7 @@ export interface CookieJsonResponse { readonly status: number; readonly body: un
 export interface CookieJsonClient {
   get(path: string, signal?: AbortSignal): Promise<CookieJsonResponse>;
   post(path: string, body: unknown, signal?: AbortSignal): Promise<CookieJsonResponse>;
+  postBytes(path: string, body: Blob, headers: HeadersInit, signal?: AbortSignal): Promise<CookieJsonResponse>;
   cancelPending(): void;
 }
 export interface CookieJsonOptions {
@@ -35,11 +36,15 @@ export function createCookieJsonClient(options: CookieJsonOptions = {}): CookieJ
     || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 2 * 1024 * 1024)
     throw new CookieJsonError("invalid_input");
   const pending = new Set<AbortController>(); let generation = 0;
-  async function operation(path: string, body: unknown, mutate: boolean, signal?: AbortSignal): Promise<CookieJsonResponse> {
+  async function operation(path: string, body: unknown, mutate: boolean, signal?: AbortSignal, binary?: { body: Blob; headers: HeadersInit }): Promise<CookieJsonResponse> {
     if (!/^\/api\/[A-Za-z0-9_/?=&%-]+$/.test(path) || signal?.aborted) throw new CookieJsonError(signal?.aborted ? "aborted" : "invalid_input");
     // Serialize before awaiting CSRF so caller mutations cannot change a pending command.
-    let serialized: string | undefined;
-    try { serialized = mutate ? JSON.stringify(body) : undefined; }
+    let serialized: BodyInit | undefined;
+    let binaryHeaders: Headers | undefined;
+    try {
+      serialized = binary ? binary.body : mutate ? JSON.stringify(body) : undefined;
+      if (binary) binaryHeaders = new Headers(binary.headers);
+    }
     catch { throw new CookieJsonError("invalid_input"); }
     const epoch = generation; const abort = new AbortController(); pending.add(abort);
     let expired = false; let rejectInterrupted: (error: Error) => void = () => {};
@@ -79,7 +84,13 @@ export function createCookieJsonClient(options: CookieJsonOptions = {}): CookieJ
         const csrf = await receive("/api/auth/csrf", { method: "GET" }); current();
         if (csrf.status !== 200) throw new CookieJsonError(securityCode(csrf) ?? "invalid_response", csrf.status);
         const token = parseLoginCsrf(csrf.body); if (!token) throw new CookieJsonError("invalid_response");
-        headers = { "Content-Type": "application/json", [token.headerName]: token.token };
+        if (binary && binaryHeaders) {
+          binaryHeaders.set("Content-Type", binary.body.type);
+          binaryHeaders.set(token.headerName, token.token);
+          headers = binaryHeaders;
+        } else {
+          headers = { "Content-Type": "application/json", [token.headerName]: token.token };
+        }
       }
       current();
       const response = await receive(path, mutate ? { method: "POST", headers, body: serialized } : { method: "GET" });
@@ -97,6 +108,7 @@ export function createCookieJsonClient(options: CookieJsonOptions = {}): CookieJ
   return {
     get: (path, signal) => operation(path, undefined, false, signal),
     post: (path, body, signal) => operation(path, body, true, signal),
+    postBytes: (path, body, headers, signal) => operation(path, undefined, true, signal, { body, headers }),
     cancelPending() { generation++; for (const request of pending) request.abort(); },
   };
 }

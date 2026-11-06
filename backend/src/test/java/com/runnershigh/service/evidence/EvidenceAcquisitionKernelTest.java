@@ -98,6 +98,20 @@ class EvidenceAcquisitionKernelTest {
     @Test void pollExcludesRevokedSelection(){var f=new Fixture();f.register();f.create();f.auth.selection=false;assertEquals(List.of(),f.kernel.poll(f.scope,"student").get("value"));}
     @Test void serverTtlStartsAtFirstDurableStorage(){var f=new Fixture();f.register();var r=f.create();f.clock.advance(12345);var ack=value(f.upload(r));assertEquals(at(f.clock.instant()),ack.get("storedAt"));assertEquals(at(f.clock.instant().plusMillis(DAYS)),ack.get("serverExpiresAt"));assertNotEquals(r.get("requestedAt"),ack.get("storedAt"));}
     @Test void readyRetryDoesNotRequireBodyOrExtendTtl(){var f=new Fixture();var ack=f.ready();var request=f.repo.requests.values().iterator().next().request();f.clock.advance(3600001);assertEquals(ack,value(f.kernel.upload(f.scope,(String)request.get("requestId"),null,"student")));assertEquals(1,f.blob.puts);}
+    @Test void receiptRecoversReadyAckWithoutUploadAndExpiresAtOriginalServerDeadline(){
+        var f=new Fixture();f.register();var request=f.create();String id=(String)request.get("requestId");
+        assertEquals("receipt_pending",f.kernel.receipt(f.scope,id,"student").get("reason"));
+        var ack=value(f.upload(request));f.clock.advance(3600001);
+        assertEquals(ack,value(f.kernel.receipt(f.scope,id,"student")));assertEquals(1,f.blob.puts);
+        f.clock.current=Instant.parse((String)ack.get("serverExpiresAt"));
+        assertEquals("asset_unavailable",f.kernel.receipt(f.scope,id,"student").get("reason"));
+    }
+    @Test void wrongHashCannotObtainAckEvenAfterAnotherUploadCommits(){
+        var f=new Fixture();f.register();var request=f.create();value(f.upload(request));
+        byte[] forged=f.bytes.clone();forged[0]^=1;
+        assertEquals("invalid_image",f.kernel.upload(f.scope,(String)request.get("requestId"),forged,"student").get("reason"));
+        assertEquals(1,f.blob.puts);
+    }
     @Test void metadataFailureLeavesFirstReceiptAndRetryUsesOriginalDeadline(){var f=new Fixture();f.register();var r=f.create();f.repo.beforeAsset=()->{throw new IllegalStateException("simulated_commit_failure");};no(f.upload(r));assertNotNull(f.blob.receipt);assertTrue(f.repo.assets.isEmpty());var original=f.blob.receipt;f.repo.beforeAsset=()->{};f.clock.advance(12345);var ack=value(f.upload(r));assertEquals(original.storedAt(),ack.get("storedAt"));assertEquals(original.serverExpiresAt(),ack.get("serverExpiresAt"));}
     @Test void reuseAcrossRevisionsDoesNotUploadOrDuplicateAsset(){var f=new Fixture();var ack=f.ready();f.clock.advance(1000);var r=value(f.kernel.createForTeacher(f.command("rev2",2,"teacher_evidence"),"teacher"));assertEquals("ready",r.get("status"));assertEquals(ack.get("assetId"),r.get("assetId"));assertEquals(1,f.blob.puts);assertEquals(1,f.repo.assets.size());assertEquals(2,((List<?>)f.repo.assets.values().iterator().next().asset().get("usageRefs")).size());}
     @Test void invalidUploadSizeCannotStoreFile(){var f=new Fixture();f.register();var r=f.create();no(f.kernel.upload(f.scope,(String)r.get("requestId"),new byte[]{1},"student"));assertNull(f.blob.receipt);}
