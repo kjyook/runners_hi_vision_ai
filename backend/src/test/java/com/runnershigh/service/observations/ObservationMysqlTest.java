@@ -22,7 +22,7 @@ import static com.runnershigh.service.observations.ObservationValues.*;
 /** Real storage tests, prepared offline. Authority Context is a test fixture, not a login/device test. */
 @Testcontainers
 class ObservationMysqlTest {
-    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withDatabaseName("observation_store").withUsername("test").withPassword("test").withUrlParam("connectionTimeZone","UTC").withUrlParam("forceConnectionTimeZoneToSession","true");
+    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withCommand("--skip-log-bin").withDatabaseName("observation_store").withUsername("test").withPassword("test").withUrlParam("connectionTimeZone","UTC").withUrlParam("forceConnectionTimeZoneToSession","true");
     static HikariDataSource data;static JdbcTemplate jdbc;static TransactionTemplate transaction;static MysqlObservationRepository repository;
     static final String NOW="2026-11-03T03:00:00.000Z", LATER="2026-11-03T03:01:00.000Z";
     @BeforeAll static void setup() {
