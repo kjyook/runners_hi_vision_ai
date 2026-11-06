@@ -1,8 +1,14 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 
 import numpy as np
+from PIL import Image
 
-from evaluate import assert_feature_compatibility, assert_unseen, legacy_baseline
+from dataset import rgb_sha
+from evaluate import assert_feature_compatibility, assert_unseen, legacy_baseline, run
+from features import sha, write
 
 
 class EvaluationTests(unittest.TestCase):
@@ -29,6 +35,43 @@ class EvaluationTests(unittest.TestCase):
                  "exposure": {"eligibleForIndependentFinalTest": True}}]
         with self.assertRaisesRegex(ValueError, "boardSha256"):
             assert_unseen(prior, test)
+
+    def test_different_file_and_group_cannot_reuse_original_source(self):
+        prior = [{"sampleId": "train", "sha256": "original", "groupId": "train-group"}]
+        held_out = [{"sampleId": "test", "sha256": "crop", "groupId": "test-group",
+                     "originalSha256": "original",
+                     "exposure": {"eligibleForIndependentFinalTest": True}}]
+        with self.assertRaisesRegex(ValueError, "Evaluation lineage overlap"):
+            assert_unseen(prior, held_out)
+
+    def test_run_rejects_lossless_reencoding_from_pinned_inventory(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            training, cache = root/"training", root/"cache"
+            training.mkdir()
+            cache.mkdir()
+            original, reencoded = root/"original.png", root/"reencoded.png"
+            image = Image.new("RGB", (8, 8), (25, 85, 200))
+            image.save(original, compress_level=0)
+            image.save(reencoded, compress_level=9)
+            self.assertNotEqual(sha(original), sha(reencoded))
+            prior = {"sampleId": "train", "sha256": sha(original), "groupId": "train-group"}
+            held_out = {"sampleId": "test", "sha256": sha(reencoded), "path": str(reencoded), "groupId": "test-group",
+                        "decodedRgbSha256": rgb_sha(image),
+                        "exposure": {"eligibleForIndependentFinalTest": True}}
+            inventory, index, manifest = root/"inventory.json", root/"index.json", root/"evaluation.json"
+            write(inventory, {"samples": [{**prior, "decodedRgbSha256": rgb_sha(image)}]})
+            write(index, {"rows": [prior]})
+            write(manifest, {"samples": [held_out]})
+            write(cache/"index.json", {})
+            write(training/"result.json", {})
+            write(training/"pre-fit.json", {"inventory": {"path": str(inventory), "sha256": sha(inventory)},
+                                            "featureIndex": {"path": str(index), "sha256": sha(index)}})
+            args = SimpleNamespace(training=training, manifest=manifest, cache=cache,
+                                   out=root/"output", diagnostic=False)
+            with self.assertRaisesRegex(ValueError, "decodedRgbSha256"):
+                run(args)
+            self.assertFalse((args.out/"before-inference.json").exists())
 
     def test_exposed_input_is_rejected_even_without_identity_overlap(self):
         with self.assertRaisesRegex(ValueError, "previously unexposed"):

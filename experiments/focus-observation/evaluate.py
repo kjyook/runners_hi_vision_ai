@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import hashlib
+import json
 from pathlib import Path
 import time
 
@@ -14,18 +16,23 @@ import numpy as np
 import torch
 
 from calibration import apply_factorized
+from dataset import audit_image, lineage_tokens
 from exposure import record_exposure
 from features import BASE, read, sha, verify_unchanged, write
 from train import CLASSES, Head, legacy_encoding, metrics, predictions, probability, subgroup_metrics
 
 
 def assert_unseen(development, evaluation, *, diagnostic=False):
-    fields = ("sampleId", "sha256", "boardSha256", "groupId", "componentId")
+    fields = ("sampleId", "sha256", "decodedRgbSha256", "boardSha256", "groupId", "componentId")
     for field in fields:
         prior = {r[field] for r in development if r.get(field)}
         overlap = prior.intersection(r[field] for r in evaluation if r.get(field))
         if overlap:
             raise ValueError(f"Evaluation overlap on {field}: {sorted(overlap)[:3]}")
+    prior_lineage = {token for row in development for token in lineage_tokens(row)}
+    overlap = prior_lineage.intersection(token for row in evaluation for token in lineage_tokens(row))
+    if overlap:
+        raise ValueError(f"Evaluation lineage overlap: {sorted(overlap)[:3]}")
     if not diagnostic and any(r.get("exposure", {}).get("eligibleForIndependentFinalTest") is not True for r in evaluation):
         raise ValueError("Evaluation source is not declared previously unexposed")
 
@@ -73,17 +80,28 @@ def legacy_baseline(rows):
     return np.asarray(result)
 
 
+def read_pinned(record, name):
+    if not isinstance(record, dict) or not record.get("path") or not record.get("sha256"):
+        raise ValueError(f"{name} is not pinned")
+    path = Path(record["path"])
+    content = path.read_bytes()
+    if hashlib.sha256(content).hexdigest() != record["sha256"]:
+        raise ValueError(f"{name} changed")
+    return path, json.loads(content)
+
+
 def run(args):
     start = time.monotonic()
     args.out.mkdir(parents=True, exist_ok=False)
     result = read(args.training/"result.json")
     fit = read(args.training/"pre-fit.json")
-    prior_index_path = Path(fit["featureIndex"]["path"])
-    if sha(prior_index_path) != fit["featureIndex"]["sha256"]:
-        raise ValueError("Development index changed")
+    prior_index_path, development_index = read_pinned(fit.get("featureIndex"), "Development index")
+    inventory_path, inventory = read_pinned(fit.get("inventory"), "Development inventory")
     manifest, cache = read(args.manifest), read(args.cache/"index.json")
-    development_index = read(prior_index_path)
-    assert_unseen(development_index["rows"], manifest["samples"], diagnostic=args.diagnostic)
+    development = inventory["samples"]
+    if not development or any(not row.get("decodedRgbSha256") for row in development):
+        raise ValueError("Development inventory lacks decoded RGB identities")
+    assert_unseen([*development, *development_index["rows"]], manifest["samples"], diagnostic=args.diagnostic)
     if sha(args.cache/"features.npy") != cache["featuresSha256"]:
         raise ValueError("Evaluation feature cache changed")
     if sha(args.cache/"a-logits.npy") != cache["aLogitsSha256"]:
@@ -94,21 +112,26 @@ def run(args):
     rows = []
     for row in cache["rows"]:
         source = sources[row["sampleId"]]
-        if source["sha256"] != row["sha256"] or sha(source["path"]) != source["sha256"]:
+        if source["sha256"] != row["sha256"]:
             raise ValueError("Evaluation pixels changed")
+        audit_image(source)
         if source.get("split") != "sealed-test" or source.get("study_visual_support") not in CLASSES:
             raise ValueError("Expected fixed held-out observation labels")
         rows.append({**row, "componentId": source["componentId"], "review": source})
     frozen_paths = [args.training/"result.json", args.training/"pre-fit.json", args.manifest,
+                    prior_index_path, inventory_path,
                     args.cache/"index.json", args.cache/"features.npy", args.cache/"a-logits.npy",
                     Path(__file__), Path(__file__).with_name("train.py"), Path(__file__).with_name("calibration.py"),
-                    Path(__file__).with_name("exposure.py")]
+                    Path(__file__).with_name("dataset.py"), Path(__file__).with_name("exposure.py")]
     for value in result["variants"].values():
         path = Path(value["checkpoint"])
         if sha(path) != value["checkpointSha256"]:
             raise ValueError("Frozen candidate checkpoint changed")
         frozen_paths.append(path)
     frozen = {str(path): sha(path) for path in frozen_paths}
+    frozen[str(prior_index_path)] = fit["featureIndex"]["sha256"]
+    frozen[str(inventory_path)] = fit["inventory"]["sha256"]
+    verify_unchanged(frozen)
     write(args.out/"before-inference.json", {"sources": frozen, "candidateSelection": result["selectedVariant"],
           "retuningAllowed": False, "evaluationSampleIds": [r["sampleId"] for r in rows],
           "comparisonPolicy": "All declared candidates/calibrations plus A-only mapping; no post-test winner selection"})
