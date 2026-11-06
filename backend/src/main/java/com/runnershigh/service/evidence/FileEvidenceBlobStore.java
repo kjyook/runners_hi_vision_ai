@@ -27,6 +27,14 @@ public final class FileEvidenceBlobStore implements EvidenceBlobStore {
     private static final FileAttribute<Set<PosixFilePermission>> DIRECTORY_MODE=PosixFilePermissions.asFileAttribute(DIRECTORY_PERMISSIONS);
     private static final FileAttribute<Set<PosixFilePermission>> FILE_MODE=PosixFilePermissions.asFileAttribute(FILE_PERMISSIONS);
     private static final long RECEIPT_MAX=16384;
+    private static final String STAGE_PREFIX=".stage-";
+    private static final String STAGE_MARKER="stage.json";
+    private static final String STAGE_PAYLOAD="payload";
+    private static final String IMAGE_PART="image.partial";
+    private static final String RECEIPT_PART="receipt.partial";
+    private static final Set<String> STAGE_FILES=Set.of(IMAGE_PART,"image.bin",RECEIPT_PART,"receipt.json");
+    private static final java.util.regex.Pattern STAGE_NAME=java.util.regex.Pattern.compile(
+            "\\.stage-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-([0-9a-f]{64})");
     private final Path root;
     private final Path locks;
     private final Clock clock;
@@ -35,6 +43,17 @@ public final class FileEvidenceBlobStore implements EvidenceBlobStore {
     private final Object locksKey;
     private final UserPrincipal owner;
     private final java.util.function.Consumer<String> checkpoint;
+
+    static FileEvidenceBlobStore fromConfiguredRoot(String configuredRoot,Clock clock,long maxBytesPerFile) {
+        final Path root;
+        try {
+            root=Path.of(configuredRoot);
+        } catch(InvalidPathException invalid) {
+            // InvalidPathException includes the configured path in its message.
+            throw new IllegalArgumentException("invalid_evidence_private_root");
+        }
+        return new FileEvidenceBlobStore(root,clock,maxBytesPerFile);
+    }
 
     public FileEvidenceBlobStore(Path root,Clock clock,long maxBytesPerFile) { this(root,clock,maxBytesPerFile,ignored->{}); }
     /** Package-private deterministic fault boundaries for tests, not an operating/public option. */
@@ -93,10 +112,26 @@ public final class FileEvidenceBlobStore implements EvidenceBlobStore {
         try(var channel=FileChannel.open(path,Set.of(StandardOpenOption.READ,LinkOption.NOFOLLOW_LINKS))){channel.force(true);}
     }
     private void writeNew(Path path,byte[] bytes)throws IOException {
+        writeNew(path,bytes,null);
+    }
+    private void writeNew(Path path,byte[] bytes,String partialCheckpoint)throws IOException {
         try(var channel=FileChannel.open(path,Set.of(StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS),FILE_MODE)) {
-            var buffer=ByteBuffer.wrap(bytes);while(buffer.hasRemaining())channel.write(buffer);channel.force(true);
+            var buffer=ByteBuffer.wrap(bytes);
+            if(partialCheckpoint!=null&&bytes.length>1){
+                buffer.limit(Math.min(bytes.length-1,64*1024));
+                while(buffer.hasRemaining())channel.write(buffer);
+                checkpoint.accept(partialCheckpoint);
+                buffer.limit(bytes.length);
+            }
+            while(buffer.hasRemaining())channel.write(buffer);
+            channel.force(true);
         }
         regular(path);
+    }
+    private void prepareStageFile(Path payload,String partial,String complete,byte[] bytes,String partialCheckpoint)throws IOException {
+        var writing=payload.resolve(partial);
+        writeNew(writing,bytes,partialCheckpoint);
+        Files.move(writing,payload.resolve(complete),StandardCopyOption.ATOMIC_MOVE);
     }
     private byte[] readBytes(Path path,long maximum)throws IOException {
         var before=regular(path);
@@ -127,21 +162,160 @@ public final class FileEvidenceBlobStore implements EvidenceBlobStore {
             try{if(opened!=null)opened.close();}catch(IOException ignored){/* No following operation reuses it. */}
         }
     }
-    private Descriptor descriptor(Path dir,Map<String,Object> expected)throws IOException {
-        directory(dir);var parsed=copy(json(readBytes(dir.resolve("receipt.json"),RECEIPT_MAX)));
+    private Descriptor descriptor(Path dir)throws IOException {
+        directory(dir);
+        var value=parseDescriptor(readBytes(dir.resolve("receipt.json"),RECEIPT_MAX));
+        if(!value.storageKey().equals(dir.getFileName().toString()))throw failure("file_conflict");
+        return value;
+    }
+    private Descriptor parseDescriptor(byte[] bytes) {
+        var parsed=copy(json(bytes));
         if(!keys(parsed,"schemaVersion","storageKey","binding","mimeType","byteSize","storedAt","serverExpiresAt","serverRetentionPolicyVersion","state")
                 ||!Objects.equals(parsed.get("schemaVersion"),1L)||!count(parsed.get("byteSize"),1))throw failure("file_conflict");
         final Descriptor value;
         try {value=new Descriptor((String)parsed.get("storageKey"),object(parsed.get("binding")),(String)parsed.get("mimeType"),countValue(parsed.get("byteSize")),
                 (String)parsed.get("storedAt"),(String)parsed.get("serverExpiresAt"),(String)parsed.get("serverRetentionPolicyVersion"),(String)parsed.get("state"));}
         catch(RuntimeException invalid){throw failure("file_conflict");}
-        if(!value.binding().equals(expected)||!value.storageKey().equals(key(expected))||value.byteSize()>maxBytes)throw failure("file_conflict");
+        if(!value.storageKey().equals(key(value.binding()))||value.byteSize()>maxBytes)throw failure("file_conflict");
         return value;
     }
+    private Descriptor descriptor(Path dir,Map<String,Object> expected)throws IOException {
+        var value=descriptor(dir);
+        if(!value.binding().equals(expected))throw failure("file_conflict");
+        return value;
+    }
+
+    /** Internal metadata-only cursor over direct children of the verified store. */
+    record ReceiptPage(int examined,List<Descriptor> expired,int retry,int failed,int stagesDeleted,int stagesUnowned) {}
+
+    ReceiptInventory receiptInventory(){return new ReceiptInventory();}
+
+    final class ReceiptInventory implements AutoCloseable {
+        private DirectoryStream<Path> stream;
+        private Iterator<Path> entries;
+
+        synchronized ReceiptPage page(String facilityId,Instant cutoff,int limit) {
+            if(!id(facilityId)||limit<1||limit>1000)throw failure("invalid_input");
+            try{
+                checkRoot();
+                if(entries==null){
+                    stream=Files.newDirectoryStream(root);
+                    entries=stream.iterator();
+                    checkRoot();
+                }
+                var expired=new ArrayList<Descriptor>();
+                int examined=0,retry=0,failed=0,stagesDeleted=0,stagesUnowned=0;
+                while(examined<limit){
+                    if(!entries.hasNext()){
+                        close();
+                        break;
+                    }
+                    var dir=entries.next();
+                    examined++;
+                    String name=dir.getFileName().toString();
+                    if(!root.equals(dir.getParent()))continue;
+                    try{
+                        if(name.startsWith(STAGE_PREFIX)){
+                            var stage=readStage(dir);
+                            if(stage==null)stagesUnowned++;
+                            else if(facilityId.equals(stage.binding().get("facilityId"))
+                                    && !cutoff.isBefore(Instant.parse(stage.serverExpiresAt()))
+                                    && deleteStage(dir,stage))stagesDeleted++;
+                            continue;
+                        }
+                        if(!hash(name))continue;
+                        directory(dir);
+                        // No lease or image access is needed to discard a receipt from another facility.
+                        var candidate=descriptor(dir);
+                        if(!facilityId.equals(candidate.binding().get("facilityId"))||"deleted".equals(candidate.state())
+                                ||cutoff.isBefore(Instant.parse(candidate.serverExpiresAt())))continue;
+                        // Re-read under the same file guard used for publication/deletion.
+                        try(var guard=new Guard(name)){
+                            var current=descriptor(dir,candidate.binding());
+                            if(!sameReceipt(current,candidate))throw failure("file_conflict");
+                            if(!"deleted".equals(current.state()))expired.add(current);
+                        }
+                    }catch(Failure failure){
+                        if("busy".equals(failure.code())||"storage_unavailable".equals(failure.code()))retry++;
+                        else failed++;
+                    }catch(IOException|RuntimeException invalid){
+                        failed++;
+                    }
+                }
+                checkRoot();
+                return new ReceiptPage(examined,List.copyOf(expired),retry,failed,stagesDeleted,stagesUnowned);
+            }catch(Failure known){close();throw known;}
+            catch(IOException|RuntimeException unavailable){close();throw failure("storage_unavailable");}
+        }
+
+        @Override public synchronized void close(){
+            var opened=stream;
+            stream=null;
+            entries=null;
+            if(opened!=null)try{opened.close();}catch(IOException ignored){/* No further read reuses the cursor. */}
+        }
+    }
+
     private static byte[] receipt(Descriptor d) {
         return encode(map("schemaVersion",1L,"storageKey",d.storageKey(),"binding",d.binding(),"mimeType",d.mimeType(),"byteSize",d.byteSize(),
                 "storedAt",d.storedAt(),"serverExpiresAt",d.serverExpiresAt(),"serverRetentionPolicyVersion",d.serverRetentionPolicyVersion(),"state",d.state()))
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+    private static String stageDigest(String nonce,byte[] marker) {
+        var prefix=nonce.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return digest(ByteBuffer.allocate(prefix.length+marker.length).put(prefix).put(marker).array());
+    }
+    private Descriptor readStage(Path stage)throws IOException {
+        var name=STAGE_NAME.matcher(stage.getFileName().toString());
+        if(!name.matches())return null;
+        directory(stage);
+        byte[] marker;
+        try{marker=readBytes(stage.resolve(STAGE_MARKER),RECEIPT_MAX);}
+        catch(NoSuchFileException unowned){return null;}
+        if(!name.group(2).equals(stageDigest(name.group(1),marker)))throw failure("file_conflict");
+        var candidate=parseDescriptor(marker);
+        if(!"available".equals(candidate.state()))throw failure("file_conflict");
+        return candidate;
+    }
+    private boolean deleteStage(Path stage,Descriptor expected)throws IOException {
+        try(var guard=new Guard(expected.storageKey())){
+            var stageKey=directory(stage).fileKey();
+            if(!expected.equals(readStage(stage)))throw failure("file_conflict");
+            if(clock.instant().isBefore(Instant.parse(expected.serverExpiresAt())))return false;
+            var payload=stage.resolve(STAGE_PAYLOAD);
+            var image=payload.resolve("image.bin");
+            var pendingReceipt=payload.resolve("receipt.json");
+            requireOnly(stage,Set.of(STAGE_MARKER,STAGE_PAYLOAD));
+            boolean hasPayload=Files.exists(payload,LinkOption.NOFOLLOW_LINKS);
+            if(hasPayload){
+                directory(payload);
+                requireOnly(payload,STAGE_FILES);
+                var imagePart=payload.resolve(IMAGE_PART);
+                var receiptPart=payload.resolve(RECEIPT_PART);
+                boolean hasImage=Files.exists(image,LinkOption.NOFOLLOW_LINKS);
+                boolean hasReceipt=Files.exists(pendingReceipt,LinkOption.NOFOLLOW_LINKS);
+                boolean hasReceiptPart=Files.exists(receiptPart,LinkOption.NOFOLLOW_LINKS);
+                if(Files.exists(imagePart,LinkOption.NOFOLLOW_LINKS)
+                        &&(hasImage||hasReceipt||hasReceiptPart||regular(imagePart).size()>expected.byteSize()))throw failure("file_conflict");
+                if(hasReceiptPart&&(hasReceipt||regular(receiptPart).size()>RECEIPT_MAX))throw failure("file_conflict");
+                if(hasImage)checkedImage(payload,expected);
+                if(hasReceipt){
+                    var prepared=parseDescriptor(readBytes(pendingReceipt,RECEIPT_MAX));
+                    if(!prepared.equals(stateAt(expected,Instant.parse(prepared.storedAt()))))throw failure("file_conflict");
+                }
+            }
+            removeStage(stage,stageKey);
+            return true;
+        }
+    }
+    private static void requireOnly(Path dir,Set<String> names)throws IOException {
+        try(var children=Files.newDirectoryStream(dir)){
+            for(var child:children)if(!names.contains(child.getFileName().toString()))throw failure("file_conflict");
+        }
+    }
+    private static Descriptor stateAt(Descriptor sample,Instant first) {
+        return new Descriptor(sample.storageKey(),sample.binding(),sample.mimeType(),sample.byteSize(),ServiceTime.format(first),
+                ServiceTime.format(first.plusMillis(SEVEN_DAYS_MS)),sample.serverRetentionPolicyVersion(),"available");
     }
     private byte[] checkedImage(Path dir,Descriptor d)throws IOException {
         final byte[] bytes;
@@ -173,7 +347,6 @@ public final class FileEvidenceBlobStore implements EvidenceBlobStore {
         if(!actual.state().equals("available")||!clock.instant().isBefore(Instant.parse(actual.serverExpiresAt())))throw failure("expired");
     }
     @Override public Descriptor put(Map<String,Object> raw,String mime,byte[] rawBytes,String policy,long retentionMs) {
-        Path stage=null;Object stageKey=null;
         try {
             var ownerBinding=binding(raw);
             if(!version(policy)||retentionMs!=SEVEN_DAYS_MS||rawBytes==null||rawBytes.length==0||!member(mime,"image/jpeg","image/png","image/webp"))throw failure("invalid_input");
@@ -184,27 +357,59 @@ public final class FileEvidenceBlobStore implements EvidenceBlobStore {
             try(var guard=new Guard(storageKey)) {
                 var existing=inspectLocked(ownerBinding);
                 if(existing!=null){forceDirectory(root.resolve(storageKey));forceDirectory(root);return existing;}
-                stage=root.resolve(".stage-"+UUID.randomUUID());Files.createDirectory(stage,DIRECTORY_MODE);stageKey=directory(stage).fileKey();
-                writeNew(stage.resolve("image.bin"),bytes);checkpoint.accept("after_data_force");
-                Instant first=clock.instant().truncatedTo(ChronoUnit.MILLIS);
-                Descriptor created=new Descriptor(storageKey,ownerBinding,mime,bytes.length,ServiceTime.format(first),ServiceTime.format(first.plusMillis(SEVEN_DAYS_MS)),policy,"available");
-                writeNew(stage.resolve("receipt.json"),receipt(created));forceDirectory(stage);checkRoot();
-                Path destination=root.resolve(storageKey);
-                if(Files.exists(destination,LinkOption.NOFOLLOW_LINKS))throw failure("file_conflict");
-                checkpoint.accept("before_publish");Files.move(stage,destination,StandardCopyOption.ATOMIC_MOVE);stage=null;checkpoint.accept("after_publish");
-                forceDirectory(root);var stored=inspectLocked(ownerBinding);
-                if(stored==null||!stored.equals(created))throw failure("file_conflict");return stored;
+                Instant started=clock.instant().truncatedTo(ChronoUnit.MILLIS);
+                Descriptor provisional=new Descriptor(storageKey,ownerBinding,mime,bytes.length,ServiceTime.format(started),
+                        ServiceTime.format(started.plusMillis(SEVEN_DAYS_MS)),policy,"available");
+                byte[] marker=receipt(provisional);
+                String nonce=UUID.randomUUID().toString();
+                Path stage=root.resolve(STAGE_PREFIX+nonce+"-"+stageDigest(nonce,marker));
+                Files.createDirectory(stage,DIRECTORY_MODE);
+                var stageKey=directory(stage).fileKey();
+                try {
+                    writeNew(stage.resolve(STAGE_MARKER),marker);
+                    Path payload=Files.createDirectory(stage.resolve(STAGE_PAYLOAD),DIRECTORY_MODE);
+                    forceDirectory(stage);forceDirectory(root);
+                    prepareStageFile(payload,IMAGE_PART,"image.bin",bytes,"during_image_write");
+                    checkpoint.accept("after_data_force");
+                    Descriptor created=stateAt(provisional,clock.instant().truncatedTo(ChronoUnit.MILLIS));
+                    prepareStageFile(payload,RECEIPT_PART,"receipt.json",receipt(created),"during_receipt_write");
+                    forceDirectory(payload);checkRoot();
+                    Path destination=root.resolve(storageKey);
+                    if(Files.exists(destination,LinkOption.NOFOLLOW_LINKS))throw failure("file_conflict");
+                    checkpoint.accept("before_publish");Files.move(payload,destination,StandardCopyOption.ATOMIC_MOVE);
+                    checkpoint.accept("after_publish");
+                    forceDirectory(root);forceDirectory(stage);var stored=inspectLocked(ownerBinding);
+                    if(stored==null||!stored.equals(created))throw failure("file_conflict");return stored;
+                }finally{
+                    try{removeStage(stage,stageKey);}
+                    catch(IOException|RuntimeException ignored){/* Recover from the private stage under the same guard. */}
+                }
             }
         } catch(Failure known){throw known;}catch(Exception invalid){throw failure("storage_unavailable");}
-        finally{if(stage!=null)cleanupStage(stage,stageKey);}
     }
-    private void cleanupStage(Path stage,Object expectedKey) {
-        try {
-            checkRoot();if(!Objects.equals(directory(stage).fileKey(),expectedKey))return;
-            // Only the two names created in our uncommitted UUID staging directory; never recursive.
-            for(String name:List.of("image.bin","receipt.json")){Path file=stage.resolve(name);if(Files.exists(file,LinkOption.NOFOLLOW_LINKS)){regular(file);Files.delete(file);}}
-            Files.delete(stage);forceDirectory(root);
-        }catch(Exception ignored){/* A leftover uncommitted stage is not a durable receipt or ACK. */}
+    private void removeStage(Path stage,Object expectedKey)throws IOException {
+        checkRoot();
+        if(!Objects.equals(directory(stage).fileKey(),expectedKey))throw failure("file_conflict");
+        requireOnly(stage,Set.of(STAGE_MARKER,STAGE_PAYLOAD));
+        var payload=stage.resolve(STAGE_PAYLOAD);
+        if(Files.exists(payload,LinkOption.NOFOLLOW_LINKS)){
+            directory(payload);
+            requireOnly(payload,STAGE_FILES);
+            for(String name:STAGE_FILES){
+                Path file=payload.resolve(name);
+                if(Files.exists(file,LinkOption.NOFOLLOW_LINKS))regular(file);
+            }
+            unlinkPrivate(payload.resolve("image.bin"));
+            unlinkPrivate(payload.resolve(IMAGE_PART));
+            unlinkPrivate(payload.resolve("receipt.json"));
+            unlinkPrivate(payload.resolve(RECEIPT_PART));
+            Files.delete(payload);
+        }
+        unlinkPrivate(stage.resolve(STAGE_MARKER));
+        Files.delete(stage);forceDirectory(root);
+    }
+    private void unlinkPrivate(Path file)throws IOException {
+        if(Files.exists(file,LinkOption.NOFOLLOW_LINKS)){regular(file);Files.delete(file);}
     }
     @Override public Descriptor inspect(Map<String,Object> raw) {
         try {var ownerBinding=binding(raw);try(var guard=new Guard(key(ownerBinding))){return inspectLocked(ownerBinding);}}

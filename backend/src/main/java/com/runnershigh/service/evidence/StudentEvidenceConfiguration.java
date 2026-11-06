@@ -7,7 +7,6 @@ import com.runnershigh.service.observations.MysqlObservationRepository;
 import com.runnershigh.service.observations.StudentCaptureSettingsRegistry;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.Filter;
-import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
@@ -37,7 +36,7 @@ public class StudentEvidenceConfiguration {
 
     @Bean EvidenceBlobStore studentEvidenceBlobStore(Clock clock,EvidenceUploadHttpPolicy limits,
             @Value("${rhv.evidence.private-root}") String privateRoot) {
-        return new FileEvidenceBlobStore(Path.of(privateRoot),clock,limits.maxImageBytes());
+        return FileEvidenceBlobStore.fromConfiguredRoot(privateRoot,clock,limits.maxImageBytes());
     }
 
     @Bean SessionEvidenceUploadAdmission studentEvidenceAdmission(SessionEvidenceService service,DevicePolicy devices,
