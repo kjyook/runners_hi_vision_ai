@@ -157,7 +157,8 @@ public final class EvidenceAcquisitionKernel {
             if(!available(a,now())||!a.blob().equals(expected.blob())||!Objects.equals(r.request().get("status"),"ready")||!Objects.equals(r.request().get("assetId"),a.asset().get("assetId")))return fail("unavailable","asset_unavailable");ack(r,a);return a;});
         lease.verify();if(!available(fresh,now()))return fail("unavailable","asset_unavailable");return fresh;
     }
-    public Map<String,Object> poll(Object raw,Object credential){return run(()->{
+    public Map<String,Object> poll(Object raw,Object credential){return poll(raw,credential,Integer.MAX_VALUE);}
+    Map<String,Object> poll(Object raw,Object credential,int batchSize){return run(()->{
         var owner=scopeInput(raw);device(credential,owner);var candidates=p.repository().transaction(tx->tx.listRequests(owner));var result=new ArrayList<Map<String,Object>>();var scheduled=new HashSet<String>();
         for(var candidate:candidates.stream().sorted(Comparator.comparing((StoredRequest x)->(String)x.request().get("requestedAt")).thenComparing(x->(String)x.request().get("requestId"))).toList()){
             var r=candidate.request();if(!scope(r).equals(owner))return fail("unavailable","request_unavailable");if(member(r.get("status"),"ready","expired"))continue;var b=binding(r);String key=digest(b);if(scheduled.contains(key))continue;
@@ -167,16 +168,40 @@ public final class EvidenceAcquisitionKernel {
             auth.run();var current=p.repository().transaction(tx->{var fresh=required(tx.getRequest((String)r.get("requestId")),b);String at=now();if(member(fresh.request().get("status"),"ready","expired"))return (Map<String,Object>)null;
                 var local=tx.getLocal(b);boolean expired=expired(fresh,at),can=!expired&&local!=null&&Objects.equals(local.get("localState"),"stored")&&compare(local.get("localExpiresAt"),at)>0;
                 fresh=update(fresh,expired?"expired":can?"waiting_device":"failed",null);tx.putRequest(fresh);return can?fresh.request():null;});
-            if(current!=null){result.add(current);scheduled.add(key);}
+            if(current!=null){result.add(current);scheduled.add(key);if(result.size()==batchSize)break;}
         }
         device(credential,owner);var response=new ArrayList<Map<String,Object>>();for(var r:result){var b=binding(r);capture(credential,"observation.write",b);if(!p.authority().selected(b,usage(r),now()))continue;
             var current=p.repository().transaction(tx->{var fresh=tx.getRequest((String)r.get("requestId"));var local=tx.getLocal(b);String at=now();return fresh!=null&&Objects.equals(fresh.request().get("status"),"waiting_device")&&!expired(fresh,at)&&local!=null&&Objects.equals(local.get("localState"),"stored")&&compare(local.get("localExpiresAt"),at)>0?fresh.request():null;});if(current!=null)response.add(current);}
         String responseAt=now();return response.stream().filter(r->compare(r.get("expiresAt"),responseAt)>0).toList();
     });}
+    /** Recover a committed ACK without reading a local file or accepting another upload. */
+    public Map<String,Object> receipt(Object scopeValue,String requestId,Object credential){return run(()->{
+        var owner=scopeInput(scopeValue);
+        if(!id(requestId))return fail("rejected","invalid_request_id");
+        device(credential,owner);
+        var request=p.repository().transaction(tx->tx.getRequest(requestId));
+        if(request==null||!scope(request.request()).equals(owner))return fail("unavailable","request_unavailable");
+        var record=request.request();var b=binding(record);var use=usage(record);
+        Runnable auth=()->{device(credential,owner);captureMatches(credential,"observation.write",record);selected(b,use);};
+        auth.run();
+        if(!Objects.equals(record.get("status"),"ready"))
+            return expired(request,now())?fail("unavailable","request_expired"):fail("unavailable","receipt_pending");
+        var asset=p.repository().transaction(tx->tx.getAsset((String)record.get("assetId")));
+        if(!available(asset,now()))return fail("unavailable","asset_unavailable");
+        try(var lease=p.blobs().open(asset.blob())){
+            return ack(request,finalReady(request,asset,lease,auth));
+        }
+    });}
+    private static boolean matchesContent(byte[] body,Map<String,Object> request){
+        if(body.length!=countValue(request.get("byteSize")))return false;
+        try{return Objects.equals(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(body)),request.get("expectedHash"));}
+        catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException("dependency_failure");}
+    }
     public Map<String,Object> upload(Object scopeValue,String requestId,byte[] body,Object credential){return run(()->{
         var owner=scopeInput(scopeValue);if(!id(requestId))return fail("rejected","invalid_request_id");device(credential,owner);
         var r=p.repository().transaction(tx->tx.getRequest(requestId));if(r==null||!scope(r.request()).equals(owner))return fail("unavailable","request_unavailable");var b=binding(r.request());var use=usage(r.request());
         Runnable auth=()->{device(credential,owner);captureMatches(credential,"observation.write",r.request());selected(b,use);};auth.run();
+        if(body!=null&&!matchesContent(body,r.request()))return fail("rejected","invalid_image");
         var reusable=p.repository().transaction(tx->r.request().get("assetId")!=null?tx.getAsset((String)r.request().get("assetId")):usable(tx,b,now()));
         if(available(reusable,now())){var ready=link(r,reusable,auth);return ack(ready.request(),ready.asset());}
         if(Objects.equals(r.request().get("status"),"ready"))return fail("unavailable","asset_unavailable");if(expired(r,now()))return fail("unavailable","request_expired");
