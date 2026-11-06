@@ -72,10 +72,20 @@ public class DirectoryTransactions {
             }
             var context = new Context(revision, now, allowed);
             if (expectedVersion != null && !expectedVersion.equals(context.directoryVersion())) throw new VersionConflict();
+            var rosterHistory = mutation ? new com.runnershigh.service.roster.MysqlRosterHistoryRepository(jdbc) : null;
+            Instant preparedAt = mutation ? clock.instant() : null;
+            if (mutation) {
+                if (preparedAt.isBefore(now)) throw new IllegalStateException("Invalid directory snapshot time");
+                rosterHistory.beforeMutation(revision, preparedAt);
+            }
             T result = operation.apply(context);
             if (mutation) {
                 Math.addExact(revision, 1);
-                jdbc.update("UPDATE rhv_directory_version SET revision=revision+1 WHERE singleton=1");
+                if (jdbc.update("UPDATE rhv_directory_version SET revision=revision+1 WHERE singleton=1") != 1)
+                    throw new IllegalStateException("Invalid directory revision");
+                Instant appliedAt = clock.instant();
+                if (appliedAt.isBefore(preparedAt)) throw new IllegalStateException("Invalid directory snapshot time");
+                rosterHistory.afterMutation(revision + 1, appliedAt);
             }
             return result;
         });

@@ -3,6 +3,7 @@ package com.runnershigh.service.observations;
 import com.runnershigh.service.access.AccessDecision;
 import com.runnershigh.service.access.SessionBoundTransactions;
 import com.runnershigh.service.shared.ServiceTime;
+import com.runnershigh.service.shared.MetadataReadBudget;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -37,6 +38,15 @@ public class MysqlObservationRepository {
             capture=capture==null?null:copy(capture);
             observations=observations.stream().map(ObservationValues::copy).toList();
         }
+    }
+    /** Explicit server work limits, not study/attention thresholds or sampling bins. */
+    public record BatchLimits(int maxCaptureBindings,int maxSessionIds,int maxJdbcRows) {
+        public BatchLimits {if(maxCaptureBindings<1||maxSessionIds<1||maxJdbcRows<1||maxJdbcRows==Integer.MAX_VALUE)throw new IllegalArgumentException("invalid_observation_read_budget");}
+    }
+    /** Detached receipt-cutoff snapshot. Intake watermark covers captures/analyses/generic events;
+     * command-owned session events are instead protected by the same directory transaction and receipts. */
+    public record BatchSnapshot(long watermark,String dataCutoff,List<Map<String,Object>> captures,List<Map<String,Object>> observations,List<Map<String,Object>> events) {
+        public BatchSnapshot {require(watermark>=0&&watermark<=MAX&&instant(dataCutoff));captures=captures.stream().map(ObservationValues::copy).toList();observations=observations.stream().map(ObservationValues::copy).toList();events=events.stream().map(ObservationValues::copy).toList();}
     }
     private static IllegalStateException dependency() { return new IllegalStateException("dependency_failure"); }
     private static void require(boolean condition) { if(!condition)throw dependency(); }
@@ -91,7 +101,10 @@ public class MysqlObservationRepository {
     public Snapshot asOf(String facilityId,String studentId,String captureId,String cutoff,Long watermark) {
         identifier(facilityId);identifier(studentId);identifier(captureId);long at=epoch(cutoff);var binding=transaction();long current=boundary(binding);
         long selected=watermark==null?current:watermark;require(selected>=0&&selected<=current);
-        var reader=new Reader(current,binding);var stored=reader.capture(captureId);
+        return projectSnapshot(new Reader(current,binding),facilityId,studentId,captureId,at,selected);
+    }
+    private Snapshot projectSnapshot(Reader reader,String facilityId,String studentId,String captureId,long at,long selected) {
+        var stored=reader.capture(captureId);
         if(stored!=null) {
             var row=reader.captureRow(captureId);
             if(!Objects.equals(submission(stored).get("facilityId"),facilityId)||!Objects.equals(submission(stored).get("studentId"),studentId)
@@ -108,6 +121,34 @@ public class MysqlObservationRepository {
         }
         return new Snapshot(selected,stored,found);
     }
+    /** All stored history for the facility through cutoff, including analysis-before-capture IDs.
+     * Never trims to successful labels or a representative picture. Budget exhaustion fails the read. */
+    public BatchSnapshot batchForJob(com.runnershigh.service.reports.ReportJobTransactions.Context context,String cutoff,Long watermark,BatchLimits limits) {
+        Objects.requireNonNull(context);Objects.requireNonNull(limits);context.requireJdbc(jdbc);long at=epoch(cutoff);require(compare(cutoff,context.now())<=0);
+        String facility=context.facilityId();var binding=transaction();long current=boundary(binding),selected=watermark==null?current:watermark;require(selected>=0&&selected<=current);
+        var reader=new BudgetReader(current,binding,limits.maxJdbcRows());var identities=new TreeSet<List<String>>((a,b)->{int c=a.get(0).compareTo(b.get(0));return c!=0?c:a.get(1).compareTo(b.get(1));});
+        for(String table:List.of("rhv_capture","rhv_observation"))for(var row:reader.rows("SELECT capture_id,student_id FROM "+table+" WHERE facility_id=? AND received_at_ms<=? AND commit_revision<=? ORDER BY capture_id,student_id",facility,at,selected)){
+            identities.add(List.of(identifier(text(row,"capture_id")),identifier(text(row,"student_id"))));if(identities.size()>limits.maxCaptureBindings())throw budget();
+        }
+        var captures=new LinkedHashMap<String,Map<String,Object>>();var observations=new LinkedHashMap<String,Map<String,Object>>();
+        for(var identity:identities){var value=projectSnapshot(reader,facility,identity.get(1),identity.get(0),at,selected);
+            if(value.capture()!=null){var old=captures.putIfAbsent(identity.get(0),value.capture());require(old==null||old.equals(value.capture()));}
+            for(var observation:value.observations()){String id=text(observationSubmission(observation),"observationId");var old=observations.putIfAbsent(id,observation);require(old==null||old.equals(observation));}
+        }
+        var sessionIds=new TreeSet<String>();for(var row:reader.rows("SELECT session_id FROM rhv_session_event_identity WHERE facility_id=? ORDER BY session_id,event_id",facility)){
+            sessionIds.add(identifier(text(row,"session_id")));if(sessionIds.size()>limits.maxSessionIds())throw budget();
+        }
+        var events=new LinkedHashMap<String,Map<String,Object>>();for(String session:sessionIds)for(var event:reader.events("session_id=?",session)){
+            require(Objects.equals(event.get("facilityId"),facility));if(epoch(event.get("receivedAt"))>at)continue;
+            var commits=reader.rows("SELECT commit_revision FROM rhv_intake_event_commit WHERE event_id=? AND event_revision=?",event.get("eventId"),event.get("eventRevision"));require(commits.size()<=1);
+            if(!commits.isEmpty()&&number(commits.getFirst(),"commit_revision")>selected)continue;
+            String key=text(event,"eventId")+":"+countValue(event.get("eventRevision"));var old=events.putIfAbsent(key,event);require(old==null||old.equals(event));
+        }
+        context.requireJdbc(jdbc);context.now();sameBinding(binding);require(boundary(binding)==current);
+        context.beforeCommit(()->{context.requireJdbc(jdbc);context.now();require(boundary(binding)==current);});
+        return new BatchSnapshot(selected,cutoff,new ArrayList<>(captures.values()),new ArrayList<>(observations.values()),new ArrayList<>(events.values()));
+    }
+    private static MetadataReadBudget.Exceeded budget(){return new MetadataReadBudget.Exceeded();}
     private static Map<String,Object> project(Map<String,Object> record,Map<String,Object> state) {
         Long captureAt=nullableLong(state,"capture_received_at_ms");
         return ObservationWire.scopedObservation(map("scope",record.get("scope"),"revision",record.get("revision"),"captureLink",state.get("capture_link"),
@@ -137,7 +178,7 @@ public class MysqlObservationRepository {
                 require(Objects.equals(row.get("capture_id"),input.get("captureId"))&&Objects.equals(id,input.get("captureId"))&&Objects.equals(row.get("payload_capture_id"),input.get("captureId")));
                 for(String field:List.of("facilityId","studentId","deviceId"))require(Objects.equals(input.get(field),row.get(snake(field))));
                 require(number(row,"received_at_ms")==epoch(result.get("receivedAt")));revision(number(row,"commit_revision"));owner(text(row,"account_id"),input);return result;
-            }catch(RuntimeException bad){throw dependency();}
+            }catch(RuntimeException bad){if(bad instanceof MetadataReadBudget.Exceeded)throw bad;throw dependency();}
         }
         Map<String,Object> key(String id) { return one(rows("SELECT * FROM rhv_observation_key WHERE observation_id=?",identifier(id))); }
         Map<String,Object> rawObservation(String id) {
@@ -180,7 +221,7 @@ public class MysqlObservationRepository {
                     require(number(alias,"commit_revision")>=number(row,"commit_revision")&&rawObservation(text(alias,"alias_id"))==null);
                 }
                 return project(original,history.getLast());
-            }catch(RuntimeException bad){throw dependency();}
+            }catch(RuntimeException bad){if(bad instanceof MetadataReadBudget.Exceeded)throw bad;throw dependency();}
         }
         Map<String,Object> byId(String id) {
             var key=key(id);var row=rawObservation(id);var alias=one(rows("SELECT * FROM rhv_observation_alias WHERE alias_id=?",id));
@@ -215,20 +256,32 @@ public class MysqlObservationRepository {
                         if(provenance.equals("study_command")) {
                             require(number(row,"event_revision")==1&&row.get("commit_revision")==null&&row.get("account_id")==null&&row.get("metadata_session")==null);ownerFromEvent(e);
                             var commandScope=List.of(text(e,"facilityId"),text(e,"studentId"));
-                            if(validatedCommandScopes.add(commandScope))new com.runnershigh.service.study.MysqlStudyRepository(jdbc).assertHistory(map("facilityId",e.get("facilityId"),"studentId",e.get("studentId")));
+                            if(validatedCommandScopes.add(commandScope))assertCommandHistory(map("facilityId",e.get("facilityId"),"studentId",e.get("studentId")));
                             require(rows("SELECT event_id FROM rhv_session_event_identity WHERE session_id=? AND provenance<>'study_command'",e.get("sessionId")).isEmpty());
                         } else {
                             revision(number(row,"commit_revision"));owner(text(row,"account_id"),e);require(Objects.equals(row.get("metadata_session"),e.get("sessionId")));
                             require(rows("SELECT event_id FROM rhv_session_event_identity WHERE session_id=? AND provenance='study_command'",e.get("sessionId")).isEmpty());
                         }
                         values.add(e);
-                    }catch(RuntimeException bad){throw dependency();}
+                    }catch(RuntimeException bad){if(bad instanceof MetadataReadBudget.Exceeded)throw bad;throw dependency();}
                 }
             }
             return List.copyOf(values);
         }
         void ownerFromEvent(Map<String,Object> event) {
             var row=one(rows("SELECT account_id,facility_id,student_id FROM rhv_device_registration WHERE device_id=?",event.get("deviceId")));require(row!=null);owner(text(row,"account_id"),event);
+        }
+        void assertCommandHistory(Map<String,Object> scope){new com.runnershigh.service.study.MysqlStudyRepository(jdbc).assertHistory(scope);}
+    }
+    private final class BudgetReader extends Reader {
+        final MetadataReadBudget budget;
+        BudgetReader(long maximum,Binding binding,int rows){super(maximum,binding);budget=new MetadataReadBudget(rows);}
+        @Override List<Map<String,Object>> rows(String sql,Object...arguments){
+            bound();var result=budget.rows(jdbc,sql,arguments);bound();return result;
+        }
+        @Override void assertCommandHistory(Map<String,Object> scope){
+            bound();int consumed=new com.runnershigh.service.study.MysqlStudyRepository(jdbc).assertHistoryBounded(scope,budget.remaining());
+            budget.consume(consumed);bound();
         }
     }
     private static String snake(String field) {

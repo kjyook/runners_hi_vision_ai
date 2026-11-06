@@ -165,6 +165,7 @@ class DeviceIntegrationTest {
         return"/api/student-devices/"+id+"/"+op;
     }
     @BeforeEach void seed(){
+        jdbc.update("DELETE FROM rhv_report_roster_history");
         clock.reset();
         for(String table:List.of("rhv_device_receipt","rhv_device_connection","rhv_device_registration","rhv_device_enrollment","rhv_roster_snapshot_row","rhv_roster_snapshot","SPRING_SESSION_ATTRIBUTES","SPRING_SESSION","rhv_teacher_assignment","rhv_membership","rhv_student","rhv_facility","rhv_account"))jdbc.update("DELETE FROM "+table);
         jdbc.update("UPDATE rhv_directory_version SET revision=1");

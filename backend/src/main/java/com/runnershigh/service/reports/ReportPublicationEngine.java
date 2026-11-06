@@ -21,6 +21,10 @@ public final class ReportPublicationEngine {
     private final Ports ports;private final ReportEvidenceCalls calls;
     public ReportPublicationEngine(Ports ports,ReportEvidenceCalls calls){this.ports=Objects.requireNonNull(ports);this.calls=Objects.requireNonNull(calls);}
     private String now(){return ServiceTime.format(ports.clock().instant());}
+    /** Shared exact policy identity for the job registry, input reader and immutable publication. */
+    public static String policyHash(Map<String,Object> schedule,Object aggregationPolicy,Object evidencePolicy){
+        return manifestHash(map("period",schedule.get("period"),"firstDataCutoff",schedule.get("firstDataCutoff"),"supplementDataCutoff",schedule.get("supplementDataCutoff"),"aggregationPolicy",aggregationPolicy,"evidencePolicy",evidencePolicy,"templateVersion",ReportRenderer.TEMPLATE_VERSION));
+    }
     private static List<String> unique(Collection<String> values){return values.stream().distinct().sorted().toList();}
     private static List<Map<String,Object>> maps(Object value){return records(value);}
     private static Map<String,Object> update(Map<String,Object> value,Object...fields){var copy=new LinkedHashMap<>(value);for(int i=0;i<fields.length;i+=2)copy.put((String)fields[i],fields[i+1]);return copy(copy);}
@@ -62,7 +66,7 @@ public final class ReportPublicationEngine {
         var aggregate=StudyAggregator.aggregate(input);if(Objects.equals(aggregate.get("status"),"invalid_input"))return aggregate;
         if(Objects.equals(aggregate.get("status"),"roster_unavailable")){var roster=object(aggregate.get("roster"));return map("status","roster_unavailable","reason",Objects.equals(roster.get("status"),"unavailable")?roster.get("reason"):"not_loaded");}
         var rendered=new LinkedHashMap<String,Map<String,Object>>();try{for(var student:maps(aggregate.get("students")))if(Objects.equals(student.get("status"),"available"))rendered.put(s(student,"studentId"),ReportRenderer.render(object(student.get("aggregate")),map("periodMinutes",object(input.get("policy")).get("periodMinutes"))));}catch(RuntimeException invalid){return map("status","invalid_input","issues",List.of("report_render_context"));}
-        return new Prepared(input,aggregate,semanticHash(input,aggregate),manifestHash(map("period",input.get("period"),"firstDataCutoff",schedule.get("firstDataCutoff"),"supplementDataCutoff",schedule.get("supplementDataCutoff"),"aggregationPolicy",input.get("policy"),"evidencePolicy",policy,"templateVersion",ReportRenderer.TEMPLATE_VERSION)),rendered);
+        return new Prepared(input,aggregate,semanticHash(input,aggregate),policyHash(schedule,input.get("policy"),policy),rendered);
     }
     private static boolean matches(Map<String,Object> value,Map<String,Object> ref){return Objects.equals(value.get("evidenceId"),ref.get("evidenceId"))&&Objects.equals(value.get("contentHash"),ref.get("contentHash"));}
     private PreparedEvidence candidates(Prepared prepared){
