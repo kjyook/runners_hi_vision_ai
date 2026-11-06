@@ -126,7 +126,7 @@ public final class EvidenceUploadBodyFilter implements Filter {
     private static void send(HttpServletResponse response,int status)throws IOException {
         if(response.isCommitted())return;response.setStatus(status);response.setContentType("application/json");response.setCharacterEncoding("UTF-8");
         response.setHeader("Cache-Control","private, no-store");response.setHeader("X-Content-Type-Options","nosniff");
-        String reason=status==401||status==403?"unauthorized":status==503?"dependency_failure":status==410?"request_expired":"invalid_payload";
-        response.getWriter().write(encode(map("status",status==503?"retryable_error":"rejected","reason",reason)));
+        String reason=status==401||status==403?"unauthorized":status==503?"dependency_failure":status==410?"request_unavailable":status==409?"receipt_available":"invalid_payload";
+        response.getWriter().write(encode(map("status",status==503?"retryable_error":status==409?"conflict":"rejected","reason",reason)));
     }
 }

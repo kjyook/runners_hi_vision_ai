@@ -20,6 +20,8 @@ import static com.runnershigh.service.observations.ObservationValues.*;
  * across kernel file operations; every metadata phase opens a fresh current-session boundary.
  */
 public final class SessionEvidenceService {
+    // Bound the JSON reply to the browser client's response budget even for maximum-length IDs.
+    private static final int POLL_BATCH_SIZE=24;
     interface Boundary {
         <T>T execute(AccountPrincipal actor,HttpSession session,String proof,String action,Map<String,Object> scope,Function<Access,T> operation);
     }
@@ -117,7 +119,7 @@ public final class SessionEvidenceService {
             public void putLocal(Map<String,Object>r){require(action.equals("observation.write"));row(r,null,true);tx.putLocal(r);}
             public EvidenceRepository.StoredRequest getRequest(String id){var r=tx.getRequest(id);if(r!=null)row(r.request(),usage(r.request()),false);return r;}
             public EvidenceRepository.StoredRequest findRequest(String key){var r=tx.findRequest(key);if(r!=null)row(r.request(),usage(r.request()),false);return r;}
-            public List<EvidenceRepository.StoredRequest> listRequests(Map<String,Object>s){sameScope(scope,s);var rows=tx.listRequests(s);for(var r:rows){sameScope(scope,r.request());watch(a,r.request(),null,false);}return rows;}
+            public List<EvidenceRepository.StoredRequest> listRequests(Map<String,Object>s){sameScope(scope,s);var rows=tx.listRequests(s);for(var r:rows)sameScope(scope,r.request());return rows;}
             public void putRequest(EvidenceRepository.StoredRequest r){row(r.request(),usage(r.request()),false);tx.putRequest(r);}
             public EvidenceRepository.StoredAsset getAsset(String id){var r=tx.getAsset(id);if(r!=null)row(r.asset(),fixedUse,false);return r;}
             public List<EvidenceRepository.StoredAsset> listAssets(Map<String,Object>b){sameScope(scope,b);watch(a,b,fixedUse,true);var rows=tx.listAssets(b);for(var r:rows)row(r.asset(),fixedUse,false);return rows;}
@@ -130,8 +132,19 @@ public final class SessionEvidenceService {
         };}
     }
     private Map<String,Object> safe(Supplier<Map<String,Object>> operation){try{return operation.get();}catch(org.springframework.security.core.AuthenticationException denied){return map("status","rejected","reason","unauthenticated");}catch(AccessDeniedException denied){return map("status","rejected","reason","not_authorized");}catch(com.runnershigh.service.devices.DeviceFailure denied){return denied.status()==401?map("status","rejected","reason","unauthenticated"):denied.status()==403?map("status","rejected","reason","device_not_authorized"):map("status","retryable_error","reason","dependency_failure");}catch(com.runnershigh.service.observations.ObservationFailure invalid){return map("status","rejected","reason","invalid_payload");}catch(RuntimeException failed){return map("status","retryable_error","reason","dependency_failure");}}
+    /** Resolve facility configuration only under the current student and device authority. */
+    EvidencePolicy policyForStudent(AccountPrincipal actor,HttpSession session,String proof,Map<String,Object> scope,
+            Function<String,EvidencePolicy> policies){
+        var request=new Request(actor,session,proof,"observation.write",scope,null);
+        return request.execute(access->policies.apply(text(request.scope,"facilityId")));
+    }
     public Map<String,Object> registerLocal(AccountPrincipal actor,HttpSession session,String proof,Object raw,EvidencePolicy policy,EvidenceBlobStore blobs,Supplier<String>ids){return safe(()->{var value=EvidenceWire.local(raw);var r=new Request(actor,session,proof,"observation.write",value,null);return r.finish(r.kernel(policy,blobs,ids).registerLocal(value,r.credential));});}
-    public Map<String,Object> poll(AccountPrincipal actor,HttpSession session,String proof,Object rawScope,EvidencePolicy policy,EvidenceBlobStore blobs,Supplier<String>ids){return safe(()->{require(keys(rawScope,"facilityId","studentId","deviceId"));var scope=owner(object(rawScope));var r=new Request(actor,session,proof,"observation.write",scope,null);return r.finish(r.kernel(policy,blobs,ids).poll(scope,r.credential));});}
+    public Map<String,Object> poll(AccountPrincipal actor,HttpSession session,String proof,Object rawScope,EvidencePolicy policy,EvidenceBlobStore blobs,Supplier<String>ids){return safe(()->{require(keys(rawScope,"facilityId","studentId","deviceId"));var scope=owner(object(rawScope));var r=new Request(actor,session,proof,"observation.write",scope,null);return r.finish(r.kernel(policy,blobs,ids).poll(scope,r.credential,POLL_BATCH_SIZE));});}
+    public Map<String,Object> receipt(AccountPrincipal actor,HttpSession session,String proof,Object rawScope,String requestId,EvidencePolicy policy,EvidenceBlobStore blobs,Supplier<String>ids){return safe(()->{
+        require(keys(rawScope,"facilityId","studentId","deviceId"));
+        var r=new Request(actor,session,proof,"observation.write",owner(object(rawScope)),null);
+        return r.finish(r.kernel(policy,blobs,ids).receipt(r.scope,requestId,r.credential));
+    });}
     public Map<String,Object> upload(AccountPrincipal actor,HttpSession session,String proof,Object rawScope,String requestId,byte[]body,EvidencePolicy policy,EvidenceBlobStore blobs,Supplier<String>ids){return safe(()->{require(keys(rawScope,"facilityId","studentId","deviceId"));var r=new Request(actor,session,proof,"observation.write",owner(object(rawScope)),null);return r.finish(r.kernel(policy,blobs,ids).upload(r.scope,requestId,body,r.credential));});}
     public Map<String,Object> createForTeacher(AccountPrincipal actor,HttpSession session,Object raw,EvidencePolicy policy,EvidenceBlobStore blobs,Supplier<String>ids){return safe(()->{var c=EvidenceWire.selection(raw);var r=new Request(actor,session,null,"evidence.read",object(c.get("binding")),object(c.get("usage")));return r.finish(r.kernel(policy,blobs,ids).createForTeacher(c,r.credential));});}
     public Map<String,Object> read(AccountPrincipal actor,HttpSession session,Object raw,String assetId,EvidencePolicy policy,EvidenceBlobStore blobs,Supplier<String>ids){return safe(()->{require(keys(raw,"binding","usage"));var value=object(raw);var b=EvidenceWire.binding(value.get("binding"));var u=EvidenceWire.usage(value.get("usage"));var r=new Request(actor,session,null,"evidence.read",b,u);return r.finish(r.kernel(policy,blobs,ids).read(map("binding",b,"usage",u),assetId,r.credential));});}
@@ -140,9 +153,13 @@ public final class SessionEvidenceService {
         require(keys(rawScope,"facilityId","studentId","deviceId")&&id(requestId));Objects.requireNonNull(policy);
         var r=new Request(actor,session,proof,"observation.write",owner(object(rawScope)),null);
         return r.execute(a->a.metadata(tx->{var guarded=r.guarded(a,tx);var stored=guarded.getRequest(requestId);require(stored!=null);var request=stored.request();sameScope(r.scope,request);
-            require(!member(request.get("status"),"ready","expired")&&compare(request.get("expiresAt"),a.now())>0
-                &&countValue(request.get("byteSize"))<=policy.maxBytesPerFile()&&policy.allowedMimeTypes().contains(request.get("mimeType")));
-            var local=guarded.getLocal(binding(request));require(local!=null&&Objects.equals(local.get("localState"),"stored")&&compare(local.get("localExpiresAt"),a.now())>0);
+            if(Objects.equals(request.get("status"),"ready"))return map("status","conflict","reason","receipt_available");
+            if(Objects.equals(request.get("status"),"expired")||compare(request.get("expiresAt"),a.now())<=0)
+                return map("status","unavailable","reason","request_expired");
+            require(countValue(request.get("byteSize"))<=policy.maxBytesPerFile()&&policy.allowedMimeTypes().contains(request.get("mimeType")));
+            var local=guarded.getLocal(binding(request));
+            if(local==null||!Objects.equals(local.get("localState"),"stored")||compare(local.get("localExpiresAt"),a.now())<=0)
+                return map("status","unavailable","reason","local_source_unavailable");
             a.beforeCommit(()->require(compare(request.get("expiresAt"),a.now())>0&&compare(local.get("localExpiresAt"),a.now())>0));
             return map("status","ok","value",request);
         }));

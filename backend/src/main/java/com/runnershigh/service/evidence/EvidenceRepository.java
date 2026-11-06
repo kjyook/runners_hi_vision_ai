@@ -32,6 +32,7 @@ public interface EvidenceRepository {
         void putLocal(Map<String,Object> record);
         StoredRequest getRequest(String requestId);
         StoredRequest findRequest(String deduplicationKey);
+        /** Active candidates for polling. Finalized requests are addressed directly by request ID. */
         List<StoredRequest> listRequests(Map<String,Object> scope);
         void putRequest(StoredRequest record);
         StoredAsset getAsset(String assetId);
