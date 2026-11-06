@@ -106,6 +106,7 @@ public final class StudentCaptureSettingsWire {
                 ||"retryable_error".equals(value.get("status"))&&"dependency_failure".equals(value.get("reason"));
     }
     public static Map<String,Object> query(Object input) {return boundary(input,StudentCaptureSettingsWire::queryValue);}
+    public static Map<String,Object> samplingPolicy(Object input) {return boundary(input,StudentCaptureSettingsWire::sampling);}
     public static Map<String,Object> settings(Object input) {return boundary(input,StudentCaptureSettingsWire::settingsValue);}
     public static Map<String,Object> facility(Object input) {return boundary(input,StudentCaptureSettingsWire::facilityValue);}
     public static Map<String,Object> result(Object input) {return boundary(input,StudentCaptureSettingsWire::resultValue);}

@@ -1,4 +1,4 @@
-import { isServiceId, validateStudentCaptureSettingsResult, type StudentCaptureSettings } from "@runners-high/contracts";
+import { type CaptureStreamBinding, isServiceId, validateStudentCaptureSettingsResult, type StudentCaptureSettings } from "@runners-high/contracts";
 import type { AuthController } from "../auth/controller.ts";
 import type { StudyWorkspaceController } from "../study/controller.ts";
 import { createCaptureTimeSource } from "../../lib/capture/capture-time.ts";
@@ -20,6 +20,9 @@ import { StudentAnalysisPipeline, type StudentAnalysisSnapshot } from "./analysi
 import type { BehaviorModelRunner } from "./model-types.ts";
 import { createStudentCaptureSettingsTransport, type StudentCaptureSettingsTransport } from "./settings-transport.ts";
 
+import { CapturePlanPolicyController, type CapturePlanPolicyControllerOptions, type CapturePlanPolicySnapshot } from "./plan-policy-controller.ts";
+import { createCapturePlanPolicyTransport, type CapturePlanPolicyTransport } from "./plan-policy-transport.ts";
+
 interface Source<T> { getSnapshot(): T; subscribe(listener: () => void): () => void }
 type AuthSource = Pick<AuthController, "getSnapshot" | "subscribe">;
 type StudySource = Pick<StudyWorkspaceController, "getSnapshot" | "subscribe" | "captureBinding">;
@@ -37,6 +40,7 @@ export interface CaptureWorkspaceRuntime {
   readonly openPhotos: (name: string) => Promise<PhotoIndex>;
   readonly openDelivery: (name: string, settings: StudentCaptureSettings) => Promise<DeliveryStore>;
   readonly createTransport: () => CaptureApiTransport;
+  readonly createPlanPolicyTransport?: () => CapturePlanPolicyTransport;
   readonly createTime: typeof createCaptureTimeSource;
   readonly createProtocol: (options: ProtocolOptions) => Protocol;
   readonly createCamera: typeof createBrowserCamera;
@@ -64,7 +68,7 @@ function browserRuntime(): CaptureWorkspaceRuntime {
       retryDelayMs: settings.delivery.retryDelayMs, entryTtlMs: settings.delivery.entryTtlMs, ackRetentionMs: settings.delivery.ackRetentionMs,
       leaseMs: settings.delivery.leaseMs,
     }, clock: { now: () => browserTimer.now() } }),
-    createTransport: () => createCaptureCookieTransport(), createTime: createCaptureTimeSource,
+    createTransport: () => createCaptureCookieTransport(), createPlanPolicyTransport: createCapturePlanPolicyTransport, createTime: createCaptureTimeSource,
     createProtocol: options => new CaptureProtocolController(options), createCamera: createBrowserCamera,
     createStore: createLocalPhotoStore, createLocks: createBrowserCaptureLocks,
     createProducer: ports => new StudyCaptureProducer(ports), createBehaviorModel: () => createBrowserBehaviorModelRunner(), createDispatcher: options => new DeliveryDispatcher(options), maintenance: startPhotoMaintenance,
@@ -86,6 +90,7 @@ export interface CaptureWorkspaceSnapshot {
   readonly folder: "missing" | "choosing" | "permission_required" | "ready";
   readonly camera: "idle" | "starting" | "ready" | "interrupted" | "error";
   readonly protocol: CaptureProtocolSnapshot;
+  readonly planPolicy: CapturePlanPolicySnapshot["phase"] | null;
   readonly producer: CaptureProducerState;
   readonly delivery: DeliveryDispatcherSnapshot;
   readonly analysis: StudentAnalysisSnapshot;
@@ -101,6 +106,7 @@ interface Resources {
   readonly delivery: DeliveryStore;
   readonly transport: CaptureApiTransport;
   readonly protocol: Protocol;
+  readonly planPolicy: CapturePlanPolicyController | null;
   readonly camera: BrowserCamera;
   readonly producer: Producer;
   readonly dispatcher: Dispatcher;
@@ -116,6 +122,7 @@ interface Options {
   readonly video: HTMLVideoElement;
   readonly runtime?: CaptureWorkspaceRuntime;
   readonly available?: boolean;
+  readonly requirePlanPolicy?: boolean;
 }
 const sameDeliveryOwner = (a: DeliveryOwner | null, b: DeliveryOwner | null) => a === null || b === null ? a === b
   : ["accountId", "facilityId", "studentId", "deviceId"].every(key => a[key as keyof DeliveryOwner] === b[key as keyof DeliveryOwner]);
@@ -128,11 +135,12 @@ const issueCode = (e: unknown) => {
 export class CaptureWorkspaceController {
   private readonly runtime: CaptureWorkspaceRuntime;
   private state: CaptureWorkspaceSnapshot = Object.freeze({ phase: "idle", visible: false, issue: null, folder: "missing", camera: "idle",
-    protocol: emptyProtocol, producer: emptyProducer, delivery: emptyDelivery, analysis: emptyAnalysis, canCapture: false, localSaved: 0, skipped: 0, lastPhoto: "none" });
+    protocol: emptyProtocol, planPolicy: null, producer: emptyProducer, delivery: emptyDelivery, analysis: emptyAnalysis, canCapture: false, localSaved: 0, skipped: 0, lastPhoto: "none" });
   private readonly listeners = new Set<() => void>();
   private readonly unsubscribe: (() => void)[] = [];
   private disposed = false;
   private syncing = false;
+  private updatingResources = false;
   private available: boolean;
   private owner: DeliveryOwner | null = null;
   private identity: string | null = null;
@@ -181,21 +189,33 @@ export class CaptureWorkspaceController {
     return binding && this.owner && sameOwner(this.owner, binding) ? binding : null;
   }
   private resourceCurrent(r: Resources): boolean { return !this.disposed && this.resources === r && sameDeliveryOwner(this.owner, r.owner); }
+  private usablePolicy(r: Resources, stream: CaptureStreamBinding | null) {
+    const policy = r.planPolicy?.activePolicy();
+    return policy && stream && sameBinding(policy, stream) && policy.captureStreamId === stream.captureStreamId
+      && policy.bindingRevision === stream.bindingRevision && policy.capture.mimeType === r.settings.capture.mimeType ? policy : null;
+  }
   private updateResources(r: Resources): void {
-    if (!this.resourceCurrent(r)) return;
-    const protocol = r.protocol.getSnapshot(), producer = r.producer.getSnapshot(), camera = r.camera.getState();
-    const binding = this.binding(), stream = r.protocol.activeBinding();
-    const canCapture = !!binding && !!stream && sameBinding(binding, stream) && this.state.folder === "ready" && camera.status === "ready";
-    if ((!binding || !stream || !sameBinding(binding, stream) || camera.status !== "ready" || this.state.folder !== "ready")
-      && (producer.phase === "running" || producer.phase === "acquiring")) r.producer.stop("readiness_changed");
-    this.publish({ protocol, producer: r.producer.getSnapshot(), camera: camera.status, delivery: r.dispatcher.getSnapshot(), analysis: r.analysis.getSnapshot(), canCapture });
+    if (!this.resourceCurrent(r) || this.updatingResources) return;
+    this.updatingResources = true;
+    try {
+      const protocol = r.protocol.getSnapshot(), producer = r.producer.getSnapshot(), camera = r.camera.getState();
+      const binding = this.binding(), stream = r.protocol.activeBinding();
+      const policy = this.usablePolicy(r, stream);
+      const canCapture = !!binding && !!stream && sameBinding(binding, stream) && this.state.folder === "ready" && camera.status === "ready"
+        && (!this.options.requirePlanPolicy || !!policy);
+      const running = producer.phase === "running" || producer.phase === "acquiring";
+      if (running && (!canCapture || (r.planPolicy && producer.streamId !== stream?.captureStreamId))) r.producer.stop("readiness_changed");
+      const policyState = r.planPolicy?.getSnapshot();
+      this.publish({ protocol, planPolicy: policyState ? policyState.phase === "ready" && !policy ? "blocked" : policyState.phase : null,
+        producer: r.producer.getSnapshot(), camera: camera.status, delivery: r.dispatcher.getSnapshot(), analysis: r.analysis.getSnapshot(), canCapture });
+    } finally { this.updatingResources = false; }
   }
   private clearResources(): void {
     const r = this.resources; this.resources = null;
     if (this.refreshTimer !== null) this.runtime.timer.clear(this.refreshTimer); this.refreshTimer = null;
     if (!r) return;
     for (const remove of r.disposeSubscriptions) remove();
-    r.producer.stop("workspace_changed"); r.analysis.destroy(); r.camera.stop(); r.protocol.destroy(); r.dispatcher.stop(); r.transport.cancelPending();
+    r.producer.stop("workspace_changed"); r.analysis.destroy(); r.camera.stop(); r.planPolicy?.destroy(); r.protocol.destroy(); r.dispatcher.stop(); r.transport.cancelPending();
     r.maintenance.stop(); r.photos.close(); r.delivery.close();
   }
   private invalidateSetup(): void {
@@ -223,7 +243,7 @@ export class CaptureWorkspaceController {
       if (changed) {
         this.identity = identity; this.owner = nextOwner; this.epoch++; this.authorityKey = null;
         this.invalidateSetup(); this.clearResources();
-        this.publish({ phase: nextOwner ? "idle" : "unavailable", issue: null, folder: "missing", camera: "idle", protocol: emptyProtocol,
+        this.publish({ phase: nextOwner ? "idle" : "unavailable", issue: null, folder: "missing", camera: "idle", protocol: emptyProtocol, planPolicy: null,
           producer: emptyProducer, delivery: emptyDelivery, analysis: emptyAnalysis, canCapture: false, localSaved: 0, skipped: 0, lastPhoto: "none" });
       }
       const conn = host.connection;
@@ -275,7 +295,7 @@ export class CaptureWorkspaceController {
         return await this.prepareProtocol(r);
       } catch (error) {
         photos?.close(); delivery?.close();
-        if (current()) { this.clearResources(); this.publish({ phase: "error", issue: issueCode(error), canCapture: false, camera: "idle", folder: "missing", protocol: emptyProtocol, producer: emptyProducer, delivery: emptyDelivery, analysis: emptyAnalysis }); }
+        if (current()) { this.clearResources(); this.publish({ phase: "error", issue: issueCode(error), canCapture: false, camera: "idle", folder: "missing", protocol: emptyProtocol, planPolicy: null, producer: emptyProducer, delivery: emptyDelivery, analysis: emptyAnalysis }); }
         return false;
       } finally { if (this.setup === task) { this.setup = null; this.abort = null; if (this.resources) this.publish({ phase: "ready" }); } }
     });
@@ -289,10 +309,20 @@ export class CaptureWorkspaceController {
     rollback.push(() => transport.cancelPending());
     const locks = runtime.createLocks();
     const time = runtime.createTime({ wallNow: () => runtime.timer.now(), monotonicNow: runtime.monotonicNow, nextGeneration: () => this.nextId(), policy: settings.clock });
-    const protocol = runtime.createProtocol({ transport, timeSource: time, nextId: () => this.nextId(), currentAuthority: () => {
+    const currentAuthority: CapturePlanPolicyControllerOptions["currentAuthority"] = () => {
       const binding = this.binding(); return binding && sameDeliveryOwner(this.owner, owner) ? { binding, accountId: owner.accountId, epoch: String(this.epoch) } : null;
-    } });
+    };
+    const protocol = runtime.createProtocol({ transport, timeSource: time, nextId: () => this.nextId(), currentAuthority });
     rollback.push(() => protocol.destroy());
+    let planPolicy: CapturePlanPolicyController | null = null;
+    if (this.options.requirePlanPolicy) {
+      if (!runtime.createPlanPolicyTransport) throw new Error("plan_policy_unavailable");
+      const policyTransport = runtime.createPlanPolicyTransport();
+      planPolicy = new CapturePlanPolicyController({ transport: policyTransport, timeSource: time, currentAuthority,
+        currentStream: () => protocol.activeBinding(), nextId: () => this.nextId() });
+      const ownedPolicy = planPolicy;
+      rollback.push(() => ownedPolicy.destroy());
+    }
     const store = runtime.createStore({ index: photos, locks, clock: runtime.timer,
       currentOwner: () => {
         const auth = this.options.auth.getSnapshot(), host = this.options.study.getSnapshot(), session = auth.session;
@@ -328,7 +358,11 @@ export class CaptureWorkspaceController {
       timer: { monotonicNow: runtime.monotonicNow, set: runtime.timer.set, clear: runtime.timer.clear },
       currentBinding: () => {
         if (!this.resourceCurrent(r) || this.state.folder !== "ready" || camera.getState().status !== "ready") return null;
-        const binding = this.binding(), stream = protocol.activeBinding(); return binding && stream && sameBinding(binding, stream) ? binding : null;
+        const binding = this.binding(), stream = protocol.activeBinding();
+        if (!binding || !stream || !sameBinding(binding, stream)) return null;
+        if (!r.planPolicy) return binding;
+        const activeStreamId = producer.getSnapshot().streamId;
+        return this.usablePolicy(r, stream) && (!activeStreamId || activeStreamId === stream.captureStreamId) ? binding : null;
       }, nextId: () => this.nextId(),
       consume: async (produced, signal) => {
         if (!this.resourceCurrent(r) || signal.aborted || !sameOwner(produced.capture, owner) || !sameBinding(produced.run.binding, this.binding())) return;
@@ -351,10 +385,10 @@ export class CaptureWorkspaceController {
       if (this.resourceCurrent(r)) this.publish({ issue: "cleanup_failed" });
     }, settings.maintenanceIntervalMs);
     rollback.push(() => maintenance.stop());
-    const r: Resources = { owner, settings, photos, delivery, transport, protocol, camera, producer, dispatcher, analysis, maintenance, folder: null, pendingFolder: null, disposeSubscriptions: [] };
+    const r: Resources = { owner, settings, photos, delivery, transport, protocol, planPolicy, camera, producer, dispatcher, analysis, maintenance, folder: null, pendingFolder: null, disposeSubscriptions: [] };
     installed = r; this.resources = r;
     const subscriptions = r.disposeSubscriptions as (() => void)[];
-    for (const source of [camera, protocol, producer, dispatcher, analysis] as Source<unknown>[]) {
+    for (const source of [camera, protocol, producer, dispatcher, analysis, ...(planPolicy ? [planPolicy] : [])] as Source<unknown>[]) {
       const remove = source.subscribe(() => this.updateResources(r)); subscriptions.push(remove); rollback.push(remove);
     }
     this.publish({ phase: "ready", issue: null });
@@ -435,9 +469,15 @@ export class CaptureWorkspaceController {
     if (!this.resourceCurrent(r) || !this.binding()) return false;
     const epoch = this.epoch, ready = await (r.protocol.getSnapshot().pendingStage ? r.protocol.retry() : r.protocol.prepare());
     if (!this.resourceCurrent(r) || epoch !== this.epoch || !this.grant()) return false;
+    if (ready && r.planPolicy) {
+      const policyReady = await (r.planPolicy.getSnapshot().pending ? r.planPolicy.retry() : r.planPolicy.prepare());
+      if (!this.resourceCurrent(r) || epoch !== this.epoch || !this.grant()) return false;
+      if (!policyReady || !this.usablePolicy(r, r.protocol.activeBinding())) { this.updateResources(r); return false; }
+    }
     if (ready) await r.analysis.prepare();
     if (!this.resourceCurrent(r) || epoch !== this.epoch || !this.grant()) return false;
-    this.updateResources(r); return ready;
+    this.updateResources(r);
+    return ready && (!this.options.requirePlanPolicy || !!this.usablePolicy(r, r.protocol.activeBinding()));
   }
   async start(): Promise<boolean> {
     const r = this.resources; if (!r || !this.resourceCurrent(r)) return false;
@@ -459,9 +499,14 @@ export class CaptureWorkspaceController {
     }
     const binding = this.binding(), stream = r.protocol.activeBinding();
     if (!binding || !stream || !sameBinding(binding, stream) || r.camera.getState().status !== "ready") return false;
+    const policy = this.usablePolicy(r, stream);
+    if (this.options.requirePlanPolicy && !policy) return false;
     const started = await r.producer.start({ binding, captureStreamId: stream.captureStreamId, slotIdPrefix: this.nextId(),
-      policy: r.settings.capture, folderId: folder.folderId, storagePolicy: r.settings.storage });
-    if (!this.resourceCurrent(r) || epoch !== this.epoch || !this.grant()) { r.producer.stop("authority_changed"); return false; }
+      policy: policy?.capture ?? r.settings.capture, folderId: folder.folderId, storagePolicy: r.settings.storage });
+    if (!this.resourceCurrent(r) || epoch !== this.epoch || !this.grant()
+      || (policy && this.usablePolicy(r, r.protocol.activeBinding())?.policyReceiptId !== policy.policyReceiptId)) {
+      r.producer.stop("authority_changed"); return false;
+    }
     this.updateResources(r); return started;
   }
   stop(): void { const r = this.resources; if (!r) return; r.producer.stop("user_stopped"); r.analysis.stop(); r.camera.stop(); this.updateResources(r); }
@@ -470,7 +515,7 @@ export class CaptureWorkspaceController {
     if (this.disposed) return;
     this.invalidateSetup(); this.owner = null; this.epoch++; this.clearResources();
     for (const remove of this.unsubscribe) remove();
-    this.publish({ phase: "destroyed", visible: false, canCapture: false, camera: "idle", folder: "missing" });
+    this.publish({ phase: "destroyed", visible: false, planPolicy: null, canCapture: false, camera: "idle", folder: "missing" });
     this.disposed = true; this.listeners.clear();
   }
 }

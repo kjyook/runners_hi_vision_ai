@@ -15,7 +15,7 @@ const ready={status:"ready",settings,observedAt:new Date(now).toISOString()};
 const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});return{promise,resolve};};
 function source(state){const listeners=new Set();return{state,getSnapshot(){return this.state;},subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn);},set(next){this.state=next;for(const fn of listeners)fn();},listeners};}
 function observable(initial){const s=source(initial);return{getSnapshot:()=>s.state,subscribe:fn=>s.subscribe(fn),set:v=>s.set(v)};}
-function fixture(overrides={}){
+function fixture(overrides={}, options={}){
  const auth=source({phase:"signed_in",session:{schemaVersion:1,accountId:"account",loginId:"student",authenticatedAt:new Date(now).toISOString(),expiresAt:new Date(now+86400000).toISOString(),memberships:[member]},issue:null,retryAfterSeconds:null});
  const host=source({phase:"connected",memberships:[member],selectedMembershipId:"membership",connection,issue:null,study:{phase:"ready"}});
  let currentBinding=binding;host.captureBinding=()=>host.state.phase==="connected"?currentBinding:null;
@@ -50,7 +50,7 @@ function fixture(overrides={}){
   createProducer:ports=>{calls.producerPorts=ports;return producer;},createBehaviorModel:()=>behavior,createDispatcher:opts=>{dispatcherOptions=opts;return dispatch;},
   maintenance:()=>({run:async()=>{},stop(){calls.maintenanceStop++;}}),chooseFolder:async()=>{calls.choose++;return folder;},...overrides,
  };
- const controller=new CaptureWorkspaceController({auth,study:host,video:{},runtime,available:true});
+ const controller=new CaptureWorkspaceController({auth,study:host,video:{},runtime,available:true,...options});
  return{controller,auth,host,calls,runtime,photoIndex,delivery,folder,camera,producer,protocol,dispatch,behavior,timers,setBinding(v){currentBinding=v;host.set({...host.state});},setPermission(v){permission=v;},advance(ms){mono+=ms;for(const [id,t] of [...timers]){timers.delete(id);t.cb();}}};
 }
 const turn=()=>new Promise(resolve=>setImmediate(resolve));
@@ -252,4 +252,47 @@ test("late configured A completion after logout cannot enqueue analysis or updat
   f.auth.set({...f.auth.state,phase:"signed_out",session:null});gate.resolve();await pending;
   assert.deepEqual(f.calls.enqueues.map(row=>row.kind),["capture"]);assert.equal(f.controller.getSnapshot().analysis.analysisQueued,0);assert.equal(f.controller.getSnapshot().localSaved,0);
  }finally{f.controller.destroy();}
+});
+
+test("required policy prevents fallback and uses the server cadence with the same retry request", async () => {
+ const requests = [];
+ const f = fixture({createPlanPolicyTransport: () => ({
+  async prepare(q) {
+   requests.push(q);
+   if (requests.length === 1) return {status:"retryable_error", requestId:q.requestId, reason:"dependency_failure"};
+   return {
+    status:"ready", requestId:q.requestId, usable:true, observedAt:new Date(now).toISOString(),
+    policy:{...binding, schemaVersion:1, policyReceiptId:"policy", captureStreamId:"stream", bindingRevision:"binding-v1",
+     settingsVersion:"settings-v2", capture:{...settings.capture, cadenceMs:60000}, policyHash:"a".repeat(64),
+     issuedAt:new Date(now).toISOString(), validUntil:new Date(now+300000).toISOString()},
+   };
+  },
+  cancelPending(){},
+ })}, {requirePlanPolicy:true});
+ assert.equal(await f.controller.prepare(), false);
+ assert.equal(f.controller.getSnapshot().planPolicy, "uncertain");
+ assert.equal(await f.controller.chooseFolder(), true);
+ assert.equal(await f.controller.prepareCamera(), true);
+ assert.equal(await f.controller.start(), false);
+ assert.equal(f.producer.run, undefined);
+ assert.equal(await f.controller.prepare(), true);
+ assert.equal(requests.length, 2);
+ assert.deepEqual(requests[1], requests[0]);
+ assert.equal(await f.controller.start(), true);
+ assert.deepEqual(f.producer.run.policy, {...settings.capture, cadenceMs:60000});
+ assert.deepEqual(f.producer.run.storagePolicy, settings.storage);
+ f.advance(300000);
+ assert.equal(f.controller.getSnapshot().canCapture, false);
+ assert.equal(f.producer.getSnapshot().phase, "stopped");
+ f.controller.destroy();
+});
+
+test("required policy without its transport fails preparation and closes the stores", async () => {
+ const f = fixture({}, {requirePlanPolicy:true});
+ assert.equal(await f.controller.prepare(), false);
+ assert.equal(f.controller.getSnapshot().issue, "plan_policy_unavailable");
+ assert.equal(await f.controller.start(), false);
+ assert.equal(f.calls.closedPhotos, 1);
+ assert.equal(f.calls.closedDelivery, 1);
+ f.controller.destroy();
 });
