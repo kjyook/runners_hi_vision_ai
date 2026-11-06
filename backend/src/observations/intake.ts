@@ -3,27 +3,13 @@ import {
   recordSessionEvent, validateCaptureSubmission, validateObservationRevision,
   validateObservationSubmission, validateRecordedSessionEvent, validateSessionEventSubmission,
   validateStoredCapture,
-  type CaptureSubmission, type ObservationRevision, type ObservationSubmission,
-  type RecordedSessionEvent, type ServiceContractIssue, type SessionEventSubmission,
+  type CaptureSubmission, type ObservationSubmission,
+  type RecordedSessionEvent, type SessionEventSubmission,
+  type ObservationScope, type ScopedObservation, type IntakeWireFailure, type IntakeWireResult,
   type StoredCapture,
 } from "@runners-high/contracts";
 
-export interface ObservationScope {
-  readonly facilityId: string;
-  readonly studentId: string;
-  readonly deviceId: string;
-}
-export interface ObservationEnvelope {
-  readonly scope: ObservationScope;
-  readonly submission: ObservationSubmission;
-}
-export interface ScopedObservation {
-  readonly scope: ObservationScope;
-  readonly revision: ObservationRevision;
-  readonly captureLink: "pending_capture" | "linked" | "scope_conflict";
-  /** Prevent later metadata arrival from making an earlier cutoff appear linked retroactively. */
-  readonly captureReceivedAt: string | null;
-}
+export type { ObservationScope, ObservationEnvelope, ScopedObservation } from "@runners-high/contracts";
 export interface IntakeClock { now(): string }
 export interface DeviceAuthorizationRequest extends ObservationScope {
   readonly accountId: string;
@@ -91,13 +77,8 @@ export interface ObservationIntakePorts {
   readonly compatibility: ModelCompatibility;
   readonly repository: ObservationRepository;
 }
-export type IntakeFailure =
-  | { readonly status: "rejected"; readonly reason: string; readonly issues?: readonly ServiceContractIssue[] }
-  | { readonly status: "conflict"; readonly reason: "identity_conflict" | "content_conflict" | "sequence_conflict" }
-  | { readonly status: "retryable_error"; readonly reason: "dependency_failure" };
-export type IntakeResult<T> =
-  | { readonly status: "accepted" | "duplicate"; readonly record: T }
-  | IntakeFailure;
+export type IntakeFailure = IntakeWireFailure;
+export type IntakeResult<T> = IntakeWireResult<T>;
 
 function scopeOf(value: ObservationScope): ObservationScope {
   return { facilityId: value.facilityId, studentId: value.studentId, deviceId: value.deviceId };
@@ -132,7 +113,8 @@ function checkedCapture(value: unknown): StoredCapture {
 }
 function checkedObservation(value: unknown): ScopedObservation {
   if (!isServiceRecord(value) || !hasServiceKeys(value, ["scope", "revision", "captureLink", "captureReceivedAt"]) || !isScope(value.scope)
-    || !["pending_capture", "linked", "scope_conflict"].includes(String(value.captureLink))
+    || typeof value.captureLink !== "string"
+    || !["pending_capture", "linked", "scope_conflict"].includes(value.captureLink)
     || (value.captureLink === "linked" ? !isServiceInstant(value.captureReceivedAt) : value.captureReceivedAt !== null))
     throw new Error("Invalid repository observation");
   const result = validateObservationRevision(value.revision);
