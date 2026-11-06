@@ -1,0 +1,121 @@
+package com.runnershigh.service.access;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.Function;
+import jakarta.servlet.http.HttpSession;
+import com.runnershigh.service.auth.AccountPrincipal;
+import com.runnershigh.service.auth.AuthAccountRepository;
+import com.runnershigh.service.auth.AuthPolicy;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.stereotype.Service;
+
+/** Internal server boundary. Principal/session must come from Spring Security and the HTTP request. */
+@Service
+public final class SessionBoundTransactions {
+    private final DirectoryTransactions directory;
+    private final AccessService access;
+    private final AuthAccountRepository accounts;
+    private final AuthPolicy policy;
+    private final JdbcTemplate jdbc;
+    private final Clock clock;
+    public SessionBoundTransactions(DirectoryTransactions directory, AccessService access,
+            AuthAccountRepository accounts, AuthPolicy policy, JdbcTemplate jdbc, Clock clock) {
+        this.directory = directory; this.access = access; this.accounts = accounts;
+        this.policy = policy; this.jdbc = jdbc; this.clock = clock;
+    }
+
+    /** No directory revision increment. All callback writes and validators share the same transaction. */
+    public <T> T execute(AccountPrincipal principal, HttpSession session, String action,
+            String facilityId, String studentId, Function<Context, T> callback) {
+        String sessionId = sessionId(session);
+        return directory.read(principal, action, facilityId, studentId, ignored -> {
+            Validation initial = validate(principal, session, sessionId, action, facilityId, studentId);
+            var context = new Context(ignored, hash(sessionId), action, initial);
+            try {
+                T result = Objects.requireNonNull(callback).apply(context);
+                context.acceptingValidators = false;
+                for (Runnable validator : List.copyOf(context.validators)) validator.run();
+                // Last check occurs after user/domain validators, which may themselves consume time.
+                Validation last = validate(principal, session, sessionId, action, facilityId, studentId);
+                if (!initial.authorization().scope().equals(last.authorization().scope()))
+                    throw new AccessDeniedException("forbidden");
+                context.expiresAt = last.expiresAt();
+                return result;
+            } finally { context.active = false; }
+        });
+    }
+
+    /** This object is an internal capability, not a DTO or a value accepted from client JSON. */
+    public final class Context {
+        private final DirectoryTransactions.Context directoryContext;
+        private final String sessionKeyHash;
+        private final String action;
+        private final AccessDecision.Allowed authorization;
+        private final List<Runnable> validators = new ArrayList<>();
+        private Instant expiresAt;
+        private boolean active = true;
+        private boolean acceptingValidators = true;
+        private Context(DirectoryTransactions.Context directoryContext, String sessionKeyHash, String action, Validation validation) {
+            this.directoryContext = directoryContext; this.sessionKeyHash = sessionKeyHash;
+            this.action = action;
+            this.expiresAt = validation.expiresAt(); this.authorization = validation.authorization();
+        }
+        private void requireActive() { if (!active) throw new IllegalStateException("Authority context is no longer active"); }
+        public Instant now() { requireActive(); return clock.instant(); }
+        public Instant startedAt() { requireActive(); return directoryContext.now(); }
+        public Instant sessionExpiresAt() { requireActive(); return expiresAt; }
+        public String directoryVersion() { requireActive(); return directoryContext.directoryVersion(); }
+        public String sessionKeyHash() { requireActive(); return sessionKeyHash; }
+        public String action() { requireActive(); return action; }
+        public AccessDecision.Allowed authorization() { requireActive(); return authorization; }
+        public void beforeCommit(Runnable validator) {
+            requireActive();
+            if (!acceptingValidators) throw new IllegalStateException("Authority validators are already running");
+            validators.add(Objects.requireNonNull(validator));
+        }
+    }
+
+    private Validation validate(AccountPrincipal principal, HttpSession session, String sessionId,
+            String action, String facilityId, String studentId) {
+        if (!sessionId.equals(sessionId(session)) || principal == null) throw unauthenticated();
+        var rows = jdbc.query("SELECT PRINCIPAL_NAME, EXPIRY_TIME FROM SPRING_SESSION WHERE SESSION_ID=? FOR UPDATE",
+                (row, index) -> new SessionRow(row.getString(1), row.getLong(2)), sessionId);
+        if (rows.size() != 1 || !principal.accountId().equals(rows.getFirst().principalName())) throw unauthenticated();
+        // The row lock may have waited beyond expiry; never use a pre-wait time or principal check.
+        Instant now = clock.instant();
+        Instant absolute = principal.issuedAt().plus(policy.absoluteTimeout());
+        if (!sessionId.equals(sessionId(session)) || !accounts.isCurrent(principal)
+                || now.isBefore(principal.issuedAt()) || !now.isBefore(absolute)) throw unauthenticated();
+        Instant idle = Instant.ofEpochMilli(rows.getFirst().expiryTime());
+        Instant expiresAt = idle.isBefore(absolute) ? idle : absolute;
+        if (!now.isBefore(expiresAt)) throw unauthenticated();
+        if (!(access.authorizeLocked(principal.accountId(), action, facilityId, studentId, now) instanceof AccessDecision.Allowed allowed))
+            throw new AccessDeniedException("forbidden");
+        return new Validation(expiresAt, allowed);
+    }
+    private record Validation(Instant expiresAt, AccessDecision.Allowed authorization) {}
+    private record SessionRow(String principalName, long expiryTime) {}
+    private static String sessionId(HttpSession session) {
+        if (session == null) throw unauthenticated();
+        try {
+            String value = session.getId();
+            if (value == null || value.isBlank()) throw unauthenticated();
+            return value;
+        } catch (IllegalStateException invalidated) { throw unauthenticated(); }
+    }
+    private static BadCredentialsException unauthenticated() { return new BadCredentialsException("unauthenticated"); }
+    private static String hash(String sessionId) {
+        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(sessionId.getBytes(StandardCharsets.UTF_8))); }
+        catch (NoSuchAlgorithmException impossible) { throw new IllegalStateException("SHA-256 unavailable", impossible); }
+    }
+}
