@@ -97,6 +97,102 @@ public final class MysqlReportPublicationRepository implements ReportPublication
             studentRow(row,bundle);context.now();return bundle;
         }
     }
+    List<Map<String,Object>> readEvidenceAvailability(SessionBoundTransactions.Context context,
+            String facility,String date,Map<String,Object> bundle,List<Map<String,Object>> visibleReports) {
+        identifier(facility,date);
+        interactive(context,facility);
+        long revision = integer(object(bundle.get("facility")),"revision");
+        var visibleIds = new HashSet<Object>();
+        for (var report : visibleReports) {
+            currentScope(context,facility,text(object(report.get("facts")),"studentId"));
+            visibleIds.add(report.get("reportId"));
+        }
+        if (visibleIds.isEmpty()) return List.of();
+
+        try (var bound = new ReportJdbcBoundary(jdbc)) {
+            // Use a snapshot read after the bundle lookup. The evidence writer also locks report rows.
+            bound.check();
+            var row = one(jdbc.queryForList("""
+                    SELECT * FROM rhv_report_evidence_selection
+                    WHERE facility_id=? AND service_date=? AND facility_revision=?
+                    """,facility,date,revision));
+            if (row == null) return List.of();
+            var state = selectionRow(row);
+            selectionHistory(null,state);
+            selectionSupports(bundle,state);
+            var resolutions = records(state.get("resolutions"));
+            var candidates = records(object(state.get("work")).get("candidates"));
+            var result = new ArrayList<Map<String,Object>>();
+            for (int index = 0; index < candidates.size(); index++) {
+                var candidate = candidates.get(index);
+                if (!visibleIds.contains(candidate.get("reportId"))) continue;
+                var resolution = resolutions.get(index);
+                String status = switch (text(resolution,"status")) {
+                    case "pending_metadata" -> readSourceAvailability(context,candidate);
+                    case "selection_limit" -> "unavailable";
+                    case "selected" -> readSelectedAvailability(context,text(resolution,"intentId"),candidate);
+                    default -> throw new IllegalStateException("invalid_evidence_resolution");
+                };
+                var entry = new LinkedHashMap<>(pick(candidate,"reportId","reportRevision","evidenceId","contentHash"));
+                entry.put("status",status);
+                result.add(copy(entry));
+            }
+            bound.check();
+            context.now();
+            return List.copyOf(result);
+        }
+    }
+
+    private String readSelectedAvailability(SessionBoundTransactions.Context context,String intentId,
+            Map<String,Object> candidate) {
+        var row = one(jdbc.queryForList("""
+                SELECT i.state AS dispatch_state, r.state AS request_state, r.expires_at_ms AS request_expires,
+                       a.state AS asset_state, a.expires_at_ms AS asset_expires
+                FROM rhv_report_evidence_intent i
+                LEFT JOIN rhv_evidence_request r ON r.request_id=i.request_id
+                    AND r.facility_id=i.facility_id AND r.student_id=i.student_id AND r.device_id=i.device_id
+                    AND r.capture_id=i.capture_id AND r.evidence_id=i.evidence_id AND r.content_hash=i.content_hash
+                    AND JSON_UNQUOTE(JSON_EXTRACT(r.record_json,'$.purpose'))='report_evidence'
+                    AND JSON_UNQUOTE(JSON_EXTRACT(r.record_json,'$.targetRef.kind'))='report'
+                    AND JSON_UNQUOTE(JSON_EXTRACT(r.record_json,'$.targetRef.reportId'))=i.report_id
+                    AND CAST(JSON_UNQUOTE(JSON_EXTRACT(r.record_json,'$.targetRef.revision')) AS UNSIGNED)=i.report_revision
+                LEFT JOIN rhv_evidence_asset a ON a.asset_id=r.asset_id AND a.binding_key=r.binding_key
+                WHERE i.intent_id=? AND i.report_id=? AND i.report_revision=?
+                    AND i.evidence_id=? AND i.content_hash=?
+                """,intentId,candidate.get("reportId"),candidate.get("reportRevision"),
+                candidate.get("evidenceId"),candidate.get("contentHash")));
+        if (row == null) throw new IllegalStateException("missing_report_evidence_intent");
+        if (member(row.get("dispatch_state"),"pending","unavailable")) {
+            return readSourceAvailability(context,candidate);
+        }
+        long now = context.now().toEpochMilli();
+        if ("ready".equals(row.get("request_state"))) {
+            return "available".equals(row.get("asset_state")) && integer(row,"asset_expires") > now
+                    ? "available" : "unavailable";
+        }
+        if (!member(row.get("request_state"),"requested","waiting_device","transferring","storing","failed")
+                || integer(row,"request_expires") <= now) {
+            return "unavailable";
+        }
+        return readSourceAvailability(context,candidate);
+    }
+
+    private String readSourceAvailability(SessionBoundTransactions.Context context,Map<String,Object> candidate) {
+        long now = context.now().toEpochMilli();
+        var row = one(jdbc.queryForList("""
+                SELECT l.state,l.expires_at_ms,CAST(EXISTS (
+                    SELECT 1 FROM rhv_evidence_asset a
+                    WHERE a.binding_key=l.binding_key AND a.state='available' AND a.expires_at_ms>?
+                ) AS UNSIGNED) AS reusable
+                FROM rhv_evidence_local l
+                WHERE l.facility_id=? AND l.student_id=? AND l.device_id=? AND l.capture_id=?
+                    AND l.evidence_id=? AND l.content_hash=?
+                """,now,candidate.get("facilityId"),candidate.get("studentId"),candidate.get("deviceId"),
+                candidate.get("captureId"),candidate.get("evidenceId"),candidate.get("contentHash")));
+        if (row == null || integer(row,"reusable") != 0) return "pending";
+        return integer(row,"expires_at_ms") <= now || member(row.get("state"),"missing","expired","deleting","deleted")
+                ? "unavailable" : "pending";
+    }
     @Override public boolean selected(SessionBoundTransactions.Context context,Map<String,Object> rawBinding,Map<String,Object> rawUsage){
         Objects.requireNonNull(context);context.requireJdbc(jdbc);require(member(context.action(),"observation.write","evidence.read"));var binding=EvidenceWire.binding(rawBinding);var usage=EvidenceWire.usage(rawUsage);currentScope(context,text(binding,"facilityId"),text(binding,"studentId"));var target=object(usage.get("targetRef"));if(!Objects.equals(target.get("kind"),"report"))return false;
         try(var bound=new ReportJdbcBoundary(jdbc)){
