@@ -1,6 +1,6 @@
 # 로컬 실행과 검증
 
-2026-11-03에 정한 서비스 개발 기준은 [ADR-0007](../adr/0007-service-stack-and-account-auth.md)의 React·Vite / Java·Spring Boot·Gradle / MySQL이다. [계정 서비스 실행 안내](service-auth.md)는 해당 구현이 들어 있는 로컬 작업본을 대상으로 한다. 아래 명령은 현재 저장소에 반영된 Next.js/NestJS 실행 골격에 적용된다.
+계정 서비스는 [ADR-0007](../adr/0007-service-stack-and-account-auth.md)의 React·Vite / Java·Spring Boot·Gradle / MySQL을 사용한다. 실행과 시험용 환경 설정은 [계정 서비스 실행 안내](service-auth.md)를 따른다. 아래 Next.js/NestJS 명령은 기존 웹 Vision 연구 환경을 재현할 때 사용한다.
 
 ## 런타임과 설치
 
@@ -8,10 +8,13 @@ Node.js 24.19.0(`.node-version`), pnpm 11.19.0(`packageManager`)을 사용합니
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm dev
+pnpm --filter @runners-high/contracts build
+pnpm --filter @runners-high/frontend legacy:dev
+# 별도 터미널
+pnpm --filter @runners-high/backend dev
 ```
 
-프론트 `http://localhost:3000`, API `http://127.0.0.1:3001/health`. frontend가 연결 상태를 읽으며 API가 꺼져도 실제 분석/학생 결과를 만들지 않습니다. business 기능은 아직 구현하지 않았습니다.
+프론트 `http://localhost:3000`, API `http://127.0.0.1:3001/health`. frontend가 연결 상태를 읽으며 API가 꺼져도 실제 분석/학생 결과를 만들지 않습니다. 계정 접속은 위 계정 서비스의 별도 실행 경로에서 확인합니다.
 
 ## 환경 변수
 
@@ -41,7 +44,7 @@ Next.js가 frontend/.env.local을 읽고, backend의 dev/start 명령은 Node의
 | pnpm typecheck | workspace TypeScript |
 | pnpm test | backend 등 실제 정의된 테스트; 모든 영역의 UI 검증을 의미하지 않음 |
 | pnpm build | 공유 계약 선행 후 frontend/backend build |
-| pnpm check | 문서 검사·하네스 회귀 테스트 후 lint/typecheck/test/build 순차 실행, 마지막 문서 연결 재검사 |
+| pnpm check | 문서·하네스, lint/typecheck/test/build, Java check/bootJar, 마지막 문서 연결 재검사. Java 21과 Docker 필요 |
 
 CI는 [ci.yml](../../.github/workflows/ci.yml)에 같은 lockfile 설치·check 흐름을 정의합니다. 현재 로컬 성공과 원격 CI 실행 결과는 구분합니다. 외부 모델 API·실사진 성능 검증은 포함되지 않습니다. 실제 수행/한계는 [bootstrap](../reports/bootstrap.md)에 기록합니다.
 
