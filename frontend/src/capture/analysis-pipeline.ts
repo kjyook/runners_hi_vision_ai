@@ -215,8 +215,8 @@ export class StudentAnalysisPipeline {
     const authority = authoritySnapshot(this.options.currentAuthority); if (!authority) return Promise.reject(new StudentAnalysisError("stale_authority"));
     let produced: ProducedCapture;
     try { produced = pinProduced(raw, authority); } catch { return Promise.reject(new StudentAnalysisError("invalid_input")); }
-    const model = behaviorSnapshot(this.options.behavior).model;
-    const f = this.makeFlight("consume", authority, signal, flight => this.execute(flight, produced, model, remainingProcessingMs));
+    const behavior = behaviorSnapshot(this.options.behavior);
+    const f = this.makeFlight("consume", authority, signal, flight => this.execute(flight, produced, behavior, remainingProcessingMs));
     this.publish({ phase: "analyzing", issue: null, focusStatus: "unavailable" });
     return f.task;
   }
@@ -244,7 +244,7 @@ export class StudentAnalysisPipeline {
     }
     return null;
   }
-  private async execute(f: Flight, produced: ProducedCapture, model: ModelProvenance | null,
+  private async execute(f: Flight, produced: ProducedCapture, { model, issue }: BehaviorModelSnapshot,
     remainingProcessingMs?: () => number): Promise<void> {
     const inferenceTimeout = () => {
       if (!remainingProcessingMs) return this.options.analysisTimeoutMs;
@@ -261,7 +261,7 @@ export class StudentAnalysisPipeline {
       const previous = await this.existing(f, produced.capture.captureId);
       this.check(f);
       if (previous) { this.publish({ phase: "ready", issue: null }); return; }
-      if (!model) { this.publish({ phase: "error", issue: "model_unconfigured" }); return; }
+      if (!model) { this.publish({ phase: "error", issue: issue ?? "model_unavailable" }); return; }
       let factors: FiveFactorObservation | null = null, reason: ObservationFailureReason | null = null;
       const bytes = await this.boundary(f, () => Blob.prototype.arrayBuffer.call(produced.image));
       const digest = await this.boundary(f, () => crypto.subtle.digest("SHA-256", bytes));
