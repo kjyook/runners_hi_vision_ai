@@ -40,6 +40,10 @@ tasks.named('test') {
     systemProperty 'rhv.devices.max-json-bytes', '8192'
     systemProperty 'rhv.devices.cookie-name', 'RHV_DEVICE_LOCAL'
     systemProperty 'rhv.devices.cookie-secure', 'false'
+    // Explicit test-only study request budgets.
+    systemProperty 'rhv.study.max-json-bytes', '8192'
+    systemProperty 'rhv.study.max-concurrent-requests', '8'
+    systemProperty 'rhv.study.request-timeout', '5s'
     useJUnitPlatform()
     maxParallelForks = 1
     testLogging { events 'passed', 'skipped', 'failed'; exceptionFormat 'full' }

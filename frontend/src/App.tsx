@@ -2,6 +2,8 @@ import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react
 import { AuthController, type AuthSnapshot } from "./auth/controller";
 import { createAuthTransport } from "./auth/transport";
 import { RosterWorkspace } from "./roster/workspace";
+import { StudyWorkspaceController } from "./study/controller";
+import { StudentStudyWorkspace } from "./study/workspace";
 import type { ServiceRole } from "@runners-high/contracts";
 
 const roleNames: Record<ServiceRole, string> = { student: "학생", teacher: "선생님", facility_admin: "학습관 관리자" };
@@ -25,20 +27,24 @@ const initialSubscribe = () => () => undefined;
 
 export function App() {
   const [controller, setController] = useState<AuthController | null>(null);
+  const [study, setStudy] = useState<StudyWorkspaceController | null>(null);
   const auth = useSyncExternalStore(controller?.subscribe ?? initialSubscribe, controller?.getSnapshot ?? initialState, initialState);
   const [loginId, setLoginId] = useState("");
   const [password, setPassword] = useState("");
   useEffect(() => {
     // The effect owns its controller, including Strict Mode / hot-reload setup-cleanup cycles.
     const active = new AuthController(createAuthTransport());
+    // The study host observes auth synchronously and survives a same-login refresh.
+    const activeStudy = new StudyWorkspaceController({ auth: active });
     setController(active);
+    setStudy(activeStudy);
     void active.refresh();
     const refresh = () => { if (document.visibilityState === "visible") void active.refresh(); };
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh);
-      active.destroy();
+      activeStudy.destroy(); active.destroy();
     };
   }, []);
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -67,7 +73,7 @@ export function App() {
               <span className="role-tag">{roleNames[membership.role]}</span>
             </li>)}
           </ul> : <div className="empty-membership" role="status"><strong>연결된 학습관 권한이 없습니다.</strong><p>학습관 선생님이나 관리자에게 계정 연결을 요청해 주세요.</p></div>}
-          <p className="availability-note">학습관 명부와 계정 관리를 이용할 수 있습니다.</p>
+          <p className="availability-note">내 권한에 맞는 학습관 기능을 이용할 수 있습니다.</p>
           <div className="button-row"><button className="secondary-button" type="button" onClick={() => void controller?.refresh()}>권한 다시 확인</button><button className="text-button" type="button" onClick={() => void controller?.logout()}>로그아웃</button></div>
         </> : <>
           <div className="card-heading"><span className="eyebrow">학습관 서비스</span><h2 id="auth-title">로그인</h2><p>발급받은 아이디와 비밀번호를 입력해 주세요.</p></div>
@@ -91,6 +97,7 @@ export function App() {
         </>}
       </section>
       {auth.phase === "signed_in" && auth.session && <RosterWorkspace key={auth.session.accountId} session={auth.session} onRelogin={() => void controller?.logout()} />}
+      {study && <StudentStudyWorkspace controller={study} />}
     </main>
     <footer className="site-footer">러너스하이 학습관</footer>
   </div>;
