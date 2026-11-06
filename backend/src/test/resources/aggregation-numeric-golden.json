@@ -1,0 +1,4106 @@
+{
+  "oracle": "actual immutable compiled TS v6; verifier-generated new inputs",
+  "provenance": "Original verifier cases which exposed V-AGG-NUMERIC-01; expected results unchanged",
+  "cases": [
+    {
+      "name": "numeric canonical 5e-324",
+      "kind": "canonical",
+      "args": [
+        {
+          "q": 5e-324
+        }
+      ],
+      "expected": "{\"q\":5e-324}"
+    },
+    {
+      "name": "numeric manifest 5e-324",
+      "kind": "manifest",
+      "args": [
+        {
+          "q": 5e-324
+        }
+      ],
+      "expected": "a6cf9927307fa60036b70c341506a2495768be5818a1cd4b1cc188e7311d905a"
+    },
+    {
+      "name": "numeric canonical 1e-323",
+      "kind": "canonical",
+      "args": [
+        {
+          "q": 1e-323
+        }
+      ],
+      "expected": "{\"q\":1e-323}"
+    },
+    {
+      "name": "numeric manifest 1e-323",
+      "kind": "manifest",
+      "args": [
+        {
+          "q": 1e-323
+        }
+      ],
+      "expected": "ac9df83aa68e70a4a5c90dc777899da0a50441f3048ff841df963ce4b21835bc"
+    },
+    {
+      "name": "numeric canonical 1e-320",
+      "kind": "canonical",
+      "args": [
+        {
+          "q": 1e-320
+        }
+      ],
+      "expected": "{\"q\":1e-320}"
+    },
+    {
+      "name": "numeric manifest 1e-320",
+      "kind": "manifest",
+      "args": [
+        {
+          "q": 1e-320
+        }
+      ],
+      "expected": "ed20a7371aea62516c2b38600905f0841c92760d3a44bb92eb68dafcf170fee1"
+    },
+    {
+      "name": "numeric canonical 1e-300",
+      "kind": "canonical",
+      "args": [
+        {
+          "q": 1e-300
+        }
+      ],
+      "expected": "{\"q\":1e-300}"
+    },
+    {
+      "name": "numeric manifest 1e-300",
+      "kind": "manifest",
+      "args": [
+        {
+          "q": 1e-300
+        }
+      ],
+      "expected": "1f54fe7db63ef5c747d210effeef47c1f0f811ddf4a9540db25fb140393935ab"
+    },
+    {
+      "name": "numeric canonical 1e-7",
+      "kind": "canonical",
+      "args": [
+        {
+          "q": 1e-07
+        }
+      ],
+      "expected": "{\"q\":1e-7}"
+    },
+    {
+      "name": "numeric manifest 1e-7",
+      "kind": "manifest",
+      "args": [
+        {
+          "q": 1e-07
+        }
+      ],
+      "expected": "1be5ece39b680fdfa9f2c2f96dbda4777ab9c005b190f8ee9d87c86af74fbe6e"
+    },
+    {
+      "name": "numeric canonical 0.000001",
+      "kind": "canonical",
+      "args": [
+        {
+          "q": 1e-06
+        }
+      ],
+      "expected": "{\"q\":0.000001}"
+    },
+    {
+      "name": "numeric manifest 0.000001",
+      "kind": "manifest",
+      "args": [
+        {
+          "q": 1e-06
+        }
+      ],
+      "expected": "2a3aa527ba465b2f38e15eaf11ed50c21548444ccd43b55fd59dcfd6e2c4bc43"
+    },
+    {
+      "name": "numeric canonical 0.30000000000000004",
+      "kind": "canonical",
+      "args": [
+        {
+          "q": 0.30000000000000004
+        }
+      ],
+      "expected": "{\"q\":0.30000000000000004}"
+    },
+    {
+      "name": "numeric manifest 0.30000000000000004",
+      "kind": "manifest",
+      "args": [
+        {
+          "q": 0.30000000000000004
+        }
+      ],
+      "expected": "409fb4982ecc05faa8f1b8517335a12570c5c58780819f9960d47fd913e63e17"
+    },
+    {
+      "name": "numeric canonical 0.8455124082255701",
+      "kind": "canonical",
+      "args": [
+        {
+          "q": 0.8455124082255701
+        }
+      ],
+      "expected": "{\"q\":0.8455124082255701}"
+    },
+    {
+      "name": "numeric manifest 0.8455124082255701",
+      "kind": "manifest",
+      "args": [
+        {
+          "q": 0.8455124082255701
+        }
+      ],
+      "expected": "4ef61d880eef27a00550495e5a5363bfbe2ffa2d085534f36f641fd225ed0a06"
+    },
+    {
+      "name": "numeric canonical 0.9999999999999999",
+      "kind": "canonical",
+      "args": [
+        {
+          "q": 0.9999999999999999
+        }
+      ],
+      "expected": "{\"q\":0.9999999999999999}"
+    },
+    {
+      "name": "numeric manifest 0.9999999999999999",
+      "kind": "manifest",
+      "args": [
+        {
+          "q": 0.9999999999999999
+        }
+      ],
+      "expected": "95af39786d79ae125b79bce61244d43fd2f8fe0e635fd6f0cb9d0fa6ff520f41"
+    },
+    {
+      "name": "numeric canonical 1",
+      "kind": "canonical",
+      "args": [
+        {
+          "q": 1
+        }
+      ],
+      "expected": "{\"q\":1}"
+    },
+    {
+      "name": "numeric manifest 1",
+      "kind": "manifest",
+      "args": [
+        {
+          "q": 1
+        }
+      ],
+      "expected": "6ae0f660046dadcf5fe8462c0e00a062db4c8d67be82f4098c5ea4208d19b076"
+    },
+    {
+      "name": "numeric canonical 1e+23",
+      "kind": "canonical",
+      "args": [
+        {
+          "q": 1e+23
+        }
+      ],
+      "expected": "{\"q\":1e+23}"
+    },
+    {
+      "name": "numeric manifest 1e+23",
+      "kind": "manifest",
+      "args": [
+        {
+          "q": 1e+23
+        }
+      ],
+      "expected": "7685708c94b73b4cbd38893defd68db05353665c8fb7fd61bb3b99d383e8ccf0"
+    },
+    {
+      "name": "numeric canonical 1000000000000000100",
+      "kind": "canonical",
+      "args": [
+        {
+          "q": 1000000000000000100
+        }
+      ],
+      "expected": "{\"q\":1000000000000000100}"
+    },
+    {
+      "name": "numeric manifest 1000000000000000100",
+      "kind": "manifest",
+      "args": [
+        {
+          "q": 1000000000000000100
+        }
+      ],
+      "expected": "b891bf56d7333970253cb61313b7af68940bced75894051848d5978a1ae0e070"
+    },
+    {
+      "name": "valid score 5e-324 affects immutable manifest",
+      "kind": "aggregate",
+      "args": [
+        {
+          "period": {
+            "facilityId": "facility-a",
+            "serviceDate": "2026-11-03",
+            "start": "2026-11-03T00:00:00.000Z",
+            "end": "2026-11-03T00:03:00.000Z",
+            "timezone": "Asia/Seoul",
+            "dayPolicyVersion": "test-day-v1"
+          },
+          "window": {
+            "start": "2026-11-03T00:00:00.000Z",
+            "end": "2026-11-03T00:03:00.000Z"
+          },
+          "dataCutoff": "2026-11-03T00:04:00.000Z",
+          "rosterPages": [
+            {
+              "status": "ready",
+              "facilityId": "facility-a",
+              "snapshotId": "snapshot-a",
+              "rosterVersion": "roster-v1",
+              "scopeKey": "admin-a-v1",
+              "effectiveAt": "2026-11-03T00:00:00.000Z",
+              "generatedAt": "2026-11-03T00:00:00.000Z",
+              "totalCount": 2,
+              "limit": 1,
+              "offset": 0,
+              "nextOffset": 1,
+              "items": [
+                {
+                  "studentId": "student-a",
+                  "facilityId": "facility-a",
+                  "displayName": "가상 학생 A",
+                  "status": "active",
+                  "teacherAccountIds": [
+                    "teacher-account-a"
+                  ]
+                }
+              ]
+            },
+            {
+              "status": "ready",
+              "facilityId": "facility-a",
+              "snapshotId": "snapshot-a",
+              "rosterVersion": "roster-v1",
+              "scopeKey": "admin-a-v1",
+              "effectiveAt": "2026-11-03T00:00:00.000Z",
+              "generatedAt": "2026-11-03T00:00:00.000Z",
+              "totalCount": 2,
+              "limit": 1,
+              "offset": 1,
+              "nextOffset": null,
+              "items": [
+                {
+                  "studentId": "student-b",
+                  "facilityId": "facility-a",
+                  "displayName": "가상 학생 B",
+                  "status": "active",
+                  "teacherAccountIds": []
+                }
+              ]
+            }
+          ],
+          "sessions": {
+            "status": "available",
+            "receivedAt": "2026-11-03T00:03:00.000Z",
+            "completeFrom": "2026-11-02T23:59:00.000Z",
+            "activeConfirmations": [],
+            "events": [
+              {
+                "schemaVersion": 1,
+                "eventId": "event-0",
+                "sessionId": "fixture-study-a",
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a",
+                "sequence": 1,
+                "eventRevision": 1,
+                "kind": "start",
+                "occurredAt": "2026-11-03T00:00:00.000Z",
+                "reason": {
+                  "origin": "manual",
+                  "code": null
+                },
+                "clockSyncId": "fixture-clock-a",
+                "clockUncertaintyMs": 0,
+                "receivedAt": "2026-11-03T00:00:00.000Z",
+                "timeTrust": "verified"
+              },
+              {
+                "schemaVersion": 1,
+                "eventId": "event-1",
+                "sessionId": "fixture-study-a",
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a",
+                "sequence": 2,
+                "eventRevision": 1,
+                "kind": "end",
+                "occurredAt": "2026-11-03T00:03:00.000Z",
+                "reason": {
+                  "origin": "manual",
+                  "code": null
+                },
+                "clockSyncId": "fixture-clock-a",
+                "clockUncertaintyMs": 0,
+                "receivedAt": "2026-11-03T00:03:00.000Z",
+                "timeTrust": "verified"
+              }
+            ]
+          },
+          "plans": [
+            {
+              "planId": "plan-a",
+              "facilityId": "facility-a",
+              "studentId": "student-a",
+              "deviceId": "fixture-device-a",
+              "sessionId": "fixture-study-a",
+              "captureStreamId": "fixture-stream-a",
+              "samplingPolicyVersion": "fixture-sampling-v1",
+              "analysisScheduleVersion": "fixture-schedule-v1",
+              "receivedAt": "2026-11-03T00:00:00.000Z",
+              "start": "2026-11-03T00:00:00.000Z",
+              "end": "2026-11-03T00:03:00.000Z",
+              "anchorAt": "2026-11-03T00:00:00.000Z",
+              "cadenceMs": 60000,
+              "slotIdPrefix": "slot"
+            }
+          ],
+          "captures": [
+            {
+              "submission": {
+                "schemaVersion": 1,
+                "captureId": "capture-0",
+                "captureSequence": 0,
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a",
+                "sessionId": "fixture-study-a",
+                "capturedAt": "2026-11-03T00:00:00.000Z",
+                "captureStreamId": "fixture-stream-a",
+                "capturePurpose": "study_analysis",
+                "samplingPolicyVersion": "fixture-sampling-v1",
+                "analysisScheduleVersion": "fixture-schedule-v1",
+                "analysisSlotId": "slot_0",
+                "analysisEligibility": "eligible",
+                "clockSyncId": "fixture-clock-a",
+                "clockUncertaintyMs": 0,
+                "targetScope": "assigned_study_place",
+                "imageRef": {
+                  "evidenceId": "evidence-0",
+                  "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                }
+              },
+              "receivedAt": "2026-11-03T00:00:00.600Z",
+              "associationStatus": "matched",
+              "assignmentRevision": "fixture-assignment-v1",
+              "timeTrust": "verified"
+            },
+            {
+              "submission": {
+                "schemaVersion": 1,
+                "captureId": "capture-1",
+                "captureSequence": 1,
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a",
+                "sessionId": "fixture-study-a",
+                "capturedAt": "2026-11-03T00:01:00.000Z",
+                "captureStreamId": "fixture-stream-a",
+                "capturePurpose": "study_analysis",
+                "samplingPolicyVersion": "fixture-sampling-v1",
+                "analysisScheduleVersion": "fixture-schedule-v1",
+                "analysisSlotId": "slot_1",
+                "analysisEligibility": "eligible",
+                "clockSyncId": "fixture-clock-a",
+                "clockUncertaintyMs": 0,
+                "targetScope": "assigned_study_place",
+                "imageRef": {
+                  "evidenceId": "evidence-1",
+                  "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                }
+              },
+              "receivedAt": "2026-11-03T00:01:00.600Z",
+              "associationStatus": "matched",
+              "assignmentRevision": "fixture-assignment-v1",
+              "timeTrust": "verified"
+            },
+            {
+              "submission": {
+                "schemaVersion": 1,
+                "captureId": "capture-2",
+                "captureSequence": 2,
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a",
+                "sessionId": "fixture-study-a",
+                "capturedAt": "2026-11-03T00:02:00.000Z",
+                "captureStreamId": "fixture-stream-a",
+                "capturePurpose": "study_analysis",
+                "samplingPolicyVersion": "fixture-sampling-v1",
+                "analysisScheduleVersion": "fixture-schedule-v1",
+                "analysisSlotId": "slot_2",
+                "analysisEligibility": "eligible",
+                "clockSyncId": "fixture-clock-a",
+                "clockUncertaintyMs": 0,
+                "targetScope": "assigned_study_place",
+                "imageRef": {
+                  "evidenceId": "evidence-2",
+                  "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                }
+              },
+              "receivedAt": "2026-11-03T00:02:00.600Z",
+              "associationStatus": "matched",
+              "assignmentRevision": "fixture-assignment-v1",
+              "timeTrust": "verified"
+            }
+          ],
+          "observations": [
+            {
+              "scope": {
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a"
+              },
+              "captureLink": "linked",
+              "captureReceivedAt": "2026-11-03T00:00:00.600Z",
+              "revision": {
+                "receivedAt": "2026-11-03T00:00:01.200Z",
+                "compatibility": "compatible",
+                "submission": {
+                  "schemaVersion": 1,
+                  "observationId": "observation-0",
+                  "captureId": "capture-0",
+                  "analysisRevision": 1,
+                  "analyzedAt": "2026-11-03T00:00:00.600Z",
+                  "inferenceStatus": "success",
+                  "failureReason": null,
+                  "model": {
+                    "modelId": "fixture-a",
+                    "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "preprocessVersion": "fixture-preprocess-v1",
+                    "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                  },
+                  "factors": {
+                    "person_visible": "yes",
+                    "phone_interaction": "no",
+                    "head_down": "yes",
+                    "reading_or_writing": "yes",
+                    "desk_resting": "no"
+                  },
+                  "focus": {
+                    "schemaVersion": 1,
+                    "captureId": "capture-0",
+                    "status": "success",
+                    "model": {
+                      "modelId": "fixture-b",
+                      "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "preprocessVersion": "fixture-preprocess-v1",
+                      "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                    },
+                    "labelSchemaVersion": "fixture-focus-v1",
+                    "calibrationVersion": "fixture-calibration-v1",
+                    "studyVisualSupport": "yes",
+                    "rawScore": 0.7,
+                    "calibratedScore": 5e-324,
+                    "knownProbability": 0.9,
+                    "headDirection": {
+                      "horizontal": "center",
+                      "vertical": "down"
+                    },
+                    "gazeDirection": "unknown",
+                    "visibility": {
+                      "eyes": "occluded",
+                      "face": "visible",
+                      "hands": "visible",
+                      "book": "visible"
+                    },
+                    "reason": null
+                  }
+                }
+              }
+            },
+            {
+              "scope": {
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a"
+              },
+              "captureLink": "linked",
+              "captureReceivedAt": "2026-11-03T00:01:00.600Z",
+              "revision": {
+                "receivedAt": "2026-11-03T00:01:01.200Z",
+                "compatibility": "compatible",
+                "submission": {
+                  "schemaVersion": 1,
+                  "observationId": "observation-1",
+                  "captureId": "capture-1",
+                  "analysisRevision": 1,
+                  "analyzedAt": "2026-11-03T00:01:00.600Z",
+                  "inferenceStatus": "success",
+                  "failureReason": null,
+                  "model": {
+                    "modelId": "fixture-a",
+                    "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "preprocessVersion": "fixture-preprocess-v1",
+                    "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                  },
+                  "factors": {
+                    "person_visible": "yes",
+                    "phone_interaction": "no",
+                    "head_down": "yes",
+                    "reading_or_writing": "yes",
+                    "desk_resting": "no"
+                  },
+                  "focus": {
+                    "schemaVersion": 1,
+                    "captureId": "capture-1",
+                    "status": "success",
+                    "model": {
+                      "modelId": "fixture-b",
+                      "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "preprocessVersion": "fixture-preprocess-v1",
+                      "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                    },
+                    "labelSchemaVersion": "fixture-focus-v1",
+                    "calibrationVersion": "fixture-calibration-v1",
+                    "studyVisualSupport": "yes",
+                    "rawScore": 0.7,
+                    "calibratedScore": 5e-324,
+                    "knownProbability": 0.9,
+                    "headDirection": {
+                      "horizontal": "center",
+                      "vertical": "down"
+                    },
+                    "gazeDirection": "unknown",
+                    "visibility": {
+                      "eyes": "occluded",
+                      "face": "visible",
+                      "hands": "visible",
+                      "book": "visible"
+                    },
+                    "reason": null
+                  }
+                }
+              }
+            },
+            {
+              "scope": {
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a"
+              },
+              "captureLink": "linked",
+              "captureReceivedAt": "2026-11-03T00:02:00.600Z",
+              "revision": {
+                "receivedAt": "2026-11-03T00:02:01.200Z",
+                "compatibility": "compatible",
+                "submission": {
+                  "schemaVersion": 1,
+                  "observationId": "observation-2",
+                  "captureId": "capture-2",
+                  "analysisRevision": 1,
+                  "analyzedAt": "2026-11-03T00:02:00.600Z",
+                  "inferenceStatus": "success",
+                  "failureReason": null,
+                  "model": {
+                    "modelId": "fixture-a",
+                    "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "preprocessVersion": "fixture-preprocess-v1",
+                    "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                  },
+                  "factors": {
+                    "person_visible": "yes",
+                    "phone_interaction": "no",
+                    "head_down": "yes",
+                    "reading_or_writing": "yes",
+                    "desk_resting": "no"
+                  },
+                  "focus": {
+                    "schemaVersion": 1,
+                    "captureId": "capture-2",
+                    "status": "success",
+                    "model": {
+                      "modelId": "fixture-b",
+                      "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "preprocessVersion": "fixture-preprocess-v1",
+                      "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                    },
+                    "labelSchemaVersion": "fixture-focus-v1",
+                    "calibrationVersion": "fixture-calibration-v1",
+                    "studyVisualSupport": "yes",
+                    "rawScore": 0.7,
+                    "calibratedScore": 5e-324,
+                    "knownProbability": 0.9,
+                    "headDirection": {
+                      "horizontal": "center",
+                      "vertical": "down"
+                    },
+                    "gazeDirection": "unknown",
+                    "visibility": {
+                      "eyes": "occluded",
+                      "face": "visible",
+                      "hands": "visible",
+                      "book": "visible"
+                    },
+                    "reason": null
+                  }
+                }
+              }
+            }
+          ],
+          "context": [],
+          "policy": {
+            "version": "test-aggregate-v1",
+            "scope": "day",
+            "mode": "research",
+            "modelQuality": "research_validated",
+            "qualityEvidenceRef": "test-quality-evidence",
+            "periodMinutes": 10,
+            "maxExpectedSlots": 10000,
+            "quality": {
+              "minPresenceObservations": 1,
+              "minReceivedCoverage": 0.5,
+              "minPresenceCoverage": 0.5,
+              "minDistinctPeriods": 1
+            },
+            "focus": {
+              "version": "test-focus-v1",
+              "scoreDefinitionVersion": "test-score-v1",
+              "absencePolicyVersion": "test-absence-v1",
+              "calibrationVersion": "fixture-calibration-v1",
+              "labelSchemaVersion": "fixture-focus-v1",
+              "compatibleModelKeys": [
+                "[\"fixture-b\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"fixture-preprocess-v1\",\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]"
+              ],
+              "minScoredObservations": 1,
+              "minScoreCoverage": 0.5,
+              "graceMs": 900000,
+              "minReturnObservations": 2,
+              "minReturnSpanMs": 60000
+            },
+            "attention": {
+              "version": "test-attention-v1",
+              "rules": {
+                "absence_observed": {
+                  "minObservations": 2,
+                  "minSpanMs": 900000,
+                  "prolongedSpanMs": 900000,
+                  "minEpisodesForRepeat": 2,
+                  "minPeriodsForRepeat": 2
+                },
+                "phone_interaction_observed": {
+                  "minObservations": 2,
+                  "minSpanMs": 60000,
+                  "prolongedSpanMs": 120000,
+                  "minEpisodesForRepeat": 2,
+                  "minPeriodsForRepeat": 2
+                },
+                "desk_resting_observed": {
+                  "minObservations": 2,
+                  "minSpanMs": 60000,
+                  "prolongedSpanMs": 120000,
+                  "minEpisodesForRepeat": 2,
+                  "minPeriodsForRepeat": 2
+                }
+              },
+              "stableMinJointObservations": 2,
+              "stableMinJointRatio": 0.8,
+              "stableMinPresenceRatio": 0.8
+            }
+          }
+        }
+      ],
+      "expected": {
+        "status": "available",
+        "roster": {
+          "status": "ready",
+          "period": {
+            "facilityId": "facility-a",
+            "serviceDate": "2026-11-03",
+            "start": "2026-11-03T00:00:00.000Z",
+            "end": "2026-11-03T00:03:00.000Z",
+            "timezone": "Asia/Seoul",
+            "dayPolicyVersion": "test-day-v1"
+          },
+          "snapshotId": "snapshot-a",
+          "rosterVersion": "roster-v1",
+          "scopeKey": "admin-a-v1",
+          "effectiveAt": "2026-11-03T00:00:00.000Z",
+          "students": [
+            {
+              "studentId": "student-a",
+              "facilityId": "facility-a",
+              "displayName": "가상 학생 A",
+              "status": "active",
+              "teacherAccountIds": [
+                "teacher-account-a"
+              ]
+            },
+            {
+              "studentId": "student-b",
+              "facilityId": "facility-a",
+              "displayName": "가상 학생 B",
+              "status": "active",
+              "teacherAccountIds": []
+            }
+          ]
+        },
+        "students": [
+          {
+            "status": "available",
+            "studentId": "student-a",
+            "aggregate": {
+              "facts": {
+                "studentId": "student-a",
+                "period": {
+                  "facilityId": "facility-a",
+                  "serviceDate": "2026-11-03",
+                  "start": "2026-11-03T00:00:00.000Z",
+                  "end": "2026-11-03T00:03:00.000Z",
+                  "timezone": "Asia/Seoul",
+                  "dayPolicyVersion": "test-day-v1"
+                },
+                "input": {
+                  "dataCutoff": "2026-11-03T00:04:00.000Z",
+                  "manifestHash": "1770a5e17506e3c77681fcad6f964c2c567798b7ef93f13c336e7820e166ceff",
+                  "selected": [
+                    {
+                      "captureId": "capture-0",
+                      "observationId": "observation-0",
+                      "analysisRevision": 1
+                    },
+                    {
+                      "captureId": "capture-1",
+                      "observationId": "observation-1",
+                      "analysisRevision": 1
+                    },
+                    {
+                      "captureId": "capture-2",
+                      "observationId": "observation-2",
+                      "analysisRevision": 1
+                    }
+                  ],
+                  "excluded": []
+                },
+                "sessionState": "observed",
+                "quality": "sufficient",
+                "limitations": [],
+                "metrics": {
+                  "person_visible": {
+                    "numerator": 3,
+                    "denominator": 3,
+                    "value": 1
+                  },
+                  "phone_interaction": {
+                    "numerator": 0,
+                    "denominator": 3,
+                    "value": 0
+                  },
+                  "head_down": {
+                    "numerator": 3,
+                    "denominator": 3,
+                    "value": 1
+                  },
+                  "reading_or_writing": {
+                    "numerator": 3,
+                    "denominator": 3,
+                    "value": 1
+                  },
+                  "desk_resting": {
+                    "numerator": 0,
+                    "denominator": 3,
+                    "value": 0
+                  }
+                },
+                "focus": {
+                  "unit": "observation_reference_index",
+                  "mode": "research",
+                  "value": 4.94e-322,
+                  "seatedMean": 5e-324,
+                  "scoreDefinitionVersion": "test-score-v1",
+                  "absencePolicyVersion": "test-absence-v1",
+                  "calibrationVersion": "fixture-calibration-v1",
+                  "aggregationVersion": "test-aggregate-v1",
+                  "samplingPolicyVersions": [
+                    "fixture-sampling-v1"
+                  ],
+                  "seatedEligibleObservations": 3,
+                  "graceAbsenceObservations": 0,
+                  "countedAbsenceObservations": 0,
+                  "unknownObservations": 0,
+                  "excludedObservations": 0,
+                  "receivedObservations": 3,
+                  "expectedObservations": 3,
+                  "withheldReasons": []
+                },
+                "episodes": []
+              },
+              "counts": {
+                "capturesReceived": 3,
+                "observationsReceived": 3,
+                "targetCaptures": 3,
+                "presenceKnown": 3,
+                "seated": 3,
+                "absent": 0,
+                "unknownPresence": 0,
+                "failed": 0,
+                "skipped": 0,
+                "pending": 0,
+                "missingExpected": 0,
+                "excluded": 0,
+                "inconsistent": 0
+              },
+              "captureCoverage": {
+                "numerator": 3,
+                "denominator": 3,
+                "value": 1
+              },
+              "presenceCoverage": {
+                "numerator": 3,
+                "denominator": 3,
+                "value": 1
+              },
+              "absenceRatio": {
+                "numerator": 0,
+                "denominator": 3,
+                "value": 0
+              },
+              "jointStudyObservation": {
+                "numerator": 3,
+                "denominator": 3,
+                "value": 1
+              },
+              "headWithReading": {
+                "numerator": 3,
+                "denominator": 3,
+                "value": 1
+              },
+              "headWithResting": {
+                "numerator": 0,
+                "denominator": 3,
+                "value": 0
+              },
+              "factorUnknownCounts": {
+                "person_visible": 0,
+                "phone_interaction": 0,
+                "head_down": 0,
+                "reading_or_writing": 0,
+                "desk_resting": 0
+              },
+              "policySegments": [
+                {
+                  "samplingPolicyVersion": "fixture-sampling-v1",
+                  "cadenceMs": 60000,
+                  "captureIds": [
+                    "capture-0",
+                    "capture-1",
+                    "capture-2"
+                  ],
+                  "metrics": {
+                    "person_visible": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "phone_interaction": {
+                      "numerator": 0,
+                      "denominator": 3,
+                      "value": 0
+                    },
+                    "head_down": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "reading_or_writing": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "desk_resting": {
+                      "numerator": 0,
+                      "denominator": 3,
+                      "value": 0
+                    }
+                  }
+                }
+              ],
+              "periodMetrics": [
+                {
+                  "periodKey": "2026-11-03:period:0",
+                  "metrics": {
+                    "person_visible": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "phone_interaction": {
+                      "numerator": 0,
+                      "denominator": 3,
+                      "value": 0
+                    },
+                    "head_down": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "reading_or_writing": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "desk_resting": {
+                      "numerator": 0,
+                      "denominator": 3,
+                      "value": 0
+                    }
+                  },
+                  "presenceKnown": 3
+                }
+              ],
+              "focus": {
+                "unit": "observation_reference_index",
+                "mode": "research",
+                "value": 4.94e-322,
+                "seatedMean": 5e-324,
+                "scoreDefinitionVersion": "test-score-v1",
+                "absencePolicyVersion": "test-absence-v1",
+                "calibrationVersion": "fixture-calibration-v1",
+                "aggregationVersion": "test-aggregate-v1",
+                "samplingPolicyVersions": [
+                  "fixture-sampling-v1"
+                ],
+                "seatedEligibleObservations": 3,
+                "graceAbsenceObservations": 0,
+                "countedAbsenceObservations": 0,
+                "unknownObservations": 0,
+                "excludedObservations": 0,
+                "receivedObservations": 3,
+                "expectedObservations": 3,
+                "withheldReasons": []
+              },
+              "absence": [],
+              "findings": [
+                {
+                  "findingId": "finding-baab1c0cc43169132b8d9d2f1e7f5a289369eb0e3ab229811f2d2f97cad7fc97",
+                  "reason": "stable_study_observation",
+                  "kind": "stable_study_observation",
+                  "episodeIds": [],
+                  "periodKeys": [
+                    "2026-11-03:period:0"
+                  ],
+                  "evidenceRefs": [
+                    {
+                      "evidenceId": "evidence-0",
+                      "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                    },
+                    {
+                      "evidenceId": "evidence-1",
+                      "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                    },
+                    {
+                      "evidenceId": "evidence-2",
+                      "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                    }
+                  ]
+                }
+              ],
+              "exclusionCounts": {}
+            }
+          },
+          {
+            "status": "available",
+            "studentId": "student-b",
+            "aggregate": {
+              "facts": {
+                "studentId": "student-b",
+                "period": {
+                  "facilityId": "facility-a",
+                  "serviceDate": "2026-11-03",
+                  "start": "2026-11-03T00:00:00.000Z",
+                  "end": "2026-11-03T00:03:00.000Z",
+                  "timezone": "Asia/Seoul",
+                  "dayPolicyVersion": "test-day-v1"
+                },
+                "input": {
+                  "dataCutoff": "2026-11-03T00:04:00.000Z",
+                  "manifestHash": "3dea4e965560913fd8f347240d7c6319031320a58ffad26bee5f58920167dbf6",
+                  "selected": [],
+                  "excluded": []
+                },
+                "sessionState": "not_started",
+                "quality": "no_data",
+                "limitations": [
+                  "insufficient_period_distribution",
+                  "insufficient_presence_observations",
+                  "learning_not_started",
+                  "no_observations",
+                  "no_target_captures",
+                  "unknown_capture_coverage",
+                  "unknown_presence_coverage"
+                ],
+                "metrics": {
+                  "person_visible": {
+                    "numerator": 0,
+                    "denominator": 0,
+                    "value": null
+                  },
+                  "phone_interaction": {
+                    "numerator": 0,
+                    "denominator": 0,
+                    "value": null
+                  },
+                  "head_down": {
+                    "numerator": 0,
+                    "denominator": 0,
+                    "value": null
+                  },
+                  "reading_or_writing": {
+                    "numerator": 0,
+                    "denominator": 0,
+                    "value": null
+                  },
+                  "desk_resting": {
+                    "numerator": 0,
+                    "denominator": 0,
+                    "value": null
+                  }
+                },
+                "focus": {
+                  "unit": "observation_reference_index",
+                  "mode": "research",
+                  "value": null,
+                  "seatedMean": null,
+                  "scoreDefinitionVersion": "test-score-v1",
+                  "absencePolicyVersion": "test-absence-v1",
+                  "calibrationVersion": "fixture-calibration-v1",
+                  "aggregationVersion": "test-aggregate-v1",
+                  "samplingPolicyVersions": [],
+                  "seatedEligibleObservations": 0,
+                  "graceAbsenceObservations": 0,
+                  "countedAbsenceObservations": 0,
+                  "unknownObservations": 0,
+                  "excludedObservations": 0,
+                  "receivedObservations": 0,
+                  "expectedObservations": 0,
+                  "withheldReasons": [
+                    "insufficient_coverage",
+                    "no_eligible_observations",
+                    "no_observations",
+                    "session_unresolved"
+                  ]
+                },
+                "episodes": []
+              },
+              "counts": {
+                "capturesReceived": 0,
+                "observationsReceived": 0,
+                "targetCaptures": 0,
+                "presenceKnown": 0,
+                "seated": 0,
+                "absent": 0,
+                "unknownPresence": 0,
+                "failed": 0,
+                "skipped": 0,
+                "pending": 0,
+                "missingExpected": 0,
+                "excluded": 0,
+                "inconsistent": 0
+              },
+              "captureCoverage": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "presenceCoverage": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "absenceRatio": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "jointStudyObservation": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "headWithReading": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "headWithResting": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "factorUnknownCounts": {
+                "person_visible": 0,
+                "phone_interaction": 0,
+                "head_down": 0,
+                "reading_or_writing": 0,
+                "desk_resting": 0
+              },
+              "policySegments": [],
+              "periodMetrics": [],
+              "focus": {
+                "unit": "observation_reference_index",
+                "mode": "research",
+                "value": null,
+                "seatedMean": null,
+                "scoreDefinitionVersion": "test-score-v1",
+                "absencePolicyVersion": "test-absence-v1",
+                "calibrationVersion": "fixture-calibration-v1",
+                "aggregationVersion": "test-aggregate-v1",
+                "samplingPolicyVersions": [],
+                "seatedEligibleObservations": 0,
+                "graceAbsenceObservations": 0,
+                "countedAbsenceObservations": 0,
+                "unknownObservations": 0,
+                "excludedObservations": 0,
+                "receivedObservations": 0,
+                "expectedObservations": 0,
+                "withheldReasons": [
+                  "insufficient_coverage",
+                  "no_eligible_observations",
+                  "no_observations",
+                  "session_unresolved"
+                ]
+              },
+              "absence": [],
+              "findings": [
+                {
+                  "findingId": "finding-b48a398b8c110586cfbfaca5cd2d9bb06038de0593c93fc0686b29a52ea43871",
+                  "reason": "limited_observation",
+                  "kind": "limited_observation",
+                  "episodeIds": [],
+                  "periodKeys": [],
+                  "evidenceRefs": []
+                }
+              ],
+              "exclusionCounts": {}
+            }
+          }
+        ],
+        "counts": {
+          "rosterStudents": 2,
+          "managementStudents": 0,
+          "limitedStudents": 1,
+          "processingFailedStudents": 0,
+          "byReason": {
+            "absence_observed": 0,
+            "phone_interaction_observed": 0,
+            "desk_resting_observed": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "valid score 1e-323 affects immutable manifest",
+      "kind": "aggregate",
+      "args": [
+        {
+          "period": {
+            "facilityId": "facility-a",
+            "serviceDate": "2026-11-03",
+            "start": "2026-11-03T00:00:00.000Z",
+            "end": "2026-11-03T00:03:00.000Z",
+            "timezone": "Asia/Seoul",
+            "dayPolicyVersion": "test-day-v1"
+          },
+          "window": {
+            "start": "2026-11-03T00:00:00.000Z",
+            "end": "2026-11-03T00:03:00.000Z"
+          },
+          "dataCutoff": "2026-11-03T00:04:00.000Z",
+          "rosterPages": [
+            {
+              "status": "ready",
+              "facilityId": "facility-a",
+              "snapshotId": "snapshot-a",
+              "rosterVersion": "roster-v1",
+              "scopeKey": "admin-a-v1",
+              "effectiveAt": "2026-11-03T00:00:00.000Z",
+              "generatedAt": "2026-11-03T00:00:00.000Z",
+              "totalCount": 2,
+              "limit": 1,
+              "offset": 0,
+              "nextOffset": 1,
+              "items": [
+                {
+                  "studentId": "student-a",
+                  "facilityId": "facility-a",
+                  "displayName": "가상 학생 A",
+                  "status": "active",
+                  "teacherAccountIds": [
+                    "teacher-account-a"
+                  ]
+                }
+              ]
+            },
+            {
+              "status": "ready",
+              "facilityId": "facility-a",
+              "snapshotId": "snapshot-a",
+              "rosterVersion": "roster-v1",
+              "scopeKey": "admin-a-v1",
+              "effectiveAt": "2026-11-03T00:00:00.000Z",
+              "generatedAt": "2026-11-03T00:00:00.000Z",
+              "totalCount": 2,
+              "limit": 1,
+              "offset": 1,
+              "nextOffset": null,
+              "items": [
+                {
+                  "studentId": "student-b",
+                  "facilityId": "facility-a",
+                  "displayName": "가상 학생 B",
+                  "status": "active",
+                  "teacherAccountIds": []
+                }
+              ]
+            }
+          ],
+          "sessions": {
+            "status": "available",
+            "receivedAt": "2026-11-03T00:03:00.000Z",
+            "completeFrom": "2026-11-02T23:59:00.000Z",
+            "activeConfirmations": [],
+            "events": [
+              {
+                "schemaVersion": 1,
+                "eventId": "event-0",
+                "sessionId": "fixture-study-a",
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a",
+                "sequence": 1,
+                "eventRevision": 1,
+                "kind": "start",
+                "occurredAt": "2026-11-03T00:00:00.000Z",
+                "reason": {
+                  "origin": "manual",
+                  "code": null
+                },
+                "clockSyncId": "fixture-clock-a",
+                "clockUncertaintyMs": 0,
+                "receivedAt": "2026-11-03T00:00:00.000Z",
+                "timeTrust": "verified"
+              },
+              {
+                "schemaVersion": 1,
+                "eventId": "event-1",
+                "sessionId": "fixture-study-a",
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a",
+                "sequence": 2,
+                "eventRevision": 1,
+                "kind": "end",
+                "occurredAt": "2026-11-03T00:03:00.000Z",
+                "reason": {
+                  "origin": "manual",
+                  "code": null
+                },
+                "clockSyncId": "fixture-clock-a",
+                "clockUncertaintyMs": 0,
+                "receivedAt": "2026-11-03T00:03:00.000Z",
+                "timeTrust": "verified"
+              }
+            ]
+          },
+          "plans": [
+            {
+              "planId": "plan-a",
+              "facilityId": "facility-a",
+              "studentId": "student-a",
+              "deviceId": "fixture-device-a",
+              "sessionId": "fixture-study-a",
+              "captureStreamId": "fixture-stream-a",
+              "samplingPolicyVersion": "fixture-sampling-v1",
+              "analysisScheduleVersion": "fixture-schedule-v1",
+              "receivedAt": "2026-11-03T00:00:00.000Z",
+              "start": "2026-11-03T00:00:00.000Z",
+              "end": "2026-11-03T00:03:00.000Z",
+              "anchorAt": "2026-11-03T00:00:00.000Z",
+              "cadenceMs": 60000,
+              "slotIdPrefix": "slot"
+            }
+          ],
+          "captures": [
+            {
+              "submission": {
+                "schemaVersion": 1,
+                "captureId": "capture-0",
+                "captureSequence": 0,
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a",
+                "sessionId": "fixture-study-a",
+                "capturedAt": "2026-11-03T00:00:00.000Z",
+                "captureStreamId": "fixture-stream-a",
+                "capturePurpose": "study_analysis",
+                "samplingPolicyVersion": "fixture-sampling-v1",
+                "analysisScheduleVersion": "fixture-schedule-v1",
+                "analysisSlotId": "slot_0",
+                "analysisEligibility": "eligible",
+                "clockSyncId": "fixture-clock-a",
+                "clockUncertaintyMs": 0,
+                "targetScope": "assigned_study_place",
+                "imageRef": {
+                  "evidenceId": "evidence-0",
+                  "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                }
+              },
+              "receivedAt": "2026-11-03T00:00:00.600Z",
+              "associationStatus": "matched",
+              "assignmentRevision": "fixture-assignment-v1",
+              "timeTrust": "verified"
+            },
+            {
+              "submission": {
+                "schemaVersion": 1,
+                "captureId": "capture-1",
+                "captureSequence": 1,
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a",
+                "sessionId": "fixture-study-a",
+                "capturedAt": "2026-11-03T00:01:00.000Z",
+                "captureStreamId": "fixture-stream-a",
+                "capturePurpose": "study_analysis",
+                "samplingPolicyVersion": "fixture-sampling-v1",
+                "analysisScheduleVersion": "fixture-schedule-v1",
+                "analysisSlotId": "slot_1",
+                "analysisEligibility": "eligible",
+                "clockSyncId": "fixture-clock-a",
+                "clockUncertaintyMs": 0,
+                "targetScope": "assigned_study_place",
+                "imageRef": {
+                  "evidenceId": "evidence-1",
+                  "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                }
+              },
+              "receivedAt": "2026-11-03T00:01:00.600Z",
+              "associationStatus": "matched",
+              "assignmentRevision": "fixture-assignment-v1",
+              "timeTrust": "verified"
+            },
+            {
+              "submission": {
+                "schemaVersion": 1,
+                "captureId": "capture-2",
+                "captureSequence": 2,
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a",
+                "sessionId": "fixture-study-a",
+                "capturedAt": "2026-11-03T00:02:00.000Z",
+                "captureStreamId": "fixture-stream-a",
+                "capturePurpose": "study_analysis",
+                "samplingPolicyVersion": "fixture-sampling-v1",
+                "analysisScheduleVersion": "fixture-schedule-v1",
+                "analysisSlotId": "slot_2",
+                "analysisEligibility": "eligible",
+                "clockSyncId": "fixture-clock-a",
+                "clockUncertaintyMs": 0,
+                "targetScope": "assigned_study_place",
+                "imageRef": {
+                  "evidenceId": "evidence-2",
+                  "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                }
+              },
+              "receivedAt": "2026-11-03T00:02:00.600Z",
+              "associationStatus": "matched",
+              "assignmentRevision": "fixture-assignment-v1",
+              "timeTrust": "verified"
+            }
+          ],
+          "observations": [
+            {
+              "scope": {
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a"
+              },
+              "captureLink": "linked",
+              "captureReceivedAt": "2026-11-03T00:00:00.600Z",
+              "revision": {
+                "receivedAt": "2026-11-03T00:00:01.200Z",
+                "compatibility": "compatible",
+                "submission": {
+                  "schemaVersion": 1,
+                  "observationId": "observation-0",
+                  "captureId": "capture-0",
+                  "analysisRevision": 1,
+                  "analyzedAt": "2026-11-03T00:00:00.600Z",
+                  "inferenceStatus": "success",
+                  "failureReason": null,
+                  "model": {
+                    "modelId": "fixture-a",
+                    "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "preprocessVersion": "fixture-preprocess-v1",
+                    "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                  },
+                  "factors": {
+                    "person_visible": "yes",
+                    "phone_interaction": "no",
+                    "head_down": "yes",
+                    "reading_or_writing": "yes",
+                    "desk_resting": "no"
+                  },
+                  "focus": {
+                    "schemaVersion": 1,
+                    "captureId": "capture-0",
+                    "status": "success",
+                    "model": {
+                      "modelId": "fixture-b",
+                      "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "preprocessVersion": "fixture-preprocess-v1",
+                      "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                    },
+                    "labelSchemaVersion": "fixture-focus-v1",
+                    "calibrationVersion": "fixture-calibration-v1",
+                    "studyVisualSupport": "yes",
+                    "rawScore": 0.7,
+                    "calibratedScore": 1e-323,
+                    "knownProbability": 0.9,
+                    "headDirection": {
+                      "horizontal": "center",
+                      "vertical": "down"
+                    },
+                    "gazeDirection": "unknown",
+                    "visibility": {
+                      "eyes": "occluded",
+                      "face": "visible",
+                      "hands": "visible",
+                      "book": "visible"
+                    },
+                    "reason": null
+                  }
+                }
+              }
+            },
+            {
+              "scope": {
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a"
+              },
+              "captureLink": "linked",
+              "captureReceivedAt": "2026-11-03T00:01:00.600Z",
+              "revision": {
+                "receivedAt": "2026-11-03T00:01:01.200Z",
+                "compatibility": "compatible",
+                "submission": {
+                  "schemaVersion": 1,
+                  "observationId": "observation-1",
+                  "captureId": "capture-1",
+                  "analysisRevision": 1,
+                  "analyzedAt": "2026-11-03T00:01:00.600Z",
+                  "inferenceStatus": "success",
+                  "failureReason": null,
+                  "model": {
+                    "modelId": "fixture-a",
+                    "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "preprocessVersion": "fixture-preprocess-v1",
+                    "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                  },
+                  "factors": {
+                    "person_visible": "yes",
+                    "phone_interaction": "no",
+                    "head_down": "yes",
+                    "reading_or_writing": "yes",
+                    "desk_resting": "no"
+                  },
+                  "focus": {
+                    "schemaVersion": 1,
+                    "captureId": "capture-1",
+                    "status": "success",
+                    "model": {
+                      "modelId": "fixture-b",
+                      "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "preprocessVersion": "fixture-preprocess-v1",
+                      "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                    },
+                    "labelSchemaVersion": "fixture-focus-v1",
+                    "calibrationVersion": "fixture-calibration-v1",
+                    "studyVisualSupport": "yes",
+                    "rawScore": 0.7,
+                    "calibratedScore": 1e-323,
+                    "knownProbability": 0.9,
+                    "headDirection": {
+                      "horizontal": "center",
+                      "vertical": "down"
+                    },
+                    "gazeDirection": "unknown",
+                    "visibility": {
+                      "eyes": "occluded",
+                      "face": "visible",
+                      "hands": "visible",
+                      "book": "visible"
+                    },
+                    "reason": null
+                  }
+                }
+              }
+            },
+            {
+              "scope": {
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a"
+              },
+              "captureLink": "linked",
+              "captureReceivedAt": "2026-11-03T00:02:00.600Z",
+              "revision": {
+                "receivedAt": "2026-11-03T00:02:01.200Z",
+                "compatibility": "compatible",
+                "submission": {
+                  "schemaVersion": 1,
+                  "observationId": "observation-2",
+                  "captureId": "capture-2",
+                  "analysisRevision": 1,
+                  "analyzedAt": "2026-11-03T00:02:00.600Z",
+                  "inferenceStatus": "success",
+                  "failureReason": null,
+                  "model": {
+                    "modelId": "fixture-a",
+                    "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "preprocessVersion": "fixture-preprocess-v1",
+                    "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                  },
+                  "factors": {
+                    "person_visible": "yes",
+                    "phone_interaction": "no",
+                    "head_down": "yes",
+                    "reading_or_writing": "yes",
+                    "desk_resting": "no"
+                  },
+                  "focus": {
+                    "schemaVersion": 1,
+                    "captureId": "capture-2",
+                    "status": "success",
+                    "model": {
+                      "modelId": "fixture-b",
+                      "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "preprocessVersion": "fixture-preprocess-v1",
+                      "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                    },
+                    "labelSchemaVersion": "fixture-focus-v1",
+                    "calibrationVersion": "fixture-calibration-v1",
+                    "studyVisualSupport": "yes",
+                    "rawScore": 0.7,
+                    "calibratedScore": 1e-323,
+                    "knownProbability": 0.9,
+                    "headDirection": {
+                      "horizontal": "center",
+                      "vertical": "down"
+                    },
+                    "gazeDirection": "unknown",
+                    "visibility": {
+                      "eyes": "occluded",
+                      "face": "visible",
+                      "hands": "visible",
+                      "book": "visible"
+                    },
+                    "reason": null
+                  }
+                }
+              }
+            }
+          ],
+          "context": [],
+          "policy": {
+            "version": "test-aggregate-v1",
+            "scope": "day",
+            "mode": "research",
+            "modelQuality": "research_validated",
+            "qualityEvidenceRef": "test-quality-evidence",
+            "periodMinutes": 10,
+            "maxExpectedSlots": 10000,
+            "quality": {
+              "minPresenceObservations": 1,
+              "minReceivedCoverage": 0.5,
+              "minPresenceCoverage": 0.5,
+              "minDistinctPeriods": 1
+            },
+            "focus": {
+              "version": "test-focus-v1",
+              "scoreDefinitionVersion": "test-score-v1",
+              "absencePolicyVersion": "test-absence-v1",
+              "calibrationVersion": "fixture-calibration-v1",
+              "labelSchemaVersion": "fixture-focus-v1",
+              "compatibleModelKeys": [
+                "[\"fixture-b\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"fixture-preprocess-v1\",\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]"
+              ],
+              "minScoredObservations": 1,
+              "minScoreCoverage": 0.5,
+              "graceMs": 900000,
+              "minReturnObservations": 2,
+              "minReturnSpanMs": 60000
+            },
+            "attention": {
+              "version": "test-attention-v1",
+              "rules": {
+                "absence_observed": {
+                  "minObservations": 2,
+                  "minSpanMs": 900000,
+                  "prolongedSpanMs": 900000,
+                  "minEpisodesForRepeat": 2,
+                  "minPeriodsForRepeat": 2
+                },
+                "phone_interaction_observed": {
+                  "minObservations": 2,
+                  "minSpanMs": 60000,
+                  "prolongedSpanMs": 120000,
+                  "minEpisodesForRepeat": 2,
+                  "minPeriodsForRepeat": 2
+                },
+                "desk_resting_observed": {
+                  "minObservations": 2,
+                  "minSpanMs": 60000,
+                  "prolongedSpanMs": 120000,
+                  "minEpisodesForRepeat": 2,
+                  "minPeriodsForRepeat": 2
+                }
+              },
+              "stableMinJointObservations": 2,
+              "stableMinJointRatio": 0.8,
+              "stableMinPresenceRatio": 0.8
+            }
+          }
+        }
+      ],
+      "expected": {
+        "status": "available",
+        "roster": {
+          "status": "ready",
+          "period": {
+            "facilityId": "facility-a",
+            "serviceDate": "2026-11-03",
+            "start": "2026-11-03T00:00:00.000Z",
+            "end": "2026-11-03T00:03:00.000Z",
+            "timezone": "Asia/Seoul",
+            "dayPolicyVersion": "test-day-v1"
+          },
+          "snapshotId": "snapshot-a",
+          "rosterVersion": "roster-v1",
+          "scopeKey": "admin-a-v1",
+          "effectiveAt": "2026-11-03T00:00:00.000Z",
+          "students": [
+            {
+              "studentId": "student-a",
+              "facilityId": "facility-a",
+              "displayName": "가상 학생 A",
+              "status": "active",
+              "teacherAccountIds": [
+                "teacher-account-a"
+              ]
+            },
+            {
+              "studentId": "student-b",
+              "facilityId": "facility-a",
+              "displayName": "가상 학생 B",
+              "status": "active",
+              "teacherAccountIds": []
+            }
+          ]
+        },
+        "students": [
+          {
+            "status": "available",
+            "studentId": "student-a",
+            "aggregate": {
+              "facts": {
+                "studentId": "student-a",
+                "period": {
+                  "facilityId": "facility-a",
+                  "serviceDate": "2026-11-03",
+                  "start": "2026-11-03T00:00:00.000Z",
+                  "end": "2026-11-03T00:03:00.000Z",
+                  "timezone": "Asia/Seoul",
+                  "dayPolicyVersion": "test-day-v1"
+                },
+                "input": {
+                  "dataCutoff": "2026-11-03T00:04:00.000Z",
+                  "manifestHash": "84951f8a6fe6ee9c12f06ae734d11014136a8f95cc0bb925edf94acde072645e",
+                  "selected": [
+                    {
+                      "captureId": "capture-0",
+                      "observationId": "observation-0",
+                      "analysisRevision": 1
+                    },
+                    {
+                      "captureId": "capture-1",
+                      "observationId": "observation-1",
+                      "analysisRevision": 1
+                    },
+                    {
+                      "captureId": "capture-2",
+                      "observationId": "observation-2",
+                      "analysisRevision": 1
+                    }
+                  ],
+                  "excluded": []
+                },
+                "sessionState": "observed",
+                "quality": "sufficient",
+                "limitations": [],
+                "metrics": {
+                  "person_visible": {
+                    "numerator": 3,
+                    "denominator": 3,
+                    "value": 1
+                  },
+                  "phone_interaction": {
+                    "numerator": 0,
+                    "denominator": 3,
+                    "value": 0
+                  },
+                  "head_down": {
+                    "numerator": 3,
+                    "denominator": 3,
+                    "value": 1
+                  },
+                  "reading_or_writing": {
+                    "numerator": 3,
+                    "denominator": 3,
+                    "value": 1
+                  },
+                  "desk_resting": {
+                    "numerator": 0,
+                    "denominator": 3,
+                    "value": 0
+                  }
+                },
+                "focus": {
+                  "unit": "observation_reference_index",
+                  "mode": "research",
+                  "value": 9.9e-322,
+                  "seatedMean": 1e-323,
+                  "scoreDefinitionVersion": "test-score-v1",
+                  "absencePolicyVersion": "test-absence-v1",
+                  "calibrationVersion": "fixture-calibration-v1",
+                  "aggregationVersion": "test-aggregate-v1",
+                  "samplingPolicyVersions": [
+                    "fixture-sampling-v1"
+                  ],
+                  "seatedEligibleObservations": 3,
+                  "graceAbsenceObservations": 0,
+                  "countedAbsenceObservations": 0,
+                  "unknownObservations": 0,
+                  "excludedObservations": 0,
+                  "receivedObservations": 3,
+                  "expectedObservations": 3,
+                  "withheldReasons": []
+                },
+                "episodes": []
+              },
+              "counts": {
+                "capturesReceived": 3,
+                "observationsReceived": 3,
+                "targetCaptures": 3,
+                "presenceKnown": 3,
+                "seated": 3,
+                "absent": 0,
+                "unknownPresence": 0,
+                "failed": 0,
+                "skipped": 0,
+                "pending": 0,
+                "missingExpected": 0,
+                "excluded": 0,
+                "inconsistent": 0
+              },
+              "captureCoverage": {
+                "numerator": 3,
+                "denominator": 3,
+                "value": 1
+              },
+              "presenceCoverage": {
+                "numerator": 3,
+                "denominator": 3,
+                "value": 1
+              },
+              "absenceRatio": {
+                "numerator": 0,
+                "denominator": 3,
+                "value": 0
+              },
+              "jointStudyObservation": {
+                "numerator": 3,
+                "denominator": 3,
+                "value": 1
+              },
+              "headWithReading": {
+                "numerator": 3,
+                "denominator": 3,
+                "value": 1
+              },
+              "headWithResting": {
+                "numerator": 0,
+                "denominator": 3,
+                "value": 0
+              },
+              "factorUnknownCounts": {
+                "person_visible": 0,
+                "phone_interaction": 0,
+                "head_down": 0,
+                "reading_or_writing": 0,
+                "desk_resting": 0
+              },
+              "policySegments": [
+                {
+                  "samplingPolicyVersion": "fixture-sampling-v1",
+                  "cadenceMs": 60000,
+                  "captureIds": [
+                    "capture-0",
+                    "capture-1",
+                    "capture-2"
+                  ],
+                  "metrics": {
+                    "person_visible": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "phone_interaction": {
+                      "numerator": 0,
+                      "denominator": 3,
+                      "value": 0
+                    },
+                    "head_down": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "reading_or_writing": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "desk_resting": {
+                      "numerator": 0,
+                      "denominator": 3,
+                      "value": 0
+                    }
+                  }
+                }
+              ],
+              "periodMetrics": [
+                {
+                  "periodKey": "2026-11-03:period:0",
+                  "metrics": {
+                    "person_visible": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "phone_interaction": {
+                      "numerator": 0,
+                      "denominator": 3,
+                      "value": 0
+                    },
+                    "head_down": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "reading_or_writing": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "desk_resting": {
+                      "numerator": 0,
+                      "denominator": 3,
+                      "value": 0
+                    }
+                  },
+                  "presenceKnown": 3
+                }
+              ],
+              "focus": {
+                "unit": "observation_reference_index",
+                "mode": "research",
+                "value": 9.9e-322,
+                "seatedMean": 1e-323,
+                "scoreDefinitionVersion": "test-score-v1",
+                "absencePolicyVersion": "test-absence-v1",
+                "calibrationVersion": "fixture-calibration-v1",
+                "aggregationVersion": "test-aggregate-v1",
+                "samplingPolicyVersions": [
+                  "fixture-sampling-v1"
+                ],
+                "seatedEligibleObservations": 3,
+                "graceAbsenceObservations": 0,
+                "countedAbsenceObservations": 0,
+                "unknownObservations": 0,
+                "excludedObservations": 0,
+                "receivedObservations": 3,
+                "expectedObservations": 3,
+                "withheldReasons": []
+              },
+              "absence": [],
+              "findings": [
+                {
+                  "findingId": "finding-e42520b4ae512fcc31a03cf6c72abc27028a1ddd24f08b17d87b45e8953af95b",
+                  "reason": "stable_study_observation",
+                  "kind": "stable_study_observation",
+                  "episodeIds": [],
+                  "periodKeys": [
+                    "2026-11-03:period:0"
+                  ],
+                  "evidenceRefs": [
+                    {
+                      "evidenceId": "evidence-0",
+                      "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                    },
+                    {
+                      "evidenceId": "evidence-1",
+                      "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                    },
+                    {
+                      "evidenceId": "evidence-2",
+                      "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                    }
+                  ]
+                }
+              ],
+              "exclusionCounts": {}
+            }
+          },
+          {
+            "status": "available",
+            "studentId": "student-b",
+            "aggregate": {
+              "facts": {
+                "studentId": "student-b",
+                "period": {
+                  "facilityId": "facility-a",
+                  "serviceDate": "2026-11-03",
+                  "start": "2026-11-03T00:00:00.000Z",
+                  "end": "2026-11-03T00:03:00.000Z",
+                  "timezone": "Asia/Seoul",
+                  "dayPolicyVersion": "test-day-v1"
+                },
+                "input": {
+                  "dataCutoff": "2026-11-03T00:04:00.000Z",
+                  "manifestHash": "3dea4e965560913fd8f347240d7c6319031320a58ffad26bee5f58920167dbf6",
+                  "selected": [],
+                  "excluded": []
+                },
+                "sessionState": "not_started",
+                "quality": "no_data",
+                "limitations": [
+                  "insufficient_period_distribution",
+                  "insufficient_presence_observations",
+                  "learning_not_started",
+                  "no_observations",
+                  "no_target_captures",
+                  "unknown_capture_coverage",
+                  "unknown_presence_coverage"
+                ],
+                "metrics": {
+                  "person_visible": {
+                    "numerator": 0,
+                    "denominator": 0,
+                    "value": null
+                  },
+                  "phone_interaction": {
+                    "numerator": 0,
+                    "denominator": 0,
+                    "value": null
+                  },
+                  "head_down": {
+                    "numerator": 0,
+                    "denominator": 0,
+                    "value": null
+                  },
+                  "reading_or_writing": {
+                    "numerator": 0,
+                    "denominator": 0,
+                    "value": null
+                  },
+                  "desk_resting": {
+                    "numerator": 0,
+                    "denominator": 0,
+                    "value": null
+                  }
+                },
+                "focus": {
+                  "unit": "observation_reference_index",
+                  "mode": "research",
+                  "value": null,
+                  "seatedMean": null,
+                  "scoreDefinitionVersion": "test-score-v1",
+                  "absencePolicyVersion": "test-absence-v1",
+                  "calibrationVersion": "fixture-calibration-v1",
+                  "aggregationVersion": "test-aggregate-v1",
+                  "samplingPolicyVersions": [],
+                  "seatedEligibleObservations": 0,
+                  "graceAbsenceObservations": 0,
+                  "countedAbsenceObservations": 0,
+                  "unknownObservations": 0,
+                  "excludedObservations": 0,
+                  "receivedObservations": 0,
+                  "expectedObservations": 0,
+                  "withheldReasons": [
+                    "insufficient_coverage",
+                    "no_eligible_observations",
+                    "no_observations",
+                    "session_unresolved"
+                  ]
+                },
+                "episodes": []
+              },
+              "counts": {
+                "capturesReceived": 0,
+                "observationsReceived": 0,
+                "targetCaptures": 0,
+                "presenceKnown": 0,
+                "seated": 0,
+                "absent": 0,
+                "unknownPresence": 0,
+                "failed": 0,
+                "skipped": 0,
+                "pending": 0,
+                "missingExpected": 0,
+                "excluded": 0,
+                "inconsistent": 0
+              },
+              "captureCoverage": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "presenceCoverage": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "absenceRatio": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "jointStudyObservation": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "headWithReading": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "headWithResting": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "factorUnknownCounts": {
+                "person_visible": 0,
+                "phone_interaction": 0,
+                "head_down": 0,
+                "reading_or_writing": 0,
+                "desk_resting": 0
+              },
+              "policySegments": [],
+              "periodMetrics": [],
+              "focus": {
+                "unit": "observation_reference_index",
+                "mode": "research",
+                "value": null,
+                "seatedMean": null,
+                "scoreDefinitionVersion": "test-score-v1",
+                "absencePolicyVersion": "test-absence-v1",
+                "calibrationVersion": "fixture-calibration-v1",
+                "aggregationVersion": "test-aggregate-v1",
+                "samplingPolicyVersions": [],
+                "seatedEligibleObservations": 0,
+                "graceAbsenceObservations": 0,
+                "countedAbsenceObservations": 0,
+                "unknownObservations": 0,
+                "excludedObservations": 0,
+                "receivedObservations": 0,
+                "expectedObservations": 0,
+                "withheldReasons": [
+                  "insufficient_coverage",
+                  "no_eligible_observations",
+                  "no_observations",
+                  "session_unresolved"
+                ]
+              },
+              "absence": [],
+              "findings": [
+                {
+                  "findingId": "finding-b48a398b8c110586cfbfaca5cd2d9bb06038de0593c93fc0686b29a52ea43871",
+                  "reason": "limited_observation",
+                  "kind": "limited_observation",
+                  "episodeIds": [],
+                  "periodKeys": [],
+                  "evidenceRefs": []
+                }
+              ],
+              "exclusionCounts": {}
+            }
+          }
+        ],
+        "counts": {
+          "rosterStudents": 2,
+          "managementStudents": 0,
+          "limitedStudents": 1,
+          "processingFailedStudents": 0,
+          "byReason": {
+            "absence_observed": 0,
+            "phone_interaction_observed": 0,
+            "desk_resting_observed": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "valid score 0.30000000000000004 affects immutable manifest",
+      "kind": "aggregate",
+      "args": [
+        {
+          "period": {
+            "facilityId": "facility-a",
+            "serviceDate": "2026-11-03",
+            "start": "2026-11-03T00:00:00.000Z",
+            "end": "2026-11-03T00:03:00.000Z",
+            "timezone": "Asia/Seoul",
+            "dayPolicyVersion": "test-day-v1"
+          },
+          "window": {
+            "start": "2026-11-03T00:00:00.000Z",
+            "end": "2026-11-03T00:03:00.000Z"
+          },
+          "dataCutoff": "2026-11-03T00:04:00.000Z",
+          "rosterPages": [
+            {
+              "status": "ready",
+              "facilityId": "facility-a",
+              "snapshotId": "snapshot-a",
+              "rosterVersion": "roster-v1",
+              "scopeKey": "admin-a-v1",
+              "effectiveAt": "2026-11-03T00:00:00.000Z",
+              "generatedAt": "2026-11-03T00:00:00.000Z",
+              "totalCount": 2,
+              "limit": 1,
+              "offset": 0,
+              "nextOffset": 1,
+              "items": [
+                {
+                  "studentId": "student-a",
+                  "facilityId": "facility-a",
+                  "displayName": "가상 학생 A",
+                  "status": "active",
+                  "teacherAccountIds": [
+                    "teacher-account-a"
+                  ]
+                }
+              ]
+            },
+            {
+              "status": "ready",
+              "facilityId": "facility-a",
+              "snapshotId": "snapshot-a",
+              "rosterVersion": "roster-v1",
+              "scopeKey": "admin-a-v1",
+              "effectiveAt": "2026-11-03T00:00:00.000Z",
+              "generatedAt": "2026-11-03T00:00:00.000Z",
+              "totalCount": 2,
+              "limit": 1,
+              "offset": 1,
+              "nextOffset": null,
+              "items": [
+                {
+                  "studentId": "student-b",
+                  "facilityId": "facility-a",
+                  "displayName": "가상 학생 B",
+                  "status": "active",
+                  "teacherAccountIds": []
+                }
+              ]
+            }
+          ],
+          "sessions": {
+            "status": "available",
+            "receivedAt": "2026-11-03T00:03:00.000Z",
+            "completeFrom": "2026-11-02T23:59:00.000Z",
+            "activeConfirmations": [],
+            "events": [
+              {
+                "schemaVersion": 1,
+                "eventId": "event-0",
+                "sessionId": "fixture-study-a",
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a",
+                "sequence": 1,
+                "eventRevision": 1,
+                "kind": "start",
+                "occurredAt": "2026-11-03T00:00:00.000Z",
+                "reason": {
+                  "origin": "manual",
+                  "code": null
+                },
+                "clockSyncId": "fixture-clock-a",
+                "clockUncertaintyMs": 0,
+                "receivedAt": "2026-11-03T00:00:00.000Z",
+                "timeTrust": "verified"
+              },
+              {
+                "schemaVersion": 1,
+                "eventId": "event-1",
+                "sessionId": "fixture-study-a",
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a",
+                "sequence": 2,
+                "eventRevision": 1,
+                "kind": "end",
+                "occurredAt": "2026-11-03T00:03:00.000Z",
+                "reason": {
+                  "origin": "manual",
+                  "code": null
+                },
+                "clockSyncId": "fixture-clock-a",
+                "clockUncertaintyMs": 0,
+                "receivedAt": "2026-11-03T00:03:00.000Z",
+                "timeTrust": "verified"
+              }
+            ]
+          },
+          "plans": [
+            {
+              "planId": "plan-a",
+              "facilityId": "facility-a",
+              "studentId": "student-a",
+              "deviceId": "fixture-device-a",
+              "sessionId": "fixture-study-a",
+              "captureStreamId": "fixture-stream-a",
+              "samplingPolicyVersion": "fixture-sampling-v1",
+              "analysisScheduleVersion": "fixture-schedule-v1",
+              "receivedAt": "2026-11-03T00:00:00.000Z",
+              "start": "2026-11-03T00:00:00.000Z",
+              "end": "2026-11-03T00:03:00.000Z",
+              "anchorAt": "2026-11-03T00:00:00.000Z",
+              "cadenceMs": 60000,
+              "slotIdPrefix": "slot"
+            }
+          ],
+          "captures": [
+            {
+              "submission": {
+                "schemaVersion": 1,
+                "captureId": "capture-0",
+                "captureSequence": 0,
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a",
+                "sessionId": "fixture-study-a",
+                "capturedAt": "2026-11-03T00:00:00.000Z",
+                "captureStreamId": "fixture-stream-a",
+                "capturePurpose": "study_analysis",
+                "samplingPolicyVersion": "fixture-sampling-v1",
+                "analysisScheduleVersion": "fixture-schedule-v1",
+                "analysisSlotId": "slot_0",
+                "analysisEligibility": "eligible",
+                "clockSyncId": "fixture-clock-a",
+                "clockUncertaintyMs": 0,
+                "targetScope": "assigned_study_place",
+                "imageRef": {
+                  "evidenceId": "evidence-0",
+                  "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                }
+              },
+              "receivedAt": "2026-11-03T00:00:00.600Z",
+              "associationStatus": "matched",
+              "assignmentRevision": "fixture-assignment-v1",
+              "timeTrust": "verified"
+            },
+            {
+              "submission": {
+                "schemaVersion": 1,
+                "captureId": "capture-1",
+                "captureSequence": 1,
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a",
+                "sessionId": "fixture-study-a",
+                "capturedAt": "2026-11-03T00:01:00.000Z",
+                "captureStreamId": "fixture-stream-a",
+                "capturePurpose": "study_analysis",
+                "samplingPolicyVersion": "fixture-sampling-v1",
+                "analysisScheduleVersion": "fixture-schedule-v1",
+                "analysisSlotId": "slot_1",
+                "analysisEligibility": "eligible",
+                "clockSyncId": "fixture-clock-a",
+                "clockUncertaintyMs": 0,
+                "targetScope": "assigned_study_place",
+                "imageRef": {
+                  "evidenceId": "evidence-1",
+                  "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                }
+              },
+              "receivedAt": "2026-11-03T00:01:00.600Z",
+              "associationStatus": "matched",
+              "assignmentRevision": "fixture-assignment-v1",
+              "timeTrust": "verified"
+            },
+            {
+              "submission": {
+                "schemaVersion": 1,
+                "captureId": "capture-2",
+                "captureSequence": 2,
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a",
+                "sessionId": "fixture-study-a",
+                "capturedAt": "2026-11-03T00:02:00.000Z",
+                "captureStreamId": "fixture-stream-a",
+                "capturePurpose": "study_analysis",
+                "samplingPolicyVersion": "fixture-sampling-v1",
+                "analysisScheduleVersion": "fixture-schedule-v1",
+                "analysisSlotId": "slot_2",
+                "analysisEligibility": "eligible",
+                "clockSyncId": "fixture-clock-a",
+                "clockUncertaintyMs": 0,
+                "targetScope": "assigned_study_place",
+                "imageRef": {
+                  "evidenceId": "evidence-2",
+                  "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                }
+              },
+              "receivedAt": "2026-11-03T00:02:00.600Z",
+              "associationStatus": "matched",
+              "assignmentRevision": "fixture-assignment-v1",
+              "timeTrust": "verified"
+            }
+          ],
+          "observations": [
+            {
+              "scope": {
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a"
+              },
+              "captureLink": "linked",
+              "captureReceivedAt": "2026-11-03T00:00:00.600Z",
+              "revision": {
+                "receivedAt": "2026-11-03T00:00:01.200Z",
+                "compatibility": "compatible",
+                "submission": {
+                  "schemaVersion": 1,
+                  "observationId": "observation-0",
+                  "captureId": "capture-0",
+                  "analysisRevision": 1,
+                  "analyzedAt": "2026-11-03T00:00:00.600Z",
+                  "inferenceStatus": "success",
+                  "failureReason": null,
+                  "model": {
+                    "modelId": "fixture-a",
+                    "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "preprocessVersion": "fixture-preprocess-v1",
+                    "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                  },
+                  "factors": {
+                    "person_visible": "yes",
+                    "phone_interaction": "no",
+                    "head_down": "yes",
+                    "reading_or_writing": "yes",
+                    "desk_resting": "no"
+                  },
+                  "focus": {
+                    "schemaVersion": 1,
+                    "captureId": "capture-0",
+                    "status": "success",
+                    "model": {
+                      "modelId": "fixture-b",
+                      "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "preprocessVersion": "fixture-preprocess-v1",
+                      "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                    },
+                    "labelSchemaVersion": "fixture-focus-v1",
+                    "calibrationVersion": "fixture-calibration-v1",
+                    "studyVisualSupport": "yes",
+                    "rawScore": 0.7,
+                    "calibratedScore": 0.30000000000000004,
+                    "knownProbability": 0.9,
+                    "headDirection": {
+                      "horizontal": "center",
+                      "vertical": "down"
+                    },
+                    "gazeDirection": "unknown",
+                    "visibility": {
+                      "eyes": "occluded",
+                      "face": "visible",
+                      "hands": "visible",
+                      "book": "visible"
+                    },
+                    "reason": null
+                  }
+                }
+              }
+            },
+            {
+              "scope": {
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a"
+              },
+              "captureLink": "linked",
+              "captureReceivedAt": "2026-11-03T00:01:00.600Z",
+              "revision": {
+                "receivedAt": "2026-11-03T00:01:01.200Z",
+                "compatibility": "compatible",
+                "submission": {
+                  "schemaVersion": 1,
+                  "observationId": "observation-1",
+                  "captureId": "capture-1",
+                  "analysisRevision": 1,
+                  "analyzedAt": "2026-11-03T00:01:00.600Z",
+                  "inferenceStatus": "success",
+                  "failureReason": null,
+                  "model": {
+                    "modelId": "fixture-a",
+                    "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "preprocessVersion": "fixture-preprocess-v1",
+                    "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                  },
+                  "factors": {
+                    "person_visible": "yes",
+                    "phone_interaction": "no",
+                    "head_down": "yes",
+                    "reading_or_writing": "yes",
+                    "desk_resting": "no"
+                  },
+                  "focus": {
+                    "schemaVersion": 1,
+                    "captureId": "capture-1",
+                    "status": "success",
+                    "model": {
+                      "modelId": "fixture-b",
+                      "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "preprocessVersion": "fixture-preprocess-v1",
+                      "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                    },
+                    "labelSchemaVersion": "fixture-focus-v1",
+                    "calibrationVersion": "fixture-calibration-v1",
+                    "studyVisualSupport": "yes",
+                    "rawScore": 0.7,
+                    "calibratedScore": 0.30000000000000004,
+                    "knownProbability": 0.9,
+                    "headDirection": {
+                      "horizontal": "center",
+                      "vertical": "down"
+                    },
+                    "gazeDirection": "unknown",
+                    "visibility": {
+                      "eyes": "occluded",
+                      "face": "visible",
+                      "hands": "visible",
+                      "book": "visible"
+                    },
+                    "reason": null
+                  }
+                }
+              }
+            },
+            {
+              "scope": {
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a"
+              },
+              "captureLink": "linked",
+              "captureReceivedAt": "2026-11-03T00:02:00.600Z",
+              "revision": {
+                "receivedAt": "2026-11-03T00:02:01.200Z",
+                "compatibility": "compatible",
+                "submission": {
+                  "schemaVersion": 1,
+                  "observationId": "observation-2",
+                  "captureId": "capture-2",
+                  "analysisRevision": 1,
+                  "analyzedAt": "2026-11-03T00:02:00.600Z",
+                  "inferenceStatus": "success",
+                  "failureReason": null,
+                  "model": {
+                    "modelId": "fixture-a",
+                    "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "preprocessVersion": "fixture-preprocess-v1",
+                    "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                  },
+                  "factors": {
+                    "person_visible": "yes",
+                    "phone_interaction": "no",
+                    "head_down": "yes",
+                    "reading_or_writing": "yes",
+                    "desk_resting": "no"
+                  },
+                  "focus": {
+                    "schemaVersion": 1,
+                    "captureId": "capture-2",
+                    "status": "success",
+                    "model": {
+                      "modelId": "fixture-b",
+                      "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "preprocessVersion": "fixture-preprocess-v1",
+                      "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                    },
+                    "labelSchemaVersion": "fixture-focus-v1",
+                    "calibrationVersion": "fixture-calibration-v1",
+                    "studyVisualSupport": "yes",
+                    "rawScore": 0.7,
+                    "calibratedScore": 0.30000000000000004,
+                    "knownProbability": 0.9,
+                    "headDirection": {
+                      "horizontal": "center",
+                      "vertical": "down"
+                    },
+                    "gazeDirection": "unknown",
+                    "visibility": {
+                      "eyes": "occluded",
+                      "face": "visible",
+                      "hands": "visible",
+                      "book": "visible"
+                    },
+                    "reason": null
+                  }
+                }
+              }
+            }
+          ],
+          "context": [],
+          "policy": {
+            "version": "test-aggregate-v1",
+            "scope": "day",
+            "mode": "research",
+            "modelQuality": "research_validated",
+            "qualityEvidenceRef": "test-quality-evidence",
+            "periodMinutes": 10,
+            "maxExpectedSlots": 10000,
+            "quality": {
+              "minPresenceObservations": 1,
+              "minReceivedCoverage": 0.5,
+              "minPresenceCoverage": 0.5,
+              "minDistinctPeriods": 1
+            },
+            "focus": {
+              "version": "test-focus-v1",
+              "scoreDefinitionVersion": "test-score-v1",
+              "absencePolicyVersion": "test-absence-v1",
+              "calibrationVersion": "fixture-calibration-v1",
+              "labelSchemaVersion": "fixture-focus-v1",
+              "compatibleModelKeys": [
+                "[\"fixture-b\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"fixture-preprocess-v1\",\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]"
+              ],
+              "minScoredObservations": 1,
+              "minScoreCoverage": 0.5,
+              "graceMs": 900000,
+              "minReturnObservations": 2,
+              "minReturnSpanMs": 60000
+            },
+            "attention": {
+              "version": "test-attention-v1",
+              "rules": {
+                "absence_observed": {
+                  "minObservations": 2,
+                  "minSpanMs": 900000,
+                  "prolongedSpanMs": 900000,
+                  "minEpisodesForRepeat": 2,
+                  "minPeriodsForRepeat": 2
+                },
+                "phone_interaction_observed": {
+                  "minObservations": 2,
+                  "minSpanMs": 60000,
+                  "prolongedSpanMs": 120000,
+                  "minEpisodesForRepeat": 2,
+                  "minPeriodsForRepeat": 2
+                },
+                "desk_resting_observed": {
+                  "minObservations": 2,
+                  "minSpanMs": 60000,
+                  "prolongedSpanMs": 120000,
+                  "minEpisodesForRepeat": 2,
+                  "minPeriodsForRepeat": 2
+                }
+              },
+              "stableMinJointObservations": 2,
+              "stableMinJointRatio": 0.8,
+              "stableMinPresenceRatio": 0.8
+            }
+          }
+        }
+      ],
+      "expected": {
+        "status": "available",
+        "roster": {
+          "status": "ready",
+          "period": {
+            "facilityId": "facility-a",
+            "serviceDate": "2026-11-03",
+            "start": "2026-11-03T00:00:00.000Z",
+            "end": "2026-11-03T00:03:00.000Z",
+            "timezone": "Asia/Seoul",
+            "dayPolicyVersion": "test-day-v1"
+          },
+          "snapshotId": "snapshot-a",
+          "rosterVersion": "roster-v1",
+          "scopeKey": "admin-a-v1",
+          "effectiveAt": "2026-11-03T00:00:00.000Z",
+          "students": [
+            {
+              "studentId": "student-a",
+              "facilityId": "facility-a",
+              "displayName": "가상 학생 A",
+              "status": "active",
+              "teacherAccountIds": [
+                "teacher-account-a"
+              ]
+            },
+            {
+              "studentId": "student-b",
+              "facilityId": "facility-a",
+              "displayName": "가상 학생 B",
+              "status": "active",
+              "teacherAccountIds": []
+            }
+          ]
+        },
+        "students": [
+          {
+            "status": "available",
+            "studentId": "student-a",
+            "aggregate": {
+              "facts": {
+                "studentId": "student-a",
+                "period": {
+                  "facilityId": "facility-a",
+                  "serviceDate": "2026-11-03",
+                  "start": "2026-11-03T00:00:00.000Z",
+                  "end": "2026-11-03T00:03:00.000Z",
+                  "timezone": "Asia/Seoul",
+                  "dayPolicyVersion": "test-day-v1"
+                },
+                "input": {
+                  "dataCutoff": "2026-11-03T00:04:00.000Z",
+                  "manifestHash": "783c6d5f0d7cda2a42bdc7d30a62e7440a1898d4e34a41a3db0fd9afe7cda963",
+                  "selected": [
+                    {
+                      "captureId": "capture-0",
+                      "observationId": "observation-0",
+                      "analysisRevision": 1
+                    },
+                    {
+                      "captureId": "capture-1",
+                      "observationId": "observation-1",
+                      "analysisRevision": 1
+                    },
+                    {
+                      "captureId": "capture-2",
+                      "observationId": "observation-2",
+                      "analysisRevision": 1
+                    }
+                  ],
+                  "excluded": []
+                },
+                "sessionState": "observed",
+                "quality": "sufficient",
+                "limitations": [],
+                "metrics": {
+                  "person_visible": {
+                    "numerator": 3,
+                    "denominator": 3,
+                    "value": 1
+                  },
+                  "phone_interaction": {
+                    "numerator": 0,
+                    "denominator": 3,
+                    "value": 0
+                  },
+                  "head_down": {
+                    "numerator": 3,
+                    "denominator": 3,
+                    "value": 1
+                  },
+                  "reading_or_writing": {
+                    "numerator": 3,
+                    "denominator": 3,
+                    "value": 1
+                  },
+                  "desk_resting": {
+                    "numerator": 0,
+                    "denominator": 3,
+                    "value": 0
+                  }
+                },
+                "focus": {
+                  "unit": "observation_reference_index",
+                  "mode": "research",
+                  "value": 30.000000000000004,
+                  "seatedMean": 0.30000000000000004,
+                  "scoreDefinitionVersion": "test-score-v1",
+                  "absencePolicyVersion": "test-absence-v1",
+                  "calibrationVersion": "fixture-calibration-v1",
+                  "aggregationVersion": "test-aggregate-v1",
+                  "samplingPolicyVersions": [
+                    "fixture-sampling-v1"
+                  ],
+                  "seatedEligibleObservations": 3,
+                  "graceAbsenceObservations": 0,
+                  "countedAbsenceObservations": 0,
+                  "unknownObservations": 0,
+                  "excludedObservations": 0,
+                  "receivedObservations": 3,
+                  "expectedObservations": 3,
+                  "withheldReasons": []
+                },
+                "episodes": []
+              },
+              "counts": {
+                "capturesReceived": 3,
+                "observationsReceived": 3,
+                "targetCaptures": 3,
+                "presenceKnown": 3,
+                "seated": 3,
+                "absent": 0,
+                "unknownPresence": 0,
+                "failed": 0,
+                "skipped": 0,
+                "pending": 0,
+                "missingExpected": 0,
+                "excluded": 0,
+                "inconsistent": 0
+              },
+              "captureCoverage": {
+                "numerator": 3,
+                "denominator": 3,
+                "value": 1
+              },
+              "presenceCoverage": {
+                "numerator": 3,
+                "denominator": 3,
+                "value": 1
+              },
+              "absenceRatio": {
+                "numerator": 0,
+                "denominator": 3,
+                "value": 0
+              },
+              "jointStudyObservation": {
+                "numerator": 3,
+                "denominator": 3,
+                "value": 1
+              },
+              "headWithReading": {
+                "numerator": 3,
+                "denominator": 3,
+                "value": 1
+              },
+              "headWithResting": {
+                "numerator": 0,
+                "denominator": 3,
+                "value": 0
+              },
+              "factorUnknownCounts": {
+                "person_visible": 0,
+                "phone_interaction": 0,
+                "head_down": 0,
+                "reading_or_writing": 0,
+                "desk_resting": 0
+              },
+              "policySegments": [
+                {
+                  "samplingPolicyVersion": "fixture-sampling-v1",
+                  "cadenceMs": 60000,
+                  "captureIds": [
+                    "capture-0",
+                    "capture-1",
+                    "capture-2"
+                  ],
+                  "metrics": {
+                    "person_visible": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "phone_interaction": {
+                      "numerator": 0,
+                      "denominator": 3,
+                      "value": 0
+                    },
+                    "head_down": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "reading_or_writing": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "desk_resting": {
+                      "numerator": 0,
+                      "denominator": 3,
+                      "value": 0
+                    }
+                  }
+                }
+              ],
+              "periodMetrics": [
+                {
+                  "periodKey": "2026-11-03:period:0",
+                  "metrics": {
+                    "person_visible": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "phone_interaction": {
+                      "numerator": 0,
+                      "denominator": 3,
+                      "value": 0
+                    },
+                    "head_down": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "reading_or_writing": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "desk_resting": {
+                      "numerator": 0,
+                      "denominator": 3,
+                      "value": 0
+                    }
+                  },
+                  "presenceKnown": 3
+                }
+              ],
+              "focus": {
+                "unit": "observation_reference_index",
+                "mode": "research",
+                "value": 30.000000000000004,
+                "seatedMean": 0.30000000000000004,
+                "scoreDefinitionVersion": "test-score-v1",
+                "absencePolicyVersion": "test-absence-v1",
+                "calibrationVersion": "fixture-calibration-v1",
+                "aggregationVersion": "test-aggregate-v1",
+                "samplingPolicyVersions": [
+                  "fixture-sampling-v1"
+                ],
+                "seatedEligibleObservations": 3,
+                "graceAbsenceObservations": 0,
+                "countedAbsenceObservations": 0,
+                "unknownObservations": 0,
+                "excludedObservations": 0,
+                "receivedObservations": 3,
+                "expectedObservations": 3,
+                "withheldReasons": []
+              },
+              "absence": [],
+              "findings": [
+                {
+                  "findingId": "finding-b82d35967db22b5d7b8e7f39b5a3157f1d46bdfe91f4f5cbd0da7bb6f88a3fd1",
+                  "reason": "stable_study_observation",
+                  "kind": "stable_study_observation",
+                  "episodeIds": [],
+                  "periodKeys": [
+                    "2026-11-03:period:0"
+                  ],
+                  "evidenceRefs": [
+                    {
+                      "evidenceId": "evidence-0",
+                      "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                    },
+                    {
+                      "evidenceId": "evidence-1",
+                      "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                    },
+                    {
+                      "evidenceId": "evidence-2",
+                      "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                    }
+                  ]
+                }
+              ],
+              "exclusionCounts": {}
+            }
+          },
+          {
+            "status": "available",
+            "studentId": "student-b",
+            "aggregate": {
+              "facts": {
+                "studentId": "student-b",
+                "period": {
+                  "facilityId": "facility-a",
+                  "serviceDate": "2026-11-03",
+                  "start": "2026-11-03T00:00:00.000Z",
+                  "end": "2026-11-03T00:03:00.000Z",
+                  "timezone": "Asia/Seoul",
+                  "dayPolicyVersion": "test-day-v1"
+                },
+                "input": {
+                  "dataCutoff": "2026-11-03T00:04:00.000Z",
+                  "manifestHash": "3dea4e965560913fd8f347240d7c6319031320a58ffad26bee5f58920167dbf6",
+                  "selected": [],
+                  "excluded": []
+                },
+                "sessionState": "not_started",
+                "quality": "no_data",
+                "limitations": [
+                  "insufficient_period_distribution",
+                  "insufficient_presence_observations",
+                  "learning_not_started",
+                  "no_observations",
+                  "no_target_captures",
+                  "unknown_capture_coverage",
+                  "unknown_presence_coverage"
+                ],
+                "metrics": {
+                  "person_visible": {
+                    "numerator": 0,
+                    "denominator": 0,
+                    "value": null
+                  },
+                  "phone_interaction": {
+                    "numerator": 0,
+                    "denominator": 0,
+                    "value": null
+                  },
+                  "head_down": {
+                    "numerator": 0,
+                    "denominator": 0,
+                    "value": null
+                  },
+                  "reading_or_writing": {
+                    "numerator": 0,
+                    "denominator": 0,
+                    "value": null
+                  },
+                  "desk_resting": {
+                    "numerator": 0,
+                    "denominator": 0,
+                    "value": null
+                  }
+                },
+                "focus": {
+                  "unit": "observation_reference_index",
+                  "mode": "research",
+                  "value": null,
+                  "seatedMean": null,
+                  "scoreDefinitionVersion": "test-score-v1",
+                  "absencePolicyVersion": "test-absence-v1",
+                  "calibrationVersion": "fixture-calibration-v1",
+                  "aggregationVersion": "test-aggregate-v1",
+                  "samplingPolicyVersions": [],
+                  "seatedEligibleObservations": 0,
+                  "graceAbsenceObservations": 0,
+                  "countedAbsenceObservations": 0,
+                  "unknownObservations": 0,
+                  "excludedObservations": 0,
+                  "receivedObservations": 0,
+                  "expectedObservations": 0,
+                  "withheldReasons": [
+                    "insufficient_coverage",
+                    "no_eligible_observations",
+                    "no_observations",
+                    "session_unresolved"
+                  ]
+                },
+                "episodes": []
+              },
+              "counts": {
+                "capturesReceived": 0,
+                "observationsReceived": 0,
+                "targetCaptures": 0,
+                "presenceKnown": 0,
+                "seated": 0,
+                "absent": 0,
+                "unknownPresence": 0,
+                "failed": 0,
+                "skipped": 0,
+                "pending": 0,
+                "missingExpected": 0,
+                "excluded": 0,
+                "inconsistent": 0
+              },
+              "captureCoverage": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "presenceCoverage": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "absenceRatio": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "jointStudyObservation": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "headWithReading": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "headWithResting": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "factorUnknownCounts": {
+                "person_visible": 0,
+                "phone_interaction": 0,
+                "head_down": 0,
+                "reading_or_writing": 0,
+                "desk_resting": 0
+              },
+              "policySegments": [],
+              "periodMetrics": [],
+              "focus": {
+                "unit": "observation_reference_index",
+                "mode": "research",
+                "value": null,
+                "seatedMean": null,
+                "scoreDefinitionVersion": "test-score-v1",
+                "absencePolicyVersion": "test-absence-v1",
+                "calibrationVersion": "fixture-calibration-v1",
+                "aggregationVersion": "test-aggregate-v1",
+                "samplingPolicyVersions": [],
+                "seatedEligibleObservations": 0,
+                "graceAbsenceObservations": 0,
+                "countedAbsenceObservations": 0,
+                "unknownObservations": 0,
+                "excludedObservations": 0,
+                "receivedObservations": 0,
+                "expectedObservations": 0,
+                "withheldReasons": [
+                  "insufficient_coverage",
+                  "no_eligible_observations",
+                  "no_observations",
+                  "session_unresolved"
+                ]
+              },
+              "absence": [],
+              "findings": [
+                {
+                  "findingId": "finding-b48a398b8c110586cfbfaca5cd2d9bb06038de0593c93fc0686b29a52ea43871",
+                  "reason": "limited_observation",
+                  "kind": "limited_observation",
+                  "episodeIds": [],
+                  "periodKeys": [],
+                  "evidenceRefs": []
+                }
+              ],
+              "exclusionCounts": {}
+            }
+          }
+        ],
+        "counts": {
+          "rosterStudents": 2,
+          "managementStudents": 0,
+          "limitedStudents": 1,
+          "processingFailedStudents": 0,
+          "byReason": {
+            "absence_observed": 0,
+            "phone_interaction_observed": 0,
+            "desk_resting_observed": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "valid score 0.8455124082255701 affects immutable manifest",
+      "kind": "aggregate",
+      "args": [
+        {
+          "period": {
+            "facilityId": "facility-a",
+            "serviceDate": "2026-11-03",
+            "start": "2026-11-03T00:00:00.000Z",
+            "end": "2026-11-03T00:03:00.000Z",
+            "timezone": "Asia/Seoul",
+            "dayPolicyVersion": "test-day-v1"
+          },
+          "window": {
+            "start": "2026-11-03T00:00:00.000Z",
+            "end": "2026-11-03T00:03:00.000Z"
+          },
+          "dataCutoff": "2026-11-03T00:04:00.000Z",
+          "rosterPages": [
+            {
+              "status": "ready",
+              "facilityId": "facility-a",
+              "snapshotId": "snapshot-a",
+              "rosterVersion": "roster-v1",
+              "scopeKey": "admin-a-v1",
+              "effectiveAt": "2026-11-03T00:00:00.000Z",
+              "generatedAt": "2026-11-03T00:00:00.000Z",
+              "totalCount": 2,
+              "limit": 1,
+              "offset": 0,
+              "nextOffset": 1,
+              "items": [
+                {
+                  "studentId": "student-a",
+                  "facilityId": "facility-a",
+                  "displayName": "가상 학생 A",
+                  "status": "active",
+                  "teacherAccountIds": [
+                    "teacher-account-a"
+                  ]
+                }
+              ]
+            },
+            {
+              "status": "ready",
+              "facilityId": "facility-a",
+              "snapshotId": "snapshot-a",
+              "rosterVersion": "roster-v1",
+              "scopeKey": "admin-a-v1",
+              "effectiveAt": "2026-11-03T00:00:00.000Z",
+              "generatedAt": "2026-11-03T00:00:00.000Z",
+              "totalCount": 2,
+              "limit": 1,
+              "offset": 1,
+              "nextOffset": null,
+              "items": [
+                {
+                  "studentId": "student-b",
+                  "facilityId": "facility-a",
+                  "displayName": "가상 학생 B",
+                  "status": "active",
+                  "teacherAccountIds": []
+                }
+              ]
+            }
+          ],
+          "sessions": {
+            "status": "available",
+            "receivedAt": "2026-11-03T00:03:00.000Z",
+            "completeFrom": "2026-11-02T23:59:00.000Z",
+            "activeConfirmations": [],
+            "events": [
+              {
+                "schemaVersion": 1,
+                "eventId": "event-0",
+                "sessionId": "fixture-study-a",
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a",
+                "sequence": 1,
+                "eventRevision": 1,
+                "kind": "start",
+                "occurredAt": "2026-11-03T00:00:00.000Z",
+                "reason": {
+                  "origin": "manual",
+                  "code": null
+                },
+                "clockSyncId": "fixture-clock-a",
+                "clockUncertaintyMs": 0,
+                "receivedAt": "2026-11-03T00:00:00.000Z",
+                "timeTrust": "verified"
+              },
+              {
+                "schemaVersion": 1,
+                "eventId": "event-1",
+                "sessionId": "fixture-study-a",
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a",
+                "sequence": 2,
+                "eventRevision": 1,
+                "kind": "end",
+                "occurredAt": "2026-11-03T00:03:00.000Z",
+                "reason": {
+                  "origin": "manual",
+                  "code": null
+                },
+                "clockSyncId": "fixture-clock-a",
+                "clockUncertaintyMs": 0,
+                "receivedAt": "2026-11-03T00:03:00.000Z",
+                "timeTrust": "verified"
+              }
+            ]
+          },
+          "plans": [
+            {
+              "planId": "plan-a",
+              "facilityId": "facility-a",
+              "studentId": "student-a",
+              "deviceId": "fixture-device-a",
+              "sessionId": "fixture-study-a",
+              "captureStreamId": "fixture-stream-a",
+              "samplingPolicyVersion": "fixture-sampling-v1",
+              "analysisScheduleVersion": "fixture-schedule-v1",
+              "receivedAt": "2026-11-03T00:00:00.000Z",
+              "start": "2026-11-03T00:00:00.000Z",
+              "end": "2026-11-03T00:03:00.000Z",
+              "anchorAt": "2026-11-03T00:00:00.000Z",
+              "cadenceMs": 60000,
+              "slotIdPrefix": "slot"
+            }
+          ],
+          "captures": [
+            {
+              "submission": {
+                "schemaVersion": 1,
+                "captureId": "capture-0",
+                "captureSequence": 0,
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a",
+                "sessionId": "fixture-study-a",
+                "capturedAt": "2026-11-03T00:00:00.000Z",
+                "captureStreamId": "fixture-stream-a",
+                "capturePurpose": "study_analysis",
+                "samplingPolicyVersion": "fixture-sampling-v1",
+                "analysisScheduleVersion": "fixture-schedule-v1",
+                "analysisSlotId": "slot_0",
+                "analysisEligibility": "eligible",
+                "clockSyncId": "fixture-clock-a",
+                "clockUncertaintyMs": 0,
+                "targetScope": "assigned_study_place",
+                "imageRef": {
+                  "evidenceId": "evidence-0",
+                  "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                }
+              },
+              "receivedAt": "2026-11-03T00:00:00.600Z",
+              "associationStatus": "matched",
+              "assignmentRevision": "fixture-assignment-v1",
+              "timeTrust": "verified"
+            },
+            {
+              "submission": {
+                "schemaVersion": 1,
+                "captureId": "capture-1",
+                "captureSequence": 1,
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a",
+                "sessionId": "fixture-study-a",
+                "capturedAt": "2026-11-03T00:01:00.000Z",
+                "captureStreamId": "fixture-stream-a",
+                "capturePurpose": "study_analysis",
+                "samplingPolicyVersion": "fixture-sampling-v1",
+                "analysisScheduleVersion": "fixture-schedule-v1",
+                "analysisSlotId": "slot_1",
+                "analysisEligibility": "eligible",
+                "clockSyncId": "fixture-clock-a",
+                "clockUncertaintyMs": 0,
+                "targetScope": "assigned_study_place",
+                "imageRef": {
+                  "evidenceId": "evidence-1",
+                  "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                }
+              },
+              "receivedAt": "2026-11-03T00:01:00.600Z",
+              "associationStatus": "matched",
+              "assignmentRevision": "fixture-assignment-v1",
+              "timeTrust": "verified"
+            },
+            {
+              "submission": {
+                "schemaVersion": 1,
+                "captureId": "capture-2",
+                "captureSequence": 2,
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a",
+                "sessionId": "fixture-study-a",
+                "capturedAt": "2026-11-03T00:02:00.000Z",
+                "captureStreamId": "fixture-stream-a",
+                "capturePurpose": "study_analysis",
+                "samplingPolicyVersion": "fixture-sampling-v1",
+                "analysisScheduleVersion": "fixture-schedule-v1",
+                "analysisSlotId": "slot_2",
+                "analysisEligibility": "eligible",
+                "clockSyncId": "fixture-clock-a",
+                "clockUncertaintyMs": 0,
+                "targetScope": "assigned_study_place",
+                "imageRef": {
+                  "evidenceId": "evidence-2",
+                  "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                }
+              },
+              "receivedAt": "2026-11-03T00:02:00.600Z",
+              "associationStatus": "matched",
+              "assignmentRevision": "fixture-assignment-v1",
+              "timeTrust": "verified"
+            }
+          ],
+          "observations": [
+            {
+              "scope": {
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a"
+              },
+              "captureLink": "linked",
+              "captureReceivedAt": "2026-11-03T00:00:00.600Z",
+              "revision": {
+                "receivedAt": "2026-11-03T00:00:01.200Z",
+                "compatibility": "compatible",
+                "submission": {
+                  "schemaVersion": 1,
+                  "observationId": "observation-0",
+                  "captureId": "capture-0",
+                  "analysisRevision": 1,
+                  "analyzedAt": "2026-11-03T00:00:00.600Z",
+                  "inferenceStatus": "success",
+                  "failureReason": null,
+                  "model": {
+                    "modelId": "fixture-a",
+                    "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "preprocessVersion": "fixture-preprocess-v1",
+                    "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                  },
+                  "factors": {
+                    "person_visible": "yes",
+                    "phone_interaction": "no",
+                    "head_down": "yes",
+                    "reading_or_writing": "yes",
+                    "desk_resting": "no"
+                  },
+                  "focus": {
+                    "schemaVersion": 1,
+                    "captureId": "capture-0",
+                    "status": "success",
+                    "model": {
+                      "modelId": "fixture-b",
+                      "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "preprocessVersion": "fixture-preprocess-v1",
+                      "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                    },
+                    "labelSchemaVersion": "fixture-focus-v1",
+                    "calibrationVersion": "fixture-calibration-v1",
+                    "studyVisualSupport": "yes",
+                    "rawScore": 0.7,
+                    "calibratedScore": 0.8455124082255701,
+                    "knownProbability": 0.9,
+                    "headDirection": {
+                      "horizontal": "center",
+                      "vertical": "down"
+                    },
+                    "gazeDirection": "unknown",
+                    "visibility": {
+                      "eyes": "occluded",
+                      "face": "visible",
+                      "hands": "visible",
+                      "book": "visible"
+                    },
+                    "reason": null
+                  }
+                }
+              }
+            },
+            {
+              "scope": {
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a"
+              },
+              "captureLink": "linked",
+              "captureReceivedAt": "2026-11-03T00:01:00.600Z",
+              "revision": {
+                "receivedAt": "2026-11-03T00:01:01.200Z",
+                "compatibility": "compatible",
+                "submission": {
+                  "schemaVersion": 1,
+                  "observationId": "observation-1",
+                  "captureId": "capture-1",
+                  "analysisRevision": 1,
+                  "analyzedAt": "2026-11-03T00:01:00.600Z",
+                  "inferenceStatus": "success",
+                  "failureReason": null,
+                  "model": {
+                    "modelId": "fixture-a",
+                    "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "preprocessVersion": "fixture-preprocess-v1",
+                    "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                  },
+                  "factors": {
+                    "person_visible": "yes",
+                    "phone_interaction": "no",
+                    "head_down": "yes",
+                    "reading_or_writing": "yes",
+                    "desk_resting": "no"
+                  },
+                  "focus": {
+                    "schemaVersion": 1,
+                    "captureId": "capture-1",
+                    "status": "success",
+                    "model": {
+                      "modelId": "fixture-b",
+                      "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "preprocessVersion": "fixture-preprocess-v1",
+                      "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                    },
+                    "labelSchemaVersion": "fixture-focus-v1",
+                    "calibrationVersion": "fixture-calibration-v1",
+                    "studyVisualSupport": "yes",
+                    "rawScore": 0.7,
+                    "calibratedScore": 0.8455124082255701,
+                    "knownProbability": 0.9,
+                    "headDirection": {
+                      "horizontal": "center",
+                      "vertical": "down"
+                    },
+                    "gazeDirection": "unknown",
+                    "visibility": {
+                      "eyes": "occluded",
+                      "face": "visible",
+                      "hands": "visible",
+                      "book": "visible"
+                    },
+                    "reason": null
+                  }
+                }
+              }
+            },
+            {
+              "scope": {
+                "facilityId": "facility-a",
+                "studentId": "student-a",
+                "deviceId": "fixture-device-a"
+              },
+              "captureLink": "linked",
+              "captureReceivedAt": "2026-11-03T00:02:00.600Z",
+              "revision": {
+                "receivedAt": "2026-11-03T00:02:01.200Z",
+                "compatibility": "compatible",
+                "submission": {
+                  "schemaVersion": 1,
+                  "observationId": "observation-2",
+                  "captureId": "capture-2",
+                  "analysisRevision": 1,
+                  "analyzedAt": "2026-11-03T00:02:00.600Z",
+                  "inferenceStatus": "success",
+                  "failureReason": null,
+                  "model": {
+                    "modelId": "fixture-a",
+                    "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "preprocessVersion": "fixture-preprocess-v1",
+                    "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                  },
+                  "factors": {
+                    "person_visible": "yes",
+                    "phone_interaction": "no",
+                    "head_down": "yes",
+                    "reading_or_writing": "yes",
+                    "desk_resting": "no"
+                  },
+                  "focus": {
+                    "schemaVersion": 1,
+                    "captureId": "capture-2",
+                    "status": "success",
+                    "model": {
+                      "modelId": "fixture-b",
+                      "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "preprocessVersion": "fixture-preprocess-v1",
+                      "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                    },
+                    "labelSchemaVersion": "fixture-focus-v1",
+                    "calibrationVersion": "fixture-calibration-v1",
+                    "studyVisualSupport": "yes",
+                    "rawScore": 0.7,
+                    "calibratedScore": 0.8455124082255701,
+                    "knownProbability": 0.9,
+                    "headDirection": {
+                      "horizontal": "center",
+                      "vertical": "down"
+                    },
+                    "gazeDirection": "unknown",
+                    "visibility": {
+                      "eyes": "occluded",
+                      "face": "visible",
+                      "hands": "visible",
+                      "book": "visible"
+                    },
+                    "reason": null
+                  }
+                }
+              }
+            }
+          ],
+          "context": [],
+          "policy": {
+            "version": "test-aggregate-v1",
+            "scope": "day",
+            "mode": "research",
+            "modelQuality": "research_validated",
+            "qualityEvidenceRef": "test-quality-evidence",
+            "periodMinutes": 10,
+            "maxExpectedSlots": 10000,
+            "quality": {
+              "minPresenceObservations": 1,
+              "minReceivedCoverage": 0.5,
+              "minPresenceCoverage": 0.5,
+              "minDistinctPeriods": 1
+            },
+            "focus": {
+              "version": "test-focus-v1",
+              "scoreDefinitionVersion": "test-score-v1",
+              "absencePolicyVersion": "test-absence-v1",
+              "calibrationVersion": "fixture-calibration-v1",
+              "labelSchemaVersion": "fixture-focus-v1",
+              "compatibleModelKeys": [
+                "[\"fixture-b\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"fixture-preprocess-v1\",\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]"
+              ],
+              "minScoredObservations": 1,
+              "minScoreCoverage": 0.5,
+              "graceMs": 900000,
+              "minReturnObservations": 2,
+              "minReturnSpanMs": 60000
+            },
+            "attention": {
+              "version": "test-attention-v1",
+              "rules": {
+                "absence_observed": {
+                  "minObservations": 2,
+                  "minSpanMs": 900000,
+                  "prolongedSpanMs": 900000,
+                  "minEpisodesForRepeat": 2,
+                  "minPeriodsForRepeat": 2
+                },
+                "phone_interaction_observed": {
+                  "minObservations": 2,
+                  "minSpanMs": 60000,
+                  "prolongedSpanMs": 120000,
+                  "minEpisodesForRepeat": 2,
+                  "minPeriodsForRepeat": 2
+                },
+                "desk_resting_observed": {
+                  "minObservations": 2,
+                  "minSpanMs": 60000,
+                  "prolongedSpanMs": 120000,
+                  "minEpisodesForRepeat": 2,
+                  "minPeriodsForRepeat": 2
+                }
+              },
+              "stableMinJointObservations": 2,
+              "stableMinJointRatio": 0.8,
+              "stableMinPresenceRatio": 0.8
+            }
+          }
+        }
+      ],
+      "expected": {
+        "status": "available",
+        "roster": {
+          "status": "ready",
+          "period": {
+            "facilityId": "facility-a",
+            "serviceDate": "2026-11-03",
+            "start": "2026-11-03T00:00:00.000Z",
+            "end": "2026-11-03T00:03:00.000Z",
+            "timezone": "Asia/Seoul",
+            "dayPolicyVersion": "test-day-v1"
+          },
+          "snapshotId": "snapshot-a",
+          "rosterVersion": "roster-v1",
+          "scopeKey": "admin-a-v1",
+          "effectiveAt": "2026-11-03T00:00:00.000Z",
+          "students": [
+            {
+              "studentId": "student-a",
+              "facilityId": "facility-a",
+              "displayName": "가상 학생 A",
+              "status": "active",
+              "teacherAccountIds": [
+                "teacher-account-a"
+              ]
+            },
+            {
+              "studentId": "student-b",
+              "facilityId": "facility-a",
+              "displayName": "가상 학생 B",
+              "status": "active",
+              "teacherAccountIds": []
+            }
+          ]
+        },
+        "students": [
+          {
+            "status": "available",
+            "studentId": "student-a",
+            "aggregate": {
+              "facts": {
+                "studentId": "student-a",
+                "period": {
+                  "facilityId": "facility-a",
+                  "serviceDate": "2026-11-03",
+                  "start": "2026-11-03T00:00:00.000Z",
+                  "end": "2026-11-03T00:03:00.000Z",
+                  "timezone": "Asia/Seoul",
+                  "dayPolicyVersion": "test-day-v1"
+                },
+                "input": {
+                  "dataCutoff": "2026-11-03T00:04:00.000Z",
+                  "manifestHash": "60cb0a9956ab4989cdaab19a72298b30300be6c787e2a520d3282569b55b2c1c",
+                  "selected": [
+                    {
+                      "captureId": "capture-0",
+                      "observationId": "observation-0",
+                      "analysisRevision": 1
+                    },
+                    {
+                      "captureId": "capture-1",
+                      "observationId": "observation-1",
+                      "analysisRevision": 1
+                    },
+                    {
+                      "captureId": "capture-2",
+                      "observationId": "observation-2",
+                      "analysisRevision": 1
+                    }
+                  ],
+                  "excluded": []
+                },
+                "sessionState": "observed",
+                "quality": "sufficient",
+                "limitations": [],
+                "metrics": {
+                  "person_visible": {
+                    "numerator": 3,
+                    "denominator": 3,
+                    "value": 1
+                  },
+                  "phone_interaction": {
+                    "numerator": 0,
+                    "denominator": 3,
+                    "value": 0
+                  },
+                  "head_down": {
+                    "numerator": 3,
+                    "denominator": 3,
+                    "value": 1
+                  },
+                  "reading_or_writing": {
+                    "numerator": 3,
+                    "denominator": 3,
+                    "value": 1
+                  },
+                  "desk_resting": {
+                    "numerator": 0,
+                    "denominator": 3,
+                    "value": 0
+                  }
+                },
+                "focus": {
+                  "unit": "observation_reference_index",
+                  "mode": "research",
+                  "value": 84.551240822557,
+                  "seatedMean": 0.8455124082255701,
+                  "scoreDefinitionVersion": "test-score-v1",
+                  "absencePolicyVersion": "test-absence-v1",
+                  "calibrationVersion": "fixture-calibration-v1",
+                  "aggregationVersion": "test-aggregate-v1",
+                  "samplingPolicyVersions": [
+                    "fixture-sampling-v1"
+                  ],
+                  "seatedEligibleObservations": 3,
+                  "graceAbsenceObservations": 0,
+                  "countedAbsenceObservations": 0,
+                  "unknownObservations": 0,
+                  "excludedObservations": 0,
+                  "receivedObservations": 3,
+                  "expectedObservations": 3,
+                  "withheldReasons": []
+                },
+                "episodes": []
+              },
+              "counts": {
+                "capturesReceived": 3,
+                "observationsReceived": 3,
+                "targetCaptures": 3,
+                "presenceKnown": 3,
+                "seated": 3,
+                "absent": 0,
+                "unknownPresence": 0,
+                "failed": 0,
+                "skipped": 0,
+                "pending": 0,
+                "missingExpected": 0,
+                "excluded": 0,
+                "inconsistent": 0
+              },
+              "captureCoverage": {
+                "numerator": 3,
+                "denominator": 3,
+                "value": 1
+              },
+              "presenceCoverage": {
+                "numerator": 3,
+                "denominator": 3,
+                "value": 1
+              },
+              "absenceRatio": {
+                "numerator": 0,
+                "denominator": 3,
+                "value": 0
+              },
+              "jointStudyObservation": {
+                "numerator": 3,
+                "denominator": 3,
+                "value": 1
+              },
+              "headWithReading": {
+                "numerator": 3,
+                "denominator": 3,
+                "value": 1
+              },
+              "headWithResting": {
+                "numerator": 0,
+                "denominator": 3,
+                "value": 0
+              },
+              "factorUnknownCounts": {
+                "person_visible": 0,
+                "phone_interaction": 0,
+                "head_down": 0,
+                "reading_or_writing": 0,
+                "desk_resting": 0
+              },
+              "policySegments": [
+                {
+                  "samplingPolicyVersion": "fixture-sampling-v1",
+                  "cadenceMs": 60000,
+                  "captureIds": [
+                    "capture-0",
+                    "capture-1",
+                    "capture-2"
+                  ],
+                  "metrics": {
+                    "person_visible": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "phone_interaction": {
+                      "numerator": 0,
+                      "denominator": 3,
+                      "value": 0
+                    },
+                    "head_down": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "reading_or_writing": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "desk_resting": {
+                      "numerator": 0,
+                      "denominator": 3,
+                      "value": 0
+                    }
+                  }
+                }
+              ],
+              "periodMetrics": [
+                {
+                  "periodKey": "2026-11-03:period:0",
+                  "metrics": {
+                    "person_visible": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "phone_interaction": {
+                      "numerator": 0,
+                      "denominator": 3,
+                      "value": 0
+                    },
+                    "head_down": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "reading_or_writing": {
+                      "numerator": 3,
+                      "denominator": 3,
+                      "value": 1
+                    },
+                    "desk_resting": {
+                      "numerator": 0,
+                      "denominator": 3,
+                      "value": 0
+                    }
+                  },
+                  "presenceKnown": 3
+                }
+              ],
+              "focus": {
+                "unit": "observation_reference_index",
+                "mode": "research",
+                "value": 84.551240822557,
+                "seatedMean": 0.8455124082255701,
+                "scoreDefinitionVersion": "test-score-v1",
+                "absencePolicyVersion": "test-absence-v1",
+                "calibrationVersion": "fixture-calibration-v1",
+                "aggregationVersion": "test-aggregate-v1",
+                "samplingPolicyVersions": [
+                  "fixture-sampling-v1"
+                ],
+                "seatedEligibleObservations": 3,
+                "graceAbsenceObservations": 0,
+                "countedAbsenceObservations": 0,
+                "unknownObservations": 0,
+                "excludedObservations": 0,
+                "receivedObservations": 3,
+                "expectedObservations": 3,
+                "withheldReasons": []
+              },
+              "absence": [],
+              "findings": [
+                {
+                  "findingId": "finding-ae2a2251f9075156768b5c7f7539908a24ed230b39fd7afc0d6d8c7d1353f5c2",
+                  "reason": "stable_study_observation",
+                  "kind": "stable_study_observation",
+                  "episodeIds": [],
+                  "periodKeys": [
+                    "2026-11-03:period:0"
+                  ],
+                  "evidenceRefs": [
+                    {
+                      "evidenceId": "evidence-0",
+                      "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                    },
+                    {
+                      "evidenceId": "evidence-1",
+                      "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                    },
+                    {
+                      "evidenceId": "evidence-2",
+                      "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                    }
+                  ]
+                }
+              ],
+              "exclusionCounts": {}
+            }
+          },
+          {
+            "status": "available",
+            "studentId": "student-b",
+            "aggregate": {
+              "facts": {
+                "studentId": "student-b",
+                "period": {
+                  "facilityId": "facility-a",
+                  "serviceDate": "2026-11-03",
+                  "start": "2026-11-03T00:00:00.000Z",
+                  "end": "2026-11-03T00:03:00.000Z",
+                  "timezone": "Asia/Seoul",
+                  "dayPolicyVersion": "test-day-v1"
+                },
+                "input": {
+                  "dataCutoff": "2026-11-03T00:04:00.000Z",
+                  "manifestHash": "3dea4e965560913fd8f347240d7c6319031320a58ffad26bee5f58920167dbf6",
+                  "selected": [],
+                  "excluded": []
+                },
+                "sessionState": "not_started",
+                "quality": "no_data",
+                "limitations": [
+                  "insufficient_period_distribution",
+                  "insufficient_presence_observations",
+                  "learning_not_started",
+                  "no_observations",
+                  "no_target_captures",
+                  "unknown_capture_coverage",
+                  "unknown_presence_coverage"
+                ],
+                "metrics": {
+                  "person_visible": {
+                    "numerator": 0,
+                    "denominator": 0,
+                    "value": null
+                  },
+                  "phone_interaction": {
+                    "numerator": 0,
+                    "denominator": 0,
+                    "value": null
+                  },
+                  "head_down": {
+                    "numerator": 0,
+                    "denominator": 0,
+                    "value": null
+                  },
+                  "reading_or_writing": {
+                    "numerator": 0,
+                    "denominator": 0,
+                    "value": null
+                  },
+                  "desk_resting": {
+                    "numerator": 0,
+                    "denominator": 0,
+                    "value": null
+                  }
+                },
+                "focus": {
+                  "unit": "observation_reference_index",
+                  "mode": "research",
+                  "value": null,
+                  "seatedMean": null,
+                  "scoreDefinitionVersion": "test-score-v1",
+                  "absencePolicyVersion": "test-absence-v1",
+                  "calibrationVersion": "fixture-calibration-v1",
+                  "aggregationVersion": "test-aggregate-v1",
+                  "samplingPolicyVersions": [],
+                  "seatedEligibleObservations": 0,
+                  "graceAbsenceObservations": 0,
+                  "countedAbsenceObservations": 0,
+                  "unknownObservations": 0,
+                  "excludedObservations": 0,
+                  "receivedObservations": 0,
+                  "expectedObservations": 0,
+                  "withheldReasons": [
+                    "insufficient_coverage",
+                    "no_eligible_observations",
+                    "no_observations",
+                    "session_unresolved"
+                  ]
+                },
+                "episodes": []
+              },
+              "counts": {
+                "capturesReceived": 0,
+                "observationsReceived": 0,
+                "targetCaptures": 0,
+                "presenceKnown": 0,
+                "seated": 0,
+                "absent": 0,
+                "unknownPresence": 0,
+                "failed": 0,
+                "skipped": 0,
+                "pending": 0,
+                "missingExpected": 0,
+                "excluded": 0,
+                "inconsistent": 0
+              },
+              "captureCoverage": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "presenceCoverage": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "absenceRatio": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "jointStudyObservation": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "headWithReading": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "headWithResting": {
+                "numerator": 0,
+                "denominator": 0,
+                "value": null
+              },
+              "factorUnknownCounts": {
+                "person_visible": 0,
+                "phone_interaction": 0,
+                "head_down": 0,
+                "reading_or_writing": 0,
+                "desk_resting": 0
+              },
+              "policySegments": [],
+              "periodMetrics": [],
+              "focus": {
+                "unit": "observation_reference_index",
+                "mode": "research",
+                "value": null,
+                "seatedMean": null,
+                "scoreDefinitionVersion": "test-score-v1",
+                "absencePolicyVersion": "test-absence-v1",
+                "calibrationVersion": "fixture-calibration-v1",
+                "aggregationVersion": "test-aggregate-v1",
+                "samplingPolicyVersions": [],
+                "seatedEligibleObservations": 0,
+                "graceAbsenceObservations": 0,
+                "countedAbsenceObservations": 0,
+                "unknownObservations": 0,
+                "excludedObservations": 0,
+                "receivedObservations": 0,
+                "expectedObservations": 0,
+                "withheldReasons": [
+                  "insufficient_coverage",
+                  "no_eligible_observations",
+                  "no_observations",
+                  "session_unresolved"
+                ]
+              },
+              "absence": [],
+              "findings": [
+                {
+                  "findingId": "finding-b48a398b8c110586cfbfaca5cd2d9bb06038de0593c93fc0686b29a52ea43871",
+                  "reason": "limited_observation",
+                  "kind": "limited_observation",
+                  "episodeIds": [],
+                  "periodKeys": [],
+                  "evidenceRefs": []
+                }
+              ],
+              "exclusionCounts": {}
+            }
+          }
+        ],
+        "counts": {
+          "rosterStudents": 2,
+          "managementStudents": 0,
+          "limitedStudents": 1,
+          "processingFailedStudents": 0,
+          "byReason": {
+            "absence_observed": 0,
+            "phone_interaction_observed": 0,
+            "desk_resting_observed": 0
+          }
+        }
+      }
+    }
+  ]
+}
