@@ -27,7 +27,7 @@ class JobEvidenceServiceTest {
     }
     static class Harness implements JobEvidenceService.Boundary {
         final Fixture f=new Fixture();final Map<String,Object>capture=f.auth.capture(null,"evidence.job",f.binding,at(f.clock.instant()));
-        final Map<String,Object>intent;Map<String,Object>persisted;final JobEvidenceService service=new JobEvidenceService(this,f.clock);
+        final Map<String,Object>intent;final Map<Map<String,Object>,Map<String,Object>> otherCaptures=new HashMap<>();Map<String,Object>persisted;final JobEvidenceService service=new JobEvidenceService(this,f.clock);
         boolean inside,enabled=true,selected=true;String registry="registry-v1",policy="a".repeat(64);int txs;Runnable afterMetadata=()->{};
         Harness(){var v=new LinkedHashMap<>(f.binding);v.putAll(map("byteSize",(long)f.bytes.length,"mimeType","image/png","serviceDate","2026-11-01","facilityReportId","facility-report","facilityRevision",1L,"reportId","report","reportRevision",1L,"purpose","report_evidence","findingIds",List.of("finding"),"episodeIds",List.of("episode"),"selectedAt",at(f.clock.instant()),"capturedAt",at(BASE),"policyVersion","select-v1"));v.put("intentId","report-evidence-"+manifestHash(List.of("report",1L,ReportRecords.candidateKey(v),"select-v1")));intent=ReportRecords.intent(v);persisted=intent;}
         public <T>T execute(String facility,String date,Function<JobEvidenceService.Access,T>operation){
@@ -36,7 +36,7 @@ class JobEvidenceServiceTest {
             try{T result=operation.apply(new JobEvidenceService.Access(){
                 public String jobId(){return "report-job";}public String registryVersion(){return registry;}public String policyHash(){return policy;}
                 public String now(){assertTrue(inside);return at(f.clock.instant());}
-                public Map<String,Object>capture(Map<String,Object>b){assertTrue(inside);return capture;}
+                public Map<String,Object>capture(Map<String,Object>b){assertTrue(inside);return otherCaptures.getOrDefault(b,capture);}
                 public Map<String,Object>intent(String id){assertTrue(inside);return enabled?persisted:null;}
                 public boolean selected(Map<String,Object>b,Map<String,Object>u,String id){assertTrue(inside);return enabled&&selected&&f.binding.equals(b)&&id.equals(intent.get("intentId"));}
                 @SuppressWarnings("unchecked") public <R>R metadata(Function<EvidenceRepository.Transaction,R>op){
@@ -55,7 +55,8 @@ class JobEvidenceServiceTest {
         };}
         ReportPublicationEngine.Evidence provider(){return service.forReport("facility","2026-11-01",f.policy,store(),()->"job-item-"+(++f.seq));}
         List<Map<String,Object>> dispatch(Map<String,Object>i){try(var calls=new ReportEvidenceCalls(1)){return records(calls.run(5000,c->provider().dispatch(List.of(i),c)));}}
-        List<Map<String,Object>> metadata(){try(var calls=new ReportEvidenceCalls(1)){return records(calls.run(5000,c->provider().resolveMetadata(List.of(intent),c)));}}
+        List<Map<String,Object>> metadata(){return metadata(List.of(intent));}
+        List<Map<String,Object>> metadata(List<Map<String,Object>> candidates){try(var calls=new ReportEvidenceCalls(1)){return records(calls.run(5000,c->provider().resolveMetadata(candidates,c)));}}
         void register(){f.register();}
     }
     @Test void selectedPersistedIntentCreatesExactlyOneIdempotentRequest(){var h=new Harness();h.register();var first=h.dispatch(h.intent);assertEquals("request_registered",first.getFirst().get("status"));assertEquals(first,h.dispatch(h.intent));assertEquals(1,h.f.repo.requests.size());var request=h.f.repo.requests.values().iterator().next().request();assertEquals("service_job",object(request.get("requesterScope")).get("kind"));assertEquals("report-job",object(request.get("requesterScope")).get("jobId"));assertEquals(h.intent.get("intentId"),first.getFirst().get("intentId"));assertTrue(h.txs>8);assertEquals(0,h.f.blob.puts);}
@@ -66,7 +67,22 @@ class JobEvidenceServiceTest {
     @Test void revokedSelectionBeforeCommitRollsBackCreatedRequest(){var h=new Harness();h.register();h.afterMetadata=()->h.selected=false;assertEquals("pending",h.dispatch(h.intent).getFirst().get("status"));assertTrue(h.f.repo.requests.isEmpty());}
     @Test void registryChangeBetweenPhasesCannotReuseOriginalPermit(){var h=new Harness();h.register();h.afterMetadata=()->h.registry="registry-v2";assertEquals("pending",h.dispatch(h.intent).getFirst().get("status"));assertTrue(h.f.repo.requests.isEmpty());}
     @Test void expiredLocalReferenceIsNotResolvedOrDispatched(){var h=new Harness();h.register();h.f.clock.advance(DAYS);assertTrue(h.metadata().isEmpty());assertEquals("unavailable",h.dispatch(h.intent).getFirst().get("status"));assertTrue(h.f.repo.requests.isEmpty());}
-    @Test void currentPolicyCanRemoveMimeBeforeMetadataOrRequest(){var h=new Harness();h.register();h.f.policy=new EvidencePolicy("local-v1","server-v1",DAYS,1000,100,List.of("image/jpeg"));assertThrows(IllegalStateException.class,h::metadata);assertEquals("pending",h.dispatch(h.intent).getFirst().get("status"));assertTrue(h.f.repo.requests.isEmpty());}
+    @Test void currentPolicyCanRemoveMimeBeforeMetadataOrRequest(){var h=new Harness();h.register();h.f.policy=new EvidencePolicy("local-v1","server-v1",DAYS,1000,100,List.of("image/jpeg"));assertTrue(h.metadata().isEmpty());assertEquals("pending",h.dispatch(h.intent).getFirst().get("status"));assertTrue(h.f.repo.requests.isEmpty());}
+    @Test void rejectedCandidateDoesNotDiscardOtherStudentsMetadata(){
+        var h=new Harness();h.register();
+        var second=edit(h.intent,"studentId","another-student","captureId","another-capture","evidenceId","another-photo","mimeType","image/jpeg");
+        var binding=pick(second,"facilityId","studentId","deviceId","captureId","evidenceId","contentHash");
+        var submission=edit(object(h.capture.get("submission")),"studentId",binding.get("studentId"),"captureId",binding.get("captureId"),
+                "imageRef",pick(binding,"evidenceId","contentHash"));
+        h.otherCaptures.put(binding,edit(h.capture,"submission",submission));
+        h.f.repo.locals.put(MemoryRepository.key(binding),edit(h.f.local(),"studentId",binding.get("studentId"),"captureId",binding.get("captureId"),
+                "evidenceId",binding.get("evidenceId"),"mimeType","image/jpeg"));
+        h.f.policy=new EvidencePolicy("local-v1","server-v1",DAYS,1000,100,List.of("image/jpeg"));
+        var expected=pick(second,"facilityId","studentId","deviceId","captureId","evidenceId","contentHash","mimeType","byteSize");
+        assertEquals(List.of(expected),h.metadata(List.of(h.intent,second)));
+        assertEquals(List.of(expected),h.metadata(List.of(second,h.intent)));
+        h.enabled=false;assertThrows(IllegalStateException.class,()->h.metadata(List.of(second,h.intent)));
+    }
     @Test void alreadyStoredImageAddsReportUsageWithoutNewBytesOrExpiry(){var h=new Harness();h.f.ready();var receipt=h.f.blob.receipt;int puts=h.f.blob.puts;var response=h.dispatch(h.intent);assertEquals("request_registered",response.getFirst().get("status"));assertEquals(receipt,h.f.blob.receipt);assertEquals(puts,h.f.blob.puts);assertEquals(2,((List<?>)h.f.repo.assets.values().iterator().next().asset().get("usageRefs")).size());}
     @Test void revocationAfterFileVerificationNeverReturnsRegistered(){var h=new Harness();h.f.ready();h.f.blob.onVerify=()->h.enabled=false;assertEquals("pending",h.dispatch(h.intent).getFirst().get("status"));assertEquals(1,((List<?>)h.f.repo.assets.values().iterator().next().asset().get("usageRefs")).size());}
     @Test void noAutomaticBeanOrPublicJobCredential(){assertFalse(JobEvidenceService.class.isAnnotationPresent(org.springframework.stereotype.Service.class));assertThrows(NullPointerException.class,()->new JobEvidenceService(null,null,null,null,java.time.Clock.systemUTC()));}
