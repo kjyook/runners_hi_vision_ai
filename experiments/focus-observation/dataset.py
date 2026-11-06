@@ -217,8 +217,7 @@ def audit_board_crop(row: dict[str, Any], paths_by_hash: dict[str, list[str]]) -
 
 def manifest_sample(row: dict[str, Any], assignment: tuple[str, str], board_path: str | None) -> dict[str, Any]:
     split, component = assignment
-    return {
-        **{key: row[key] for key in LINEAGE_KEYS if key in row},
+    sample = {
         "sampleId": row["sampleId"],
         "path": str(Path(row["path"]).resolve()),
         "sha256": row["sha256"],
@@ -247,6 +246,8 @@ def manifest_sample(row: dict[str, Any], assignment: tuple[str, str], board_path
             "legacyHumanReviewed": row.get("humanReviewed", False),
         },
     }
+    sample.update({key: row[key] for key in LINEAGE_KEYS if key in row and key not in sample})
+    return sample
 
 
 def pilot_review_plan(samples: list[dict[str, Any]], boards_per_split: int = 4) -> dict[str, Any]:
