@@ -21,6 +21,9 @@ public final class JobEvidenceService {
         Map<String,Object> intent(String id);
         boolean selected(Map<String,Object> binding,Map<String,Object> usage,String intentId);
         <T>T metadata(Function<EvidenceRepository.Transaction,T> operation);
+        default <T>T metadataForIntent(String key,Function<EvidenceRepository.Transaction,T> operation){
+            return metadata(operation);
+        }
         void beforeCommit(Runnable validator);
     }
     private final Boundary boundary;
@@ -39,6 +42,9 @@ public final class JobEvidenceService {
                 public Map<String,Object> intent(String id){return reports.readIntentForJob(ctx,id);}
                 public boolean selected(Map<String,Object>b,Map<String,Object>u,String id){return reports.selectedForJob(ctx,b,u,id);}
                 public <R>R metadata(Function<EvidenceRepository.Transaction,R>f){return evidence.accessJob(ctx,f);}
+                public <R>R metadataForIntent(String key,Function<EvidenceRepository.Transaction,R> f){
+                    return evidence.accessReportIntent(ctx,key,f);
+                }
                 public void beforeCommit(Runnable validator){ctx.beforeCommit(validator);}
             }));
         }};
@@ -113,9 +119,15 @@ public final class JobEvidenceService {
                 public boolean selected(Map<String,Object>raw,Map<String,Object>u,String at){same(raw);require(use.equals(u));return execute(a->a.selected(b,use,text(intent,"intentId")));}
                 public boolean job(Object c,String id,Map<String,Object>command,String at){require(c==credential&&job.equals(id)&&command.equals(map("requestKey",intent.get("intentId"),"binding",b,"usage",use)));return execute(a->job.equals(a.jobId()));}
             };
-            var repository=new EvidenceRepository(){public <T>T transaction(Function<Transaction,T>f){return execute(a->a.metadata(tx->f.apply(guarded(a,tx,policy))));}};
+            String intentId=text(intent,"intentId");
+            String key=EvidenceAcquisitionKernel.reportIntentKey(intentId,b,use);
+            var repository=new EvidenceRepository(){
+                public <T>T transaction(Function<Transaction,T> f){
+                    return execute(a->a.metadataForIntent(key,tx->f.apply(guarded(a,tx,policy))));
+                }
+            };
             return new EvidenceAcquisitionKernel(new EvidenceAcquisitionKernel.Ports(clock,authority,repository,blobs,policy,ids))
-                .createForJob(map("requestKey",intent.get("intentId"),"binding",b,"usage",use),job,credential);
+                .createForReportIntent(map("requestKey",intentId,"binding",b,"usage",use),job,credential);
         }
     }
     private Map<String,Object> create(String facility,String date,Object raw,EvidencePolicy policy,EvidenceBlobStore blobs,Supplier<String>ids,Runnable cancellation){
@@ -141,8 +153,14 @@ public final class JobEvidenceService {
             }
             public Object dispatch(List<Map<String,Object>> intents,ReportEvidenceCalls.Cancellation cancellation){
                 var results=new ArrayList<Map<String,Object>>();for(var intent:intents){cancellation.throwIfCancelled();var r=create(facility,date,intent,policy,blobs,ids,cancellation::throwIfCancelled);cancellation.throwIfCancelled();
-                    if(Objects.equals(r.get("status"),"ok")){var request=EvidenceWire.request(r.get("value"));results.add(map("intentId",intent.get("intentId"),"status",member(request.get("status"),"expired","failed")?"unavailable":"request_registered","requestId",request.get("requestId")));}
-                    else results.add(map("intentId",intent.get("intentId"),"status",Objects.equals(r.get("status"),"unavailable")?"unavailable":"pending","requestId",null));
+                    if(Objects.equals(r.get("status"),"ok")){
+                        var request=EvidenceWire.request(r.get("value"));
+                        // Keep the durable link even if the device failed or the request expired.
+                        results.add(map("intentId",intent.get("intentId"),"status","request_registered","requestId",request.get("requestId")));
+                    }else{
+                        // Source metadata may arrive or recover during the job grant.
+                        results.add(map("intentId",intent.get("intentId"),"status","pending","requestId",null));
+                    }
                 }return List.copyOf(results);
             }
         };

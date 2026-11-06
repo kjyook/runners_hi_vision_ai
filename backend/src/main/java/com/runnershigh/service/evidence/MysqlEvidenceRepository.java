@@ -26,16 +26,23 @@ public class MysqlEvidenceRepository {
     }
     /** Internal server job only. A public job id or a context from another datasource grants nothing. */
     public <T>T accessJob(ReportJobTransactions.Context context,Function<Transaction,T> operation){
+        return accessJob(context,null,operation);
+    }
+    /** The report adapter validates the persisted intent before opening this transaction and again before commit. */
+    <T>T accessReportIntent(ReportJobTransactions.Context context,String intentKey,Function<Transaction,T> operation){
+        require(hash(intentKey));return accessJob(context,intentKey,operation);
+    }
+    private <T>T accessJob(ReportJobTransactions.Context context,String intentKey,Function<Transaction,T> operation){
         Objects.requireNonNull(context);Objects.requireNonNull(operation);context.requireJdbc(jdbc);context.now();
         try(var bound=new EvidenceJdbcBoundary(jdbc)){
-            var tx=new Tx(context,bound);
+            var tx=new Tx(context,bound,intentKey);
             try{tx.lock();T result=operation.apply(tx);tx.alive();return result;}finally{tx.active=false;}
         }
     }
     private final class Tx implements Transaction {
-        final SessionBoundTransactions.Context context;final ReportJobTransactions.Context job;final EvidenceJdbcBoundary bound;final String account,facility,serviceDate,jobId,policyHash,registryVersion;boolean active=true;
-        Tx(SessionBoundTransactions.Context context,EvidenceJdbcBoundary bound){this.context=context;job=null;this.bound=bound;account=context.authorization().accountId();require(id(account));facility=null;serviceDate=null;jobId=null;policyHash=null;registryVersion=null;}
-        Tx(ReportJobTransactions.Context job,EvidenceJdbcBoundary bound){context=null;this.job=job;this.bound=bound;account=null;facility=job.facilityId();serviceDate=job.serviceDate();jobId=job.jobId();policyHash=job.policyHash();registryVersion=job.registryVersion();}
+        final SessionBoundTransactions.Context context;final ReportJobTransactions.Context job;final EvidenceJdbcBoundary bound;final String account,facility,serviceDate,jobId,policyHash,registryVersion,intentKey;boolean active=true;
+        Tx(SessionBoundTransactions.Context context,EvidenceJdbcBoundary bound){this.context=context;job=null;this.bound=bound;account=context.authorization().accountId();require(id(account));facility=null;serviceDate=null;jobId=null;policyHash=null;registryVersion=null;intentKey=null;}
+        Tx(ReportJobTransactions.Context job,EvidenceJdbcBoundary bound,String intentKey){context=null;this.job=job;this.bound=bound;account=null;facility=job.facilityId();serviceDate=job.serviceDate();jobId=job.jobId();policyHash=job.policyHash();registryVersion=job.registryVersion();this.intentKey=intentKey;}
         void alive(){require(active);bound.check();if(job!=null){job.requireJdbc(jdbc);require(Objects.equals(facility,job.facilityId())&&Objects.equals(serviceDate,job.serviceDate())&&Objects.equals(jobId,job.jobId())&&Objects.equals(policyHash,job.policyHash())&&Objects.equals(registryVersion,job.registryVersion()));job.now();}else{require(member(context.action(),"observation.write","evidence.read")&&Objects.equals(account,context.authorization().accountId()));context.now();}}
         void scope(Map<String,Object> record){
             alive();require(id(record.get("facilityId"))&&id(record.get("studentId")));if(job!=null){require(Objects.equals(facility,record.get("facilityId")));return;}var grant=context.authorization().scope();
@@ -61,7 +68,16 @@ public class MysqlEvidenceRepository {
         public StoredRequest findRequest(String deduplicationKey){require(hash(deduplicationKey));return checkedRequest(one(rows("SELECT * FROM rhv_evidence_request WHERE deduplication_key=?",deduplicationKey)));}
         public List<StoredRequest> listRequests(Map<String,Object> owner){require(keys(owner,"facilityId","studentId","deviceId")&&owner.values().stream().allMatch(com.runnershigh.service.observations.ObservationValues::id));scope(owner);return rows("SELECT * FROM rhv_evidence_request WHERE facility_id=? AND student_id=? AND device_id=? AND state NOT IN ('ready','expired') ORDER BY request_id",owner.get("facilityId"),owner.get("studentId"),owner.get("deviceId")).stream().map(this::checkedRequest).toList();}
         public void putRequest(StoredRequest value){
-            Objects.requireNonNull(value);var v=value.request();scope(v);if(job!=null){var requester=object(v.get("requesterScope"));require(Objects.equals(requester.get("kind"),"service_job")&&Objects.equals(requester.get("jobId"),jobId)&&Objects.equals(v.get("purpose"),"report_evidence"));}var old=getRequest((String)v.get("requestId"));requestHistory(old,value);
+            Objects.requireNonNull(value);var v=value.request();scope(v);
+            var old=getRequest((String)v.get("requestId"));
+            if(job!=null){
+                var requester=object(v.get("requesterScope"));
+                boolean completesSelectedRequest=old!=null&&Objects.equals(v.get("status"),"ready")
+                        &&Objects.equals(intentKey,old.deduplicationKey());
+                require(Objects.equals(requester.get("kind"),"service_job")&&Objects.equals(v.get("purpose"),"report_evidence")
+                        &&(Objects.equals(requester.get("jobId"),jobId)||completesSelectedRequest));
+            }
+            requestHistory(old,value);
             var duplicate=findRequest(value.deduplicationKey());require(duplicate==null||Objects.equals(duplicate.request().get("requestId"),v.get("requestId")));
             if(Objects.equals(v.get("status"),"ready")){var linked=getAsset((String)v.get("assetId"));require(linked!=null&&binding(linked.asset()).equals(binding(v))&&Objects.equals(v.get("capturedAt"),linked.asset().get("capturedAt"))&&Objects.equals(v.get("captureTimeTrust"),linked.asset().get("captureTimeTrust"))&&Objects.equals(v.get("mimeType"),linked.asset().get("mimeType"))&&Objects.equals(v.get("byteSize"),linked.asset().get("byteSize"))&&((List<?>)linked.asset().get("usageRefs")).contains(pick(v,"purpose","targetRef")));}
             if(old==null)require(update("INSERT INTO rhv_evidence_request (binding_key,facility_id,student_id,device_id,capture_id,evidence_id,content_hash,request_id,deduplication_key,state,expires_at_ms,asset_id,server_retention_ms,server_policy_version,record_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",concat(identityArgs(v),v.get("requestId"),value.deduplicationKey(),v.get("status"),epoch(v.get("expiresAt")),v.get("assetId"),value.serverRetentionMs(),value.serverRetentionPolicyVersion(),encode(v)))==1);
