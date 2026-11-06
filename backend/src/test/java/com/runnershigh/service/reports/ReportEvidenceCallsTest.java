@@ -31,6 +31,11 @@ class ReportEvidenceCallsTest {
             assertTrue(entered.await(1,TimeUnit.SECONDS));calls.close();assertThrows(ExecutionException.class,()->future.get(1,TimeUnit.SECONDS));assertThrows(IllegalStateException.class,()->calls.run(1000,c->"never"));
         }finally{release.countDown();calls.close();clients.shutdownNow();}
     }
+    @Test void consecutiveCompletedCallsCanImmediatelyReuseTheSameWorker(){
+        try(var calls=new ReportEvidenceCalls(1)){
+            for(int i=0;i<1000;i++)assertEquals("completed",calls.run(1000,c->"completed"));
+        }
+    }
     @Test void providerFailureIsSanitizedAndItsSlotIsReusable(){try(var calls=new ReportEvidenceCalls(1)){
         var error=assertThrows(IllegalStateException.class,()->calls.run(1000,c->{throw new IllegalStateException("private/path/student");}));assertEquals("evidence_call_failed",error.getMessage());assertNull(error.getCause());
         long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(1);boolean done=false;while(!done&&System.nanoTime()<deadline)try{assertEquals(7,calls.run(1000,c->7));done=true;}catch(IllegalStateException busy){java.util.concurrent.locks.LockSupport.parkNanos(1_000_000);}assertTrue(done);
