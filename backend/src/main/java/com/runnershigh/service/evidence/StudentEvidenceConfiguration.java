@@ -10,6 +10,8 @@ import jakarta.servlet.Filter;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import java.util.function.Function;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -39,14 +41,14 @@ public class StudentEvidenceConfiguration {
         return FileEvidenceBlobStore.fromConfiguredRoot(privateRoot,clock,limits.maxImageBytes());
     }
 
-    @Bean SessionEvidenceUploadAdmission studentEvidenceAdmission(SessionEvidenceService service,DevicePolicy devices,
+    @Bean Function<String,EvidencePolicy> evidenceFacilityPolicies(
             StudentCaptureSettingsRegistry settings,EvidenceUploadHttpPolicy limits,
             @Value("${rhv.evidence.server-retention-policy-version}") String retentionVersion,
             @Value("${rhv.evidence.request-ttl}") Duration requestTtl) {
         long ttl=requestTtl.toMillis();
         if(!version(retentionVersion)||ttl<1||ttl>MAX||!requestTtl.equals(Duration.ofMillis(ttl)))
             throw new IllegalArgumentException("invalid_evidence_policy");
-        return new SessionEvidenceUploadAdmission(service,devices,facilityId->{
+        return facilityId->{
             var facility=settings.select(facilityId);
             if(facility==null)return null;
             var storage=object(facility.get("storage"));
@@ -54,7 +56,12 @@ public class StudentEvidenceConfiguration {
             var capture=object(facility.get("capture"));
             return new EvidencePolicy((String)storage.get("version"),retentionVersion,EvidenceBlobStore.SEVEN_DAYS_MS,
                     ttl,limits.maxImageBytes(),List.of((String)capture.get("mimeType")));
-        });
+        };
+    }
+
+    @Bean SessionEvidenceUploadAdmission studentEvidenceAdmission(SessionEvidenceService service,DevicePolicy devices,
+            @Qualifier("evidenceFacilityPolicies") Function<String,EvidencePolicy> policies) {
+        return new SessionEvidenceUploadAdmission(service,devices,policies);
     }
 
     @Bean EvidenceUploadBodyFilter studentEvidenceUploadFilter(EvidenceUploadHttpPolicy limits,
