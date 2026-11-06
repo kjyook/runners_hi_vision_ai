@@ -47,9 +47,12 @@ public final class ReportConfirmationController {
 
         boolean write = "POST".equals(request.getMethod());
         try {
-            var state = sessions.execute(actor, request.getSession(false), write ? "review.write" : "report.read",
-                    target.facilityId(), target.studentId(),
-                    context -> write ? confirmations.confirm(context, target) : confirmations.read(context, target));
+            var session = request.getSession(false);
+            var state = write
+                    ? sessions.executeForAssignedTeacher(actor, session, "review.write",
+                            target.facilityId(), target.studentId(), context -> confirmations.confirm(context, target))
+                    : sessions.execute(actor, session, "report.read",
+                            target.facilityId(), target.studentId(), context -> confirmations.read(context, target));
             return switch (state) {
                 case Confirmed confirmed -> response(200, Map.of("status", "confirmed",
                         "confirmation", confirmed.confirmation()));

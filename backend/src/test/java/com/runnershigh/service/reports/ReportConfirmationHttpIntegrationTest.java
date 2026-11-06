@@ -222,6 +222,46 @@ class ReportConfirmationHttpIntegrationTest {
     }
 
     @Test
+    void adminCanReadButOnlyTheAssignedTeacherCanWriteConfirmation() throws Exception {
+        var since = Timestamp.from(Instant.now().minusSeconds(3600));
+        jdbc.update("INSERT INTO rhv_account VALUES ('admin','admin',?,'active',1,?)", passwords.encode(PASSWORD), since);
+        jdbc.update("INSERT INTO rhv_membership VALUES ('member-admin','admin','facility-a','facility_admin',NULL,?,NULL)", since);
+
+        var admin = login("admin");
+        String path = endpoint("facility-a", "student-a", first);
+        String token = csrf(admin);
+        assertEquals(200, get(admin, EXACT_REPORT + first).statusCode());
+        var unread = get(admin, path);
+        assertEquals(200, unread.statusCode(), unread.body());
+        assertEquals(Map.of("status", "unconfirmed"), body(unread));
+        assertConfirmationWriteForbidden(admin, path, token);
+        assertEquals(0, count());
+
+        jdbc.update("INSERT INTO rhv_membership VALUES ('member-admin-teacher','admin','facility-a','teacher',NULL,?,NULL)", since);
+        jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('assignment-admin-b','admin','facility-a','student-b',?,NULL)", since);
+        assertConfirmationWriteForbidden(admin, path, token);
+        assertEquals(0, count());
+
+        jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('assignment-admin-a','admin','facility-a','student-a',?,NULL)", since);
+        assertEquals(Map.of("status", "unconfirmed"), body(get(admin, path)));
+        var original = confirmed(admin.send(post(path, token), ofString()));
+        assertEquals("admin", original.get("confirmedByAccountId"));
+        assertEquals(original, confirmed(get(admin, path)));
+
+        var expired = Timestamp.from(Instant.now().minusSeconds(1));
+        jdbc.update("UPDATE rhv_membership SET valid_until=? WHERE membership_id='member-admin-teacher'", expired);
+        assertConfirmationWriteForbidden(admin, path, token);
+        jdbc.update("UPDATE rhv_membership SET valid_until=NULL WHERE membership_id='member-admin-teacher'");
+        jdbc.update("UPDATE rhv_teacher_assignment SET valid_until=? WHERE assignment_id='assignment-admin-a'", expired);
+        assertEquals(200, get(admin, EXACT_REPORT + first).statusCode());
+        assertEquals(original, confirmed(get(admin, path)));
+        assertConfirmationWriteForbidden(admin, path, token);
+        assertEquals(original.get("confirmationId"), jdbc.queryForObject(
+                "SELECT confirmation_id FROM rhv_report_confirmation", String.class));
+        assertEquals(1, count());
+    }
+
+    @Test
     void failedInsertReturnsUnavailableAndDoesNotPretendToConfirm() throws Exception {
         var teacher = login("teacher-a");
         String path = endpoint("facility-a", "student-a", first);
@@ -297,6 +337,12 @@ class ReportConfirmationHttpIntegrationTest {
 
     private HttpRequest.Builder request(String path) {
         return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).timeout(Duration.ofSeconds(15));
+    }
+
+    private void assertConfirmationWriteForbidden(HttpClient client, String path, String token) throws Exception {
+        var response = client.send(post(path, token), ofString());
+        assertEquals(403, response.statusCode(), response.body());
+        assertEquals(Map.of("status", "forbidden", "reason", "forbidden"), body(response));
     }
 
     private static Map<String,Object> confirmed(HttpResponse<String> response) {
