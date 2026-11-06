@@ -14,7 +14,7 @@ SPEC-001의 승인 대상은 버전 1의 목적·범위·관찰/평가 계약·A
 | --- | --- |
 | [SPEC-001](001-web-vision-comparison/spec.md) | 발표용 웹 Vision 세 방식 비교 |
 | [SPEC-002](002-web-vision-candidates/spec.md) | 추가 두 후보의 웹 로컬 비교 |
-| [SPEC-003](003-daily-study-report/spec.md) | v7 approved·기존 다섯 관찰, 불변 전체 타임라인·22/02 개발 발행·선정 근거·교사 기본 확인 화면 |
+| [SPEC-003](003-daily-study-report/spec.md) | v7 approved·A의 다섯 관찰과 수치 집중값 미제공, 불변 타임라인·22/02 개발 발행·선정 근거·교사 기본 확인 화면 |
 | [SPEC-004](004-focus-observation-research/spec.md) | v2 approved·독립 분류기 학습·기존/새 결합·보정·부분 신체 평가·PC Chrome 검증·WI-01~04 |
 | [SPEC-005](005-study-monitoring-dashboard/spec.md) | v6 draft·최근 30/60분·반복 관찰 관리 대상·집중 참고 대시보드 조회·WI-01~04. episode 확인·메모/이력은 SPEC-009-WI-03 별도 승인 대기 |
 | [SPEC-006](006-service-access-and-roster/spec.md) | v1·WI-01 계약/fixture 구현 승인·WI-02/03 실제 인증/명부 미정 조건 유지 |
