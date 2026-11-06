@@ -73,10 +73,30 @@ public final class MysqlReportPublicationRepository implements ReportPublication
         void validateWrites(){alive();for(long revision:newBundles){var bundle=getRevision(revision);require(bundle!=null);var facility=object(bundle.get("facility"));var metadata=object(bundle.get("metadata"));var slot=getSlot(text(facility,"publicationSlot"));require(slot!=null&&Objects.equals(slot.get("outcome"),"published")&&integer(slot,"facilityRevision")==revision&&Objects.equals(slot.get("inputSemanticHash"),metadata.get("inputSemanticHash"))&&Objects.equals(slot.get("policyHash"),metadata.get("policyHash"))&&Objects.equals(slot.get("evaluatedAt"),facility.get("publishedAt"))&&Objects.equals(slot.get("dataCutoff"),facility.get("dataCutoff")));if(metadata.get("evidencePolicy")!=null){var state=selectionFor(revision);require(state!=null);selectionSupports(bundle,state);}}for(String id:newIntents){var row=one(query("SELECT * FROM rhv_report_evidence_intent WHERE intent_id=?",id));require(row!=null);validateIntent(intentRow(row));}for(String id:changedSelections){var state=getEvidenceSelection(id);require(state!=null);for(var resolution:records(state.get("resolutions")))if(Objects.equals(resolution.get("status"),"selected")){var row=one(query("SELECT * FROM rhv_report_evidence_intent WHERE intent_id=?",resolution.get("intentId")));require(row!=null);var intent=intentRow(row);require(Objects.equals(intent.get("facilityId"),facility)&&Objects.equals(intent.get("serviceDate"),date));intentSelection(intent,state);}}}
         void dispatch(Map<String,Object> record){alive();var row=one(query("SELECT * FROM rhv_report_evidence_intent WHERE intent_id=?",record.get("intentId")));require(row!=null);var intent=intentRow(row);require(Objects.equals(intent.get("facilityId"),facility)&&Objects.equals(intent.get("serviceDate"),date));validateIntent(intent);if(!Objects.equals(row.get("state"),"pending"))return;long attempts=integer(row,"attempts");require(attempts<MAX);long at=epoch(record.get("attemptedAt"));require(row.get("attempted_at_ms")==null||at>=((Number)row.get("attempted_at_ms")).longValue());require(write("UPDATE rhv_report_evidence_intent SET state=?,request_id=?,attempts=?,attempted_at_ms=? WHERE intent_id=? AND state='pending' AND attempts=?",record.get("status"),record.get("requestId"),attempts+1,at,record.get("intentId"),attempts)==1);}
     }
-    private static void interactive(SessionBoundTransactions.Context context,String facility){Objects.requireNonNull(context);require(Objects.equals(context.action(),"report.read"));currentScope(context,facility,null);}
+    private void interactive(SessionBoundTransactions.Context context,String facility){Objects.requireNonNull(context);require(Objects.equals(context.action(),"report.read"));currentScope(context,facility,null);context.requireJdbc(jdbc);}
     private static void currentScope(SessionBoundTransactions.Context context,String facility,String student){context.now();var grant=context.authorization().scope();require(grant instanceof AccessDecision.FacilityScope f&&Objects.equals(f.facilityId(),facility)||grant instanceof AccessDecision.StudentsScope s&&Objects.equals(s.facilityId(),facility)&&(student==null||s.studentIds().contains(student)));}
     public Map<String,Object> readLatest(SessionBoundTransactions.Context context,String facility,String date){identifier(facility,date);interactive(context,facility);try(var bound=new ReportJdbcBoundary(jdbc)){var value=storedLatest(bound,facility,date);context.now();return value;}}
     public Map<String,Object> readRevision(SessionBoundTransactions.Context context,String facility,String date,long revision){identifier(facility,date);require(revision>0&&revision<=MAX);interactive(context,facility);try(var bound=new ReportJdbcBoundary(jdbc)){var value=storedBundle(bound,facility,date,revision);context.now();return value;}}
+    public Map<String,Object> readStudentRevision(SessionBoundTransactions.Context context,String facility,String date,
+            String student,String reportId,long revision){
+        identifier(facility,date);require(id(student)&&id(reportId)&&count(revision,1));
+        interactive(context,facility);currentScope(context,facility,student);
+        try(var bound=new ReportJdbcBoundary(jdbc)){
+            bound.check();
+            // Keep the bundle -> student row lock order used by storedBundle.
+            var row=one(jdbc.queryForList("""
+                    SELECT * FROM rhv_report_student
+                    WHERE report_id=? AND revision=? AND facility_id=? AND service_date=? AND student_id=?
+                    """,reportId,revision,facility,date,student));
+            bound.check();context.now();
+            if(row==null)return null;
+            require(Objects.equals(row.get("report_id"),reportId)&&integer(row,"revision")==revision
+                    &&Objects.equals(row.get("facility_id"),facility)&&Objects.equals(row.get("service_date"),date)
+                    &&Objects.equals(row.get("student_id"),student));
+            var bundle=storedBundle(bound,facility,date,integer(row,"facility_revision"));require(bundle!=null);
+            studentRow(row,bundle);context.now();return bundle;
+        }
+    }
     @Override public boolean selected(SessionBoundTransactions.Context context,Map<String,Object> rawBinding,Map<String,Object> rawUsage){
         Objects.requireNonNull(context);context.requireJdbc(jdbc);require(member(context.action(),"observation.write","evidence.read"));var binding=EvidenceWire.binding(rawBinding);var usage=EvidenceWire.usage(rawUsage);currentScope(context,text(binding,"facilityId"),text(binding,"studentId"));var target=object(usage.get("targetRef"));if(!Objects.equals(target.get("kind"),"report"))return false;
         try(var bound=new ReportJdbcBoundary(jdbc)){

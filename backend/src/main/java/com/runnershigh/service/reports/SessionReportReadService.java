@@ -11,9 +11,14 @@ import org.springframework.security.core.AuthenticationException;
 import static com.runnershigh.service.observations.ObservationValues.*;
 import static com.runnershigh.service.aggregation.AggregationSupport.*;
 
-/** Current interactive report.read boundary. No publisher/job credentials or automatic HTTP registration. */
+/** Current interactive report.read boundary. All lookups run under the live session grant. */
 public final class SessionReportReadService {
-    interface Access {AccessDecision.Allowed authorization();Map<String,Object> latest(String date);Map<String,Object> revision(String date,long revision);}
+    interface Access {
+        AccessDecision.Allowed authorization();
+        Map<String,Object> latest(String date);
+        Map<String,Object> revision(String date,long revision);
+        Map<String,Object> studentRevision(String date,String reportId,long revision);
+    }
     interface Boundary {<T>T execute(AccountPrincipal actor,HttpSession session,String facilityId,String studentId,Function<Access,T> operation);}
     private final Boundary boundary;
     public SessionReportReadService(SessionBoundTransactions transactions,MysqlReportPublicationRepository repository){
@@ -22,6 +27,9 @@ public final class SessionReportReadService {
                 public AccessDecision.Allowed authorization(){return ctx.authorization();}
                 public Map<String,Object> latest(String date){return repository.readLatest(ctx,facility,date);}
                 public Map<String,Object> revision(String date,long revision){return repository.readRevision(ctx,facility,date,revision);}
+                public Map<String,Object> studentRevision(String date,String reportId,long revision){
+                    return repository.readStudentRevision(ctx,facility,date,student,reportId,revision);
+                }
             }));}
         };
     }
@@ -29,10 +37,23 @@ public final class SessionReportReadService {
     SessionReportReadService(Boundary boundary){this.boundary=Objects.requireNonNull(boundary);}
     static boolean validRequest(Object raw){if(!keys(raw,"facilityId","serviceDate","studentId","revision"))return false;var r=object(raw);return id(r.get("facilityId"))&&nullableId(r.get("studentId"))&&r.get("serviceDate") instanceof String date&&date.matches("\\d{4}-\\d{2}-\\d{2}")&&instant(date+"T00:00:00.000Z")&&(r.get("revision")==null||count(r.get("revision"),1));}
     public Map<String,Object> read(AccountPrincipal actor,HttpSession session,Object raw){
-        if(!validRequest(raw))return map("status","invalid_request");var query=copy(raw);
+        if(!validRequest(raw))return map("status","invalid_request");
+        var query=copy(raw);
+        return read(actor,session,query,access->query.get("revision")==null
+                ?access.latest((String)query.get("serviceDate"))
+                :access.revision((String)query.get("serviceDate"),countValue(query.get("revision"))));
+    }
+    public Map<String,Object> readStudentRevision(AccountPrincipal actor,HttpSession session,
+            String facility,String date,String student,String reportId,Long revision){
+        var query=map("facilityId",facility,"serviceDate",date,"studentId",student,"revision",null);
+        if(!validRequest(query)||!id(student)||!id(reportId)||!count(revision,1))return map("status","invalid_request");
+        return read(actor,session,query,access->access.studentRevision(date,reportId,revision));
+    }
+    private Map<String,Object> read(AccountPrincipal actor,HttpSession session,Map<String,Object> query,
+            Function<Access,Map<String,Object>> lookup){
         if(actor==null||session==null)return map("status","forbidden","reason","unauthenticated");
         try{return boundary.execute(actor,session,(String)query.get("facilityId"),(String)query.get("studentId"),access->{
-            var grant=access.authorization();requireScope(grant.scope(),query);var result=query.get("revision")==null?access.latest((String)query.get("serviceDate")):access.revision((String)query.get("serviceDate"),countValue(query.get("revision")));
+            var grant=access.authorization();requireScope(grant.scope(),query);var result=lookup.apply(access);
             if(result==null)return map("status","not_found");return project(result,grant,query);
         });}catch(AuthenticationException denied){return map("status","forbidden","reason","unauthenticated");}
         catch(AccessDeniedException denied){return map("status","forbidden","reason","forbidden");}
@@ -58,7 +79,22 @@ public final class SessionReportReadService {
                 if(episode==null||!Objects.equals(episode.get("facilityId"),query.get("facilityId"))||!Objects.equals(episode.get("studentId"),facts.get("studentId"))||!byReason.containsKey(episode.get("reason")))return map("status","retryable_error","reason","invalid_stored_report");reasons.add((String)episode.get("reason"));}
             if(!reasons.isEmpty())management++;for(String reason:reasons)byReason.put(reason,countValue(byReason.get(reason))+1);
         }
-        var counts=map("rosterStudents",students.size(),"managementStudents",management,"limitedStudents",limited,"processingFailedStudents",students.stream().filter(s->Objects.equals(s.get("status"),"failed")).count(),"byReason",byReason);
-        return map("status","available","report",map("facilityId",query.get("facilityId"),"serviceDate",query.get("serviceDate"),"facilityReportId",facility.get("facilityReportId"),"revision",facility.get("revision"),"publicationSlot",facility.get("publicationSlot"),"publicationKind",object(bundle.get("metadata")).get("publicationKind"),"publishedAt",facility.get("publishedAt"),"dataCutoff",facility.get("dataCutoff"),"scope",query.get("studentId")!=null?"student":allowed==null?"facility":"assigned_students","counts",counts,"students",students,"reports",reports,"evidenceSelections",records(bundle.get("evidenceSelections")).stream().filter(s->visible.test(s.get("studentId"))).toList()));
+        long failed = students.stream().filter(s -> Objects.equals(s.get("status"), "failed")).count();
+        var counts = map("rosterStudents", students.size(), "managementStudents", management,
+                "limitedStudents", limited, "processingFailedStudents", failed, "byReason", byReason);
+        boolean wholeFacility = query.get("studentId") == null && allowed == null;
+        String visibleState = limited > 0 || failed > 0 ? "limited" : "published";
+        var metadata = object(bundle.get("metadata"));
+        var selections = records(bundle.get("evidenceSelections")).stream()
+                .filter(s -> visible.test(s.get("studentId"))).toList();
+        return map("status", "available", "report", map(
+                "facilityId", query.get("facilityId"), "serviceDate", query.get("serviceDate"),
+                "facilityReportId", facility.get("facilityReportId"), "revision", facility.get("revision"),
+                "period", period, "publicationState", wholeFacility ? facility.get("publicationState") : visibleState,
+                "supersedes", metadata.get("supersedes"), "publicationSlot", facility.get("publicationSlot"),
+                "publicationKind", metadata.get("publicationKind"), "publishedAt", facility.get("publishedAt"),
+                "dataCutoff", facility.get("dataCutoff"),
+                "scope", query.get("studentId") != null ? "student" : wholeFacility ? "facility" : "assigned_students",
+                "counts", counts, "students", students, "reports", reports, "evidenceSelections", selections));
     }
 }
