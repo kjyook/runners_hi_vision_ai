@@ -82,6 +82,12 @@ public class MysqlObservationRepository {
         finally { tx.active=false; }
     }
     /** Caller must authorize this internal job/read before entry. Does not require an interactive session. */
+    public Snapshot asOfForJob(com.runnershigh.service.reports.ReportJobTransactions.Context context,String studentId,String captureId,String cutoff,Long watermark) {
+        Objects.requireNonNull(context);context.requireJdbc(jdbc);require(compare(cutoff,context.now())<=0);
+        var result=asOf(context.facilityId(),studentId,captureId,cutoff,watermark);
+        context.requireJdbc(jdbc);context.now();return result;
+    }
+    /** Caller must authorize this internal job/read before entry. Does not require an interactive session. */
     public Snapshot asOf(String facilityId,String studentId,String captureId,String cutoff,Long watermark) {
         identifier(facilityId);identifier(studentId);identifier(captureId);long at=epoch(cutoff);var binding=transaction();long current=boundary(binding);
         long selected=watermark==null?current:watermark;require(selected>=0&&selected<=current);
