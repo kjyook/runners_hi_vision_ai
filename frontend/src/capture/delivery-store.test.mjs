@@ -115,6 +115,24 @@ test("late exact ACK is persisted if its original lease token/revision is still 
   h.set(1199);assert.equal(await h.store.pruneAcknowledged(owner),0);h.set(1200);assert.equal(await h.store.pruneAcknowledged(owner),1);
 });
 
+test("enqueue after reopening reclaims only this owner's elapsed acknowledgments",async t=>{
+  const h=await setup(t,{maxRecords:2});
+  const other={...owner,accountId:"other-account"};
+  const previous=capture(),foreign=capture("foreign");
+  for(const [who,body,token] of [[owner,previous,"own-token"],[other,foreign,"foreign-token"]]) {
+    await h.store.enqueue("capture",who,body);
+    const claimed=await h.store.claim(who,token);
+    assert.equal(await h.store.settle(claimed.key,claimed.revision,token,{kind:"acknowledged",receipt:ack(body)}),true);
+  }
+  h.store.close();
+  const reopened=await h.open();
+  h.set(99);await rejected(reopened.enqueue("capture",owner,capture("next")),"capacity_exceeded");
+  assert.equal((await reopened.list(owner))[0].state,"acknowledged");
+  h.set(100);assert.equal((await reopened.enqueue("capture",owner,capture("next"))).status,"enqueued");
+  assert.deepEqual((await reopened.list(owner)).map(row=>[row.body.captureId,row.state]),[["next","queued"]]);
+  assert.deepEqual((await reopened.list(other)).map(row=>[row.body.captureId,row.state]),[["foreign","acknowledged"]]);
+});
+
 test("ACK validates complete source content and malformed receipt never updates sending row",async t=>{
   const h=await setup(t);await h.store.enqueue("capture",owner,capture());const claimed=await h.store.claim(owner,"token");
   for(const mutation of [body=>{body.record.submission.capturedAt=at(1);},body=>{body.record.submission.deviceId="other";},body=>{body.localPath="/secret";},body=>{body.status="rejected";body.reason="invalid_payload";}]) {

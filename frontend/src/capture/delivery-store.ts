@@ -179,6 +179,9 @@ function createStore(db:IDBDatabase,policy:DeliveryStorePolicy,now:()=>number):D
   const bump=(entry:DeliveryEntry,changes:Partial<DeliveryEntry>):DeliveryEntry=>{
     if(entry.revision>=MAX)throw fail("capacity_exceeded");return row({...entry,...changes,revision:entry.revision+1});
   };
+  const canPrune=(entry:DeliveryEntry,owner:DeliveryOwner,at:number):boolean=>
+    sameOwner(entry.owner,owner)&&entry.state==="acknowledged"&&entry.acknowledgedAt!==null
+      &&at-entry.acknowledgedAt>=policy.ackRetentionMs;
   return {
     close,
     async enqueue(kind,ownerInput,input) {
@@ -188,8 +191,13 @@ function createStore(db:IDBDatabase,policy:DeliveryStorePolicy,now:()=>number):D
       return transaction("readwrite",(entries,table,at)=>{
         const prior=entries.find(v=>v.key===key);
         if(prior){if(stable(prior.body)!==stable(body)||prior.kind!==kind||!sameOwner(prior.owner,owner))throw fail("content_conflict");return {status:"duplicate" as const,entry:prior};}
-        const total=entries.reduce((sum,v)=>sum+BigInt(v.payloadBytes),0n)+BigInt(payloadBytes);
-        if(entries.length>=policy.maxRecords||total>BigInt(policy.maxPayloadBytes))throw fail("capacity_exceeded");
+        let total=BigInt(payloadBytes),retained=0;
+        for(const entry of entries) {
+          // Reclaim eligible ACKs in the same transaction as the capacity check and new write.
+          if(canPrune(entry,owner,at)){table.delete(entry.key);continue;}
+          total+=BigInt(entry.payloadBytes);retained++;
+        }
+        if(retained>=policy.maxRecords||total>BigInt(policy.maxPayloadBytes))throw fail("capacity_exceeded");
         const expiresAt=at+policy.entryTtlMs;if(!epoch(expiresAt)||expiresAt<=at)throw fail("clock_invalid");
         const entry=row({key,kind,owner,body,revision:1,createdAt:at,updatedAt:at,expiresAt,payloadBytes,attempts:0,nextAttemptAt:at,
           state:"queued",leaseToken:null,leaseUntil:null,lastError:null,acknowledgedAt:null,receipt:null});
@@ -234,7 +242,7 @@ function createStore(db:IDBDatabase,policy:DeliveryStorePolicy,now:()=>number):D
     async list(ownerInput) {const owner=checkedOwner(ownerInput);return transaction("readonly",entries=>Object.freeze(entries.filter(v=>sameOwner(v.owner,owner))));},
     async pruneAcknowledged(ownerInput) {
       const owner=checkedOwner(ownerInput);return transaction("readwrite",(entries,table,at)=>{
-        let count=0;for(const entry of entries)if(sameOwner(entry.owner,owner)&&entry.state==="acknowledged"&&at-entry.acknowledgedAt!>=policy.ackRetentionMs){table.delete(entry.key);count++;}return count;
+        let count=0;for(const entry of entries)if(canPrune(entry,owner,at)){table.delete(entry.key);count++;}return count;
       });
     },
   };

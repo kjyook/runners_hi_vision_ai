@@ -17,6 +17,7 @@
 - Node 24.x(저장소 지정 범위), pnpm 11.19.0, Java 21, Docker 엔진과 Compose.
 - Gradle 9.8.2 wrapper, Spring Boot 4.1.2, Vite 8.3.5와 React plugin 6.1.2를 고정했다. Gradle 배포 SHA-256은 wrapper 설정에서 확인한다.
 - MySQL 8.4 이미지는 `compose.service.yml`과 Testcontainers 테스트에서 같은 digest를 사용한다. 첫 실행에는 공식 패키지/이미지 다운로드가 필요하다.
+- 로컬 Compose와 일회용 테스트 MySQL은 바이너리 로그를 끈다. 바이너리 로그를 사용하는 환경에서는 V8의 트리거를 만들 권한이 있는 배포 계정으로 마이그레이션을 적용한다.
 - 포트 39730(Vite), 39731(Spring Boot), 39732(MySQL). 개발 서버와 DB는 loopback에만 바인딩한다.
 
 ```sh
