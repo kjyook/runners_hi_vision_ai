@@ -20,3 +20,4 @@ export * from "./service/identity.js";
 export * from "./service/access.js";
 export * from "./service/roster.js";
 export * from "./service/fixtures.js";
+export * from "./service/auth-session.js";

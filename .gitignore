@@ -23,3 +23,8 @@ artifacts/
 **/CLAUDE.local.md
 **/.claude/settings.local.json
 .claude/worktrees/
+
+.gradle/
+build/
+playwright-report/
+test-results/

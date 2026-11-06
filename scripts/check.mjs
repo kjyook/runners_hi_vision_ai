@@ -24,6 +24,7 @@ export function runCheck(options = {}) {
   const steps = [[process.execPath, ['scripts/check-docs.mjs']]];
   if (tests.length) steps.push([process.execPath, ['--test', ...tests.map((file) => `scripts/${file}`)]]);
   for (const task of ['lint', 'typecheck', 'test', 'build']) steps.push([pnpm, ['exec', 'turbo', 'run', task]]);
+  steps.push([process.execPath, ['scripts/service/backend.mjs', 'check']]);
   // Tooling can rewrite entry files during lint/build. Validate the resulting
   // documents and links as well as their state before the workspace commands.
   steps.push([process.execPath, ['scripts/check-docs.mjs']]);
