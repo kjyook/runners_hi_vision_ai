@@ -159,6 +159,7 @@ function boundary<T>(input: unknown, valid: (value: unknown) => boolean): Servic
   return { ok: false, issues: [{ code: "invalid_shape", path: "captureSettings" }] };
 }
 export function validateStudentCaptureSettingsQuery(input: unknown): ServiceValidation<StudentCaptureSettingsQuery> { return boundary(input, query); }
+export function validateStudentCaptureSamplingSettings(input: unknown): ServiceValidation<StudentCaptureSamplingSettings> { return boundary(input, sampling); }
 export function validateStudentCaptureSettings(input: unknown): ServiceValidation<StudentCaptureSettings> { return boundary(input, settings); }
 export function validateStudentCaptureFacilitySettings(input: unknown): ServiceValidation<StudentCaptureFacilitySettings> { return boundary(input, facility); }
 export function validateStudentCaptureSettingsResult(input: unknown): ServiceValidation<StudentCaptureSettingsResult> { return boundary(input, result); }

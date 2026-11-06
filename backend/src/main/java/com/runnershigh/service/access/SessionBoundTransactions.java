@@ -18,10 +18,20 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.stereotype.Service;
+import java.sql.Connection;
+import java.sql.SQLException;
+import javax.sql.DataSource;
+import org.springframework.jdbc.datasource.ConnectionHolder;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** Internal server boundary. Principal/session must come from Spring Security and the HTTP request. */
 @Service
 public final class SessionBoundTransactions {
+    private static final class Presence extends DataSourceTransactionManager {
+        Presence(DataSource source){super(source);}
+        boolean active(){return isExistingTransaction(doGetTransaction());}
+    }
     private final DirectoryTransactions directory;
     private final AccessService access;
     private final AuthAccountRepository accounts;
@@ -57,6 +67,10 @@ public final class SessionBoundTransactions {
 
     /** This object is an internal capability, not a DTO or a value accepted from client JSON. */
     public final class Context {
+        private final Thread ownerThread=Thread.currentThread();
+        private final DataSource source;
+        private final ConnectionHolder holder;
+        private final Connection connection;
         private final DirectoryTransactions.Context directoryContext;
         private final String sessionKeyHash;
         private final String action;
@@ -69,8 +83,24 @@ public final class SessionBoundTransactions {
             this.directoryContext = directoryContext; this.sessionKeyHash = sessionKeyHash;
             this.action = action;
             this.expiresAt = validation.expiresAt(); this.authorization = validation.authorization();
+            source=jdbc==null?null:jdbc.getDataSource();
+            Object bound=source==null?null:TransactionSynchronizationManager.getResource(source);
+            holder=bound instanceof ConnectionHolder value?value:null;
+            Connection captured=null;
+            if(holder!=null)try{captured=holder.getConnection();}catch(IllegalStateException ignored){/* Proof below fails closed. */}
+            connection=captured;
         }
-        private void requireActive() { if (!active) throw new IllegalStateException("Authority context is no longer active"); }
+        private void requireActive() { if (!active||Thread.currentThread()!=ownerThread) throw new IllegalStateException("Authority context is no longer active"); }
+        /** Exact current JDBC capability. JSON/principal fields and another live datasource are not proof. */
+        public void requireJdbc(JdbcTemplate candidate){
+            requireActive();
+            if(source==null||holder==null||connection==null||candidate==null||candidate.getDataSource()!=source||jdbc.getDataSource()!=source
+                    ||!TransactionSynchronizationManager.isActualTransactionActive()||TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                    ||TransactionSynchronizationManager.getResource(source)!=holder||!holder.isSynchronizedWithTransaction()||!new Presence(source).active())
+                throw new IllegalStateException("authority_transaction_mismatch");
+            try{if(holder.getConnection()!=connection||connection.getAutoCommit())throw new IllegalStateException("authority_transaction_mismatch");}
+            catch(SQLException invalid){throw new IllegalStateException("authority_transaction_mismatch");}
+        }
         public Instant now() { requireActive(); return clock.instant(); }
         public Instant startedAt() { requireActive(); return directoryContext.now(); }
         public Instant sessionExpiresAt() { requireActive(); return expiresAt; }

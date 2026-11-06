@@ -35,6 +35,7 @@ public class MysqlCaptureStreamRepository {
     private static String minimum(String a,String b){return b==null?a:(a.compareTo(b)<=0?a:b);}
 
     public <T>T access(SessionBoundTransactions.Context context,Function<Access,T> operation){
+        Objects.requireNonNull(context);context.requireJdbc(jdbc);
         try(var bound=ObservationJdbcBoundary.capture(jdbc)){
             Objects.requireNonNull(context);require("observation.write".equals(context.action()));
             require(context.authorization().scope() instanceof AccessDecision.StudentsScope);
@@ -53,7 +54,7 @@ public class MysqlCaptureStreamRepository {
             this.context=context;this.bound=bound;account=context.authorization().accountId();now=ServiceTime.format(context.now());version=context.directoryVersion();sessionHash=context.sessionKeyHash();
             require(id(account)&&instant(now)&&hash(sessionHash));
         }
-        private void alive(){require(active);bound.check();require("observation.write".equals(context.action())&&Objects.equals(account,context.authorization().accountId()));context.now();}
+        private void alive(){require(active);bound.check();context.requireJdbc(jdbc);require("observation.write".equals(context.action())&&Objects.equals(account,context.authorization().accountId()));context.now();}
         private void scope(String facility,String student){
             alive();var scope=context.authorization().scope();
             require(scope instanceof AccessDecision.StudentsScope students&&students.facilityId().equals(facility)&&students.studentIds().contains(student));
