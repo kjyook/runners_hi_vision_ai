@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  evidenceBindingsMatch, validateEvidenceAsset, validateEvidenceBinding,
+  validateEvidenceSelectionCommand, validateEvidenceStorageAck, evidenceBindingsMatch, validateEvidenceAsset, validateEvidenceBinding,
   validateEvidenceFetchRequest, validateEvidenceRequesterScope, validateEvidenceTargetRef,
   validateEvidenceUsageRef, validateLocalCleanupRecord, validateLocalEvidenceRef,
 } from "../dist/service/evidence.js";
@@ -263,4 +263,18 @@ test("validated local retention anchor is detached from later input mutation", (
   input.retentionAnchor.startedAt = requestedAt;
   input.retentionAnchor.basis = "device_storage";
   assert.deepEqual(parsed.value.retentionAnchor, { startedAt: capturedAt, basis: "verified_capture", reason: "verified_capture_time" });
+});
+
+
+test("selection interface boundary is detached and never accepts path or requester capability claims",()=>{
+ const command={requestKey:"selection-1",binding:binding(),usage:usage()};const checked=validateEvidenceSelectionCommand(command);assert.equal(checked.ok,true);
+ command.binding.captureId="changed";command.usage.targetRef.revision=2;assert.equal(checked.value.binding.captureId,"capture-1");assert.equal(checked.value.usage.targetRef.revision,1);
+ for(const invalid of [{...command,path:"private-canary"},{...command,requesterScope:{kind:"service_job",jobId:"forged"}},{...command,binding:{...binding(),contentHash:"bad"}}])assert.equal(validateEvidenceSelectionCommand(invalid).ok,false);
+ let reads=0;const getter={requestKey:"request-1",get binding(){reads++;return binding();},usage:usage()};assert.equal(validateEvidenceSelectionCommand(getter).ok,false);assert.equal(reads,0);
+ const cycle={};cycle.self=cycle;assert.equal(validateEvidenceSelectionCommand(cycle).ok,false);
+});
+test("storage ACK interface validates exact IDs hash and immutable period without inventing server retention policy",()=>{
+ const value={requestId:"request-1",assetId:"asset-1",contentHash:"a".repeat(64),storedAt:completedAt,serverExpiresAt:deadline};assert.equal(validateEvidenceStorageAck(value).ok,true);
+ for(const bad of [{...value,storedAt:"bad"},{...value,serverExpiresAt:completedAt},{...value,contentHash:"bad"},{...value,filePath:"private-canary"}])assert.equal(validateEvidenceStorageAck(bad).ok,false);
+ const hidden={...value};Object.defineProperty(hidden,"secret",{value:"private-canary"});const answer=validateEvidenceStorageAck(hidden);assert.equal(answer.ok,false);assert.equal(JSON.stringify(answer).includes("private-canary"),false);
 });
