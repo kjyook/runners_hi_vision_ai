@@ -50,7 +50,7 @@ function copySubmission(value: SessionEventSubmission): SessionEventSubmission {
   return {
     schemaVersion: 1, eventId: value.eventId, sessionId: value.sessionId, facilityId: value.facilityId,
     studentId: value.studentId, deviceId: value.deviceId, sequence: value.sequence, eventRevision: value.eventRevision,
-    kind: value.kind, occurredAt: value.occurredAt, reason: { ...value.reason },
+    kind: value.kind, occurredAt: value.occurredAt, reason: { origin: value.reason.origin, code: value.reason.code },
     clockSyncId: value.clockSyncId, clockUncertaintyMs: value.clockUncertaintyMs,
   };
 }

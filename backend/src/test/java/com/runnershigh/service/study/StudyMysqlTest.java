@@ -19,7 +19,7 @@ import static com.runnershigh.service.study.StudyWire.*;
 /** Actual MySQL persistence tests. Source prepared offline; execution is separately reported. */
 @Testcontainers
 class StudyMysqlTest {
-    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withDatabaseName("study_store").withUsername("test").withPassword("test").withUrlParam("connectionTimeZone","UTC").withUrlParam("forceConnectionTimeZoneToSession","true");
+    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withCommand("--skip-log-bin").withDatabaseName("study_store").withUsername("test").withPassword("test").withUrlParam("connectionTimeZone","UTC").withUrlParam("forceConnectionTimeZoneToSession","true");
     static HikariDataSource data;static JdbcTemplate jdbc;static TransactionTemplate transaction;static MysqlStudyRepository repository;
     static final String NOW="2026-11-03T03:00:00.000Z";
     @BeforeAll static void setup() {

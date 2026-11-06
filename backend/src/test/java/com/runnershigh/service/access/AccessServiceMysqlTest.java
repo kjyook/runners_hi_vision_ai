@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @Testcontainers
 class AccessServiceMysqlTest {
     @Container static final MySQLContainer MYSQL = new MySQLContainer(
-            "mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902")
+            "mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withCommand("--skip-log-bin")
             .withDatabaseName("access_test").withUsername("access_test").withPassword(UUID.randomUUID().toString());
     static HikariDataSource dataSource;
     static JdbcTemplate jdbc;
