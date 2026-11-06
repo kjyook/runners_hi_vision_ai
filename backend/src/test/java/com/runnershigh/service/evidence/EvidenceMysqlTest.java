@@ -20,7 +20,7 @@ import static com.runnershigh.service.observations.ObservationValues.*;
 /** Prepared actual MySQL tests; reflected Context is a fixture, not real login/device authorization. */
 @Testcontainers
 class EvidenceMysqlTest {
-    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902")
+    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withCommand("--skip-log-bin")
         .withDatabaseName("evidence_store").withUsername("test").withPassword("test");
     static HikariDataSource data;static JdbcTemplate jdbc;static TransactionTemplate transaction;MysqlEvidenceRepository repository;
     @BeforeAll static void setup(){var c=new HikariConfig();c.setJdbcUrl(MYSQL.getJdbcUrl());c.setUsername(MYSQL.getUsername());c.setPassword(MYSQL.getPassword());c.setMaximumPoolSize(2);data=new HikariDataSource(c);jdbc=new JdbcTemplate(data);transaction=new TransactionTemplate(new DataSourceTransactionManager(data));Flyway.configure().dataSource(data).load().migrate();}
