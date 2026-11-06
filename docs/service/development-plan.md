@@ -23,15 +23,16 @@ flowchart LR
     E --> F
     F --> G[최근 30·60분 대시보드]
     F --> H[운영일 전체 보고]
-    G --> I[교사 확인·메모]
-    H --> I
+    H --> I[일일 보고 revision 기본 확인]
+    G -.-> J[별도 승인 후 episode 확인·메모/이력]
+    I -.-> J
     H --> R[근거 선정 시 서버 요청]
     G --> R
-    I --> R
     R --> L
     L --> X[선택 사진 서버 보관]
     L --> Z[기간 만료 원본 자동 정리]
-    X --> I
+    X --> H
+    X --> G
 ```
 
 - 학생 화면: 접속/종료, 카메라 권한·미리보기·모델 준비, 시작/일시정지/재개/종료, 중단·전송/분석 오류·복귀 상태.
@@ -67,8 +68,8 @@ flowchart LR
 | 결과 전달·근거 사진 | [SPEC-008 v3](../spec/008-observation-delivery-and-evidence/spec.md) | 3 | 로컬 참조·선택 근거 요청/권한·라벨 재시도·한도/만료 |
 | 새 분류기 연구 | [SPEC-004 v2](../spec/004-focus-observation-research/spec.md) | 4 | 라벨/분리, 기존 특징 기준안, 방향/가시성 비교, 실제 Chrome 연구 |
 | 공통 집계·일일 보고 | [SPEC-003 v6](../spec/003-daily-study-report/spec.md) | 4 | 관찰 이력/공통 집계, 전체 보고, 22시/02시, 교사 보고 화면 |
-| 최근 상황 대시보드 | [SPEC-005 v5](../spec/005-study-monitoring-dashboard/spec.md) | 4 | 30/60분·최신 관찰·관리 사유/해제·자료 부족·근거 |
-| 교사 확인·메모 | [SPEC-009 v1](../spec/009-teacher-review-records/spec.md) | 3 | 버전에 귀속된 확인·메모/변경 이력, 중복·동시 수정 처리 |
+| 최근 상황 대시보드 | [SPEC-005 v6 초안](../spec/005-study-monitoring-dashboard/spec.md) | 4 | 30/60분·최신 관찰·관리 사유/해제·자료 부족·근거 |
+| 교사 확인·메모 | [SPEC-009 v2](../spec/009-teacher-review-records/spec.md) | 3 | 일일 보고 revision 기본 확인, 대시보드 episode 확인·메모/이력은 별도 승인 후 통합 |
 | 운영·전체 통합·파일럿 | [SPEC-010 v3](../spec/010-service-operations-and-pilot/spec.md) | 3 | 정책/보관/관측, 배포 후보·전체 통합, 실제 기기·교사 평가와 복구 |
 
 ## 계약과 수정 책임
@@ -86,7 +87,8 @@ flowchart LR
 | 기간별 순수 집계·분모/제외·반복 사유·FocusSummary | SPEC-003-WI-02 | 대시보드와 하루가 같은 핵심 함수 사용. 기간/정책 scope는 별도 |
 | 고정 ReportRevision·센터 manifest·발행 | SPEC-003-WI-03 | 교사 보고 UI와 기록이 특정 revision을 참조 |
 | 최신/최근 snapshot·AttentionEpisode | SPEC-005-WI-01/02 | 사유 상태와 교사의 확인을 분리. 화면에 판정식 복제 없음 |
-| TeacherReviewRecord·NoteRevision·확인/메모 저장 | SPEC-009-WI-01/02 | 보고/대시보드 양쪽이 동일 기록 API 사용 |
+| 일일 보고 revision 기본 확인 | SPEC-009-WI-01/02 | 일일 보고 화면이 보고 revision 확인 API 사용 |
+| 대시보드 episode 확인·NoteRevision·메모/이력 | SPEC-009-WI-03 별도 승인 이후 | SPEC-005-WI-02의 episode 대상 계약과 WI-03의 기본 조회 화면을 소비 |
 | 정책값·활성화·보관 작업·진단·복구 | SPEC-010-WI-01 | 정책 의미는 위 원본, 운영 값·버전/적용일·검증 상태를 관리 |
 
 공유 계약 파일은 기능별 모듈로 분리하되 기존 `packages/contracts/src/vision.ts`의 비교 실험 계약은 보존한다. 원본 계약의 변경이 소비자 범위/AC를 바꾸면 관련 스펙·WI 버전을 갱신한다. 모델/사진/계정/로컬 DB·비밀 값은 Git에 포함하지 않는다.
@@ -109,13 +111,13 @@ SPEC-006-WI-01의 identity/명부 계약과 SPEC-004-WI-01의 연구 자료/라�
 
 ### 3단계: 대시보드와 운영일 보고
 
-SPEC-003-WI-02 공통 집계, WI-03 발행, SPEC-005-WI-01 snapshot과 WI-03 화면은 계약/fixture로 나눠 진행한다. 완료 전에는 공통 집계와 실제 API를 연결한다. SPEC-005-WI-02가 반복 관찰 episode를 만들고, SPEC-009의 교사 기록 API에 보고/episode 대상이 합류한다.
+SPEC-003-WI-02 공통 집계, WI-03 발행, SPEC-005-WI-01 snapshot과 WI-03 화면은 계약/fixture로 나눠 진행한다. 완료 전에는 공통 집계와 실제 API를 연결한다. SPEC-005-WI-02가 반복 관찰 episode를 만들고 WI-03은 사유·시간대·근거를 실제 조회한다. 대시보드의 기본 조회와 권한 검증은 episode 확인 API 없이 완료할 수 있다.
 
 하루는 원관찰에서 직접 집계한다. 최근 창 평균을 하루 점수로 쓰지 않는다. 명부에 있지만 사진이 없는 학생, 정책/판독/세션 미확인 상태, 낮은 집중 점수만 있는 학생, 짧은 화장실 이석 사례를 필수로 확인한다. 22시 1차·02시 조건부 보완·무변경·지연된 1차 복구를 가상 시계로 검증한다.
 
 ### 4단계: 교사 업무와 개발 통합 완성
 
-교사 보고 화면(SPEC-003-WI-04), 대시보드(SPEC-005-WI-03/04), 메모/이력(SPEC-009-WI-03)을 실제 인증·명부·학생 촬영·전송 API와 연결한다. 확인은 해당 report revision/episode에 연결하고 새 보완본에 자동 승계하지 않는다. 메모 동시 수정·저장 실패·타 학습관 요청·만료 사진도 확인한다.
+교사 보고 화면(SPEC-003-WI-04)은 실제 인증·명부·학생 촬영·전송 및 일일 보고 revision 기본 확인 API를 연결한다. 확인은 해당 report revision에 귀속하며 새 보완본은 미확인으로 시작한다. 대시보드 기본 조회(SPEC-005-WI-03/04)는 자체 초안 승인 이후 실제 조회 API·권한·만료 근거를 검증한다. 대시보드 episode 확인과 메모/이력은 SPEC-009-WI-03의 별도 승인 이후 연결하고 동시 수정·저장 실패·타 학습관 요청을 검증한다.
 
 SPEC-003 v2에서 요구한 실학생 파일럿은 전체 서비스 운영 단계인 SPEC-010-WI-03으로 이전한다. 현재 SPEC-003 v5도 실제 개발 환경 연결과 품질 상태 표시를 끝까지 검증한다. 현장 품질 요구를 삭제하거나 PC/합성 검증으로 대체하는 변경이 아니다.
 
