@@ -29,6 +29,17 @@ tasks.named('test') {
     systemProperty 'rhv.roster.max-snapshots', '1000'
     systemProperty 'rhv.roster.max-rows', '1000'
     systemProperty 'rhv.roster.max-json-bytes', '16384'
+    // Explicit device-authority test budgets and loopback cookie settings, not production defaults.
+    systemProperty 'rhv.devices.enrollment-ttl', '7d'
+    systemProperty 'rhv.devices.connection-lease', '10m'
+    systemProperty 'rhv.devices.receipt-ttl', '1d'
+    systemProperty 'rhv.devices.max-active-per-account', '20'
+    systemProperty 'rhv.devices.max-records', '100000'
+    systemProperty 'rhv.devices.max-connections', '10000'
+    systemProperty 'rhv.devices.max-receipts', '10000'
+    systemProperty 'rhv.devices.max-json-bytes', '8192'
+    systemProperty 'rhv.devices.cookie-name', 'RHV_DEVICE_LOCAL'
+    systemProperty 'rhv.devices.cookie-secure', 'false'
     useJUnitPlatform()
     maxParallelForks = 1
     testLogging { events 'passed', 'skipped', 'failed'; exceptionFormat 'full' }

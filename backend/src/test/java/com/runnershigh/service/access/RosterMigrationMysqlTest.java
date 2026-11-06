@@ -31,7 +31,7 @@ class RosterMigrationMysqlTest {
         jdbc.update("INSERT INTO SPRING_SESSION VALUES ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002',1,2,1800,9999999999999,'account-a')");
         jdbc.update("INSERT INTO SPRING_SESSION_ATTRIBUTES VALUES ('00000000-0000-0000-0000-000000000001','fixture',?)", new byte[]{0,1,127,-128,-1});
         var before = snapshot(jdbc);
-        var flyway = Flyway.configure().dataSource(ds).load();
+        var flyway = Flyway.configure().dataSource(ds).target("4").load();
         assertEquals(1, flyway.migrate().migrationsExecuted);
         assertEquals(before, snapshot(jdbc));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM rhv_roster_snapshot", Integer.class));
