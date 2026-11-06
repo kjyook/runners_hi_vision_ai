@@ -24,7 +24,7 @@ class ReportApplicationTest {
         Map<String,Object> bundle;boolean authorized=true;int reads;Runnable afterRead=()->{};
         public <T>T execute(AccountPrincipal actor,HttpSession session,String facility,String student,Function<SessionReportReadService.Access,T> operation){
             assertSame(ACTOR,actor);assertSame(SESSION,session);assertEquals("facility-a",facility);if(!authorized)throw new AccessDeniedException("forbidden");var initial=grant.scope();
-            T result=operation.apply(new SessionReportReadService.Access(){public AccessDecision.Allowed authorization(){return grant;}public Map<String,Object> latest(String date){reads++;afterRead.run();return bundle;}public Map<String,Object> revision(String date,long revision){reads++;afterRead.run();return revision==countValue(object(bundle.get("facility")).get("revision"))?bundle:null;}});
+            T result=operation.apply(new SessionReportReadService.Access(){public AccessDecision.Allowed authorization(){return grant;}public Map<String,Object> latest(String date){reads++;afterRead.run();return bundle;}public Map<String,Object> revision(String date,long revision){reads++;afterRead.run();return revision==countValue(object(bundle.get("facility")).get("revision"))?bundle:null;}public Map<String,Object> studentRevision(String date,String reportId,long revision){reads++;afterRead.run();return records(bundle.get("reports")).stream().anyMatch(r->Objects.equals(r.get("reportId"),reportId)&&countValue(r.get("revision"))==revision&&Objects.equals(object(r.get("facts")).get("studentId"),student))?bundle:null;}});
             if(!authorized||!Objects.equals(initial,grant.scope()))throw new AccessDeniedException("forbidden");return result;
         }
     }
