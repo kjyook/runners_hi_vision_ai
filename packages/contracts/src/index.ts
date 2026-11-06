@@ -22,3 +22,7 @@ export * from "./service/roster.js";
 export * from "./service/fixtures.js";
 export * from "./service/auth-session.js";
 export * from "./service/roster-management.js";
+export * from "./service/observation.js";
+export * from "./service/study-session.js";
+export * from "./service/study-read-models.js";
+export * from "./service/study-fixtures.js";
