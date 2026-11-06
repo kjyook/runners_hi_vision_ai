@@ -82,7 +82,7 @@ class ReportExecutionReadIntegrationTest {
     void resetData() {
         for (String table : List.of("rhv_report_evidence_intent", "rhv_report_evidence_selection", "rhv_report_slot",
                 "rhv_report_student", "rhv_report_bundle", "rhv_report_day", "rhv_report_roster_history", "SPRING_SESSION",
-                "rhv_evidence_local", "rhv_intake_event_commit", "rhv_session_event_revision", "rhv_session_event_identity",
+                "rhv_evidence_request", "rhv_evidence_asset", "rhv_evidence_local", "rhv_intake_event_commit", "rhv_session_event_revision", "rhv_session_event_identity",
                 "rhv_observation_state", "rhv_observation", "rhv_observation_key", "rhv_capture",
                 "rhv_device_registration", "rhv_device_enrollment",
                 "rhv_teacher_assignment", "rhv_membership", "rhv_student", "rhv_facility", "rhv_account")) {
@@ -137,7 +137,8 @@ class ReportExecutionReadIntegrationTest {
                     return "student-a".equals(facts.get("studentId")) && !records(facts.get("episodes")).isEmpty();
                 }))
                 .findFirst().orElseThrow();
-        persist(repositoryFor(sample), sample);
+        var repository = repositoryFor(sample);
+        persist(repository, sample);
         assertEquals(401, get(client(), PATH).statusCode());
         assertEquals(403, get(login("student"), PATH).statusCode());
         var teacher = login("teacher");
@@ -181,6 +182,29 @@ class ReportExecutionReadIntegrationTest {
         assertEquals(document, records(expired.get("reports")).getFirst());
         same(change(expectedEvidence, "status", "unavailable"),
                 evidenceStatus(records(expired.get("evidenceAvailability")), intent));
+        assertEquals(1, jdbc.update("DELETE FROM rhv_evidence_local WHERE binding_key=?", "a".repeat(64)));
+        String attemptedAt = serviceTime(SECOND);
+        repository.recordEvidenceDispatch("facility-a", "2026-11-03", List.of(
+                map("intentId", intent.get("intentId"), "attemptedAt", attemptedAt,
+                        "status", "unavailable", "requestId", null)));
+        assertEvidenceRead(teacher, detail + document.get("revision"), document, intent, "unavailable");
+
+        var acquired = sample.intents().stream().filter(row -> "student-a".equals(row.get("studentId")))
+                .filter(row -> !intent.get("intentId").equals(row.get("intentId"))).findFirst().orElseThrow();
+        var future = Instant.now().plusSeconds(3600).toEpochMilli();
+        seedReadyEvidence(acquired, future);
+        repository.recordEvidenceDispatch("facility-a", "2026-11-03", List.of(
+                map("intentId", acquired.get("intentId"), "attemptedAt", attemptedAt,
+                        "status", "request_registered", "requestId", "ready-request")));
+        assertEvidenceRead(teacher, detail + document.get("revision"), document, acquired, "unavailable");
+        assertEquals(1, jdbc.update("""
+                UPDATE rhv_evidence_request SET record_json=JSON_SET(record_json,'$.targetRef.revision',?)
+                WHERE request_id='ready-request'
+                """, countValue(acquired.get("reportRevision"))));
+        assertEvidenceRead(teacher, detail + document.get("revision"), document, acquired, "available");
+        assertEquals(1, jdbc.update("UPDATE rhv_evidence_asset SET expires_at_ms=? WHERE asset_id='ready-asset'",
+                Instant.now().minusSeconds(1).toEpochMilli()));
+        assertEvidenceRead(teacher, detail + document.get("revision"), document, acquired, "unavailable");
         assertEquals(200, get(teacher, PATH + "?facilityRevision=1").statusCode());
         assertEquals(404, get(teacher, detail + "99").statusCode());
         assertEquals(404, get(teacher, PATH + "/students/student-a/wrong-id/revisions/1").statusCode());
@@ -198,6 +222,37 @@ class ReportExecutionReadIntegrationTest {
         } finally {
             jdbc.update("UPDATE rhv_teacher_assignment SET valid_until=NULL WHERE assignment_id='assignment-a'");
         }
+    }
+
+    private void assertEvidenceRead(HttpClient teacher, String path, Map<String,Object> document,
+            Map<String,Object> intent, String status) throws Exception {
+        var response = get(teacher, path);
+        assertEquals(200, response.statusCode(), response.body());
+        var report = object(body(response).get("report"));
+        assertEquals(document, records(report.get("reports")).getFirst());
+        var expected = change(pick(intent, "reportId", "reportRevision", "evidenceId", "contentHash"), "status", status);
+        same(expected, evidenceStatus(records(report.get("evidenceAvailability")), intent));
+    }
+
+    private void seedReadyEvidence(Map<String,Object> intent, long expires) {
+        String binding = "b".repeat(64);
+        jdbc.update("""
+                INSERT INTO rhv_evidence_asset
+                (binding_key,facility_id,student_id,device_id,capture_id,evidence_id,content_hash,asset_id,
+                storage_key,state,expires_at_ms,record_json,blob_json)
+                VALUES (?,?,?,?,?,?,?,'ready-asset',?,'available',?,'{}','{}')
+                """, binding, intent.get("facilityId"), intent.get("studentId"), intent.get("deviceId"),
+                intent.get("captureId"), intent.get("evidenceId"), intent.get("contentHash"), "c".repeat(64), expires);
+        var target = map("kind", "report", "reportId", intent.get("reportId"),
+                "revision", countValue(intent.get("reportRevision")) + 1);
+        jdbc.update("""
+                INSERT INTO rhv_evidence_request
+                (binding_key,facility_id,student_id,device_id,capture_id,evidence_id,content_hash,request_id,
+                deduplication_key,state,expires_at_ms,asset_id,server_retention_ms,server_policy_version,record_json)
+                VALUES (?,?,?,?,?,?,?,'ready-request',?,'ready',?,'ready-asset',604800000,'test',?)
+                """, binding, intent.get("facilityId"), intent.get("studentId"), intent.get("deviceId"),
+                intent.get("captureId"), intent.get("evidenceId"), intent.get("contentHash"), "d".repeat(64), expires,
+                encode(map("purpose", "report_evidence", "targetRef", target)));
     }
 
     private static Map<String,Object> evidenceStatus(List<Map<String,Object>> statuses, Map<String,Object> intent) {

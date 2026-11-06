@@ -162,9 +162,8 @@ public final class MysqlReportPublicationRepository implements ReportPublication
                 """,intentId,candidate.get("reportId"),candidate.get("reportRevision"),
                 candidate.get("evidenceId"),candidate.get("contentHash")));
         if (row == null) throw new IllegalStateException("missing_report_evidence_intent");
-        if (member(row.get("dispatch_state"),"pending","unavailable")) {
-            return readSourceAvailability(context,candidate);
-        }
+        if ("unavailable".equals(row.get("dispatch_state"))) return "unavailable";
+        if ("pending".equals(row.get("dispatch_state"))) return readSourceAvailability(context,candidate);
         long now = context.now().toEpochMilli();
         if ("ready".equals(row.get("request_state"))) {
             return "available".equals(row.get("asset_state")) && integer(row,"asset_expires") > now
