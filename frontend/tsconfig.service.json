@@ -10,6 +10,6 @@
     "jsx": "react-jsx",
     "types": ["vite/client"]
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "vite.config.ts"],
+  "include": ["src/**/*.ts", "src/**/*.tsx", "lib/capture/**/*.ts", "vite.config.ts"],
   "exclude": ["node_modules"]
 }
