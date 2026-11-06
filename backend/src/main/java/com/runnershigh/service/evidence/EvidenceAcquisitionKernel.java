@@ -119,16 +119,31 @@ public final class EvidenceAcquisitionKernel {
     private static Map<String,Object> pickExcept(Map<String,Object> value,String... exclude){var m=new LinkedHashMap<>(value);for(String key:exclude)m.remove(key);return copy(m);}
     public Map<String,Object> createForTeacher(Object raw,Object credential){return run(()->{
         var c=command(raw);var use=object(c.get("usage"));if(!Objects.equals(use.get("purpose"),"teacher_evidence"))return fail("rejected","invalid_purpose");
-        return create(c,credential,"evidence.read",()->map("kind","teacher","facilityId",object(c.get("binding")).get("facilityId"),"studentId",object(c.get("binding")).get("studentId"),"accountId",access(credential,object(c.get("binding")),"evidence.read")));
+        return create(c,credential,"evidence.read",()->map("kind","teacher","facilityId",object(c.get("binding")).get("facilityId"),"studentId",object(c.get("binding")).get("studentId"),"accountId",access(credential,object(c.get("binding")),"evidence.read")),false);
     });}
-    public Map<String,Object> createForJob(Object raw,String jobId,Object credential){return run(()->{
-        var c=command(raw);var b=object(c.get("binding"));if(!id(jobId)||Objects.equals(object(c.get("usage")).get("purpose"),"teacher_evidence"))return fail("rejected","invalid_job");
-        return create(c,credential,"evidence.job",()->{if(!p.authority().job(credential,jobId,c,now()))return fail("rejected","job_not_authorized");return map("kind","service_job","facilityId",b.get("facilityId"),"studentId",b.get("studentId"),"jobId",jobId);});
+    public Map<String,Object> createForJob(Object raw,String jobId,Object credential){
+        return createForJob(raw,jobId,credential,false);
+    }
+    static String reportIntentKey(String intentId,Map<String,Object> binding,Map<String,Object> usage){
+        return digest(map("reportIntent",intentId,"binding",binding,"usage",usage));
+    }
+    Map<String,Object> createForReportIntent(Object raw,String jobId,Object credential){
+        return createForJob(raw,jobId,credential,true);
+    }
+    private Map<String,Object> createForJob(Object raw,String jobId,Object credential,boolean reportIntent){return run(()->{
+        var c=command(raw);var b=object(c.get("binding"));var purpose=object(c.get("usage")).get("purpose");
+        if(!id(jobId)||Objects.equals(purpose,"teacher_evidence")||reportIntent&&!Objects.equals(purpose,"report_evidence"))return fail("rejected","invalid_job");
+        return create(c,credential,"evidence.job",()->{if(!p.authority().job(credential,jobId,c,now()))return fail("rejected","job_not_authorized");return map("kind","service_job","facilityId",b.get("facilityId"),"studentId",b.get("studentId"),"jobId",jobId);},reportIntent);
     });}
-    private Map<String,Object> create(Map<String,Object> c,Object credential,String action,Supplier<Map<String,Object>> authorize){
+    private Map<String,Object> create(Map<String,Object> c,Object credential,String action,Supplier<Map<String,Object>> authorize,
+            boolean reportIntent){
         var b=object(c.get("binding"));var use=object(c.get("usage"));var requester=authorize.get();var canonical=capture(credential,action,b);selected(b,use);
-        String dedupe=digest(map("requesterScope",requester,"requestKey",c.get("requestKey")));
-        var r=p.repository().transaction(tx->{String at=now();var prior=tx.findRequest(dedupe);if(prior!=null){
+        String legacyKey=digest(map("requesterScope",requester,"requestKey",c.get("requestKey")));
+        // The selected intent survives a restart with a new job grant. The original requester remains in the audit record.
+        String dedupe=reportIntent?reportIntentKey((String)c.get("requestKey"),b,use):legacyKey;
+        var r=p.repository().transaction(tx->{String at=now();var prior=tx.findRequest(dedupe);
+            if(prior==null&&reportIntent)prior=tx.findRequest(legacyKey);
+            if(prior!=null){
             if(!sameBinding(prior.request(),b)||!usage(prior.request()).equals(use))return fail("conflict","request_key_conflict");return prior;}
             var local=tx.getLocal(b);if(local==null)return fail("unavailable","local_metadata_missing");local=EvidenceWire.local(local);localPolicy(local,canonical);
             var reusable=usable(tx,b,at);if(reusable==null&&(!Objects.equals(local.get("localState"),"stored")||compare(local.get("localExpiresAt"),at)<=0))return fail("unavailable","local_source_unavailable");
@@ -136,8 +151,13 @@ public final class EvidenceAcquisitionKernel {
             var request=new LinkedHashMap<>(pick(b,"facilityId","studentId","captureId","deviceId","evidenceId"));request.putAll(map("schemaVersion",1L,"requestId",nextId(),"expectedHash",b.get("contentHash"),"capturedAt",canonical.get("capturedAt"),"captureTimeTrust",canonical.get("captureTimeTrust"),"mimeType",local.get("mimeType"),"byteSize",local.get("byteSize"),"purpose",use.get("purpose"),"targetRef",use.get("targetRef"),"requesterScope",requester,"requestedAt",at,"expiresAt",until,"status","requested","assetId",null));
             var next=new StoredRequest(request,dedupe,p.policy().serverRetentionMs(),p.policy().serverRetentionPolicyVersion());tx.putRequest(next);return next;});
         Runnable reauthorize=()->{if(!authorize.get().equals(requester))fail("rejected","requester_changed");var current=capture(credential,action,b);if(!current.equals(canonical))fail("conflict","capture_metadata_changed");selected(b,use);};
+        boolean replacement=reportIntent&&!requester.equals(r.request().get("requesterScope"));
         var asset=p.repository().transaction(tx->r.request().get("assetId")!=null?tx.getAsset((String)r.request().get("assetId")):usable(tx,b,now()));
-        if(available(asset,now()))return link(r,asset,reauthorize).request().request();
+        if(available(asset,now())&&(!replacement||canReady(r,now())))return link(r,asset,reauthorize).request().request();
+        if(replacement){
+            // Report-intent access permits completing the existing link, not changing the original grant or deadline.
+            reauthorize.run();return r.request();
+        }
         if(Objects.equals(r.request().get("status"),"ready"))return fail("unavailable","asset_unavailable");
         reauthorize.run();return p.repository().transaction(tx->{var fresh=required(tx.getRequest((String)r.request().get("requestId")),b);if(expired(fresh,now())){fresh=update(fresh,"expired",null);tx.putRequest(fresh);}return fresh.request();});
     }

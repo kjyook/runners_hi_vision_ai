@@ -28,6 +28,8 @@ import org.testcontainers.mysql.MySQLContainer;
 
 import static com.runnershigh.service.aggregation.AggregationSupport.records;
 import static com.runnershigh.service.observations.ObservationValues.*;
+import static com.runnershigh.service.reports.ReportPublicationEngineTest.change;
+import static com.runnershigh.service.reports.ReportPublicationEngineTest.same;
 import static org.junit.jupiter.api.Assertions.*;
 
 @Testcontainers
@@ -80,10 +82,14 @@ class ReportExecutionReadIntegrationTest {
     void resetData() {
         for (String table : List.of("rhv_report_evidence_intent", "rhv_report_evidence_selection", "rhv_report_slot",
                 "rhv_report_student", "rhv_report_bundle", "rhv_report_day", "rhv_report_roster_history", "SPRING_SESSION",
+                "rhv_evidence_request", "rhv_evidence_asset", "rhv_evidence_local", "rhv_intake_event_commit", "rhv_session_event_revision", "rhv_session_event_identity",
+                "rhv_observation_state", "rhv_observation", "rhv_observation_key", "rhv_capture",
+                "rhv_device_registration", "rhv_device_enrollment",
                 "rhv_teacher_assignment", "rhv_membership", "rhv_student", "rhv_facility", "rhv_account")) {
             jdbc.update("DELETE FROM " + table);
         }
         jdbc.update("UPDATE rhv_directory_version SET revision=1 WHERE singleton=1");
+        jdbc.update("UPDATE rhv_intake_revision SET revision=0 WHERE singleton=1");
     }
 
     @Test
@@ -131,7 +137,8 @@ class ReportExecutionReadIntegrationTest {
                     return "student-a".equals(facts.get("studentId")) && !records(facts.get("episodes")).isEmpty();
                 }))
                 .findFirst().orElseThrow();
-        persist(repositoryFor(sample), sample);
+        var repository = repositoryFor(sample);
+        persist(repository, sample);
         assertEquals(401, get(client(), PATH).statusCode());
         assertEquals(403, get(login("student"), PATH).statusCode());
         var teacher = login("teacher");
@@ -142,6 +149,11 @@ class ReportExecutionReadIntegrationTest {
         assertFalse(latest.body().contains("teacherAccountIds"));
         var report = object(body(latest).get("report"));
         var document = records(report.get("reports")).getFirst();
+        var evidence = records(report.get("evidenceAvailability"));
+        var intent = sample.intents().stream().filter(row -> "student-a".equals(row.get("studentId"))).findFirst().orElseThrow();
+        var expectedEvidence = change(pick(intent, "reportId", "reportRevision", "evidenceId", "contentHash"), "status", "pending");
+        same(expectedEvidence, evidenceStatus(evidence, intent));
+        assertTrue(evidence.stream().allMatch(row -> document.get("reportId").equals(row.get("reportId"))));
         var facts = object(document.get("facts"));
         assertEquals("student-a", facts.get("studentId"));
         assertEquals("Asia/Seoul", object(report.get("period")).get("timezone"));
@@ -157,7 +169,42 @@ class ReportExecutionReadIntegrationTest {
         String detail = PATH + "/students/student-a/" + document.get("reportId") + "/revisions/";
         var exact = get(teacher, detail + document.get("revision"));
         assertEquals(200, exact.statusCode(), exact.body());
-        assertEquals(document, records(object(body(exact).get("report")).get("reports")).getFirst());
+        var exactReport = object(body(exact).get("report"));
+        assertEquals(document, records(exactReport.get("reports")).getFirst());
+        assertEquals(evidence, records(exactReport.get("evidenceAvailability")));
+        jdbc.update("""
+                INSERT INTO rhv_evidence_local
+                (binding_key,facility_id,student_id,device_id,capture_id,evidence_id,content_hash,state,expires_at_ms,record_json)
+                VALUES (?,?,?,?,?,?,?,'expired',?,'{}')
+                """, "a".repeat(64), intent.get("facilityId"), intent.get("studentId"), intent.get("deviceId"),
+                intent.get("captureId"), intent.get("evidenceId"), intent.get("contentHash"), Instant.now().minusSeconds(1).toEpochMilli());
+        var expired = object(body(get(teacher, detail + document.get("revision"))).get("report"));
+        assertEquals(document, records(expired.get("reports")).getFirst());
+        same(change(expectedEvidence, "status", "unavailable"),
+                evidenceStatus(records(expired.get("evidenceAvailability")), intent));
+        assertEquals(1, jdbc.update("DELETE FROM rhv_evidence_local WHERE binding_key=?", "a".repeat(64)));
+        String attemptedAt = serviceTime(SECOND);
+        repository.recordEvidenceDispatch("facility-a", "2026-11-03", List.of(
+                map("intentId", intent.get("intentId"), "attemptedAt", attemptedAt,
+                        "status", "unavailable", "requestId", null)));
+        assertEvidenceRead(teacher, detail + document.get("revision"), document, intent, "unavailable");
+
+        var acquired = sample.intents().stream().filter(row -> "student-a".equals(row.get("studentId")))
+                .filter(row -> !intent.get("intentId").equals(row.get("intentId"))).findFirst().orElseThrow();
+        var future = Instant.now().plusSeconds(3600).toEpochMilli();
+        seedReadyEvidence(acquired, future);
+        repository.recordEvidenceDispatch("facility-a", "2026-11-03", List.of(
+                map("intentId", acquired.get("intentId"), "attemptedAt", attemptedAt,
+                        "status", "request_registered", "requestId", "ready-request")));
+        assertEvidenceRead(teacher, detail + document.get("revision"), document, acquired, "unavailable");
+        assertEquals(1, jdbc.update("""
+                UPDATE rhv_evidence_request SET record_json=JSON_SET(record_json,'$.targetRef.revision',?)
+                WHERE request_id='ready-request'
+                """, countValue(acquired.get("reportRevision"))));
+        assertEvidenceRead(teacher, detail + document.get("revision"), document, acquired, "available");
+        assertEquals(1, jdbc.update("UPDATE rhv_evidence_asset SET expires_at_ms=? WHERE asset_id='ready-asset'",
+                Instant.now().minusSeconds(1).toEpochMilli()));
+        assertEvidenceRead(teacher, detail + document.get("revision"), document, acquired, "unavailable");
         assertEquals(200, get(teacher, PATH + "?facilityRevision=1").statusCode());
         assertEquals(404, get(teacher, detail + "99").statusCode());
         assertEquals(404, get(teacher, PATH + "/students/student-a/wrong-id/revisions/1").statusCode());
@@ -175,6 +222,42 @@ class ReportExecutionReadIntegrationTest {
         } finally {
             jdbc.update("UPDATE rhv_teacher_assignment SET valid_until=NULL WHERE assignment_id='assignment-a'");
         }
+    }
+
+    private void assertEvidenceRead(HttpClient teacher, String path, Map<String,Object> document,
+            Map<String,Object> intent, String status) throws Exception {
+        var response = get(teacher, path);
+        assertEquals(200, response.statusCode(), response.body());
+        var report = object(body(response).get("report"));
+        assertEquals(document, records(report.get("reports")).getFirst());
+        var expected = change(pick(intent, "reportId", "reportRevision", "evidenceId", "contentHash"), "status", status);
+        same(expected, evidenceStatus(records(report.get("evidenceAvailability")), intent));
+    }
+
+    private void seedReadyEvidence(Map<String,Object> intent, long expires) {
+        String binding = "b".repeat(64);
+        jdbc.update("""
+                INSERT INTO rhv_evidence_asset
+                (binding_key,facility_id,student_id,device_id,capture_id,evidence_id,content_hash,asset_id,
+                storage_key,state,expires_at_ms,record_json,blob_json)
+                VALUES (?,?,?,?,?,?,?,'ready-asset',?,'available',?,'{}','{}')
+                """, binding, intent.get("facilityId"), intent.get("studentId"), intent.get("deviceId"),
+                intent.get("captureId"), intent.get("evidenceId"), intent.get("contentHash"), "c".repeat(64), expires);
+        var target = map("kind", "report", "reportId", intent.get("reportId"),
+                "revision", countValue(intent.get("reportRevision")) + 1);
+        jdbc.update("""
+                INSERT INTO rhv_evidence_request
+                (binding_key,facility_id,student_id,device_id,capture_id,evidence_id,content_hash,request_id,
+                deduplication_key,state,expires_at_ms,asset_id,server_retention_ms,server_policy_version,record_json)
+                VALUES (?,?,?,?,?,?,?,'ready-request',?,'ready',?,'ready-asset',604800000,'test',?)
+                """, binding, intent.get("facilityId"), intent.get("studentId"), intent.get("deviceId"),
+                intent.get("captureId"), intent.get("evidenceId"), intent.get("contentHash"), "d".repeat(64), expires,
+                encode(map("purpose", "report_evidence", "targetRef", target)));
+    }
+
+    private static Map<String,Object> evidenceStatus(List<Map<String,Object>> statuses, Map<String,Object> intent) {
+        return statuses.stream().filter(row -> intent.get("evidenceId").equals(row.get("evidenceId")))
+                .findFirst().orElseThrow();
     }
 
     @Test
@@ -213,6 +296,141 @@ class ReportExecutionReadIntegrationTest {
             assertEquals(200, response.statusCode(), response.body());
             assertEquals(oldDocument, records(object(body(response).get("report")).get("reports")).getFirst());
         }
+    }
+
+    @Test
+    void manualRecoveryPublishesLateAReceiptWithoutChangingTheFirstBodyOrReleasingScores() throws Exception {
+        try (var fixture = new ReportPublicationEngineTest.Fixture()) {
+            seedAIntake(fixture);
+            String config = developmentConfig(fixture);
+            var command = new ReportDevelopmentCommand(jdbc, transactions, observations, fixture.clock, environment);
+            fixture.clock.at = FIRST;
+            jdbc.execute("""
+                    CREATE TRIGGER fail_first_slot BEFORE INSERT ON rhv_report_slot FOR EACH ROW
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='first slot failure'
+                    """);
+            try {
+                assertEquals("retryable_error", command.execute("first_22", config).get("status"));
+                assertEquals(0, countRows("rhv_report_bundle"));
+                assertEquals(0, countRows("rhv_report_student"));
+            } finally {
+                jdbc.execute("DROP TRIGGER fail_first_slot");
+            }
+            fixture.clock.at = SECOND;
+            assertEquals("published", command.execute("supplement_02", config).get("status"));
+            assertEquals("duplicate", command.execute("supplement_02", config).get("status"));
+            assertEquals(2, countRows("rhv_report_bundle"));
+            assertEquals(2, countRows("rhv_report_slot"));
+            assertEquals(0, countRows("rhv_evidence_request"));
+
+            var teacher = login("teacher");
+            var first = object(body(get(teacher, PATH + "?facilityRevision=1")).get("report"));
+            var second = object(body(get(teacher, PATH + "?facilityRevision=2")).get("report"));
+            assertEquals("delayed_first", first.get("publicationKind"));
+            assertEquals(fixture.schedule.get("firstDataCutoff"), first.get("dataCutoff"));
+            assertEquals("supplement", second.get("publicationKind"));
+            assertEquals(1L, countValue(object(second.get("supersedes")).get("revision")));
+            var original = records(first.get("reports")).getFirst();
+            var supplement = records(second.get("reports")).getFirst();
+            assertEquals(List.of("observation-0"), observationIds(original));
+            assertEquals(List.of("observation-0", "observation-1"), observationIds(supplement));
+            assertNoFocusScore(original);
+            assertNoFocusScore(supplement);
+            assertNotEquals(original.get("content"), supplement.get("content"));
+            String revision1 = PATH + "/students/student-a/" + original.get("reportId") + "/revisions/1";
+            assertEquals(original, records(object(body(get(teacher, revision1)).get("report")).get("reports")).getFirst());
+        }
+    }
+
+    private static List<Object> observationIds(Map<String,Object> report) {
+        return records(object(object(report.get("facts")).get("input")).get("selected"))
+                .stream().map(row -> row.get("observationId")).toList();
+    }
+
+    private static void assertNoFocusScore(Map<String,Object> report) {
+        var focus = object(object(report.get("facts")).get("focus"));
+        assertTrue(focus.containsKey("value"));
+        assertNull(focus.get("value"));
+        assertNull(focus.get("seatedMean"));
+        var sentences = records(object(report.get("content")).get("sentences"));
+        assertTrue(sentences.stream().anyMatch(row -> ((String) row.get("text")).contains("산출하지 않았습니다.")));
+        assertFalse(sentences.stream().anyMatch(row -> ((String) row.get("text")).matches(".*집중.*[0-9]+점.*")));
+    }
+
+    private void seedAIntake(ReportPublicationEngineTest.Fixture fixture) {
+        String device = (String) object(records(fixture.input.get("captures")).getFirst().get("submission")).get("deviceId");
+        String enrollment = "00000000-0000-0000-0000-000000000003";
+        var start = Timestamp.from(FIRST.minus(Duration.ofDays(2)));
+        var end = Timestamp.from(SECOND.plus(Duration.ofDays(2)));
+        jdbc.update("INSERT INTO rhv_device_enrollment VALUES (?,?,?,?,NULL)", enrollment, "b".repeat(64), start, end);
+        jdbc.update("""
+                INSERT INTO rhv_device_registration
+                VALUES (?,?,'student','facility-a','student-a','fixture-registration',1,?,?,NULL)
+                """, device, enrollment, start, end);
+        long commit = 0;
+        // The third capture is received before the supplement cutoff but taken the next KST day.
+        Instant nextDay = SECOND.minus(Duration.ofHours(1));
+        for (var rawCapture : records(fixture.input.get("captures")).subList(0, 3)) {
+            var capture = rawCapture;
+            var submission = object(capture.get("submission"));
+            if ("capture-2".equals(submission.get("captureId"))) {
+                submission = change(submission, "capturedAt", serviceTime(nextDay));
+                capture = change(capture, "submission", submission, "receivedAt", serviceTime(nextDay.plusSeconds(1)));
+            }
+            jdbc.update("""
+                    INSERT INTO rhv_capture
+                    (capture_id,account_id,facility_id,student_id,device_id,received_at_ms,commit_revision,record_json)
+                    VALUES (?,'student','facility-a','student-a',?,?,?,?)
+                    """, submission.get("captureId"), device, epoch(capture.get("receivedAt")), ++commit, encode(capture));
+        }
+        for (var rawObservation : records(fixture.input.get("observations")).subList(0, 3)) {
+            var observation = rawObservation;
+            var stored = object(observation.get("revision"));
+            var submission = change(object(stored.get("submission")), "focus", null);
+            String observationId = (String) submission.get("observationId");
+            if ("observation-2".equals(observationId)) {
+                submission = change(submission, "analyzedAt", serviceTime(nextDay.plusSeconds(1)));
+                observation = change(observation, "captureReceivedAt", serviceTime(nextDay.plusSeconds(1)));
+            }
+            long received = switch (observationId) {
+                case "observation-1" -> FIRST.plusSeconds(60).toEpochMilli();
+                case "observation-2" -> nextDay.plusSeconds(2).toEpochMilli();
+                default -> epoch(stored.get("receivedAt"));
+            };
+            var revised = change(observation, "revision", change(stored, "submission", submission,
+                    "receivedAt", serviceTime(Instant.ofEpochMilli(received))));
+            Object id = submission.get("observationId");
+            Object capture = submission.get("captureId");
+            jdbc.update("INSERT INTO rhv_observation_key VALUES (?,?,'canonical')", id, capture);
+            jdbc.update("""
+                    INSERT INTO rhv_observation
+                    (observation_id,capture_id,analysis_revision,account_id,facility_id,student_id,device_id,
+                    received_at_ms,commit_revision,record_json,latest_state_revision,latest_state_order,state_count)
+                    VALUES (?,?,1,'student','facility-a','student-a',?,?,?,?,?,1,1)
+                    """, id, capture, device, received, ++commit, encode(revised), commit);
+            jdbc.update("INSERT INTO rhv_observation_state VALUES (?,?,1,?,'linked',?)", id, commit, received,
+                    epoch(observation.get("captureReceivedAt")));
+        }
+        for (var event : records(object(fixture.input.get("sessions")).get("events"))) {
+            jdbc.update("""
+                    INSERT INTO rhv_session_event_identity
+                    (event_id,session_id,sequence,facility_id,student_id,device_id,provenance)
+                    VALUES (?,?,?,'facility-a','student-a',?,'observation_intake')
+                    """, event.get("eventId"), event.get("sessionId"), event.get("sequence"), device);
+            jdbc.update("INSERT INTO rhv_session_event_revision VALUES (?,1,?,?,?)", event.get("eventId"),
+                    epoch(event.get("occurredAt")), epoch(event.get("receivedAt")), encode(event));
+            jdbc.update("INSERT INTO rhv_intake_event_commit VALUES (?,1,?,?,'student')",
+                    event.get("eventId"), event.get("sessionId"), ++commit);
+        }
+        jdbc.update("UPDATE rhv_intake_revision SET revision=? WHERE singleton=1", commit);
+    }
+
+    private static String serviceTime(Instant instant) {
+        return com.runnershigh.service.shared.ServiceTime.format(instant);
+    }
+
+    private static long epoch(Object value) {
+        return Instant.parse((String) value).toEpochMilli();
     }
 
     private void recordNewRosterStudent(Instant at) {
