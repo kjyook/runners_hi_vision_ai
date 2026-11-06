@@ -73,7 +73,7 @@
 | 운영일 정책 | 학습관 시간대, 운영일 경계 시각, 적용 시작일, 정책 버전; 서버가 `serviceDate`와 실제 시작/끝 instant를 산출 |
 | 수신 결과 | 항목별 `accepted/duplicate/conflict/rejected/retryable_error`, canonical 관찰 ID. 동일 `observationId`+동일 내용의 재전송은 1회로 계산 |
 
-이 관찰/집계 계약은 SPEC-004~010과 공유하며 WI-01이 이 모듈과 fixture의 수정 소유자다. identity/원명부는 SPEC-006-WI-01, 사진·전송 계약은 SPEC-008-WI-01/02, 확인/메모 계약은 SPEC-009-WI-01이 관리한다. [전체 계약 책임 표](../../service/development-plan.md#계약과-수정-책임)를 따르고 기존 비교 실험 계약은 보존한다. RosterSnapshot은 SPEC-006 명부를 소비하며 새 학생 원장을 만들지 않는다.
+이 관찰/집계 계약은 SPEC-004~010과 공유하며 WI-01이 이 모듈과 fixture의 수정 소유자다. identity/원명부는 SPEC-006-WI-01, 사진·전송 계약은 SPEC-008-WI-01/02, 일일 보고 기본 확인 계약은 SPEC-009-WI-01이 관리한다. 메모·이력 계약은 SPEC-009-WI-03의 별도 승인 이후에 연결한다. [전체 계약 책임 표](../../service/development-plan.md#계약과-수정-책임)를 따르고 기존 비교 실험 계약은 보존한다. RosterSnapshot은 SPEC-006 명부를 소비하며 새 학생 원장을 만들지 않는다.
 
 | 추가 계약 | 책임 |
 | --- | --- |
