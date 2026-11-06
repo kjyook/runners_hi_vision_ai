@@ -15,3 +15,8 @@ export function isHealthResponse(value: unknown): value is HealthResponse {
 }
 
 export * from "./vision.js";
+
+export * from "./service/identity.js";
+export * from "./service/access.js";
+export * from "./service/roster.js";
+export * from "./service/fixtures.js";
