@@ -218,7 +218,8 @@ class DeviceIntegrationTest {
         assertThat(post(c,path(id,"connect"),mutation("after-revoke",2)).statusCode()).isEqualTo(403);
         assertThat(jdbc.queryForObject("SELECT revision FROM rhv_directory_version",Long.class)).isEqualTo(1L);
         var captures=List.of(Map.of("kind","registration","data",body(reg)),Map.of("kind","connection","data",body(conn)),Map.of("kind","connection","data",body(disconnected)),Map.of("kind","registration","data",body(revoked)));
-        Path output=Path.of("/Users/kjyook/coding/runners_hi_vision_ai/.local/device-registration-2026-11-03/device-wire-responses.json");
+        Path output=Path.of("build","test-fixtures","device-wire-responses.json");
+        Files.createDirectories(output.getParent());
         Files.writeString(output,json.writeValueAsString(captures));
     }
     @Test void sameStudentOtherBrowserAndForeignActorsCannotClaimDevice()throws Exception{

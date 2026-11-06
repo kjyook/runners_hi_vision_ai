@@ -99,7 +99,14 @@ export function createAuthTransport(options: AuthTransportOptions = {}): AuthTra
       return value;
     },
     async logout() {
-      const token = await csrf();
+      let token;
+      try {
+        token = await csrf();
+      } catch (error) {
+        // A password change can revoke the session before logout begins.
+        if (!(error instanceof AuthClientError) || error.code !== "unauthenticated" || await session() !== null) throw error;
+        return;
+      }
       await request("/api/auth/logout", { method: "POST", headers: { [token.headerName]: token.token } }, async (response) => {
         if (response.status !== 204) throw failure(response);
       });
