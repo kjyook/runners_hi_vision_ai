@@ -52,12 +52,17 @@ public class AccessService {
 
     /** Internal transaction boundary only: caller must already hold the directory revision lock. */
     AccessDecision authorizeLocked(String accountId, String action, String facilityId, String studentId, Instant now) {
+        return authorizeLocked(accountId, action, facilityId, studentId, now, false);
+    }
+
+    AccessDecision authorizeLocked(String accountId, String action, String facilityId, String studentId, Instant now,
+            boolean requireAssignedTeacher) {
         if (!TransactionSynchronizationManager.isActualTransactionActive()
                 || TransactionSynchronizationManager.isCurrentTransactionReadOnly())
             throw new IllegalStateException("Directory authorization requires a writable transaction");
         if (!AccessPolicy.validRequest(action, facilityId, studentId, now)) return AccessDecision.deny("invalid_request");
         if (!AccessPolicy.validId(accountId)) return AccessDecision.deny("unauthenticated");
-        try { return AccessPolicy.decide(load(accountId, facilityId), action, facilityId, studentId, now); }
+        try { return AccessPolicy.decide(load(accountId, facilityId), action, facilityId, studentId, now, requireAssignedTeacher); }
         catch (IllegalArgumentException invalidRecords) { throw invalidRecords(); }
     }
 
