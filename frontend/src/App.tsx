@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import { AuthController, type AuthSnapshot } from "./auth/controller";
 import { createAuthTransport } from "./auth/transport";
+import { RosterWorkspace } from "./roster/workspace";
 import type { ServiceRole } from "@runners-high/contracts";
 
 const roleNames: Record<ServiceRole, string> = { student: "학생", teacher: "선생님", facility_admin: "학습관 관리자" };
@@ -49,7 +50,7 @@ export function App() {
   const canLogin = auth.phase === "signed_out" || auth.phase === "signing_in";
   return <div className="app-shell">
     <header className="site-header"><a className="wordmark" href="/" aria-label="러너스하이 학습관 홈"><span className="brand-mark" aria-hidden="true">r</span>러너스하이<span className="wordmark-detail">학습관</span></a></header>
-    <main className="auth-layout">
+    <main className={auth.phase === "signed_in" ? "auth-layout signed-in-layout" : "auth-layout"}>
       <div className="intro">
         <span className="eyebrow">함께 만드는 꾸준한 하루</span>
         <h1>오늘의 학습,<br />여기서 시작하세요.</h1>
@@ -66,7 +67,7 @@ export function App() {
               <span className="role-tag">{roleNames[membership.role]}</span>
             </li>)}
           </ul> : <div className="empty-membership" role="status"><strong>연결된 학습관 권한이 없습니다.</strong><p>학습관 선생님이나 관리자에게 계정 연결을 요청해 주세요.</p></div>}
-          <p className="availability-note">학습·관리 화면을 준비하고 있습니다. 현재는 계정 접속과 권한 확인을 이용할 수 있습니다.</p>
+          <p className="availability-note">학습관 명부와 계정 관리를 이용할 수 있습니다.</p>
           <div className="button-row"><button className="secondary-button" type="button" onClick={() => void controller?.refresh()}>권한 다시 확인</button><button className="text-button" type="button" onClick={() => void controller?.logout()}>로그아웃</button></div>
         </> : <>
           <div className="card-heading"><span className="eyebrow">학습관 서비스</span><h2 id="auth-title">로그인</h2><p>발급받은 아이디와 비밀번호를 입력해 주세요.</p></div>
@@ -89,6 +90,7 @@ export function App() {
           <div className="account-help"><span aria-hidden="true">ⓘ</span><p>계정 정보가 기억나지 않나요?<br />학습관 선생님께 문의해 주세요.</p></div>
         </>}
       </section>
+      {auth.phase === "signed_in" && auth.session && <RosterWorkspace key={auth.session.accountId} session={auth.session} onRelogin={() => void controller?.logout()} />}
     </main>
     <footer className="site-footer">러너스하이 학습관</footer>
   </div>;

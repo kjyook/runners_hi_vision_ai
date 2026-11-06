@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -47,6 +48,17 @@ public class AccessService {
             try { return AccessPolicy.decide(snapshot, action, facilityId, studentId, now); }
             catch (IllegalArgumentException invalidRecords) { throw invalidRecords(); }
         }));
+    }
+
+    /** Internal transaction boundary only: caller must already hold the directory revision lock. */
+    AccessDecision authorizeLocked(String accountId, String action, String facilityId, String studentId, Instant now) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || TransactionSynchronizationManager.isCurrentTransactionReadOnly())
+            throw new IllegalStateException("Directory authorization requires a writable transaction");
+        if (!AccessPolicy.validRequest(action, facilityId, studentId, now)) return AccessDecision.deny("invalid_request");
+        if (!AccessPolicy.validId(accountId)) return AccessDecision.deny("unauthenticated");
+        try { return AccessPolicy.decide(load(accountId, facilityId), action, facilityId, studentId, now); }
+        catch (IllegalArgumentException invalidRecords) { throw invalidRecords(); }
     }
 
     public List<MembershipView> currentMemberships(String accountId, Instant now) {

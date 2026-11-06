@@ -8,7 +8,7 @@
     "start": "vite preview --host 127.0.0.1 --port 39730 --strictPort",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc -p tsconfig.service.json --noEmit",
-    "test": "node --experimental-transform-types --test lib/vision/*.test.mjs lib/vision/adapters/*.test.mjs src/auth/*.test.mjs",
+    "test": "node --experimental-transform-types --test lib/vision/*.test.mjs lib/vision/adapters/*.test.mjs src/*/*.test.mjs",
     "legacy:dev": "next dev --hostname 127.0.0.1 --port 3000",
     "legacy:build": "next build",
     "legacy:typecheck": "next typegen && tsc -p tsconfig.json --noEmit"
