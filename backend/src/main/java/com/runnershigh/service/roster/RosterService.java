@@ -126,6 +126,18 @@ public class RosterService {
         return tx.write(actor,"roster.manage",facility,null,version,c->{
             var rows=jdbc.queryForList("SELECT * FROM rhv_membership WHERE membership_id=? AND facility_id=? AND role='teacher'",membership,facility);
             if(rows.isEmpty()) throw denied(); var member=rows.getFirst(); if(!effective(member,c.now())) throw new RosterFailure(409,"invalid_assignment"); closeable(member,c.now());
+            long unsupportedFutureAssignments = jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM rhv_teacher_assignment a
+                    WHERE a.teacher_account_id=? AND a.facility_id=? AND a.valid_from>?
+                      AND NOT EXISTS (
+                        SELECT 1 FROM rhv_membership m
+                        WHERE m.account_id=a.teacher_account_id AND m.facility_id=a.facility_id
+                          AND m.role='teacher' AND m.membership_id<>?
+                          AND (m.valid_until IS NULL OR a.valid_from<m.valid_until)
+                          AND (a.valid_until IS NULL OR m.valid_from<a.valid_until)
+                      )
+                    """, Long.class, member.get("account_id"), facility, stamp(c.now()), membership);
+            if (unsupportedFutureAssignments > 0) throw new RosterFailure(409,"period_conflict");
             var assignments=jdbc.queryForList("SELECT * FROM rhv_teacher_assignment WHERE teacher_account_id=? AND facility_id=? AND valid_from<=? AND (valid_until IS NULL OR valid_until>?)",member.get("account_id"),facility,stamp(c.now()),stamp(c.now()));
             for(var row:assignments) { closeable(row,c.now()); jdbc.update("UPDATE rhv_teacher_assignment SET valid_until=? WHERE assignment_id=?",stamp(c.now()),row.get("assignment_id")); }
             jdbc.update("UPDATE rhv_membership SET valid_until=? WHERE membership_id=?",stamp(c.now()),membership); return map("directoryVersion",c.nextDirectoryVersion());

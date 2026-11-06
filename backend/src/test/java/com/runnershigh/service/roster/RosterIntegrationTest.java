@@ -127,6 +127,33 @@ class RosterIntegrationTest {
   assertThat(version()).isEqualTo(v);
   assertThat(send(admin,"POST",api("roster-snapshots"),Map.of("limit",1)).statusCode()).isEqualTo(200);
  }
+ @Test void endingTeacherMembershipPreservesFutureAssignmentsWithAnotherOverlappingMembership()throws Exception{
+  var admin=login("admin");
+  Timestamp scheduledStart=Timestamp.from(clock.instant().plusSeconds(7200));
+  jdbc.update("UPDATE rhv_membership SET valid_until=? WHERE membership_id='teacher-member'",scheduledStart);
+  jdbc.update("INSERT INTO rhv_membership VALUES ('scheduled-teacher','teacher','facility-a','teacher',NULL,?,NULL)",scheduledStart);
+  jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('future-a','teacher','facility-a','student-b',?,?)",
+      Timestamp.from(clock.instant().plusSeconds(3600)),scheduledStart);
+  var originalMemberships=jdbc.queryForList("SELECT * FROM rhv_membership ORDER BY membership_id");
+  var originalAssignments=jdbc.queryForList("SELECT * FROM rhv_teacher_assignment ORDER BY assignment_id");
+  String v=version(), endpoint=api("teacher-memberships/teacher-member/end");
+  var rejected=send(admin,"POST",endpoint,mutation());
+  assertThat(rejected.statusCode()).as(rejected.body()).isEqualTo(409);
+  assertThat(body(rejected).get("code")).isEqualTo("period_conflict");
+  assertThat(jdbc.queryForList("SELECT * FROM rhv_membership ORDER BY membership_id")).isEqualTo(originalMemberships);
+  assertThat(jdbc.queryForList("SELECT * FROM rhv_teacher_assignment ORDER BY assignment_id")).isEqualTo(originalAssignments);
+  assertThat(version()).isEqualTo(v);
+
+  jdbc.update("UPDATE rhv_teacher_assignment SET valid_until=? WHERE assignment_id='future-a'",
+      Timestamp.from(clock.instant().plusSeconds(10800)));
+  var future=jdbc.queryForMap("SELECT * FROM rhv_teacher_assignment WHERE assignment_id='future-a'");
+  var ended=send(admin,"POST",endpoint,mutation());
+  assertThat(ended.statusCode()).as(ended.body()).isEqualTo(200);
+  assertThat(jdbc.queryForMap("SELECT * FROM rhv_teacher_assignment WHERE assignment_id='future-a'")).isEqualTo(future);
+  assertThat(jdbc.queryForObject("SELECT valid_until FROM rhv_teacher_assignment WHERE assignment_id='assignment-a'",Timestamp.class))
+      .isEqualTo(Timestamp.from(clock.instant()));
+  assertThat(send(admin,"POST",api("roster-snapshots"),Map.of("limit",1)).statusCode()).isEqualTo(200);
+ }
  @Test void studentIssuanceCannotMakeTheRosterUnreadable()throws Exception{
   var admin=login("admin");
   var atLimit=send(admin,"POST",api("students"),mutation("loginId","limit.student","initialPassword",PASSWORD,"displayName","학생"));
