@@ -47,6 +47,38 @@ tasks.named('test') {
     systemProperty 'rhv.study.max-json-bytes', '8192'
     systemProperty 'rhv.study.max-concurrent-requests', '8'
     systemProperty 'rhv.study.request-timeout', '5s'
+    // Explicit test-only capture-stream policy. Production environment values remain required.
+    systemProperty 'rhv.capture-streams.policy-version', 'capture-stream-test-v1'
+    systemProperty 'rhv.capture-streams.binding-ttl', '5m'
+    systemProperty 'rhv.capture-streams.max-records', '100000'
+    systemProperty 'rhv.capture-streams.max-json-bytes', '8192'
+    systemProperty 'rhv.capture-streams.max-concurrent-requests', '8'
+    systemProperty 'rhv.capture-streams.request-timeout', '5s'
+    // Test-only clock exchange examples; production must supply its own explicit values.
+    systemProperty 'rhv.capture-clock.policy-version', 'capture-clock-test-v1'
+    systemProperty 'rhv.capture-clock.challenge-ttl', '30s'
+    systemProperty 'rhv.capture-clock.profile-validity', '5m'
+    systemProperty 'rhv.capture-clock.max-challenges', '100000'
+    systemProperty 'rhv.capture-clock.max-receipts', '100000'
+    systemProperty 'rhv.capture-clock.max-json-bytes', '8192'
+    systemProperty 'rhv.capture-clock.max-concurrent-requests', '8'
+    systemProperty 'rhv.capture-clock.request-timeout', '5s'
+    systemProperty 'rhv.capture-clock.max-round-trip-ms', '5000'
+    systemProperty 'rhv.capture-clock.max-commit-delay-ms', '5000'
+    systemProperty 'rhv.capture-clock.max-wall-jump-ms', '10'
+    systemProperty 'rhv.capture-clock.max-uncertainty-ms', '3000'
+    systemProperty 'rhv.capture-clock.timestamp-resolution-ms', '1'
+    systemProperty 'rhv.capture-clock.max-drift-ppm', '100'
+    // Disposable assessment examples; empty registry never promotes an unknown A model.
+    systemProperty 'rhv.observation-intake.policy-version', 'observation-intake-test-v1'
+    systemProperty 'rhv.observation-intake.max-uncertainty-ms', '10000'
+    systemProperty 'rhv.observation-intake.frame-timing-budget-ms', '10'
+    systemProperty 'rhv.observation-intake.max-audit-records', '100000'
+    systemProperty 'rhv.observation-intake.model-registry-json', '{"schemaVersion":1,"registryVersion":"test-unverified-v1","entries":[]}'
+    // Metadata HTTP fixture budgets only.
+    systemProperty 'rhv.observation-intake.http.max-json-bytes', '16384'
+    systemProperty 'rhv.observation-intake.http.max-concurrent-requests', '8'
+    systemProperty 'rhv.observation-intake.http.request-timeout', '5s'
     useJUnitPlatform()
     maxParallelForks = 1
     testLogging { events 'passed', 'skipped', 'failed'; exceptionFormat 'full' }

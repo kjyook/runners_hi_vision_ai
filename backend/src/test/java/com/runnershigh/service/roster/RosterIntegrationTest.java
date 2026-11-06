@@ -29,7 +29,7 @@ import tools.jackson.databind.ObjectMapper;
  "rhv.roster.max-rows=3"})
 @Import(RosterIntegrationTest.Configuration.class)
 class RosterIntegrationTest {
- @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withDatabaseName("roster_test").withUsername("test").withPassword("test").withUrlParam("connectionTimeZone","UTC").withUrlParam("forceConnectionTimeZoneToSession","true");
+ @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withCommand("--skip-log-bin").withDatabaseName("roster_test").withUsername("test").withPassword("test").withUrlParam("connectionTimeZone","UTC").withUrlParam("forceConnectionTimeZoneToSession","true");
  @DynamicPropertySource static void database(DynamicPropertyRegistry p) { p.add("spring.datasource.url",MYSQL::getJdbcUrl);p.add("spring.datasource.username",MYSQL::getUsername);p.add("spring.datasource.password",MYSQL::getPassword); }
  @Value("${local.server.port}") int port;
  @Autowired JdbcTemplate jdbc;@Autowired PasswordEncoder encoder;@Autowired TestClock clock;

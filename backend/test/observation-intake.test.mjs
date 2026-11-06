@@ -10,6 +10,15 @@ const scopeOf = (record) => ({ facilityId: record.facilityId, studentId: record.
 const capturedAt = "2026-11-03T02:00:00.000Z";
 const later = "2026-11-03T04:00:00.000Z";
 const model = { modelId: "model-v1", modelArtifactSha256: "a".repeat(64), preprocessVersion: "preprocess-v1", decisionPolicyHash: "b".repeat(64) };
+
+test("stored capture link enums reject arrays instead of hiding invalid data as no eligible observation", () => {
+  const policy = { captureId: "capture-a", dataCutoff: serviceFixtureNow, compatibility: "all" };
+  for (const label of ["pending_capture", "linked", "scope_conflict"]) {
+    const invalid = { scope, revision: { submission: observation(), receivedAt: serviceFixtureNow, compatibility: "compatible" },
+      captureLink: [label], captureReceivedAt: null };
+    assert.deepEqual(selectObservationRevision([invalid], policy), { status: "unresolved", reason: "invalid_input" });
+  }
+});
 function capture(overrides = {}) {
   return { schemaVersion: 1, captureId: "capture-a", ...scope, captureSequence: 1, sessionId: "study-a",
     capturedAt, captureStreamId: "stream-a", capturePurpose: "study_analysis", samplingPolicyVersion: "sampling-v1",
