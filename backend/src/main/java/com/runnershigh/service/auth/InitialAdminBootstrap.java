@@ -35,6 +35,6 @@ public class InitialAdminBootstrap implements ApplicationRunner {
             throw new IllegalArgumentException("invalid_bootstrap_inputs");
         String hash = encoder.encode(password);
         transaction.executeWithoutResult(status -> accounts.insertInitial(UUID.randomUUID().toString(), loginId, hash,
-                facilityId, facilityName, UUID.randomUUID().toString(), clock.instant()));
+                facilityId, facilityName, UUID.randomUUID().toString(), clock.instant(), clock));
     }
 }

@@ -51,6 +51,7 @@ class AccessServiceMysqlTest {
     @BeforeEach void seed() { seed(GoldenFixture.CASES.getFirst().directory()); }
     private static void seed(GoldenFixture.Directory directory) {
         new TransactionTemplate(transactions).executeWithoutResult(ignored -> {
+            jdbc.update("DELETE FROM rhv_report_roster_history");
             jdbc.update("DELETE FROM rhv_teacher_assignment"); jdbc.update("DELETE FROM rhv_membership");
             jdbc.update("DELETE FROM rhv_student"); jdbc.update("DELETE FROM rhv_facility"); jdbc.update("DELETE FROM rhv_account");
             jdbc.update("UPDATE rhv_directory_version SET revision = 1 WHERE singleton = 1");

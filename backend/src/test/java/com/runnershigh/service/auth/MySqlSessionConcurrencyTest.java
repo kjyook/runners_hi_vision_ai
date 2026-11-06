@@ -95,6 +95,7 @@ class MySqlSessionConcurrencyTest {
         }
     }
     @BeforeEach void seed() {
+        jdbc.update("DELETE FROM rhv_report_roster_history");
         race.disarm();
         jdbc.update("DELETE FROM rhv_roster_snapshot"); jdbc.update("DELETE FROM SPRING_SESSION");
         jdbc.update("DELETE FROM rhv_teacher_assignment"); jdbc.update("DELETE FROM rhv_membership");

@@ -135,6 +135,7 @@ class AuthenticationIntegrationTest {
                 .map(c -> "RHV_SESSION=" + c.getValue()).findFirst().orElseThrow();
     }
     private void clearData() {
+        jdbc.update("DELETE FROM rhv_report_roster_history");
         jdbc.update("DELETE FROM SPRING_SESSION_ATTRIBUTES"); jdbc.update("DELETE FROM SPRING_SESSION");
         jdbc.update("DELETE FROM rhv_teacher_assignment"); jdbc.update("DELETE FROM rhv_membership");
         jdbc.update("DELETE FROM rhv_student"); jdbc.update("DELETE FROM rhv_facility"); jdbc.update("DELETE FROM rhv_account");

@@ -7,6 +7,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import com.runnershigh.service.shared.MetadataReadBudget;
 import static com.runnershigh.service.study.StudyWire.*;
 
 /** Uses the caller's authority transaction. Never opens a nested/independent transaction. */
@@ -20,7 +21,11 @@ public class MysqlStudyRepository {
     private void transaction() { if(!TransactionSynchronizationManager.isActualTransactionActive())throw StudyFailure.dependency(); }
     private static void require(boolean value) { if(!value)throw StudyFailure.dependency(); }
     private Map<String,Object> rawState(Map<String,Object> scope) {
-        return jdbc.query("SELECT * FROM rhv_study_state WHERE facility_id=? AND student_id=? FOR UPDATE",(row,n)->{
+        return rawState(scope,null);
+    }
+    private <T>List<T> query(MetadataReadBudget budget,String sql,RowMapper<T> mapper,Object...args){return budget==null?jdbc.query(sql,mapper,args):budget.query(jdbc,sql,mapper,args);}
+    private Map<String,Object> rawState(Map<String,Object> scope,MetadataReadBudget budget) {
+        return query(budget,"SELECT * FROM rhv_study_state WHERE facility_id=? AND student_id=? FOR UPDATE",(row,n)->{
             try {
                 var value=state(json(row.getString("record_json")));
                 require(row.getString("facility_id").equals(value.get("facilityId"))&&row.getString("student_id").equals(value.get("studentId"))
@@ -61,9 +66,14 @@ public class MysqlStudyRepository {
     }
     /** Checks all owned events, all prior ended sessions, index columns and final state bidirectionally. */
     public void assertHistory(Map<String,Object> input) {
+        assertHistory(input,null);
+    }
+    /** Same complete command reconstruction with a shared caller row allowance, not an intake watermark. */
+    public int assertHistoryBounded(Map<String,Object> input,int maxRows){var budget=new MetadataReadBudget(maxRows);assertHistory(input,budget);return budget.consumed();}
+    private void assertHistory(Map<String,Object> input,MetadataReadBudget budget) {
         transaction();var scope=scope(input);
-        var commands=jdbc.query(COMMAND_SELECT+"WHERE c.facility_id=? AND c.student_id=? ORDER BY c.applied_revision FOR UPDATE",commandRow,scope.get("facilityId"),scope.get("studentId"));
-        var events=jdbc.query(EVENT_SELECT+"WHERE i.facility_id=? AND i.student_id=? AND i.provenance='study_command' FOR UPDATE",eventRow,scope.get("facilityId"),scope.get("studentId"));
+        var commands=query(budget,COMMAND_SELECT+"WHERE c.facility_id=? AND c.student_id=? ORDER BY c.applied_revision FOR UPDATE",commandRow,scope.get("facilityId"),scope.get("studentId"));
+        var events=query(budget,EVENT_SELECT+"WHERE i.facility_id=? AND i.student_id=? AND i.provenance='study_command' FOR UPDATE",eventRow,scope.get("facilityId"),scope.get("studentId"));
         require(commands.size()==events.size());var byId=new HashMap<String,Map<String,Object>>();
         for(var event:events)require(byId.put(text(event,"eventId"),event)==null);
         var started=new HashSet<String>();Map<String,Object> expected=null;
@@ -72,10 +82,10 @@ public class MysqlStudyRepository {
             if(event.get("kind").equals("start"))require(started.add(text(event,"sessionId")));
             expected=StudyTransition.reconstruct(expected,command,event);
         }
-        require(Objects.equals(expected,rawState(scope)));
+        require(Objects.equals(expected,rawState(scope,budget)));
         // A command-owned event cannot acquire a new revision behind the producer's immutable chain.
-        Long corrections=jdbc.queryForObject("SELECT COUNT(*) FROM rhv_session_event_identity i JOIN rhv_session_event_revision r ON r.event_id=i.event_id WHERE i.facility_id=? AND i.student_id=? AND i.provenance='study_command' AND r.event_revision<>1",Long.class,scope.get("facilityId"),scope.get("studentId"));
-        require(corrections!=null&&corrections==0);
+        if(budget==null){Long corrections=jdbc.queryForObject("SELECT COUNT(*) FROM rhv_session_event_identity i JOIN rhv_session_event_revision r ON r.event_id=i.event_id WHERE i.facility_id=? AND i.student_id=? AND i.provenance='study_command' AND r.event_revision<>1",Long.class,scope.get("facilityId"),scope.get("studentId"));require(corrections!=null&&corrections==0);}
+        else require(budget.rows(jdbc,"SELECT i.event_id FROM rhv_session_event_identity i JOIN rhv_session_event_revision r ON r.event_id=i.event_id WHERE i.facility_id=? AND i.student_id=? AND i.provenance='study_command' AND r.event_revision<>1",scope.get("facilityId"),scope.get("studentId")).isEmpty());
     }
     public void append(Map<String,Object> stateInput,Map<String,Object> eventInput,Map<String,Object> storedInput) {
         transaction();var state=state(stateInput);var event=event(eventInput);var stored=stored(storedInput);var command=object(stored.get("command"));var receipt=object(stored.get("receipt"));

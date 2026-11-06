@@ -30,6 +30,7 @@ class SessionBoundTransactionsMysqlTest {
  @BeforeAll static void setup(){var c=new HikariConfig();c.setJdbcUrl(MYSQL.getJdbcUrl());c.setUsername(MYSQL.getUsername());c.setPassword(MYSQL.getPassword());c.setMaximumPoolSize(2);c.setConnectionTimeout(5000);ds=new HikariDataSource(c);Flyway.configure().dataSource(ds).load().migrate();jdbc=new JdbcTemplate(ds);manager=new DataSourceTransactionManager(ds);}
  @AfterAll static void close(){if(ds!=null)ds.close();}
  @BeforeEach void seed(){
+  jdbc.update("DELETE FROM rhv_report_roster_history");
   jdbc.update("DELETE FROM SPRING_SESSION_ATTRIBUTES");jdbc.update("DELETE FROM SPRING_SESSION");jdbc.update("DELETE FROM rhv_teacher_assignment");jdbc.update("DELETE FROM rhv_membership");jdbc.update("DELETE FROM rhv_student");jdbc.update("DELETE FROM rhv_facility");jdbc.update("DELETE FROM rhv_account");jdbc.update("UPDATE rhv_directory_version SET revision=1");
   jdbc.update("INSERT INTO rhv_account VALUES ('a','student.a','fixture','active',1,?)",Timestamp.from(NOW));
   jdbc.update("INSERT INTO rhv_facility VALUES ('f','Fixture','active')");jdbc.update("INSERT INTO rhv_student VALUES ('s','f','Original','active')");jdbc.update("INSERT INTO rhv_membership VALUES ('m','a','f','student','s',?,NULL)",Timestamp.from(NOW.minusSeconds(60)));

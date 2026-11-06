@@ -66,6 +66,7 @@ class CaptureClockHttpIntegrationTest {
     Map<String,Object> issue(Active active,String id) {return map("schemaVersion",1L,"requestId",id,"facilityId","facility","studentId","student","deviceId",active.device,"sessionId",active.session,"sessionRevision",1L,"clientInstanceId","tab");}
     long bindings(){return jdbc.queryForObject("SELECT COUNT(*) FROM rhv_capture_stream_binding",Long.class);}
     @BeforeEach void seed() {
+        jdbc.update("DELETE FROM rhv_report_roster_history");
         // Connection DELETE writes an epoch, so clear epochs after deleting live connections.
         for(String table:List.of("rhv_capture_clock_receipt","rhv_capture_clock_challenge","rhv_capture_stream_binding","rhv_study_command","rhv_session_event_revision","rhv_session_event_identity","rhv_study_state",
                 "rhv_device_receipt","rhv_device_connection","rhv_device_connection_epoch","rhv_device_registration","rhv_device_enrollment",

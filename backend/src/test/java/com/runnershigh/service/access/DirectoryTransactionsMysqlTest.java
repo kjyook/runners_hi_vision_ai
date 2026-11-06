@@ -49,6 +49,7 @@ class DirectoryTransactionsMysqlTest {
     }
     @AfterAll static void close() { if (pool != null) pool.close(); }
     @BeforeEach void seed() {
+        jdbc.update("DELETE FROM rhv_report_roster_history");
         jdbc.update("DELETE FROM rhv_teacher_assignment"); jdbc.update("DELETE FROM rhv_membership");
         jdbc.update("DELETE FROM rhv_student"); jdbc.update("DELETE FROM rhv_facility"); jdbc.update("DELETE FROM rhv_account");
         jdbc.update("UPDATE rhv_directory_version SET revision=1 WHERE singleton=1");
