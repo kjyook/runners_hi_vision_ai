@@ -25,7 +25,8 @@ import tools.jackson.databind.ObjectMapper;
 @Testcontainers
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT, properties={
  "server.servlet.session.timeout=30m","rhv.auth.absolute-timeout=12h","server.servlet.session.cookie.secure=false","rhv.bootstrap.enabled=false",
- "rhv.auth.login-max-attempts=10000","rhv.auth.login-window=1m","rhv.auth.login-max-tracked-origins=1000","rhv.auth.login-max-concurrent=2"})
+ "rhv.auth.login-max-attempts=10000","rhv.auth.login-window=1m","rhv.auth.login-max-tracked-origins=1000","rhv.auth.login-max-concurrent=2",
+ "rhv.roster.max-rows=3"})
 @Import(RosterIntegrationTest.Configuration.class)
 class RosterIntegrationTest {
  @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withDatabaseName("roster_test").withUsername("test").withPassword("test").withUrlParam("connectionTimeZone","UTC").withUrlParam("forceConnectionTimeZoneToSession","true");
@@ -113,6 +114,57 @@ class RosterIntegrationTest {
   var admin=login("admin");assertThat(send(admin,"PUT",api("students/student-a/teachers"),mutation("teacherAccountIds",List.of("other"))).statusCode()).isEqualTo(409);
   jdbc.update("UPDATE rhv_account SET status='disabled' WHERE account_id='cross'");assertThat(send(admin,"PUT",api("students/student-a/teachers"),mutation("teacherAccountIds",List.of("cross"))).statusCode()).isEqualTo(409);
   var original=jdbc.queryForMap("SELECT * FROM rhv_teacher_assignment WHERE assignment_id='assignment-a'");var result=send(admin,"PUT",api("students/student-a/teachers"),mutation("teacherAccountIds",List.of()));assertThat(result.statusCode()).isEqualTo(200);var after=jdbc.queryForMap("SELECT * FROM rhv_teacher_assignment WHERE assignment_id='assignment-a'");assertThat(after.get("valid_from")).isEqualTo(original.get("valid_from"));assertThat(after.get("valid_until")).isNotNull();assertThat(after.get("student_id")).isEqualTo(original.get("student_id"));
+ }
+ @Test void futureAssignmentConflictsWithoutClosingCurrentAssignmentOrChangingHistory()throws Exception{
+  var admin=login("admin");
+  jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('future-a','cross','facility-a','student-a',?,NULL)",Timestamp.from(clock.instant().plusSeconds(3600)));
+  var original=jdbc.queryForList("SELECT * FROM rhv_teacher_assignment ORDER BY assignment_id");
+  String v=version();
+  var rejected=send(admin,"PUT",api("students/student-a/teachers"),mutation("teacherAccountIds",List.of("cross")));
+  assertThat(rejected.statusCode()).as(rejected.body()).isEqualTo(409);
+  assertThat(body(rejected).get("code")).isEqualTo("period_conflict");
+  assertThat(jdbc.queryForList("SELECT * FROM rhv_teacher_assignment ORDER BY assignment_id")).isEqualTo(original);
+  assertThat(version()).isEqualTo(v);
+  assertThat(send(admin,"POST",api("roster-snapshots"),Map.of("limit",1)).statusCode()).isEqualTo(200);
+ }
+ @Test void studentIssuanceCannotMakeTheRosterUnreadable()throws Exception{
+  var admin=login("admin");
+  var atLimit=send(admin,"POST",api("students"),mutation("loginId","limit.student","initialPassword",PASSWORD,"displayName","학생"));
+  assertThat(atLimit.statusCode()).as(atLimit.body()).isEqualTo(201);
+  String v=version();
+  var rejected=send(admin,"POST",api("students"),mutation("loginId","overflow.student","initialPassword",PASSWORD,"displayName","초과"));
+  assertThat(rejected.statusCode()).as(rejected.body()).isEqualTo(409);
+  assertThat(body(rejected).get("code")).isEqualTo("capacity_exceeded");
+  assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_account WHERE login_id='overflow.student'",Long.class)).isZero();
+  assertThat(version()).isEqualTo(v);
+  var roster=send(admin,"POST",api("roster-snapshots"),Map.of("limit",1));
+  assertThat(roster.statusCode()).as(roster.body()).isEqualTo(200);
+  assertThat(body(roster).get("totalCount")).isEqualTo(3);
+ }
+ @Test void accountIssuanceAndTeacherReactivationRespectTheSameManagedAccountLimit()throws Exception{
+  var admin=login("admin");
+  Timestamp since=Timestamp.from(clock.instant().minusSeconds(3600));
+  List<Object[]> accounts=new ArrayList<>(),memberships=new ArrayList<>();
+  for(int i=0;i<996;i++){
+   String account="capacity-teacher-"+i;
+   accounts.add(new Object[]{account,account,hash,since});
+   memberships.add(new Object[]{"capacity-membership-"+i,account,since});
+  }
+  jdbc.batchUpdate("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)",accounts);
+  jdbc.batchUpdate("INSERT INTO rhv_membership VALUES (?,?,'facility-a','teacher',NULL,?,NULL)",memberships);
+  var atLimit=send(admin,"POST",api("teachers"),mutation("loginId","limit.teacher","initialPassword",PASSWORD));
+  assertThat(atLimit.statusCode()).as(atLimit.body()).isEqualTo(201);
+  String v=version();
+  var rejected=send(admin,"POST",api("teachers"),mutation("loginId","overflow.teacher","initialPassword",PASSWORD));
+  assertThat(rejected.statusCode()).as(rejected.body()).isEqualTo(409);
+  assertThat(body(rejected).get("code")).isEqualTo("capacity_exceeded");
+  assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_account WHERE login_id='overflow.teacher'",Long.class)).isZero();
+  assertThat(version()).isEqualTo(v);
+  assertThat(send(admin,"POST",api("teacher-memberships/cross-a/end"),mutation()).statusCode()).isEqualTo(200);
+  assertThat(send(admin,"POST",api("teachers/cross/activate"),mutation()).statusCode()).isEqualTo(200);
+  var managed=get(admin,api("managed-accounts"));
+  assertThat(managed.statusCode()).as(managed.body()).isEqualTo(200);
+  assertThat((List<?>)body(managed).get("accounts")).hasSize(1000);
  }
  @Test void utf8PasswordByteBoundaryIsAppliedBeforeStorage()throws Exception{
   var admin=login("admin");String value="한".repeat(24);var created=send(admin,"POST",api("students"),mutation("loginId","unicode.student","initialPassword",value,"displayName","한글 학생"));assertThat(created.statusCode()).as(created.body()).isEqualTo(201);assertThat(get(login("unicode.student",value),"/api/auth/session").statusCode()).isEqualTo(200);
