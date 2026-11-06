@@ -65,8 +65,8 @@ final class MysqlEvidenceRetentionRepository implements EvidenceRetentionService
         });
     }
 
-    /** A failed lookup or conflicting row is not proof that a receipt is orphaned. */
-    boolean hasTrackedAsset(EvidenceBlobStore.Descriptor receipt) {
+    /** The asset sweep owns available and expired rows. Absent and deleted rows can be cleaned from disk. */
+    boolean deletionBelongsToAssetSweep(EvidenceBlobStore.Descriptor receipt) {
         return transaction(boundary -> {
             lockMetadata(boundary);
             String bindingKey = key(receipt.binding());
@@ -76,9 +76,9 @@ final class MysqlEvidenceRetentionRepository implements EvidenceRetentionService
             boundary.check();
             require(rows.size() <= 1);
             if (rows.isEmpty()) return false;
-            var tracked = asset(rows.getFirst()).blob();
-            require(omit(blob(tracked), "state").equals(omit(blob(receipt), "state")));
-            return true;
+            var tracked = asset(rows.getFirst());
+            require(omit(blob(tracked.blob()), "state").equals(omit(blob(receipt), "state")));
+            return !"deleted".equals(tracked.asset().get("storageStatus"));
         });
     }
 

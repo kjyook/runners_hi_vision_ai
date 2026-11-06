@@ -40,7 +40,7 @@ final class EvidenceOrphanReconciliation implements AutoCloseable {
             try {
                 // The evidence mutex orders this check after any upload metadata transaction in flight.
                 // Once due, the original receipt can no longer back a newly available asset.
-                if (metadata.hasTrackedAsset(candidate)) {
+                if (metadata.deletionBelongsToAssetSweep(candidate)) {
                     tracked++;
                     continue;
                 }

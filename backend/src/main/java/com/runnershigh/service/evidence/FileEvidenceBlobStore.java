@@ -227,13 +227,15 @@ public final class FileEvidenceBlobStore implements EvidenceBlobStore {
                         directory(dir);
                         // No lease or image access is needed to discard a receipt from another facility.
                         var candidate=descriptor(dir);
-                        if(!facilityId.equals(candidate.binding().get("facilityId"))||"deleted".equals(candidate.state())
+                        if(!facilityId.equals(candidate.binding().get("facilityId"))
                                 ||cutoff.isBefore(Instant.parse(candidate.serverExpiresAt())))continue;
+                        var image=dir.resolve("image.bin");
+                        if("deleted".equals(candidate.state())&&!Files.exists(image,LinkOption.NOFOLLOW_LINKS))continue;
                         // Re-read under the same file guard used for publication/deletion.
                         try(var guard=new Guard(name)){
                             var current=descriptor(dir,candidate.binding());
                             if(!sameReceipt(current,candidate))throw failure("file_conflict");
-                            if(!"deleted".equals(current.state()))expired.add(current);
+                            if(!"deleted".equals(current.state())||Files.exists(image,LinkOption.NOFOLLOW_LINKS))expired.add(current);
                         }
                     }catch(Failure failure){
                         if("busy".equals(failure.code())||"storage_unavailable".equals(failure.code()))retry++;
@@ -450,16 +452,27 @@ public final class FileEvidenceBlobStore implements EvidenceBlobStore {
         try {
             var wanted=expected(supplied);
             try(var guard=new Guard(wanted.storageKey())) {
-                Descriptor actual=inspectLocked(wanted.binding());if(actual==null)throw failure("missing");
+                Path dir=root.resolve(wanted.storageKey());
+                if(!Files.exists(dir,LinkOption.NOFOLLOW_LINKS))throw failure("missing");
+                var actual=descriptor(dir,wanted.binding());
                 if(!sameReceipt(actual,wanted))throw failure("file_conflict");
+                var image=dir.resolve("image.bin");
+                boolean imageExists=Files.exists(image,LinkOption.NOFOLLOW_LINKS);
+                boolean tombstone=actual.state().equals("deleted");
+                if(actual.state().equals("available")||imageExists)checkedImage(dir,actual);
+                checkRoot();
                 if(clock.instant().isBefore(Instant.parse(actual.serverExpiresAt())))return false;
-                if(actual.state().equals("deleted"))return true;
-                Path dir=root.resolve(actual.storageKey());Path image=dir.resolve("image.bin");
-                if(Files.exists(image,LinkOption.NOFOLLOW_LINKS))checkedImage(dir,actual);
-                Descriptor deleting=state(actual,"deleting");changeReceipt(dir,deleting);checkpoint.accept("after_deleting_intent");checkRoot();
-                if(Files.exists(image,LinkOption.NOFOLLOW_LINKS)){checkedImage(dir,deleting);Files.delete(image);}
+                if(tombstone&&!imageExists)return true;
+                // A restored image can sit beside an existing tombstone. Keep the tombstone in place.
+                if(!tombstone){
+                    changeReceipt(dir,state(actual,"deleting"));
+                    checkpoint.accept("after_deleting_intent");
+                    checkRoot();
+                }
+                if(Files.exists(image,LinkOption.NOFOLLOW_LINKS)){checkedImage(dir,actual);Files.delete(image);}
                 checkpoint.accept("after_image_delete");forceDirectory(dir);if(Files.exists(image,LinkOption.NOFOLLOW_LINKS))throw failure("file_conflict");
-                changeReceipt(dir,state(actual,"deleted"));checkRoot();return true;
+                if(!tombstone)changeReceipt(dir,state(actual,"deleted"));
+                checkRoot();return true;
             }
         }catch(Failure known){throw known;}catch(Exception invalid){throw failure("storage_unavailable");}
     }

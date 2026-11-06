@@ -225,7 +225,7 @@ class EvidenceRetentionMysqlTest {
         }
     }
 
-    @Test void internalEntryPointRunsOnlyInOptedInLocalProfile() {
+    @Test void internalEntryPointRunsOnlyInOptedInLocalProfile() throws Exception {
         for (String profile : List.of("production", "local")) {
             try (var context = new AnnotationConfigApplicationContext()) {
                 context.getEnvironment().setActiveProfiles(profile);
@@ -238,6 +238,9 @@ class EvidenceRetentionMysqlTest {
             }
         }
         var asset = seed("asset-a", FACILITY, "report-a");
+        var image = image(asset);
+        var receipt = image.resolveSibling("receipt.json");
+        var availableReceipt = Files.readAllBytes(receipt);
         clock.current = Instant.parse(asset.serverExpiresAt());
         try (var context = new AnnotationConfigApplicationContext()) {
             context.getEnvironment().setActiveProfiles("local");
@@ -249,9 +252,29 @@ class EvidenceRetentionMysqlTest {
             context.registerBean(Clock.class, () -> clock);
             context.register(DevelopmentEvidenceRetentionConfiguration.class);
             context.refresh();
-            context.getBean(DevelopmentEvidenceRetentionConfiguration.RetentionBatch.class).run();
-            assertFalse(Files.exists(image(asset)));
+            var batch = context.getBean(DevelopmentEvidenceRetentionConfiguration.RetentionBatch.class);
+            batch.run();
+            assertFalse(Files.exists(image));
             assertEquals("deleted", state("asset-a"));
+            var deletedReceipt = Files.readAllBytes(receipt);
+
+            for (byte[] restoredReceipt : List.of(availableReceipt, deletedReceipt)) {
+                Files.write(receipt, restoredReceipt);
+                Files.createFile(image, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+                Files.write(image, EvidenceKernelFileIntegrationTest.PNG);
+                assertThrows(EvidenceBlobStore.Failure.class, () -> blobs.open(asset));
+                // The regular scheduled bean uses bounded directory pages, including the lock directory.
+                for (int pass = 0; pass < 8 && Files.exists(image); pass++) batch.run();
+                assertFalse(Files.exists(image), "the scheduled batch must delete the verified restored photo");
+                assertEquals("deleted", state("asset-a"));
+                assertArrayEquals(deletedReceipt, Files.readAllBytes(receipt));
+            }
+
+            Files.createFile(image, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+            Files.write(image, new byte[]{9,8,7});
+            for (int pass = 0; pass < 8; pass++) batch.run();
+            assertArrayEquals(new byte[]{9,8,7}, Files.readAllBytes(image));
+            assertThrows(EvidenceBlobStore.Failure.class, () -> blobs.open(asset));
         }
     }
 
