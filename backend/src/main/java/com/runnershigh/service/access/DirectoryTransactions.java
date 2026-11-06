@@ -1,0 +1,93 @@
+package com.runnershigh.service.access;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.function.Function;
+import com.runnershigh.service.auth.AccountPrincipal;
+import com.runnershigh.service.auth.AuthAccountRepository;
+import com.runnershigh.service.auth.AuthPolicy;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** Serializes identity mutations and authorizes after waiting, on the very same connection. */
+@Service
+public class DirectoryTransactions {
+    public record Context(long revision, Instant now, AccessDecision.Allowed authorization) {
+        public String directoryVersion() { return "directory-v" + revision; }
+        public String nextDirectoryVersion() { return "directory-v" + Math.addExact(revision, 1); }
+    }
+    public static final class VersionConflict extends RuntimeException {
+        public VersionConflict() { super("directory_version_conflict"); }
+    }
+    private final JdbcTemplate jdbc;
+    private final AccessService access;
+    private final AuthAccountRepository accounts;
+    private final AuthPolicy policy;
+    private final Clock clock;
+    private final TransactionTemplate transaction;
+    public DirectoryTransactions(JdbcTemplate jdbc, AccessService access, AuthAccountRepository accounts,
+            AuthPolicy policy, Clock clock, PlatformTransactionManager manager) {
+        this.jdbc = jdbc; this.access = access; this.accounts = accounts; this.policy = policy; this.clock = clock;
+        this.transaction = new TransactionTemplate(manager);
+        transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+    }
+    public <T> T read(AccountPrincipal principal, String action, String facilityId, String studentId,
+            Function<Context, T> operation) {
+        if (action == null) throw new AccessDeniedException("forbidden");
+        return execute(principal, action, facilityId, studentId, null, false, operation);
+    }
+    public <T> T write(AccountPrincipal principal, String action, String facilityId, String studentId,
+            String expectedVersion, Function<Context, T> operation) {
+        if (action == null) throw new AccessDeniedException("forbidden");
+        if (expectedVersion == null) throw new VersionConflict();
+        return execute(principal, action, facilityId, studentId, expectedVersion, true, operation);
+    }
+    /** Callback must change only the authenticated account and verify its current password. */
+    public <T> T selfCredentialChange(AccountPrincipal principal, Function<Context, T> operation) {
+        return execute(principal, null, null, null, null, true, operation);
+    }
+    private <T> T execute(AccountPrincipal principal, String action, String facilityId, String studentId,
+            String expectedVersion, boolean mutation, Function<Context, T> operation) {
+        // Prevent an outer transaction from occupying another pool connection or providing a stale snapshot.
+        if (TransactionSynchronizationManager.isActualTransactionActive())
+            throw new IllegalStateException("Directory transaction must be the outermost boundary");
+        return transaction.execute(status -> {
+            Long revision = jdbc.queryForObject("SELECT revision FROM rhv_directory_version WHERE singleton=1 FOR UPDATE", Long.class);
+            Instant now = clock.instant();
+            if (principal == null || !accounts.isCurrent(principal)
+                    || !now.isBefore(principal.issuedAt().plus(policy.absoluteTimeout())))
+                throw new BadCredentialsException("unauthenticated");
+            if (revision == null || revision < 1) throw new IllegalStateException("Invalid directory revision");
+            AccessDecision.Allowed allowed = null;
+            if (action != null) {
+                var decision = access.authorizeLocked(principal.accountId(), action, facilityId, studentId, now);
+                if (!(decision instanceof AccessDecision.Allowed current)) throw new AccessDeniedException("forbidden");
+                allowed = current;
+            }
+            var context = new Context(revision, now, allowed);
+            if (expectedVersion != null && !expectedVersion.equals(context.directoryVersion())) throw new VersionConflict();
+            var rosterHistory = mutation ? new com.runnershigh.service.roster.MysqlRosterHistoryRepository(jdbc) : null;
+            Instant preparedAt = mutation ? clock.instant() : null;
+            if (mutation) {
+                if (preparedAt.isBefore(now)) throw new IllegalStateException("Invalid directory snapshot time");
+                rosterHistory.beforeMutation(revision, preparedAt);
+            }
+            T result = operation.apply(context);
+            if (mutation) {
+                Math.addExact(revision, 1);
+                if (jdbc.update("UPDATE rhv_directory_version SET revision=revision+1 WHERE singleton=1") != 1)
+                    throw new IllegalStateException("Invalid directory revision");
+                Instant appliedAt = clock.instant();
+                if (appliedAt.isBefore(preparedAt)) throw new IllegalStateException("Invalid directory snapshot time");
+                rosterHistory.afterMutation(revision + 1, appliedAt);
+            }
+            return result;
+        });
+    }
+}

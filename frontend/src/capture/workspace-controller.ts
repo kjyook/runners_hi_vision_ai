@@ -1,0 +1,524 @@
+import { type CaptureStreamBinding, isServiceId, validateStudentCaptureSettingsResult, type StudentCaptureSettings } from "@runners-high/contracts";
+import type { AuthController } from "../auth/controller.ts";
+import type { StudyWorkspaceController } from "../study/controller.ts";
+import { createCaptureTimeSource } from "../../lib/capture/capture-time.ts";
+import { createBrowserCamera, type BrowserCamera } from "../../lib/capture/browser-camera.ts";
+import { createBrowserCaptureLocks } from "../../lib/capture/browser-locks.ts";
+import { openLocalPhotoIndex } from "../../lib/capture/indexed-db.ts";
+import { createLocalPhotoStore } from "../../lib/capture/photo-store.ts";
+import { startPhotoMaintenance, type PhotoMaintenance } from "../../lib/capture/maintenance.ts";
+import { StudyCaptureProducer, type CaptureProducerState, type CaptureProducerPorts } from "../../lib/capture/scheduler.ts";
+import { sameBinding, sameOwner } from "../../lib/capture/policy.ts";
+import type { LocalPhotoIndex, LocalPhotoStore, LocalPhotoStorePorts, LocalFolderRecord, CaptureSessionBinding, PhotoDirectoryHandle, CaptureProducerEvent } from "../../lib/capture/types.ts";
+import { CaptureProtocolController, type CaptureProtocolSnapshot } from "./protocol-controller.ts";
+import { createCaptureCookieTransport, type CaptureApiTransport } from "./transport.ts";
+import { openDeliveryStore } from "./delivery-store.ts";
+import { DeliveryDispatcher, type DeliveryDispatcherOptions } from "./delivery-dispatcher.ts";
+import type { DeliveryOwner, DeliveryGrant, DeliveryStore, DeliveryTimer, DeliveryDispatcherSnapshot } from "./delivery-types.ts";
+import { createBrowserBehaviorModelRunner } from "./behavior-v15.ts";
+import { StudentAnalysisPipeline, type StudentAnalysisSnapshot } from "./analysis-pipeline.ts";
+import type { BehaviorModelRunner } from "./model-types.ts";
+import { createStudentCaptureSettingsTransport, type StudentCaptureSettingsTransport } from "./settings-transport.ts";
+
+import { CapturePlanPolicyController, type CapturePlanPolicyControllerOptions, type CapturePlanPolicySnapshot } from "./plan-policy-controller.ts";
+import { createCapturePlanPolicyTransport, type CapturePlanPolicyTransport } from "./plan-policy-transport.ts";
+
+interface Source<T> { getSnapshot(): T; subscribe(listener: () => void): () => void }
+type AuthSource = Pick<AuthController, "getSnapshot" | "subscribe">;
+type StudySource = Pick<StudyWorkspaceController, "getSnapshot" | "subscribe" | "captureBinding">;
+type PhotoIndex = LocalPhotoIndex & { close(): void };
+type Protocol = Pick<CaptureProtocolController, "getSnapshot" | "subscribe" | "prepare" | "retry" | "activeBinding" | "refresh" | "destroy">;
+type Dispatcher = Pick<DeliveryDispatcher, "getSnapshot" | "subscribe" | "flush" | "refresh" | "stop">;
+type Producer = Pick<StudyCaptureProducer, "getSnapshot" | "subscribe" | "start" | "stop">;
+type ProtocolOptions = ConstructorParameters<typeof CaptureProtocolController>[0];
+export interface CaptureWorkspaceRuntime {
+  readonly settings: StudentCaptureSettingsTransport;
+  readonly timer: DeliveryTimer;
+  readonly monotonicNow: () => number;
+  readonly nextId: () => string;
+  readonly digestOwner: (owner: DeliveryOwner) => Promise<string>;
+  readonly openPhotos: (name: string) => Promise<PhotoIndex>;
+  readonly openDelivery: (name: string, settings: StudentCaptureSettings) => Promise<DeliveryStore>;
+  readonly createTransport: () => CaptureApiTransport;
+  readonly createPlanPolicyTransport?: () => CapturePlanPolicyTransport;
+  readonly createTime: typeof createCaptureTimeSource;
+  readonly createProtocol: (options: ProtocolOptions) => Protocol;
+  readonly createCamera: typeof createBrowserCamera;
+  readonly createStore: (ports: LocalPhotoStorePorts) => LocalPhotoStore;
+  readonly createLocks: typeof createBrowserCaptureLocks;
+  readonly createProducer: (ports: CaptureProducerPorts) => Producer;
+  readonly createBehaviorModel: () => BehaviorModelRunner;
+  readonly createDispatcher: (options: DeliveryDispatcherOptions) => Dispatcher;
+  readonly maintenance: (store: LocalPhotoStore, onFailure: () => void, intervalMs: number) => PhotoMaintenance;
+  readonly chooseFolder: () => Promise<PhotoDirectoryHandle>;
+}
+const browserTimer: DeliveryTimer = { now: () => Date.now(), set: (cb, ms) => setTimeout(cb, ms), clear: h => clearTimeout(h as ReturnType<typeof setTimeout>) };
+function browserRuntime(): CaptureWorkspaceRuntime {
+  return {
+    settings: createStudentCaptureSettingsTransport(), timer: browserTimer,
+    monotonicNow: () => performance.now(), nextId: () => crypto.randomUUID(),
+    async digestOwner(owner) {
+      const bytes = new TextEncoder().encode(JSON.stringify([owner.accountId, owner.facilityId, owner.studentId, owner.deviceId]));
+      const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+      return Array.from(hash, byte => byte.toString(16).padStart(2, "0")).join("");
+    },
+    openPhotos: name => openLocalPhotoIndex({ name }),
+    openDelivery: (name, settings) => openDeliveryStore({ name, policy: {
+      maxRecords: settings.delivery.maxRecords, maxPayloadBytes: settings.delivery.maxPayloadBytes, maxAttempts: settings.delivery.maxAttempts,
+      retryDelayMs: settings.delivery.retryDelayMs, entryTtlMs: settings.delivery.entryTtlMs, ackRetentionMs: settings.delivery.ackRetentionMs,
+      leaseMs: settings.delivery.leaseMs,
+    }, clock: { now: () => browserTimer.now() } }),
+    createTransport: () => createCaptureCookieTransport(), createPlanPolicyTransport: createCapturePlanPolicyTransport, createTime: createCaptureTimeSource,
+    createProtocol: options => new CaptureProtocolController(options), createCamera: createBrowserCamera,
+    createStore: createLocalPhotoStore, createLocks: createBrowserCaptureLocks,
+    createProducer: ports => new StudyCaptureProducer(ports), createBehaviorModel: () => createBrowserBehaviorModelRunner(), createDispatcher: options => new DeliveryDispatcher(options), maintenance: startPhotoMaintenance,
+    async chooseFolder() {
+      const picker = (globalThis as typeof globalThis & { showDirectoryPicker?: (options: {mode: "readwrite"}) => Promise<PhotoDirectoryHandle> }).showDirectoryPicker;
+      if (typeof picker !== "function") throw new Error("unsupported");
+      return picker.call(globalThis, { mode: "readwrite" });
+    },
+  };
+}
+const emptyDelivery: DeliveryDispatcherSnapshot = Object.freeze({ phase: "idle", issue: null, queued: 0, acknowledged: 0, failed: 0, expired: 0 });
+const emptyProducer: CaptureProducerState = Object.freeze({ phase: "idle", streamId: null, issue: null, inFlight: false });
+const emptyProtocol: CaptureProtocolSnapshot = Object.freeze({ phase: "idle", binding: null, pendingStage: null, issue: null });
+const emptyAnalysis: StudentAnalysisSnapshot = Object.freeze({ phase: "idle", issue: null, behavior: Object.freeze({phase: "idle", model: null, issue: null}), analysisQueued: 0, focusStatus: "unavailable" });
+export interface CaptureWorkspaceSnapshot {
+  readonly phase: "idle" | "unavailable" | "preparing" | "ready" | "error" | "destroyed";
+  readonly visible: boolean;
+  readonly issue: string | null;
+  readonly folder: "missing" | "choosing" | "permission_required" | "ready";
+  readonly camera: "idle" | "starting" | "ready" | "interrupted" | "error";
+  readonly protocol: CaptureProtocolSnapshot;
+  readonly planPolicy: CapturePlanPolicySnapshot["phase"] | null;
+  readonly producer: CaptureProducerState;
+  readonly delivery: DeliveryDispatcherSnapshot;
+  readonly analysis: StudentAnalysisSnapshot;
+  readonly canCapture: boolean;
+  readonly localSaved: number;
+  readonly skipped: number;
+  readonly lastPhoto: "none" | "stored" | "failed";
+}
+interface Resources {
+  readonly owner: DeliveryOwner;
+  readonly settings: StudentCaptureSettings;
+  readonly photos: PhotoIndex;
+  readonly delivery: DeliveryStore;
+  readonly transport: CaptureApiTransport;
+  readonly protocol: Protocol;
+  readonly planPolicy: CapturePlanPolicyController | null;
+  readonly camera: BrowserCamera;
+  readonly producer: Producer;
+  readonly dispatcher: Dispatcher;
+  readonly analysis: StudentAnalysisPipeline;
+  readonly maintenance: PhotoMaintenance;
+  readonly disposeSubscriptions: readonly (() => void)[];
+  folder: LocalFolderRecord | null;
+  pendingFolder: LocalFolderRecord | null;
+}
+interface Options {
+  readonly auth: AuthSource;
+  readonly study: StudySource;
+  readonly video: HTMLVideoElement;
+  readonly runtime?: CaptureWorkspaceRuntime;
+  readonly available?: boolean;
+  readonly requirePlanPolicy?: boolean;
+}
+const sameDeliveryOwner = (a: DeliveryOwner | null, b: DeliveryOwner | null) => a === null || b === null ? a === b
+  : ["accountId", "facilityId", "studentId", "deviceId"].every(key => a[key as keyof DeliveryOwner] === b[key as keyof DeliveryOwner]);
+const issueCode = (e: unknown) => {
+  const code = e && typeof e === "object" && "code" in e ? e.code : e instanceof Error ? e.message : null;
+  return typeof code === "string" && /^[a-z_]{1,64}$/.test(code) ? code : "setup_failed";
+};
+
+/** Host authority and resources are separate: pausing a session does not erase its durable metadata. */
+export class CaptureWorkspaceController {
+  private readonly runtime: CaptureWorkspaceRuntime;
+  private state: CaptureWorkspaceSnapshot = Object.freeze({ phase: "idle", visible: false, issue: null, folder: "missing", camera: "idle",
+    protocol: emptyProtocol, planPolicy: null, producer: emptyProducer, delivery: emptyDelivery, analysis: emptyAnalysis, canCapture: false, localSaved: 0, skipped: 0, lastPhoto: "none" });
+  private readonly listeners = new Set<() => void>();
+  private readonly unsubscribe: (() => void)[] = [];
+  private disposed = false;
+  private syncing = false;
+  private updatingResources = false;
+  private available: boolean;
+  private owner: DeliveryOwner | null = null;
+  private identity: string | null = null;
+  private authorityKey: string | null = null;
+  private epoch = 0;
+  private operation = 0;
+  private setup: Promise<boolean> | null = null;
+  private abort: AbortController | null = null;
+  private resources: Resources | null = null;
+  private connectionKey: string | null = null;
+  private connectionDeadline = -Infinity;
+  private refreshTimer: unknown = null;
+  private folderOperation = 0;
+  constructor(private readonly options: Options) {
+    this.runtime = options.runtime ?? browserRuntime();
+    this.available = options.available ?? (typeof document === "undefined" || document.visibilityState !== "hidden" && navigator.onLine);
+    this.unsubscribe.push(options.auth.subscribe(() => this.synchronize()), options.study.subscribe(() => this.synchronize()));
+    if (options.available === undefined && typeof document !== "undefined" && typeof window !== "undefined") {
+      const update = () => this.setAvailable(document.visibilityState !== "hidden" && navigator.onLine);
+      document.addEventListener("visibilitychange", update); window.addEventListener("online", update); window.addEventListener("offline", update);
+      this.unsubscribe.push(() => { document.removeEventListener("visibilitychange", update); window.removeEventListener("online", update); window.removeEventListener("offline", update); });
+    }
+    this.synchronize();
+  }
+  getSnapshot = (): CaptureWorkspaceSnapshot => this.state;
+  subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
+  private publish(update: Partial<CaptureWorkspaceSnapshot>): void {
+    if (this.disposed) return;
+    this.state = Object.freeze({ ...this.state, ...update });
+    for (const listener of this.listeners) { try { listener(); } catch { /* A view cannot grant capture authority. */ } }
+  }
+  private nextId(): string { const value = this.runtime.nextId(); if (!isServiceId(value)) throw new Error("invalid_input"); return value; }
+  private connectionAvailable(): boolean {
+    const state = this.options.study.getSnapshot();
+    return this.available && state.phase === "connected" && state.connection?.status === "connected"
+      && this.runtime.monotonicNow() < this.connectionDeadline;
+  }
+  private grant(): DeliveryGrant | null {
+    const auth = this.options.auth.getSnapshot();
+    return !this.disposed && this.owner && this.identity && auth.phase === "signed_in" && auth.session?.accountId === this.owner.accountId
+      && this.connectionAvailable() ? { owner: this.owner, epoch: String(this.epoch) } : null;
+  }
+  private binding(): CaptureSessionBinding | null {
+    if (!this.grant()) return null;
+    const binding = this.options.study.captureBinding();
+    return binding && this.owner && sameOwner(this.owner, binding) ? binding : null;
+  }
+  private resourceCurrent(r: Resources): boolean { return !this.disposed && this.resources === r && sameDeliveryOwner(this.owner, r.owner); }
+  private usablePolicy(r: Resources, stream: CaptureStreamBinding | null) {
+    const policy = r.planPolicy?.activePolicy();
+    return policy && stream && sameBinding(policy, stream) && policy.captureStreamId === stream.captureStreamId
+      && policy.bindingRevision === stream.bindingRevision && policy.capture.mimeType === r.settings.capture.mimeType ? policy : null;
+  }
+  private updateResources(r: Resources): void {
+    if (!this.resourceCurrent(r) || this.updatingResources) return;
+    this.updatingResources = true;
+    try {
+      const protocol = r.protocol.getSnapshot(), producer = r.producer.getSnapshot(), camera = r.camera.getState();
+      const binding = this.binding(), stream = r.protocol.activeBinding();
+      const policy = this.usablePolicy(r, stream);
+      const canCapture = !!binding && !!stream && sameBinding(binding, stream) && this.state.folder === "ready" && camera.status === "ready"
+        && (!this.options.requirePlanPolicy || !!policy);
+      const running = producer.phase === "running" || producer.phase === "acquiring";
+      if (running && (!canCapture || (r.planPolicy && producer.streamId !== stream?.captureStreamId))) r.producer.stop("readiness_changed");
+      const policyState = r.planPolicy?.getSnapshot();
+      this.publish({ protocol, planPolicy: policyState ? policyState.phase === "ready" && !policy ? "blocked" : policyState.phase : null,
+        producer: r.producer.getSnapshot(), camera: camera.status, delivery: r.dispatcher.getSnapshot(), analysis: r.analysis.getSnapshot(), canCapture });
+    } finally { this.updatingResources = false; }
+  }
+  private clearResources(): void {
+    const r = this.resources; this.resources = null;
+    if (this.refreshTimer !== null) this.runtime.timer.clear(this.refreshTimer); this.refreshTimer = null;
+    if (!r) return;
+    for (const remove of r.disposeSubscriptions) remove();
+    r.producer.stop("workspace_changed"); r.analysis.destroy(); r.camera.stop(); r.planPolicy?.destroy(); r.protocol.destroy(); r.dispatcher.stop(); r.transport.cancelPending();
+    r.maintenance.stop(); r.photos.close(); r.delivery.close();
+  }
+  private invalidateSetup(): void {
+    this.operation++; this.abort?.abort(); this.abort = null; this.setup = null; this.runtime.settings.cancelPending(); this.folderOperation++;
+    if (!this.resources && this.state.phase === "preparing") this.publish({ phase: "idle" });
+    if (this.state.folder === "choosing") this.publish({ folder: this.resources?.folder ? "permission_required" : "missing", canCapture: false });
+  }
+  private synchronize(): void {
+    if (this.disposed || this.syncing) return;
+    this.syncing = true;
+    try {
+      const auth = this.options.auth.getSnapshot(), host = this.options.study.getSnapshot();
+      const membership = auth.phase === "signed_in" && auth.session ? host.memberships.find(m => m.membershipId === host.selectedMembershipId
+        && m.role === "student" && m.studentId !== null && auth.session!.memberships.some(a => a.membershipId === m.membershipId
+          && a.role === "student" && a.facilityId === m.facilityId && a.studentId === m.studentId)) : null;
+      const identity = membership && auth.session ? JSON.stringify([auth.session.accountId, auth.session.authenticatedAt, membership.membershipId, membership.facilityId, membership.studentId]) : null;
+      let nextOwner: DeliveryOwner | null = null;
+      if (identity && membership && auth.session) {
+        const conn = host.connection;
+        if (conn && conn.facilityId === membership.facilityId && conn.studentId === membership.studentId)
+          nextOwner = Object.freeze({ accountId: auth.session.accountId, facilityId: conn.facilityId, studentId: conn.studentId, deviceId: conn.deviceId });
+        else if (identity === this.identity) nextOwner = this.owner;
+      }
+      const changed = identity !== this.identity || !sameDeliveryOwner(nextOwner, this.owner);
+      if (changed) {
+        this.identity = identity; this.owner = nextOwner; this.epoch++; this.authorityKey = null;
+        this.invalidateSetup(); this.clearResources();
+        this.publish({ phase: nextOwner ? "idle" : "unavailable", issue: null, folder: "missing", camera: "idle", protocol: emptyProtocol, planPolicy: null,
+          producer: emptyProducer, delivery: emptyDelivery, analysis: emptyAnalysis, canCapture: false, localSaved: 0, skipped: 0, lastPhoto: "none" });
+      }
+      const conn = host.connection;
+      const connectionKey = conn && host.phase === "connected" ? JSON.stringify([conn.deviceId, conn.registrationRevision, conn.connectionRevision, conn.checkedAt, conn.expiresAt]) : null;
+      if (connectionKey !== this.connectionKey) {
+        this.connectionKey = connectionKey;
+        const duration = conn ? Date.parse(conn.expiresAt) - Date.parse(conn.checkedAt) : 0;
+        this.connectionDeadline = connectionKey && Number.isFinite(duration) && duration > 0 ? this.runtime.monotonicNow() + duration : -Infinity;
+      }
+      const binding = this.binding();
+      const authorityKey = this.grant() ? JSON.stringify([connectionKey, binding]) : null;
+      if (authorityKey !== this.authorityKey) {
+        this.authorityKey = authorityKey; this.epoch++; this.invalidateSetup();
+        const r = this.resources;
+        if (r) { r.producer.stop("authority_changed"); r.analysis.stop(); if (!this.grant()) r.camera.stop(); r.protocol.refresh(); r.dispatcher.refresh(); }
+      }
+      this.publish({ visible: !!membership, phase: this.resources ? "ready" : this.setup ? "preparing" : this.state.phase });
+      if (this.resources) this.updateResources(this.resources);
+    } finally { this.syncing = false; }
+  }
+  setAvailable(available: boolean): void { if (this.disposed || this.available === available) return; this.available = available; this.synchronize(); }
+  /** Explicit preparation, no camera or folder prompt. */
+  prepare(): Promise<boolean> {
+    this.synchronize();
+    if (this.disposed || !this.grant() || !this.owner) return Promise.resolve(false);
+    if (this.setup) return this.setup;
+    if (this.resources) return this.prepareProtocol(this.resources);
+    const owner = this.owner, operation = ++this.operation, epoch = this.epoch, abort = new AbortController(); this.abort = abort;
+    const current = () => !this.disposed && operation === this.operation && epoch === this.epoch && !!this.grant() && sameDeliveryOwner(owner, this.owner);
+    const task = Promise.resolve().then(async () => {
+      let photos: PhotoIndex | null = null, delivery: DeliveryStore | null = null;
+      try {
+        if (!current()) return false;
+        const raw = await this.runtime.settings.read({ schemaVersion: 1, facilityId: owner.facilityId, studentId: owner.studentId, deviceId: owner.deviceId }, abort.signal);
+        if (!current()) return false;
+        const checked = validateStudentCaptureSettingsResult(raw);
+        if (!checked.ok) throw new Error("invalid_response");
+        if (checked.value.status !== "ready") throw new Error(checked.value.reason);
+        const settings = checked.value.settings;
+        if (!sameOwner(settings, owner)) throw new Error("invalid_response");
+        const hash = await this.runtime.digestOwner(owner); if (!current()) return false;
+        if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error("invalid_input");
+        photos = await this.runtime.openPhotos(`rhv-photos-v1-${hash}`); if (!current()) { photos.close(); return false; }
+        delivery = await this.runtime.openDelivery(`rhv-delivery-v1-${hash}`, settings); if (!current()) { photos.close(); delivery.close(); return false; }
+        this.install(owner, settings, photos, delivery); photos = null; delivery = null;
+        const r = this.resources!;
+        await this.restoreFolder(r); if (!current() || !this.resourceCurrent(r)) return false;
+        await r.dispatcher.flush(); if (!current() || !this.resourceCurrent(r)) return false;
+        return await this.prepareProtocol(r);
+      } catch (error) {
+        photos?.close(); delivery?.close();
+        if (current()) { this.clearResources(); this.publish({ phase: "error", issue: issueCode(error), canCapture: false, camera: "idle", folder: "missing", protocol: emptyProtocol, planPolicy: null, producer: emptyProducer, delivery: emptyDelivery, analysis: emptyAnalysis }); }
+        return false;
+      } finally { if (this.setup === task) { this.setup = null; this.abort = null; if (this.resources) this.publish({ phase: "ready" }); } }
+    });
+    this.setup = task; this.publish({ phase: "preparing", issue: null }); return task;
+  }
+  private install(owner: DeliveryOwner, settings: StudentCaptureSettings, photos: PhotoIndex, delivery: DeliveryStore): void {
+    const rollback: (() => void)[] = [];
+    let installed: Resources | null = null;
+    try {
+    const runtime = this.runtime, transport = runtime.createTransport();
+    rollback.push(() => transport.cancelPending());
+    const locks = runtime.createLocks();
+    const time = runtime.createTime({ wallNow: () => runtime.timer.now(), monotonicNow: runtime.monotonicNow, nextGeneration: () => this.nextId(), policy: settings.clock });
+    const currentAuthority: CapturePlanPolicyControllerOptions["currentAuthority"] = () => {
+      const binding = this.binding(); return binding && sameDeliveryOwner(this.owner, owner) ? { binding, accountId: owner.accountId, epoch: String(this.epoch) } : null;
+    };
+    const protocol = runtime.createProtocol({ transport, timeSource: time, nextId: () => this.nextId(), currentAuthority });
+    rollback.push(() => protocol.destroy());
+    let planPolicy: CapturePlanPolicyController | null = null;
+    if (this.options.requirePlanPolicy) {
+      if (!runtime.createPlanPolicyTransport) throw new Error("plan_policy_unavailable");
+      const policyTransport = runtime.createPlanPolicyTransport();
+      planPolicy = new CapturePlanPolicyController({ transport: policyTransport, timeSource: time, currentAuthority,
+        currentStream: () => protocol.activeBinding(), nextId: () => this.nextId() });
+      const ownedPolicy = planPolicy;
+      rollback.push(() => ownedPolicy.destroy());
+    }
+    const store = runtime.createStore({ index: photos, locks, clock: runtime.timer,
+      currentOwner: () => {
+        const auth = this.options.auth.getSnapshot(), host = this.options.study.getSnapshot(), session = auth.session;
+        const member = host.memberships.find(m => m.membershipId === host.selectedMembershipId && m.role === "student"
+          && m.facilityId === owner.facilityId && m.studentId === owner.studentId);
+        const identity = member && session ? JSON.stringify([session.accountId, session.authenticatedAt, member.membershipId, member.facilityId, member.studentId]) : null;
+        return sameDeliveryOwner(this.owner, owner) && auth.phase === "signed_in" && session?.accountId === owner.accountId
+          && Date.parse(session.expiresAt) > runtime.timer.now() && identity === this.identity
+          && session.memberships.some(m => m.membershipId === member?.membershipId && m.role === "student" && m.facilityId === owner.facilityId && m.studentId === owner.studentId)
+          && host.connection && sameOwner(host.connection, owner)
+          ? { facilityId: owner.facilityId, studentId: owner.studentId, deviceId: owner.deviceId } : null;
+      }, authorizeRequest: async () => false, freeBytes: async () => null });
+    const camera = runtime.createCamera({ video: this.options.video, mimeType: settings.capture.mimeType, ...settings.camera, timeReader: time });
+    rollback.push(() => camera.stop());
+    const behavior = runtime.createBehaviorModel();
+    rollback.push(() => behavior.destroy());
+    const analysis = new StudentAnalysisPipeline({ behavior, focus: null, store: delivery, timer: runtime.timer,
+      analysisTimeoutMs: settings.capture.processingTimeoutMs, nextId: () => this.nextId(),
+      currentAuthority: () => {
+        const grant = this.grant(), binding = this.binding(), stream = protocol.activeBinding();
+        return this.resourceCurrent(r) && grant && binding && stream && sameBinding(binding, stream)
+          ? { owner, epoch: `${grant.epoch}:${stream.captureStreamId}`, binding } : null;
+      },
+      onCaptureQueued: produced => {
+        if (!this.resourceCurrent(r)) return;
+        this.publish({ lastPhoto: produced.local.status === "stored" ? "stored" : "failed",
+          localSaved: this.state.localSaved + (produced.local.status === "stored" ? 1 : 0), issue: produced.local.status === "failed" ? produced.local.reason : null });
+        if (this.grant()) void dispatcher.flush();
+      },
+    });
+    rollback.push(() => analysis.destroy());
+    const producer = runtime.createProducer({ camera, store, locks, clock: runtime.timer,
+      timer: { monotonicNow: runtime.monotonicNow, set: runtime.timer.set, clear: runtime.timer.clear },
+      currentBinding: () => {
+        if (!this.resourceCurrent(r) || this.state.folder !== "ready" || camera.getState().status !== "ready") return null;
+        const binding = this.binding(), stream = protocol.activeBinding();
+        if (!binding || !stream || !sameBinding(binding, stream)) return null;
+        if (!r.planPolicy) return binding;
+        const { phase, streamId } = producer.getSnapshot();
+        if ((phase === "acquiring" || phase === "running") && streamId !== stream.captureStreamId) return null;
+        return this.usablePolicy(r, stream) ? binding : null;
+      }, nextId: () => this.nextId(),
+      consume: async (produced, signal, remainingProcessingMs) => {
+        if (!this.resourceCurrent(r) || signal.aborted || !sameOwner(produced.capture, owner) || !sameBinding(produced.run.binding, this.binding())) return;
+        try {
+          await analysis.consume(produced, signal, remainingProcessingMs);
+          if (!this.resourceCurrent(r) || signal.aborted || !sameBinding(produced.run.binding, this.binding())) return;
+          if (this.grant()) void dispatcher.flush();
+        } catch (error) {
+          if (this.resourceCurrent(r)) { producer.stop("delivery_queue_failed"); this.publish({ issue: issueCode(error), lastPhoto: "failed" }); }
+          throw error;
+        }
+      }, onEvent: event => this.event(r, event),
+    });
+    rollback.push(() => producer.stop("setup_failed"));
+    const dispatcher = runtime.createDispatcher({ store: delivery, transport,
+      currentGrant: () => this.resourceCurrent(r) ? this.grant() : null,
+      nextLeaseToken: () => this.nextId(), timer: runtime.timer, pollMs: settings.delivery.pollMs });
+    rollback.push(() => dispatcher.stop());
+    const maintenance = runtime.maintenance(store, () => {
+      if (this.resourceCurrent(r)) this.publish({ issue: "cleanup_failed" });
+    }, settings.maintenanceIntervalMs);
+    rollback.push(() => maintenance.stop());
+    const r: Resources = { owner, settings, photos, delivery, transport, protocol, planPolicy, camera, producer, dispatcher, analysis, maintenance, folder: null, pendingFolder: null, disposeSubscriptions: [] };
+    installed = r; this.resources = r;
+    const subscriptions = r.disposeSubscriptions as (() => void)[];
+    for (const source of [camera, protocol, producer, dispatcher, analysis, ...(planPolicy ? [planPolicy] : [])] as Source<unknown>[]) {
+      const remove = source.subscribe(() => this.updateResources(r)); subscriptions.push(remove); rollback.push(remove);
+    }
+    this.publish({ phase: "ready", issue: null });
+    this.scheduleRefresh(r);
+    } catch (error) {
+      if (installed && this.resources === installed) {
+        this.resources = null;
+        if (this.refreshTimer !== null) { this.runtime.timer.clear(this.refreshTimer); this.refreshTimer = null; }
+      }
+      // Failed construction still owns each object already returned by its factory.
+      // Store handles remain with prepare(), which closes them exactly once in its catch.
+      for (const release of rollback.reverse()) { try { release(); } catch { /* Release all remaining resources. */ } }
+      throw error;
+    }
+  }
+  private scheduleRefresh(r: Resources): void {
+    if (!this.resourceCurrent(r)) return;
+    this.refreshTimer = this.runtime.timer.set(() => {
+      this.refreshTimer = null; if (!this.resourceCurrent(r)) return;
+      this.synchronize(); r.protocol.refresh(); r.dispatcher.refresh(); this.updateResources(r); this.scheduleRefresh(r);
+    }, Math.min(r.settings.delivery.pollMs, 1000));
+  }
+  private event(r: Resources, event: CaptureProducerEvent): void {
+    if (!this.resourceCurrent(r)) return;
+    if (event.kind === "slot_skipped") this.publish({ skipped: this.state.skipped + event.count, issue: event.reason === "late" ? "capture_late" : event.reason });
+    this.updateResources(r);
+  }
+  private async restoreFolder(r: Resources): Promise<void> {
+    const rows = await r.photos.list(); if (!this.resourceCurrent(r)) return;
+    const ids = [...new Set(rows.filter(row => sameOwner(row.ref, r.owner)).map(row => row.folderId))];
+    for (const id of ids) {
+      const folder = await r.photos.getFolder(id); if (!this.resourceCurrent(r)) return;
+      if (!folder || !sameOwner(folder.owner, r.owner)) continue;
+      const permission = await folder.handle.queryPermission({ mode: "readwrite" }); if (!this.resourceCurrent(r)) return;
+      r.folder = folder; this.publish({ folder: permission === "granted" ? "ready" : "permission_required" }); return;
+    }
+  }
+  async chooseFolder(): Promise<boolean> {
+    const r = this.resources; if (!r || !this.resourceCurrent(r) || !this.grant()) return false;
+    const operation = ++this.folderOperation, epoch = this.epoch;
+    const current = () => this.resourceCurrent(r) && epoch === this.epoch && operation === this.folderOperation && !!this.grant();
+    this.publish({ folder: "choosing", canCapture: false }); r.producer.stop("folder_changed");
+    try {
+      // Invoke the native chooser synchronously from the user gesture before the first await.
+      const handle = await this.runtime.chooseFolder(); if (!current()) return false;
+      const permission = await handle.queryPermission({ mode: "readwrite" }); if (!current()) return false;
+      const folder = { folderId: this.nextId(), owner: { facilityId: r.owner.facilityId, studentId: r.owner.studentId, deviceId: r.owner.deviceId }, handle };
+      if (permission !== "granted") { r.pendingFolder = folder; this.publish({ folder: "permission_required", issue: "permission_required" }); return false; }
+      await r.photos.rememberFolder(folder); if (!current()) return false;
+      r.folder = folder; r.pendingFolder = null; this.publish({ folder: "ready", issue: null }); this.updateResources(r); return true;
+    } catch (error) { if (current()) this.publish({ folder: r.folder ? "permission_required" : "missing", issue: issueCode(error) }); return false; }
+  }
+  async grantFolderPermission(): Promise<boolean> {
+    const r = this.resources; if (!r || !(r.pendingFolder ?? r.folder) || !this.resourceCurrent(r) || !this.grant()) return false;
+    const epoch = this.epoch, folder = (r.pendingFolder ?? r.folder)!;
+    try {
+      const permission = await folder.handle.requestPermission({ mode: "readwrite" });
+      if (!this.resourceCurrent(r) || epoch !== this.epoch || (r.pendingFolder ?? r.folder) !== folder || !this.grant()) return false;
+      if (permission === "granted" && folder !== r.folder) {
+        await r.photos.rememberFolder(folder);
+        if (!this.resourceCurrent(r) || epoch !== this.epoch || r.pendingFolder !== folder || !this.grant()) return false;
+        r.folder = folder; r.pendingFolder = null;
+      }
+      this.publish({ folder: permission === "granted" ? "ready" : "permission_required", issue: permission === "granted" ? null : "permission_required" }); this.updateResources(r);
+      return permission === "granted";
+    } catch { if (this.resourceCurrent(r) && epoch === this.epoch) this.publish({ issue: "permission_required", folder: "permission_required" }); return false; }
+  }
+  async prepareCamera(): Promise<boolean> {
+    const r = this.resources; if (!r || !this.resourceCurrent(r) || !this.grant()) return false;
+    const epoch = this.epoch;
+    try {
+      await r.camera.start();
+      if (!this.resourceCurrent(r) || epoch !== this.epoch || !this.grant()) { r.camera.stop(); return false; }
+      this.updateResources(r); return r.camera.getState().status === "ready";
+    } catch (error) { if (this.resourceCurrent(r) && epoch === this.epoch) { this.publish({ issue: issueCode(error) }); this.updateResources(r); } return false; }
+  }
+  private async prepareProtocol(r: Resources): Promise<boolean> {
+    if (!this.resourceCurrent(r) || !this.binding()) return false;
+    const epoch = this.epoch, ready = await (r.protocol.getSnapshot().pendingStage ? r.protocol.retry() : r.protocol.prepare());
+    if (!this.resourceCurrent(r) || epoch !== this.epoch || !this.grant()) return false;
+    if (ready && r.planPolicy) {
+      const policyReady = await (r.planPolicy.getSnapshot().pending ? r.planPolicy.retry() : r.planPolicy.prepare());
+      if (!this.resourceCurrent(r) || epoch !== this.epoch || !this.grant()) return false;
+      if (!policyReady || !this.usablePolicy(r, r.protocol.activeBinding())) { this.updateResources(r); return false; }
+    }
+    if (ready) await r.analysis.prepare();
+    if (!this.resourceCurrent(r) || epoch !== this.epoch || !this.grant()) return false;
+    this.updateResources(r);
+    return ready && (!this.options.requirePlanPolicy || !!this.usablePolicy(r, r.protocol.activeBinding()));
+  }
+  async start(): Promise<boolean> {
+    const r = this.resources; if (!r || !this.resourceCurrent(r)) return false;
+    this.synchronize(); this.updateResources(r); if (!this.state.canCapture || !r.folder) return false;
+    const folder = r.folder, epoch = this.epoch;
+    let permission: PermissionState;
+    try { permission = await folder.handle.queryPermission({ mode: "readwrite" }); }
+    catch {
+      if (this.resourceCurrent(r) && epoch === this.epoch && r.folder === folder && this.grant()) {
+        r.producer.stop("permission_required");
+        this.publish({ folder: "permission_required", issue: "permission_required", canCapture: false });
+      }
+      return false;
+    }
+    if (!this.resourceCurrent(r) || epoch !== this.epoch || r.folder !== folder || !this.grant()) return false;
+    if (permission !== "granted") {
+      r.producer.stop("permission_required");
+      this.publish({ folder: "permission_required", issue: "permission_required", canCapture: false }); return false;
+    }
+    if (r.analysis.getSnapshot().behavior.phase !== "ready") await r.analysis.prepare();
+    if (!this.resourceCurrent(r) || epoch !== this.epoch || r.folder !== folder || !this.grant()) return false;
+    const binding = this.binding(), stream = r.protocol.activeBinding();
+    if (!binding || !stream || !sameBinding(binding, stream) || r.camera.getState().status !== "ready") return false;
+    const policy = this.usablePolicy(r, stream);
+    if (this.options.requirePlanPolicy && !policy) return false;
+    const started = await r.producer.start({ binding, captureStreamId: stream.captureStreamId, slotIdPrefix: this.nextId(),
+      policy: policy?.capture ?? r.settings.capture, folderId: folder.folderId, storagePolicy: r.settings.storage });
+    if (!this.resourceCurrent(r) || epoch !== this.epoch || !this.grant()
+      || (policy && this.usablePolicy(r, r.protocol.activeBinding())?.policyReceiptId !== policy.policyReceiptId)) {
+      r.producer.stop("authority_changed"); return false;
+    }
+    this.updateResources(r); return started;
+  }
+  stop(): void { const r = this.resources; if (!r) return; r.producer.stop("user_stopped"); r.analysis.stop(); r.camera.stop(); this.updateResources(r); }
+  async flush(): Promise<void> { const r = this.resources; if (r && this.resourceCurrent(r) && this.grant()) { await r.dispatcher.flush(); if (this.resourceCurrent(r)) this.updateResources(r); } }
+  destroy(): void {
+    if (this.disposed) return;
+    this.invalidateSetup(); this.owner = null; this.epoch++; this.clearResources();
+    for (const remove of this.unsubscribe) remove();
+    this.publish({ phase: "destroyed", visible: false, planPolicy: null, canCapture: false, camera: "idle", folder: "missing" });
+    this.disposed = true; this.listeners.clear();
+  }
+}

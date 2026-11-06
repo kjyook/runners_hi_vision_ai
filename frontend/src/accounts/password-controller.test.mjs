@@ -1,0 +1,14 @@
+/* global Response */
+import test from 'node:test';import assert from 'node:assert/strict';import {PasswordController} from './password-controller.ts';import {RosterError} from '../roster/transport.ts';
+const password='new-test-password';const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return{promise,resolve};};
+test('late password result for unmounted account cannot log out new account',async()=>{const gate=deferred();let logout=0;const c=new PasswordController({empty:async()=>gate.promise},()=>logout++);const p=c.change('old',password);c.destroy();gate.resolve();assert.equal(await p,false);assert.equal(logout,0);});
+test('only one credential request runs; confirmed success requires relogin',async()=>{const gate=deferred();let calls=0,logout=0;const c=new PasswordController({empty:async()=>{calls++;await gate.promise;}},()=>logout++);const p=c.change('old',password);assert.equal(await c.change('old',password),false);gate.resolve();assert.equal(await p,true);assert.equal(calls,1);assert.equal(logout,1);});
+test('bad current password remains an error without false success or forced logout',async()=>{let logout=0;const c=new PasswordController({empty:async()=>{throw new RosterError('invalid_credentials');}},()=>logout++);assert.equal(await c.change('old',password),false);assert.equal(c.getSnapshot().issue,'invalid_credentials');assert.equal(logout,0);});
+test('ambiguous credential write requires relogin and does not claim success',async()=>{let logout=0;const c=new PasswordController({empty:async()=>{throw new RosterError('network_error');}},()=>logout++);assert.equal(await c.change('old',password),false);assert.equal(c.getSnapshot().issue,'network_error');assert.equal(logout,1);});
+test('subscriber disposal before request avoids submitting credentials',async()=>{let calls=0,logout=0;const c=new PasswordController({empty:async()=>{calls++;}},()=>logout++);c.subscribe(()=>{if(c.getSnapshot().busy)c.destroy();});assert.equal(await c.change('old',password),false);assert.equal(calls,0);assert.equal(logout,0);});
+
+test('dispose while CSRF is pending prevents any later credential POST even when fetch ignores abort',async()=>{
+ const {createRosterTransport}=await import('../roster/transport.ts');const gate=deferred();const paths=[];
+ const transport=createRosterTransport(async(path)=>{paths.push(path);if(path==='/api/auth/csrf'){await gate.promise;return new Response(JSON.stringify({headerName:'X-CSRF-TOKEN',token:'other_account_token'}),{headers:{'Content-Type':'application/json'}});}return new Response(null,{status:204});});
+ let relogins=0;const old=new PasswordController(transport,()=>relogins++);const pending=old.change('same-initial-password','different-new-password');old.destroy();gate.resolve();assert.equal(await pending,false);assert.deepEqual(paths,['/api/auth/csrf']);assert.equal(relogins,0);
+});
