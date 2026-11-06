@@ -1,4 +1,4 @@
-import test from "node:test";
+import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { createHash } from "node:crypto";
@@ -20,7 +20,25 @@ function deferred() {
   const promise = new Promise((a, b) => { resolve = a; reject = b; });
   return { promise, resolve, reject };
 }
-async function flush() { for (let i = 0; i < 5; i++) await setImmediate(); }
+const pendingDigests = new Set();
+test.before(() => {
+  const subtle = globalThis.crypto.subtle;
+  const digest = subtle.digest.bind(subtle);
+  mock.method(subtle, "digest", (...args) => {
+    const pending = digest(...args).finally(() => pendingDigests.delete(pending));
+    pendingDigests.add(pending);
+    return pending;
+  });
+});
+test.after(() => mock.restoreAll());
+
+async function flush() {
+  for (let i = 0; i < 5; i++) {
+    await setImmediate();
+    // Complete the real Web Crypto work before advancing the fixture clock.
+    await Promise.allSettled(pendingDigests);
+  }
+}
 function harness(overrides = {}) {
   let mono = 0, sequence = 0, nextTimer = 0, owner = structuredClone(binding), stopped = 0, releases = 0;
   const timers = new Map(), events = [], saves = [], outputs = [], frames = [];

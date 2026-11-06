@@ -35,7 +35,7 @@ import static com.runnershigh.service.observations.ObservationValues.*;
     "rhv.observation-intake.model-registry-json={\"schemaVersion\":1,\"registryVersion\":\"registry-integration-v1\",\"entries\":[]}"
 })
 class ObservationIntakeServiceIntegrationTest {
-    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902")
+    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withCommand("--skip-log-bin")
             .withDatabaseName("observation_intake_service").withUsername("test").withPassword("test")
             .withUrlParam("connectionTimeZone","UTC").withUrlParam("forceConnectionTimeZoneToSession","true");
     @DynamicPropertySource static void database(DynamicPropertyRegistry properties) {

@@ -21,7 +21,7 @@ import static com.runnershigh.service.observations.ObservationValues.*;
 /** Actual MySQL source prepared offline. Private authority Context is a fixture, not a login/device proof. */
 @Testcontainers
 class CaptureStreamMysqlTest {
-    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902")
+    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withCommand("--skip-log-bin")
             .withDatabaseName("capture_stream_store").withUsername("test").withPassword("test")
             .withUrlParam("connectionTimeZone","UTC").withUrlParam("forceConnectionTimeZoneToSession","true");
     static final String NOW="2026-11-04T03:00:00.000Z",LATER="2026-11-04T03:01:00.000Z",HASH="b".repeat(64);
