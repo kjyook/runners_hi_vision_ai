@@ -20,7 +20,7 @@ IDENTITIES = {
     'sourceSha256': 'file-sha', 'sourceImageSha256': 'file-sha', 'originalSha256': 'file-sha',
     'boardSha256': 'file-sha', 'sourceBoardSha256': 'file-sha',
     'decodedRgbSha256': 'rgb-sha', 'groupId': 'group', 'componentId': 'group',
-    'familyId': 'family',
+    'familyId': 'group',
 }
 
 

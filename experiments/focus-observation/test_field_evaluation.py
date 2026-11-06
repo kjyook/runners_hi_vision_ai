@@ -54,6 +54,18 @@ class FieldReservationTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'Previously exposed'):
                 self.reserve([row('different', **{key: self.rows[0][key]})])
 
+    def test_field_and_synthetic_exposure_share_the_same_family_identity(self):
+        record_exposure(self.ledger, [row('synthetic-first', familyId='synthetic-family')],
+                        diagnostic=True, provenance={'fixture': True})
+        with self.assertRaisesRegex(ValueError, 'Previously exposed'):
+            self.reserve([row('field-second', familyId='synthetic-family')])
+
+        self.reserve([row('field-first', familyId='field-family')])
+        derivative = row('synthetic-second', familyId='field-family',
+                         exposure={'eligibleForIndependentFinalTest': True})
+        with self.assertRaisesRegex(ValueError, 'previously exposed'):
+            record_exposure(self.ledger, [derivative], diagnostic=False, provenance={'fixture': True})
+
     def test_diagnostic_rerun_records_prior_events_and_stays_diagnostic(self):
         self.reserve(); r = self.reserve(diagnostic=True, mode='field')
         self.assertEqual(r['previousEventCount'], 1); self.assertFalse(r['firstUseFieldEvaluation'])
