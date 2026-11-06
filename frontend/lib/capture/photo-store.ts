@@ -1,0 +1,436 @@
+import {
+  evidenceBindingsMatch, isServiceId, validateCaptureSubmission, validateEvidenceFetchRequest,
+  validateLocalEvidenceRef,
+  type EvidenceFetchRequest, type LocalEvidenceRef, type LocalEvidenceState,
+} from "@runners-high/contracts";
+import { isCaptureOwner, isLocalPhotoRecord, isStoragePolicy, sameOwner } from "./policy.ts";
+import type {
+  CaptureOwner, CleanupPhotoResult, ExclusiveLease, LocalFolderRecord, LocalPhotoFailure,
+  LocalPhotoRecord, LocalPhotoStore, LocalPhotoStorePorts, PhotoFileHandle,
+  ReadLocalPhotoResult, SaveLocalPhoto, SaveLocalPhotoResult,
+} from "./types.ts";
+
+const DAY = 86_400_000;
+const BUDGET_LOCK = "rhv-photo-budget";
+const photoLock = (id: string) => `rhv-photo:${id}`;
+const clone = <T>(value: T): T => structuredClone(value);
+class StoreFailure extends Error {
+  constructor(readonly reason: LocalPhotoFailure) { super(reason); }
+}
+function fail(reason: LocalPhotoFailure): never { throw new StoreFailure(reason); }
+function reasonOf(error: unknown, fallback: LocalPhotoFailure = "storage_error"): LocalPhotoFailure {
+  if (error instanceof StoreFailure) return error.reason;
+  const name = error instanceof Error ? error.name : "";
+  if (name === "NotAllowedError" || name === "SecurityError") return "permission_required";
+  if (name === "QuotaExceededError") return "storage_full";
+  if (name === "NotFoundError") return "missing";
+  if (name === "AbortError") return "cancelled";
+  if (name === "NotSupportedError") return "unsupported";
+  if (name === "TypeMismatchError") return "file_conflict";
+  return fallback;
+}
+function exactKeys(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    && Reflect.ownKeys(value).length === keys.length
+    && keys.every((key) => {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      return descriptor?.enumerable === true && "value" in descriptor;
+    });
+}
+function plainFields(value: unknown): boolean {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  return exactKeys(value, Object.keys(value));
+}
+function instant(ms: number): string {
+  if (!Number.isSafeInteger(ms) || ms < 0 || ms > 8_640_000_000_000_000) fail("storage_error");
+  return new Date(ms).toISOString();
+}
+async function hash(bytes: Uint8Array): Promise<string> {
+  if (!globalThis.crypto?.subtle) fail("unsupported");
+  const result = await crypto.subtle.digest("SHA-256", new Uint8Array(bytes).buffer);
+  return Array.from(new Uint8Array(result), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+function validImage(bytes: Uint8Array, mime: string): boolean {
+  if (mime === "image/jpeg") return bytes.length >= 4 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+  if (mime === "image/png") return [137, 80, 78, 71, 13, 10, 26, 10].every((byte, i) => bytes[i] === byte);
+  return mime === "image/webp" && bytes.length >= 12
+    && new TextDecoder().decode(bytes.subarray(0, 4)) === "RIFF"
+    && new TextDecoder().decode(bytes.subarray(8, 12)) === "WEBP";
+}
+function copyInput(input: SaveLocalPhoto): SaveLocalPhoto {
+  if (!exactKeys(input, ["capture", "evidenceId", "captureTimeTrust", "bytes", "mimeType", "folderId", "policy"])
+    || !isServiceId(input.evidenceId) || !isServiceId(input.folderId) || !plainFields(input.policy) || !isStoragePolicy(input.policy)
+    || !(input.bytes instanceof Uint8Array) || input.bytes.byteLength === 0
+    || !["verified", "unverified", "quarantined"].includes(input.captureTimeTrust)
+    || !validImage(input.bytes, input.mimeType)) fail("invalid_input");
+  if (!plainFields(input.capture) || !plainFields(input.capture.imageRef)) fail("invalid_input");
+  const capture = validateCaptureSubmission(input.capture);
+  if (!capture.ok || capture.value.sessionId === null || capture.value.imageRef === null
+    || !plainFields(capture.value.imageRef) || capture.value.imageRef.evidenceId !== input.evidenceId) fail("invalid_input");
+  // No await before copying mutable caller data.
+  return { ...input, capture: clone(capture.value), bytes: new Uint8Array(input.bytes), policy: clone(input.policy) };
+}
+function samePolicy(left: LocalPhotoRecord["policy"], right: LocalPhotoRecord["policy"]): boolean {
+  return left.version === right.version && left.retentionDays === right.retentionDays
+    && left.maxLocalImageBytes === right.maxLocalImageBytes && left.minFreeBytes === right.minFreeBytes
+    && left.maxTransferGraceMs === right.maxTransferGraceMs;
+}
+function inputMatches(row: LocalPhotoRecord, input: SaveLocalPhoto, digest: string): boolean {
+  return sameOwner(row.ref, input.capture) && row.ref.captureId === input.capture.captureId
+    && row.ref.evidenceId === input.evidenceId && row.sessionId === input.capture.sessionId
+    && row.folderId === input.folderId && row.ref.contentHash === digest
+    && row.ref.capturedAt === input.capture.capturedAt && row.ref.captureTimeTrust === input.captureTimeTrust
+    && row.ref.byteSize === input.bytes.byteLength && row.ref.mimeType === input.mimeType
+    && samePolicy(row.policy, input.policy);
+}
+
+/**
+ * File System Access closes a temporary writable before replacing a file. We acknowledge only after
+ * close + readback + index commit. Its APIs have no atomic exclusive-create/conditional-unlink:
+ * same-origin Web Locks prevent our tabs racing, but cannot lock out an external desktop editor.
+ * Existing mismatched files are never overwritten or removed; only opaque indexed names are used.
+ */
+export function createLocalPhotoStore(ports: LocalPhotoStorePorts): LocalPhotoStore {
+  const currentTime = () => { const value = ports.clock.now(); instant(value); return value; };
+  function owned(owner: CaptureOwner, signal?: AbortSignal): void {
+    if (signal?.aborted) fail("cancelled");
+    const active = ports.currentOwner();
+    if (!isCaptureOwner(active) || !sameOwner(active, owner)) fail("unauthorized");
+  }
+  async function get(id: string): Promise<LocalPhotoRecord | null> {
+    try {
+      const row = await ports.index.get(id);
+      if (row === null) return null;
+      if (!isLocalPhotoRecord(row) || row.ref.evidenceId !== id) fail("index_error");
+      return clone(row);
+    } catch { return fail("index_error"); }
+  }
+  async function list(): Promise<readonly LocalPhotoRecord[]> {
+    try {
+      const rows = await ports.index.list();
+      if (!Array.isArray(rows) || !rows.every(isLocalPhotoRecord)
+        || new Set(rows.map((row) => row.ref.evidenceId)).size !== rows.length) fail("index_error");
+      return clone(rows);
+    } catch { return fail("index_error"); }
+  }
+  async function put(row: LocalPhotoRecord, expected: number | null): Promise<LocalPhotoRecord> {
+    if (!isLocalPhotoRecord(row)) fail("index_error");
+    let saved: boolean;
+    try { saved = await ports.index.put(clone(row), expected); } catch { return fail("index_error"); }
+    if (!saved) fail("index_conflict");
+    return clone(row);
+  }
+  async function change(row: LocalPhotoRecord, state: LocalEvidenceState, failure: LocalPhotoFailure | null): Promise<LocalPhotoRecord> {
+    const at = instant(currentTime());
+    if (at < row.ref.lastConfirmedAt) fail("storage_error");
+    return put({ ...row, revision: row.revision + 1, lastFailure: failure,
+      storedAt: state === "stored" && row.storedAt === null ? at : row.storedAt,
+      ref: { ...row.ref, localState: state, lastConfirmedAt: at } }, row.revision);
+  }
+  async function folder(id: string, owner: CaptureOwner): Promise<LocalFolderRecord> {
+    let value: LocalFolderRecord | null;
+    try { value = await ports.index.getFolder(id); } catch { return fail("index_error"); }
+    if (value === null) fail("permission_required");
+    if (value.folderId !== id || !isCaptureOwner(value.owner) || !sameOwner(value.owner, owner)
+      || value.handle?.kind !== "directory" || typeof value.handle.queryPermission !== "function"
+      || typeof value.handle.getFileHandle !== "function" || typeof value.handle.removeEntry !== "function") fail("index_error");
+    return value;
+  }
+  async function permission(value: LocalFolderRecord): Promise<void> {
+    if (await value.handle.queryPermission({ mode: "readwrite" }) !== "granted") fail("permission_required");
+  }
+  async function file(value: LocalFolderRecord, name: string): Promise<PhotoFileHandle | null> {
+    try {
+      const result = await value.handle.getFileHandle(name);
+      if (result.kind !== "file") fail("file_conflict");
+      return result;
+    } catch (error) {
+      if (error instanceof Error && error.name === "NotFoundError") return null;
+      throw error;
+    }
+  }
+  async function checkedBytes(handle: PhotoFileHandle, ref: LocalEvidenceRef): Promise<Uint8Array> {
+    const value = await handle.getFile();
+    if (value.size !== ref.byteSize || (value.type !== "" && value.type !== ref.mimeType)) fail("file_conflict");
+    const bytes = new Uint8Array(await value.arrayBuffer());
+    if (bytes.byteLength !== ref.byteSize || await hash(bytes) !== ref.contentHash || !validImage(bytes, ref.mimeType)) fail("file_conflict");
+    return bytes;
+  }
+  async function rememberFailure(row: LocalPhotoRecord, reason: LocalPhotoFailure): Promise<LocalPhotoRecord> {
+    if (row.ref.localState === "deleted") return row;
+    // Keep deletion intent for crash recovery, but persist failures discovered after that
+    // intent. A detected file conflict must survive restart and matching-byte restoration.
+    if (row.ref.localState === "deleting") return change(row, "deleting", reason);
+    const state: LocalEvidenceState = reason === "permission_required" ? "permission_required"
+      : reason === "missing" ? "missing" : reason === "expired" ? "expired" : "storage_error";
+    return change(row, state, reason);
+  }
+  async function acquire(key: string, signal?: AbortSignal): Promise<ExclusiveLease> {
+    if (signal?.aborted) fail("cancelled");
+    const lease = await ports.locks.tryAcquire(key, signal);
+    if (lease === null) fail("busy");
+    if (signal?.aborted) { lease.release(); fail("cancelled"); }
+    return lease;
+  }
+
+  async function cleanup(signal?: AbortSignal): Promise<readonly CleanupPhotoResult[]> {
+    const results: CleanupPhotoResult[] = [];
+    for (const candidate of await list()) {
+      if (signal?.aborted) break;
+      if (candidate.ref.localState === "deleted" || currentTime() < Date.parse(candidate.ref.localExpiresAt)) continue;
+      let lease: ExclusiveLease | null = null;
+      let row: LocalPhotoRecord | null = null;
+      try {
+        lease = await acquire(photoLock(candidate.ref.evidenceId), signal);
+        row = await get(candidate.ref.evidenceId);
+        if (row === null || row.ref.localState === "deleted" || currentTime() < Date.parse(row.ref.localExpiresAt)) continue;
+        // A known filename collision or manual modification requires explicit recovery. Restoring
+        // matching bytes later does not retroactively prove that this app created that entry.
+        if (row.lastFailure === "file_conflict") fail("file_conflict");
+        const directory = await folder(row.folderId, row.ref);
+        await permission(directory);
+        if (signal?.aborted) fail("cancelled");
+        const handle = await file(directory, row.fileName);
+        if (handle === null) {
+          const deleted = row.ref.localState === "deleting";
+          row = await change(row, deleted ? "deleted" : "missing", deleted ? null : "missing");
+          results.push({ evidenceId: row.ref.evidenceId, status: deleted ? "deleted" : "missing", reason: deleted ? null : "missing" });
+          continue;
+        }
+        await checkedBytes(handle, row.ref);
+        if (signal?.aborted) fail("cancelled");
+        row = await change(row, "deleting", null);
+        // Check once more after persisting intent. No recursive remove and no caller path.
+        await checkedBytes(handle, row.ref);
+        if (signal?.aborted) fail("cancelled");
+        await directory.handle.removeEntry(row.fileName);
+        if (await file(directory, row.fileName) !== null) fail("file_conflict");
+        row = await change(row, "deleted", null);
+        results.push({ evidenceId: row.ref.evidenceId, status: "deleted", reason: null });
+      } catch (error) {
+        let reason = reasonOf(error);
+        if (row !== null && reason !== "busy" && reason !== "cancelled") {
+          try { row = await rememberFailure(row, reason); } catch { reason = "index_error"; }
+        }
+        results.push({ evidenceId: candidate.ref.evidenceId, status: reason === "busy" || reason === "cancelled" ? "skipped" : "failed", reason });
+      } finally { lease?.release(); }
+    }
+    return results;
+  }
+
+  async function save(raw: SaveLocalPhoto, signal?: AbortSignal): Promise<SaveLocalPhotoResult> {
+    let row: LocalPhotoRecord | null = null;
+    let budgetLease: ExclusiveLease | null = null;
+    let lease: ExclusiveLease | null = null;
+    let writable: Awaited<ReturnType<PhotoFileHandle["createWritable"]>> | null = null;
+    let createdIndex = false;
+    try {
+      const input = copyInput(raw);
+      owned(input.capture, signal);
+      const digest = await hash(input.bytes);
+      owned(input.capture, signal);
+      if (digest !== input.capture.imageRef?.contentHash) fail("invalid_input");
+      budgetLease = await acquire(BUDGET_LOCK, signal);
+      owned(input.capture, signal);
+      await cleanup(signal);
+      owned(input.capture, signal);
+      lease = await acquire(photoLock(input.evidenceId), signal);
+      owned(input.capture, signal);
+      const directory = await folder(input.folderId, input.capture);
+      owned(input.capture, signal);
+      row = await get(input.evidenceId);
+      owned(input.capture, signal);
+      if (row !== null && !inputMatches(row, input, digest)) { row = null; fail("index_conflict"); }
+      if (row === null) {
+        const now = instant(currentTime());
+        const anchor = input.captureTimeTrust === "verified" ? input.capture.capturedAt : now;
+        if (anchor > now) fail("invalid_input");
+        const extension = input.mimeType === "image/jpeg" ? "jpg" : input.mimeType === "image/png" ? "png" : "webp";
+        const fileName = `rhv-${await hash(new TextEncoder().encode(crypto.randomUUID()))}.${extension}`;
+        owned(input.capture, signal);
+        const ref: LocalEvidenceRef = {
+          schemaVersion: 1, facilityId: input.capture.facilityId, studentId: input.capture.studentId,
+          deviceId: input.capture.deviceId, captureId: input.capture.captureId, evidenceId: input.evidenceId,
+          contentHash: digest, capturedAt: input.capture.capturedAt, captureTimeTrust: input.captureTimeTrust,
+          retentionAnchor: input.captureTimeTrust === "verified"
+            ? { startedAt: anchor, basis: "verified_capture", reason: "verified_capture_time" }
+            : { startedAt: anchor, basis: "device_storage", reason: `${input.captureTimeTrust}_capture_time` },
+          mimeType: input.mimeType, byteSize: input.bytes.byteLength, localState: "pending",
+          localExpiresAt: instant(Date.parse(anchor) + input.policy.retentionDays * DAY),
+          lastConfirmedAt: now, retentionPolicyVersion: input.policy.version,
+        };
+        if (!validateLocalEvidenceRef(ref).ok || input.capture.sessionId === null) fail("invalid_input");
+        row = await put({ revision: 1, storedAt: null, sessionId: input.capture.sessionId, folderId: input.folderId,
+          fileName, ref, policy: input.policy, lastFailure: null }, null);
+        createdIndex = true;
+        owned(input.capture, signal);
+      }
+      if (row.ref.localState === "deleted" || row.ref.localState === "deleting"
+        || currentTime() >= Date.parse(row.ref.localExpiresAt)) fail("expired");
+      if (row.lastFailure === "file_conflict") fail("file_conflict");
+      await permission(directory);
+      owned(input.capture, signal);
+      let handle = await file(directory, row.fileName);
+      owned(input.capture, signal);
+      if (handle !== null) {
+        if (createdIndex) fail("file_conflict");
+        // Recovery after close but before the index commit, or an exact idempotent retry.
+        await checkedBytes(handle, row.ref);
+        owned(input.capture, signal);
+      } else {
+        // Never silently resurrect a stored/deleted/manually removed evidence file.
+        if (row.storedAt !== null || row.ref.localState === "stored" || row.ref.localState === "missing") fail("missing");
+        const records = await list();
+        owned(input.capture, signal);
+        let used = 0;
+        for (const other of records) {
+          if (other.ref.evidenceId === input.evidenceId || other.ref.localState === "deleted") continue;
+          // Failed reservations without a file must not exhaust the image budget forever. Stat
+          // managed entries; reserve their expected size conservatively if access is unavailable.
+          let allocated = other.ref.byteSize;
+          try {
+            const otherDirectory = await folder(other.folderId, other.ref);
+            await permission(otherDirectory);
+            const otherHandle = await file(otherDirectory, other.fileName);
+            allocated = otherHandle === null ? 0 : (await otherHandle.getFile()).size;
+            if (!Number.isSafeInteger(allocated) || allocated < 0) fail("storage_error");
+          } catch { allocated = other.ref.byteSize; /* Unknown allocation remains conservatively reserved. */ }
+          used += allocated;
+          owned(input.capture, signal);
+        }
+        if (!Number.isSafeInteger(used) || input.bytes.byteLength > input.policy.maxLocalImageBytes - used) fail("storage_full");
+        const free = await ports.freeBytes(directory);
+        owned(input.capture, signal);
+        if (free !== null && (!Number.isSafeInteger(free) || free < 0)) fail("capacity_unknown");
+        if (free === null && input.policy.minFreeBytes > 0) fail("capacity_unknown");
+        if (free !== null && input.bytes.byteLength > free - input.policy.minFreeBytes) fail("storage_full");
+        if (await file(directory, row.fileName) !== null) fail("file_conflict");
+        owned(input.capture, signal);
+        handle = await directory.handle.getFileHandle(row.fileName, { create: true });
+        owned(input.capture, signal);
+        if (handle.kind !== "file" || (await handle.getFile()).size !== 0) fail("file_conflict");
+        owned(input.capture, signal);
+        writable = await handle.createWritable({ keepExistingData: false });
+        owned(input.capture, signal);
+        await writable.write(input.bytes);
+        owned(input.capture, signal);
+        await writable.close();
+        writable = null;
+        owned(input.capture, signal);
+        await checkedBytes(handle, row.ref);
+        owned(input.capture, signal);
+      }
+      if (currentTime() >= Date.parse(row.ref.localExpiresAt)) fail("expired");
+      row = await change(row, "stored", null);
+      owned(input.capture, signal);
+      return { status: "stored", ref: clone(row.ref) };
+    } catch (error) {
+      let reason = reasonOf(error);
+      if (writable !== null) { try { await writable.abort(); } catch { /* Never expose raw OS paths. */ } }
+      if (row !== null && !["index_conflict", "index_error", "unauthorized", "cancelled"].includes(reason)) {
+        try { row = await rememberFailure(row, reason); } catch { reason = "index_error"; }
+      }
+      return { status: "failed", reason, ref: row === null ? null : clone(row.ref) };
+    } finally { lease?.release(); budgetLease?.release(); }
+  }
+
+  async function read(raw: EvidenceFetchRequest,
+    consume: (bytes: Uint8Array, signal: AbortSignal) => Promise<void>, signal?: AbortSignal): Promise<ReadLocalPhotoResult> {
+    let request: EvidenceFetchRequest;
+    try {
+      const checked = validateEvidenceFetchRequest(raw);
+      if (!checked.ok || !["requested", "waiting_device", "transferring"].includes(checked.value.status)
+        || typeof consume !== "function") return { status: "failed", reason: "invalid_input" };
+      request = clone(checked.value);
+    } catch { return { status: "failed", reason: "invalid_input" }; }
+    const controller = new AbortController();
+    let abortReason: LocalPhotoFailure = "cancelled";
+    const held: { lease: ExclusiveLease | null } = { lease: null };
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let monitor: ReturnType<typeof setInterval> | null = null;
+    const abort = (reason: LocalPhotoFailure) => { if (!controller.signal.aborted) { abortReason = reason; controller.abort(); } };
+    const cancelled = () => abort("cancelled");
+    signal?.addEventListener("abort", cancelled, { once: true });
+    if (signal?.aborted) abort("cancelled");
+    let start: number;
+    try { start = currentTime(); } catch {
+      signal?.removeEventListener("abort", cancelled);
+      return { status: "failed", reason: "storage_error" };
+    }
+    let deadline = Date.parse(request.expiresAt);
+    function check(): void {
+      if (controller.signal.aborted) fail(abortReason);
+      owned(request, controller.signal);
+      const now = currentTime();
+      if (now < start) fail("storage_error");
+      if (now < Date.parse(request.requestedAt)) fail("invalid_input");
+      if (now >= deadline) fail("request_expired");
+    }
+    const arm = (duration: number) => {
+      if (timer !== null) clearTimeout(timer);
+      if (duration <= 0) { abort("request_expired"); return; }
+      // The maximum JS timer interval is platform mechanics, not an operating retention value.
+      timer = setTimeout(() => {
+        if (duration > 2_147_483_647) arm(duration - 2_147_483_647);
+        else abort("request_expired");
+      }, Math.min(duration, 2_147_483_647));
+    };
+    const aborted = new Promise<never>((_, reject) => {
+      controller.signal.addEventListener("abort", () => reject(new StoreFailure(abortReason)), { once: true });
+      if (controller.signal.aborted) reject(new StoreFailure(abortReason));
+    });
+    void aborted.catch(() => undefined);
+    try {
+      check();
+      arm(deadline - start);
+      const operation = (async () => {
+        if (!await ports.authorizeRequest(clone(request))) fail("unauthorized");
+        check();
+        held.lease = await acquire(photoLock(request.evidenceId), controller.signal);
+        if (controller.signal.aborted) { held.lease.release(); fail(abortReason); }
+        check();
+        const row = await get(request.evidenceId);
+        check();
+        if (row === null) fail("missing");
+        if (!evidenceBindingsMatch(request, row.ref) || request.capturedAt !== row.ref.capturedAt
+          || request.mimeType !== row.ref.mimeType || request.byteSize !== row.ref.byteSize) fail("index_conflict");
+        // A server clock reassessment is not a byte identity change; the device anchor stays fixed.
+        if (currentTime() >= Date.parse(row.ref.localExpiresAt) || ["expired", "deleted", "deleting"].includes(row.ref.localState)) fail("expired");
+        if (row.ref.localState !== "stored") fail(row.lastFailure ?? "storage_error");
+        const admittedAt = currentTime();
+        const duration = Math.min(deadline - admittedAt,
+          Date.parse(row.ref.localExpiresAt) + row.policy.maxTransferGraceMs - admittedAt);
+        deadline = Math.min(deadline, admittedAt + duration);
+        arm(duration);
+        check();
+        const directory = await folder(row.folderId, row.ref);
+        check();
+        await permission(directory);
+        check();
+        const handle = await file(directory, row.fileName);
+        check();
+        if (handle === null) { await change(row, "missing", "missing"); fail("missing"); }
+        const bytes = await checkedBytes(handle, row.ref);
+        check();
+        if (!await ports.authorizeRequest(clone(request))) fail("unauthorized");
+        check();
+        // Caller must honor abort; already handed-out memory cannot be revoked. The lease is bounded
+        // even if a buggy upload callback never settles. Poll owner/clock to interrupt revoked use.
+        monitor = setInterval(() => { try { check(); } catch (error) { abort(reasonOf(error)); } }, Math.min(duration, 50));
+        await consume(bytes, controller.signal);
+        check();
+        return { status: "consumed" } as const;
+      })();
+      return await Promise.race([operation, aborted]);
+    } catch (error) {
+      return { status: "failed", reason: reasonOf(error, "transfer_failed") };
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+      if (monitor !== null) clearInterval(monitor);
+      signal?.removeEventListener("abort", cancelled);
+      controller.abort();
+      held.lease?.release();
+    }
+  }
+  return { save, cleanup, read };
+}
