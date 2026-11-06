@@ -28,3 +28,4 @@ export * from "./service/study-read-models.js";
 export * from "./service/study-fixtures.js";
 
 export * from "./service/device-registration.js";
+export * from "./service/study-commands.js";

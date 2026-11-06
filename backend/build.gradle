@@ -24,6 +24,9 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 tasks.named('test') {
+    // Session limits for disposable HTTP test servers.
+    systemProperty 'server.servlet.session.timeout', '30m'
+    systemProperty 'rhv.auth.absolute-timeout', '12h'
     // Explicit test-only cache/input budgets; production properties remain required.
     systemProperty 'rhv.roster.snapshot-ttl', '5m'
     systemProperty 'rhv.roster.max-snapshots', '1000'
@@ -40,6 +43,10 @@ tasks.named('test') {
     systemProperty 'rhv.devices.max-json-bytes', '8192'
     systemProperty 'rhv.devices.cookie-name', 'RHV_DEVICE_LOCAL'
     systemProperty 'rhv.devices.cookie-secure', 'false'
+    // Explicit test-only study request budgets.
+    systemProperty 'rhv.study.max-json-bytes', '8192'
+    systemProperty 'rhv.study.max-concurrent-requests', '8'
+    systemProperty 'rhv.study.request-timeout', '5s'
     useJUnitPlatform()
     maxParallelForks = 1
     testLogging { events 'passed', 'skipped', 'failed'; exceptionFormat 'full' }
