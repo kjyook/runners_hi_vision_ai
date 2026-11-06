@@ -50,7 +50,7 @@ import tools.jackson.databind.ObjectMapper;
 @Import(MySqlSessionConcurrencyTest.Configuration.class)
 class MySqlSessionConcurrencyTest {
     @Container static final MySQLContainer MYSQL = new MySQLContainer(
-            "mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902")
+            "mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withCommand("--skip-log-bin")
             .withDatabaseName("session_concurrency_test").withUsername("test").withPassword("test")
             .withUrlParam("connectionTimeZone", "UTC").withUrlParam("forceConnectionTimeZoneToSession", "true");
     @DynamicPropertySource static void database(DynamicPropertyRegistry properties) {

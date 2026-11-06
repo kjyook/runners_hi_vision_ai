@@ -28,7 +28,7 @@ import static com.runnershigh.service.observations.ObservationValues.*;
     "rhv.capture-clock.max-round-trip-ms=10000","rhv.capture-clock.max-commit-delay-ms=10000","rhv.capture-clock.max-uncertainty-ms=10000"
 })
 class CaptureClockHttpIntegrationTest {
-    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902")
+    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withCommand("--skip-log-bin")
             .withDatabaseName("capture_clock_http").withUsername("test").withPassword("test")
             .withUrlParam("connectionTimeZone","UTC").withUrlParam("forceConnectionTimeZoneToSession","true");
     @DynamicPropertySource static void database(DynamicPropertyRegistry properties) {

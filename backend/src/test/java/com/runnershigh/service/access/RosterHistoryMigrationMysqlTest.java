@@ -20,7 +20,7 @@ import static com.runnershigh.service.observations.ObservationValues.*;
 /** Prepared real V12 -> V13 preservation/anchor/rollback regression. Compile is not execution. */
 @Testcontainers
 class RosterHistoryMigrationMysqlTest {
-    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902")
+    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withCommand("--skip-log-bin")
         .withDatabaseName("report_roster_upgrade").withUsername("test").withPassword("test-only")
         .withUrlParam("connectionTimeZone","UTC").withUrlParam("forceConnectionTimeZoneToSession","true");
     static final Instant NOW=Instant.parse("2026-11-03T13:00:00Z");

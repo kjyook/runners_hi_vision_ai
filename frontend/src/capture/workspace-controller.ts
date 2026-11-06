@@ -364,10 +364,10 @@ export class CaptureWorkspaceController {
         const activeStreamId = producer.getSnapshot().streamId;
         return this.usablePolicy(r, stream) && (!activeStreamId || activeStreamId === stream.captureStreamId) ? binding : null;
       }, nextId: () => this.nextId(),
-      consume: async (produced, signal) => {
+      consume: async (produced, signal, remainingProcessingMs) => {
         if (!this.resourceCurrent(r) || signal.aborted || !sameOwner(produced.capture, owner) || !sameBinding(produced.run.binding, this.binding())) return;
         try {
-          await analysis.consume(produced, signal);
+          await analysis.consume(produced, signal, remainingProcessingMs);
           if (!this.resourceCurrent(r) || signal.aborted || !sameBinding(produced.run.binding, this.binding())) return;
           if (this.grant()) void dispatcher.flush();
         } catch (error) {
@@ -497,6 +497,8 @@ export class CaptureWorkspaceController {
       r.producer.stop("permission_required");
       this.publish({ folder: "permission_required", issue: "permission_required", canCapture: false }); return false;
     }
+    if (r.analysis.getSnapshot().behavior.phase !== "ready") await r.analysis.prepare();
+    if (!this.resourceCurrent(r) || epoch !== this.epoch || r.folder !== folder || !this.grant()) return false;
     const binding = this.binding(), stream = r.protocol.activeBinding();
     if (!binding || !stream || !sameBinding(binding, stream) || r.camera.getState().status !== "ready") return false;
     const policy = this.usablePolicy(r, stream);

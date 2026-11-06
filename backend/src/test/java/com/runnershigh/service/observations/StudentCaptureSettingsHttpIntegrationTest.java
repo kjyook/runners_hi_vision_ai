@@ -29,7 +29,7 @@ import static com.runnershigh.service.observations.ObservationValues.*;
 class StudentCaptureSettingsHttpIntegrationTest {
     static final String SETTINGS_PROPERTY="rhv.capture-settings.registry-json={\"schemaVersion\":1,\"version\":\"settings-http-test-v1\",\"facilities\":[{\"facilityId\":\"facility\",\"capture\":{\"version\":\"sampling-http-v1\",\"analysisScheduleVersion\":\"analysis-http-v1\",\"cadenceMs\":20000,\"maxLatenessMs\":500,\"frameTimeoutMs\":5000,\"processingTimeoutMs\":10000,\"mimeType\":\"image/jpeg\",\"targetScope\":\"assigned_study_place\"},\"storage\":{\"version\":\"retention-http-v1\",\"retentionDays\":7,\"maxLocalImageBytes\":100000000,\"minFreeBytes\":0,\"maxTransferGraceMs\":5000},\"camera\":{\"width\":640,\"height\":480,\"jpegQuality\":0.8},\"delivery\":{\"maxRecords\":5000,\"maxPayloadBytes\":16777216,\"maxAttempts\":10,\"retryDelayMs\":5000,\"entryTtlMs\":86400000,\"ackRetentionMs\":3600000,\"leaseMs\":30000,\"pollMs\":1000},\"maintenanceIntervalMs\":3600000}]}";
     static final String ROUTE="/api/observations/capture-settings";
-    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902")
+    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withCommand("--skip-log-bin")
             .withDatabaseName("student_capture_settings_http").withUsername("test").withPassword("test")
             .withUrlParam("connectionTimeZone","UTC").withUrlParam("forceConnectionTimeZoneToSession","true");
     @DynamicPropertySource static void database(DynamicPropertyRegistry properties) {

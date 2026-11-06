@@ -13,24 +13,25 @@ function Fields({children,onSubmit,busy,label}:{children:React.ReactNode;onSubmi
 }
 export function RosterWorkspace({session,onRelogin}:{session:LoginSessionView;onRelogin:()=>void}){
  const facilities=[...new Map(session.memberships.map(m=>[m.facilityId,m.facilityName])).entries()];const [selected,setSelected]=useState(facilities[0]?.[0]??'');
+ const [passwordTransport]=useState(()=>createRosterTransport());
+ const [passwordController,setPasswordController]=useState<PasswordController|null>(null);
+ const passwordState=useSyncExternalStore(passwordController?.subscribe??(()=>()=>undefined),passwordController?.getSnapshot??(()=>initialPassword),()=>initialPassword);
+ useEffect(()=>{const active=new PasswordController(passwordTransport,onRelogin);setPasswordController(active);return()=>active.destroy();},[passwordTransport,onRelogin]);
+ const changePassword=async(data:FormData)=>passwordController?.change(text(data.get('currentPassword')),text(data.get('newPassword')));
  return <section className="study-workspace"><div className="workspace-heading"><div><span className="eyebrow">학습관 명부</span><h2>함께하는 학습 공간</h2></div><label>학습관<select value={selected} onChange={e=>setSelected(e.target.value)}>{facilities.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label></div>
- {selected?<FacilityWorkspace key={`${session.accountId}:${selected}`} session={session} facilityId={selected} onRelogin={onRelogin}/>:<p role="status">연결된 학습관이 없습니다.</p>}
+ {selected?<FacilityWorkspace key={`${session.accountId}:${selected}`} session={session} facilityId={selected} onRelogin={onRelogin} changingPassword={passwordState.busy}/>:<p role="status">연결된 학습관이 없습니다.</p>}
+ <details className="password-section"><summary>내 비밀번호 변경</summary><p>변경 후 다시 로그인해야 합니다.</p>{passwordState.issue&&<p role="alert">{messages[passwordState.issue]}</p>}<Fields label="내 비밀번호" busy={!passwordController||passwordState.busy} onSubmit={changePassword}><label>현재 비밀번호<input type="password" name="currentPassword" autoComplete="current-password" required maxLength={1024}/></label><label>새 비밀번호<input type="password" name="newPassword" autoComplete="new-password" required minLength={12} maxLength={72}/></label></Fields></details>
  </section>;
 }
-function FacilityWorkspace({session,facilityId,onRelogin}:{session:LoginSessionView;facilityId:string;onRelogin:()=>void}){
+function FacilityWorkspace({session,facilityId,onRelogin,changingPassword}:{session:LoginSessionView;facilityId:string;onRelogin:()=>void;changingPassword:boolean}){
  const memberships=session.memberships.filter(m=>m.facilityId===facilityId);const admin=memberships.some(m=>m.role==='facility_admin');const studentOnly=memberships.every(m=>m.role==='student');
  const [transport]=useState(()=>createRosterTransport());const [controller,setController]=useState<RosterController|null>(null);
  const initial=()=>initialRoster;const subscribe=()=>()=>undefined;
  const state=useSyncExternalStore(controller?.subscribe??subscribe,controller?.getSnapshot??initial,initial);
  useEffect(()=>{const active=new RosterController(transport,facilityId,admin);setController(active);void active.refresh();return()=>active.destroy();},[transport,facilityId,admin]);
  const base=`/api/facilities/${encodeURIComponent(facilityId)}`;const version=state.data?.roster.rosterVersion??'';const busy=state.busy||state.phase==='loading';
- const [passwordController,setPasswordController]=useState<PasswordController|null>(null);
- const passwordState=useSyncExternalStore(passwordController?.subscribe??subscribe,passwordController?.getSnapshot??(()=>initialPassword),()=>initialPassword);
- useEffect(()=>{const active=new PasswordController(transport,onRelogin);setPasswordController(active);return()=>active.destroy();},[transport,onRelogin]);
- const passwordIssue=passwordState.issue;const changingPassword=passwordState.busy;
  const mutation=(op:(signal:AbortSignal)=>Promise<unknown>)=>controller?.mutate(op)??Promise.resolve(false);
  const create=async(data:FormData,student:boolean)=>mutation(async(signal)=>{const raw={expectedDirectoryVersion:version,loginId:text(data.get('loginId')),initialPassword:text(data.get('initialPassword'))};if(student){const body=parseCreateStudentRequest({...raw,displayName:text(data.get('displayName'))});if(!body)throw new RosterError('invalid_input');return transport.mutate(`${base}/students`,'POST',body,parseCreatedStudentResult,201,signal);}const body=parseCreateTeacherRequest(raw);if(!body)throw new RosterError('invalid_input');return transport.mutate(`${base}/teachers`,'POST',body,parseCreatedTeacherResult,201,signal);});
- const changePassword=async(data:FormData)=>passwordController?.change(text(data.get('currentPassword')),text(data.get('newPassword')));
  const managed=state.data?.managed?.accounts??[];const teachers=managed.filter(a=>a.role==='teacher'&&a.membershipActive&&a.accountStatus==='active');
  return <>
  <div className="roster-toolbar"><strong>{studentOnly?'내 학생 정보':admin?'학생 명부 관리':'담당 학생 명부'}</strong><button type="button" className="secondary-button" disabled={busy} onClick={()=>void controller?.refresh()}>명부 새로고침</button></div>
@@ -44,7 +45,6 @@ function FacilityWorkspace({session,facilityId,onRelogin}:{session:LoginSessionV
  {account.passwordResetAllowed&&<Fields label={`${account.loginId} 비밀번호 재설정`} busy={busy||changingPassword} onSubmit={d=>mutation(async(signal)=>{const body=parseResetManagedPasswordRequest({expectedDirectoryVersion:version,newPassword:text(d.get('newPassword'))});if(!body)throw new RosterError('invalid_input');return transport.empty(`${base}/managed-accounts/${encodeURIComponent(account.accountId)}/password-reset`,body,signal);})}><label>새 비밀번호<input type="password" name="newPassword" autoComplete="new-password" required minLength={12} maxLength={72}/></label></Fields>}
  </li>)}</ul></div>}
  </>}
- <details className="password-section"><summary>내 비밀번호 변경</summary><p>변경 후 다시 로그인해야 합니다.</p>{passwordIssue&&<p role="alert">{messages[passwordIssue]}</p>}<Fields label="내 비밀번호" busy={busy||changingPassword} onSubmit={changePassword}><label>현재 비밀번호<input type="password" name="currentPassword" autoComplete="current-password" required maxLength={1024}/></label><label>새 비밀번호<input type="password" name="newPassword" autoComplete="new-password" required minLength={12} maxLength={72}/></label></Fields></details>
  </>;
 }
 function AccountInputs(){return <><label>발급 아이디<input name="loginId" autoComplete="off" pattern="[a-z0-9][a-z0-9._-]{2,63}" minLength={3} maxLength={64} required/></label><label>초기 비밀번호<input type="password" name="initialPassword" autoComplete="new-password" minLength={12} maxLength={72} required/></label></>;}

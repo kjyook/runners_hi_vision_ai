@@ -106,6 +106,18 @@ test("external abort and stop settle an uncooperative model without new analysis
 test("stage-local A deadline queues a truthful failed observation while authority remains valid",async()=>{
  const f=fixture();f.hooks.a=()=>new Promise(()=>{});const task=f.pipeline.consume(await imageInput(),signal().signal);await until(()=>f.calls.a===1);f.advance(1000);try{await task;assert.equal(f.analysis()[0].submission.failureReason,"resource_limit");assert.equal(f.analysis()[0].submission.factors,null);assert.equal(f.calls.stopA,1);}finally{f.pipeline.destroy();}
 });
+test("elapsed capture work leaves time to enqueue an inference timeout before producer abort",{timeout:5000},async()=>{
+ const f=fixture(),a=signal(),started=deferred();const deadline=f.options.timer.now()+300;
+ f.hooks.enqueue=kind=>{if(kind==="capture")f.advance(100);};
+ f.hooks.a=()=>{started.resolve();return new Promise(()=>{});};
+ f.options.timer.set(()=>a.abort(),300);
+ try{
+  const task=f.pipeline.consume(await imageInput(),a.signal,()=>deadline-f.options.timer.now());
+  await started.promise;f.advance(149);assert.equal(f.analysis().length,0);
+  f.advance(1);await task;
+  assert.equal(a.signal.aborted,false);assert.equal(f.analysis()[0].submission.failureReason,"resource_limit");
+ }finally{f.pipeline.destroy();}
+});
 test("stage-local B deadline stops B and still queues completed A; external cutoff remains separate",async()=>{
  let calls=0,stops=0;const f=fixture({focus:{analyze:()=>{calls++;return new Promise(()=>{});},stop(){stops++;},destroy(){}}});const task=f.pipeline.consume(await imageInput(),signal().signal);await until(()=>calls===1);f.advance(1000);try{await task;const a=f.analysis()[0].submission;assert.deepEqual(a.factors,factors);assert.equal(a.inferenceStatus,"success");assert.equal(a.focus.status,"failed");assert.equal(a.focus.reason,"resource_limit");assert.equal(stops,1);assert.equal(f.calls.stopA,0);}finally{f.pipeline.destroy();}
 });

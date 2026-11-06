@@ -55,12 +55,16 @@ public final class JobEvidenceService {
         require(pick(object(s.get("imageRef")),"evidenceId","contentHash").equals(pick(b,"evidenceId","contentHash")));
         return map("capturedAt",s.get("capturedAt"),"captureTimeTrust",r.get("timeTrust"));
     }
-    private static void localPolicy(Map<String,Object>local,Map<String,Object>capture,Access a,EvidencePolicy p){
+    private static void requireLocalMetadata(Map<String,Object>local,Map<String,Object>capture,Access a){
         EvidenceWire.local(local);require(Objects.equals(local.get("capturedAt"),capture.get("capturedAt"))
             &&(!Objects.equals(local.get("captureTimeTrust"),"verified")||Objects.equals(capture.get("captureTimeTrust"),"verified"))
-            &&compare(local.get("lastConfirmedAt"),a.now())<=0&&countValue(local.get("byteSize"))<=p.maxBytesPerFile()
-            &&p.allowedMimeTypes().contains(local.get("mimeType"))&&p.localRetentionPolicyVersion().equals(local.get("retentionPolicyVersion"))
+            &&compare(local.get("lastConfirmedAt"),a.now())<=0
             &&Instant.parse(text(local,"localExpiresAt")).equals(Instant.parse(text(object(local.get("retentionAnchor")),"startedAt")).plusMillis(EvidenceBlobStore.SEVEN_DAYS_MS)));
+    }
+    private static boolean allowsLocal(Map<String,Object>local,EvidencePolicy policy){
+        return countValue(local.get("byteSize"))<=policy.maxBytesPerFile()
+            &&policy.allowedMimeTypes().contains(local.get("mimeType"))
+            &&policy.localRetentionPolicyVersion().equals(local.get("retentionPolicyVersion"));
     }
     private static boolean metadataAvailable(Access a,EvidenceRepository.Transaction tx,Map<String,Object>b,Map<String,Object>local,Map<String,Object>capture){
         if(Objects.equals(local.get("localState"),"stored")&&compare(local.get("localExpiresAt"),a.now())>0)return true;
@@ -88,7 +92,7 @@ public final class JobEvidenceService {
             a.beforeCommit(()->{check(a);require(canonical(a,b).equals(expected));});
         }
         EvidenceRepository.Transaction guarded(Access a,EvidenceRepository.Transaction tx,EvidencePolicy policy){return new EvidenceRepository.Transaction(){
-            public Map<String,Object> getLocal(Map<String,Object>raw){same(raw);watch(a,b,true);var r=tx.getLocal(b);if(r!=null){watch(a,r,true);localPolicy(r,canonical(a,b),a,policy);require(Objects.equals(r.get("mimeType"),intent.get("mimeType"))&&Objects.equals(r.get("byteSize"),intent.get("byteSize")));}return r;}
+            public Map<String,Object> getLocal(Map<String,Object>raw){same(raw);watch(a,b,true);var r=tx.getLocal(b);if(r!=null){watch(a,r,true);requireLocalMetadata(r,canonical(a,b),a);require(allowsLocal(r,policy));require(Objects.equals(r.get("mimeType"),intent.get("mimeType"))&&Objects.equals(r.get("byteSize"),intent.get("byteSize")));}return r;}
             public void putLocal(Map<String,Object>r){throw new AccessDeniedException("forbidden");}
             void request(EvidenceRepository.StoredRequest r){if(r==null)return;watch(a,r.request(),false);require(pick(r.request(),"purpose","targetRef").equals(use));}
             void asset(EvidenceRepository.StoredAsset r){if(r!=null)watch(a,r.asset(),false);}
@@ -127,8 +131,8 @@ public final class JobEvidenceService {
                 var results=new ArrayList<Map<String,Object>>();for(var raw:candidates){cancellation.throwIfCancelled();var b=binding(raw);require(facility.equals(b.get("facilityId")));
                     Map<String,Object>result=boundary.execute(facility,date,a->{
                         cancellation.throwIfCancelled();var capture=canonical(a,b);require(Objects.equals(raw.get("capturedAt"),capture.get("capturedAt")));
-                        return a.metadata(tx->{var local=tx.getLocal(b);if(local==null)return null;localPolicy(local,capture,a,policy);
-                            if(!metadataAvailable(a,tx,b,local,capture))return null;
+                        return a.metadata(tx->{var local=tx.getLocal(b);if(local==null)return null;requireLocalMetadata(local,capture,a);
+                            if(!allowsLocal(local,policy)||!metadataAvailable(a,tx,b,local,capture))return null;
                             a.beforeCommit(()->{cancellation.throwIfCancelled();require(canonical(a,b).equals(capture));a.metadata(freshTx->{var fresh=freshTx.getLocal(b);require(local.equals(fresh)&&metadataAvailable(a,freshTx,b,fresh,capture));return null;});});
                             return map("facilityId",b.get("facilityId"),"studentId",b.get("studentId"),"deviceId",b.get("deviceId"),"captureId",b.get("captureId"),"evidenceId",b.get("evidenceId"),"contentHash",b.get("contentHash"),"mimeType",local.get("mimeType"),"byteSize",local.get("byteSize"));
                         });

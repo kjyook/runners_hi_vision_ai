@@ -21,7 +21,7 @@ import static com.runnershigh.service.reports.ReportLedgerTest.*;
 /** Prepared real MySQL/Flyway tests. Not run in the offline phase. Reflected interactive Context is a fixture. */
 @Testcontainers
 class ReportPublicationMysqlTest {
-    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withDatabaseName("report_publication").withUsername("test").withPassword("test");
+    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withCommand("--skip-log-bin").withDatabaseName("report_publication").withUsername("test").withPassword("test");
     static HikariDataSource data;static JdbcTemplate jdbc;static DataSourceTransactionManager manager;static TransactionTemplate interactive;
     Sample sample;String facility,date,at;AtomicReference<ReportJobRegistry> registry;ReportJobTransactions jobs;MysqlReportPublicationRepository repository;
     @BeforeAll static void setup(){var config=new HikariConfig();config.setJdbcUrl(MYSQL.getJdbcUrl());config.setUsername(MYSQL.getUsername());config.setPassword(MYSQL.getPassword());config.setMaximumPoolSize(4);data=new HikariDataSource(config);jdbc=new JdbcTemplate(data);manager=new DataSourceTransactionManager(data);interactive=new TransactionTemplate(manager);interactive.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);Flyway.configure().dataSource(data).load().migrate();}

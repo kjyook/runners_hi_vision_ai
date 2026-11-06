@@ -30,7 +30,7 @@ import static com.runnershigh.service.observations.ObservationValues.*;
     "rhv.observation-intake.model-registry-json={\"schemaVersion\":1,\"registryVersion\":\"http-unverified-v1\",\"entries\":[]}"
 })
 class ObservationIntakeHttpIntegrationTest {
-    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902")
+    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withCommand("--skip-log-bin")
             .withDatabaseName("observation_intake_http").withUsername("test").withPassword("test")
             .withUrlParam("connectionTimeZone","UTC").withUrlParam("forceConnectionTimeZoneToSession","true");
     @DynamicPropertySource static void database(DynamicPropertyRegistry properties) {
@@ -89,7 +89,7 @@ class ObservationIntakeHttpIntegrationTest {
         var active=fixture.active();var capture=capture(active,"capture");var first=fixture.post(active.client(),CAPTURES,capture);assertEquals(201,first.statusCode());String original=audit("rhv_capture_assessment_audit");
         var changed=new LinkedHashMap<>(capture);changed.put("captureSequence",1L);var conflict=fixture.post(active.client(),CAPTURES,changed);assertEquals(409,conflict.statusCode());
         assertEquals(map("status","conflict","reason","content_conflict"),checked(conflict,false));assertEquals(original,audit("rhv_capture_assessment_audit"));
-        assertEquals(fixture.body(first).get("record"),checked(fixture.post(active.client(),CAPTURES,capture),false).get("record"));
+        assertEquals(checked(first,false).get("record"),checked(fixture.post(active.client(),CAPTURES,capture),false).get("record"));
     }
     @Test void malformedRootPrivatePayloadAndTransportBoundsNeverReachStorage()throws Exception {
         var active=fixture.active();
