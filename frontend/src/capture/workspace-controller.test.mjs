@@ -243,6 +243,20 @@ test("configured A joins actual pipeline and durable-shaped capture then analysi
   assert.equal(f.producer.getSnapshot().phase,"running");assert.equal(JSON.stringify(payload).includes("synthetic-frame"),false);
  }finally{f.controller.destroy();}
 });
+test("explicit restart prepares a stopped model while keeping the existing stream",async()=>{
+ const model=configuredModel();let preparations=0;const prepare=model.prepare;
+ model.prepare=async()=>{preparations++;return prepare();};
+ model.stop=()=>model.set({phase:"idle",model:behaviorV15Model,issue:"cancelled"});
+ const f=fixture({createBehaviorModel:()=>model});try{
+  assert.equal(await f.controller.prepare(),true);assert.equal(await f.controller.chooseFolder(),true);
+  assert.equal(await f.controller.prepareCamera(),true);assert.equal(await f.controller.start(),true);
+  f.controller.stop();assert.equal(model.getSnapshot().phase,"idle");
+  assert.equal(await f.controller.prepareCamera(),true);assert.equal(await f.controller.start(),true);
+  assert.equal(preparations,2);assert.equal(f.producer.run.captureStreamId,"stream");
+  await f.calls.producerPorts.consume(await producedFixture(),new AbortController().signal);
+  assert.equal(f.calls.enqueues.at(-1).body.submission.inferenceStatus,"success");
+ }finally{f.controller.destroy();}
+});
 test("late configured A completion after logout cannot enqueue analysis or update replacement UI",{timeout:5000},async()=>{
  const started=deferred(),gate=deferred(),model=configuredModel();
  model.analyze=async captureId=>{started.resolve();await gate.promise;return{captureId,status:"success",model:behaviorV15Model,factors:fiveFactors};};
