@@ -361,8 +361,9 @@ export class CaptureWorkspaceController {
         const binding = this.binding(), stream = protocol.activeBinding();
         if (!binding || !stream || !sameBinding(binding, stream)) return null;
         if (!r.planPolicy) return binding;
-        const activeStreamId = producer.getSnapshot().streamId;
-        return this.usablePolicy(r, stream) && (!activeStreamId || activeStreamId === stream.captureStreamId) ? binding : null;
+        const { phase, streamId } = producer.getSnapshot();
+        if ((phase === "acquiring" || phase === "running") && streamId !== stream.captureStreamId) return null;
+        return this.usablePolicy(r, stream) ? binding : null;
       }, nextId: () => this.nextId(),
       consume: async (produced, signal, remainingProcessingMs) => {
         if (!this.resourceCurrent(r) || signal.aborted || !sameOwner(produced.capture, owner) || !sameBinding(produced.run.binding, this.binding())) return;

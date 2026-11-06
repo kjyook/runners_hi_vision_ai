@@ -28,10 +28,10 @@ function fixture(overrides={}, options={}){
  let cameraState={status:"idle",failure:null};const cameraObs=observable(cameraState);
  const camera={getState:()=>cameraState,subscribe:cameraObs.subscribe,async start(){calls.camera++;cameraState={status:"ready",failure:null};cameraObs.set(cameraState);},stop(){calls.cameraStops++;cameraState={status:"idle",failure:null};cameraObs.set(cameraState);},capture:async()=>{throw Error();}};
  const producer=observable({phase:"idle",streamId:null,issue:null,inFlight:false});
- producer.start=async run=>{producer.run=run;producer.set({phase:"running",streamId:run.captureStreamId,issue:null,inFlight:false});return true;};
- producer.stop=()=>{calls.producerStops++;producer.set({phase:"stopped",streamId:null,issue:null,inFlight:false});};
- const protocol=observable({phase:"idle",binding:null,pendingStage:null,issue:null});let activeStream=null;
- protocol.prepare=async()=>{const authority=calls.protocolOptions.currentAuthority();if(!authority)return false;activeStream={...authority.binding,schemaVersion:1,captureStreamId:"stream",bindingRevision:"binding-v1",issuedAt:new Date(now).toISOString(),validUntil:new Date(now+300000).toISOString()};protocol.set({phase:"ready",binding:activeStream,pendingStage:null,issue:null});return true;};
+ producer.start=async run=>{if(!calls.producerPorts.currentBinding())return false;producer.run=run;producer.set({phase:"running",streamId:run.captureStreamId,issue:null,inFlight:false});return true;};
+ producer.stop=()=>{calls.producerStops++;producer.set({phase:"stopped",streamId:producer.getSnapshot().streamId,issue:null,inFlight:false});};
+ const protocol=observable({phase:"idle",binding:null,pendingStage:null,issue:null});let activeStream=null,streamId="stream";
+ protocol.prepare=async()=>{const authority=calls.protocolOptions.currentAuthority();if(!authority)return false;activeStream={...authority.binding,schemaVersion:1,captureStreamId:streamId,bindingRevision:"binding-v1",issuedAt:new Date(now).toISOString(),validUntil:new Date(now+300000).toISOString()};protocol.set({phase:"ready",binding:activeStream,pendingStage:null,issue:null});return true;};
  protocol.retry=protocol.prepare;protocol.activeBinding=()=>activeStream;
  protocol.refresh=()=>{if(!calls.protocolOptions.currentAuthority()){activeStream=null;protocol.set({phase:"idle",binding:null,pendingStage:null,issue:null});}};
  protocol.destroy=()=>{calls.protocolDestroyed++;activeStream=null;};
@@ -51,7 +51,7 @@ function fixture(overrides={}, options={}){
   maintenance:()=>({run:async()=>{},stop(){calls.maintenanceStop++;}}),chooseFolder:async()=>{calls.choose++;return folder;},...overrides,
  };
  const controller=new CaptureWorkspaceController({auth,study:host,video:{},runtime,available:true,...options});
- return{controller,auth,host,calls,runtime,photoIndex,delivery,folder,camera,producer,protocol,dispatch,behavior,timers,setBinding(v){currentBinding=v;host.set({...host.state});},setPermission(v){permission=v;},advance(ms){mono+=ms;for(const [id,t] of [...timers]){timers.delete(id);t.cb();}}};
+ return{controller,auth,host,calls,runtime,photoIndex,delivery,folder,camera,producer,protocol,dispatch,behavior,timers,setBinding(v){currentBinding=v;host.set({...host.state});},setPermission(v){permission=v;},setStreamId(value){streamId=value;},advance(ms){mono+=ms;for(const [id,t] of [...timers]){timers.delete(id);t.cb();}}};
 }
 const turn=()=>new Promise(resolve=>setImmediate(resolve));
 async function producedFixture(local={status:"stored",ref:null}){
@@ -276,7 +276,7 @@ test("required policy prevents fallback and uses the server cadence with the sam
    if (requests.length === 1) return {status:"retryable_error", requestId:q.requestId, reason:"dependency_failure"};
    return {
     status:"ready", requestId:q.requestId, usable:true, observedAt:new Date(now).toISOString(),
-    policy:{...binding, schemaVersion:1, policyReceiptId:"policy", captureStreamId:"stream", bindingRevision:"binding-v1",
+    policy:{...binding, schemaVersion:1, policyReceiptId:"policy-"+q.captureStreamId, captureStreamId:q.captureStreamId, bindingRevision:"binding-v1",
      settingsVersion:"settings-v2", capture:{...settings.capture, cadenceMs:60000}, policyHash:"a".repeat(64),
      issuedAt:new Date(now).toISOString(), validUntil:new Date(now+300000).toISOString()},
    };
@@ -295,6 +295,13 @@ test("required policy prevents fallback and uses the server cadence with the sam
  assert.equal(await f.controller.start(), true);
  assert.deepEqual(f.producer.run.policy, {...settings.capture, cadenceMs:60000});
  assert.deepEqual(f.producer.run.storagePolicy, settings.storage);
+ f.controller.stop();
+ assert.equal(f.producer.getSnapshot().streamId,"stream");
+ f.setStreamId("replacement-stream");
+ assert.equal(await f.controller.prepare(), true);
+ assert.equal(await f.controller.prepareCamera(), true);
+ assert.equal(await f.controller.start(), true);
+ assert.equal(f.producer.run.captureStreamId,"replacement-stream");
  f.advance(300000);
  assert.equal(f.controller.getSnapshot().canCapture, false);
  assert.equal(f.producer.getSnapshot().phase, "stopped");
