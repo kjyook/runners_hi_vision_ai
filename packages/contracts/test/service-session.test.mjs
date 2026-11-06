@@ -98,9 +98,9 @@ test("pause reasons remain producer facts, including automatic/unknown, without 
   }
 });
 
-test("duplicate delivery uses the first server receipt and selection does not depend on input order", () => {
+test("duplicate delivery uses the first receipt regardless of input or reason field order", () => {
   const original = event();
-  const retransmitted = { ...original, receivedAt: time(12) };
+  const retransmitted = { ...original, reason: { code: null, origin: "manual" }, receivedAt: time(12) };
   const a = selectSessionEventRevisions([retransmitted, original], scope);
   const b = selectSessionEventRevisions([original, retransmitted], scope);
   assert.deepEqual(a, b);
