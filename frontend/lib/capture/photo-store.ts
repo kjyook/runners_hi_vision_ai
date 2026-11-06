@@ -149,11 +149,17 @@ export function createLocalPhotoStore(ports: LocalPhotoStorePorts): LocalPhotoSt
       throw error;
     }
   }
-  async function checkedBytes(handle: PhotoFileHandle, ref: LocalEvidenceRef): Promise<Uint8Array> {
+  async function checkedBytes(handle: PhotoFileHandle, ref: LocalEvidenceRef, guard?: () => void): Promise<Uint8Array> {
+    guard?.();
     const value = await handle.getFile();
+    guard?.();
     if (value.size !== ref.byteSize || (value.type !== "" && value.type !== ref.mimeType)) fail("file_conflict");
     const bytes = new Uint8Array(await value.arrayBuffer());
-    if (bytes.byteLength !== ref.byteSize || await hash(bytes) !== ref.contentHash || !validImage(bytes, ref.mimeType)) fail("file_conflict");
+    guard?.();
+    if (bytes.byteLength !== ref.byteSize) fail("file_conflict");
+    const digest = await hash(bytes);
+    guard?.();
+    if (digest !== ref.contentHash || !validImage(bytes, ref.mimeType)) fail("file_conflict");
     return bytes;
   }
   async function rememberFailure(row: LocalPhotoRecord, reason: LocalPhotoFailure): Promise<LocalPhotoRecord> {
@@ -174,45 +180,72 @@ export function createLocalPhotoStore(ports: LocalPhotoStorePorts): LocalPhotoSt
   }
 
   async function cleanup(signal?: AbortSignal): Promise<readonly CleanupPhotoResult[]> {
+    // Pin one owner for the whole scan: switching accounts cannot adopt the remaining rows.
+    const active = ports.currentOwner();
+    if (!isCaptureOwner(active)) fail("unauthorized");
+    const owner = clone(active);
+    const current = () => owned(owner, signal);
+    current();
+    const candidates = await list();
+    current();
     const results: CleanupPhotoResult[] = [];
-    for (const candidate of await list()) {
+    for (const candidate of candidates) {
       if (signal?.aborted) break;
       if (candidate.ref.localState === "deleted" || currentTime() < Date.parse(candidate.ref.localExpiresAt)) continue;
       let lease: ExclusiveLease | null = null;
       let row: LocalPhotoRecord | null = null;
+      const scoped = () => { current(); owned(candidate.ref, signal); if (row !== null) owned(row.ref, signal); };
       try {
+        scoped();
         lease = await acquire(photoLock(candidate.ref.evidenceId), signal);
+        scoped();
         row = await get(candidate.ref.evidenceId);
+        scoped();
         if (row === null || row.ref.localState === "deleted" || currentTime() < Date.parse(row.ref.localExpiresAt)) continue;
         // A known filename collision or manual modification requires explicit recovery. Restoring
         // matching bytes later does not retroactively prove that this app created that entry.
         if (row.lastFailure === "file_conflict") fail("file_conflict");
         const directory = await folder(row.folderId, row.ref);
+        scoped();
         await permission(directory);
-        if (signal?.aborted) fail("cancelled");
+        scoped();
         const handle = await file(directory, row.fileName);
+        scoped();
         if (handle === null) {
           const deleted = row.ref.localState === "deleting";
           row = await change(row, deleted ? "deleted" : "missing", deleted ? null : "missing");
+          scoped();
           results.push({ evidenceId: row.ref.evidenceId, status: deleted ? "deleted" : "missing", reason: deleted ? null : "missing" });
           continue;
         }
-        await checkedBytes(handle, row.ref);
-        if (signal?.aborted) fail("cancelled");
+        await checkedBytes(handle, row.ref, scoped);
+        scoped();
         row = await change(row, "deleting", null);
+        scoped();
         // Check once more after persisting intent. No recursive remove and no caller path.
-        await checkedBytes(handle, row.ref);
-        if (signal?.aborted) fail("cancelled");
+        await checkedBytes(handle, row.ref, scoped);
+        scoped();
+        // Native removal cannot be recalled once issued. Retain its lock until it settles;
+        // a revoked scan leaves deleting intent for the next authorized recovery, not an ACK.
         await directory.handle.removeEntry(row.fileName);
-        if (await file(directory, row.fileName) !== null) fail("file_conflict");
+        scoped();
+        const remaining = await file(directory, row.fileName);
+        scoped();
+        if (remaining !== null) fail("file_conflict");
         row = await change(row, "deleted", null);
+        scoped();
         results.push({ evidenceId: row.ref.evidenceId, status: "deleted", reason: null });
       } catch (error) {
         let reason = reasonOf(error);
-        if (row !== null && reason !== "busy" && reason !== "cancelled") {
-          try { row = await rememberFailure(row, reason); } catch { reason = "index_error"; }
+        // A failed native operation may settle after logout. Recheck authority even on errors,
+        // and never persist a failure to a different owner's row or after cancellation.
+        try { scoped(); } catch (lost) { reason = reasonOf(lost); }
+        if (row !== null && !["busy", "cancelled", "unauthorized"].includes(reason)) {
+          try { scoped(); row = await rememberFailure(row, reason); scoped(); }
+          catch (failure) { reason = ["unauthorized", "cancelled"].includes(reasonOf(failure)) ? reasonOf(failure) : "index_error"; }
         }
-        results.push({ evidenceId: candidate.ref.evidenceId, status: reason === "busy" || reason === "cancelled" ? "skipped" : "failed", reason });
+        results.push({ evidenceId: candidate.ref.evidenceId,
+          status: ["busy", "cancelled", "unauthorized"].includes(reason) ? "skipped" : "failed", reason });
       } finally { lease?.release(); }
     }
     return results;

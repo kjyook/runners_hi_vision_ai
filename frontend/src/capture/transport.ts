@@ -28,7 +28,7 @@ type CommonFailure = { readonly status: "rejected"; readonly reason: "invalid_pa
 type Result = { readonly status: string; readonly reason?: string };
 
 /** Snapshot only JSON data descriptors; validation must never hide private fields or invoke accessors. */
-function snapshot(value: unknown, ancestors = new Set<object>(), depth = 0): unknown {
+export function captureJsonSnapshot(value: unknown, ancestors = new Set<object>(), depth = 0): unknown {
   if (value === null || typeof value === "string" || typeof value === "boolean") return value;
   if (typeof value === "number") {
     if (!Number.isFinite(value)) throw new CookieJsonError("invalid_input");
@@ -48,7 +48,7 @@ function snapshot(value: unknown, ancestors = new Set<object>(), depth = 0): unk
       for (let index = 0; index < value.length; index++) {
         const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
         if (!descriptor?.enumerable || !("value" in descriptor)) throw new CookieJsonError("invalid_input");
-        result.push(snapshot(descriptor.value, ancestors, depth + 1));
+        result.push(captureJsonSnapshot(descriptor.value, ancestors, depth + 1));
       }
       return Object.freeze(result);
     }
@@ -57,7 +57,7 @@ function snapshot(value: unknown, ancestors = new Set<object>(), depth = 0): unk
       if (typeof key !== "string") throw new CookieJsonError("invalid_input");
       const descriptor = Object.getOwnPropertyDescriptor(value, key);
       if (!descriptor?.enumerable || !("value" in descriptor)) throw new CookieJsonError("invalid_input");
-      Object.defineProperty(result, key, { value: snapshot(descriptor.value, ancestors, depth + 1), enumerable: true });
+      Object.defineProperty(result, key, { value: captureJsonSnapshot(descriptor.value, ancestors, depth + 1), enumerable: true });
     }
     return Object.freeze(result);
   } finally { ancestors.delete(value); }
@@ -73,6 +73,14 @@ function stable(value: unknown): string {
 function equal(a: unknown, b: unknown): boolean { return stable(a) === stable(b); }
 function withoutObservationId(value: object): Record<string, unknown> {
   return Object.fromEntries(Object.entries(value).filter(([key]) => key !== "observationId"));
+}
+export function captureReceiptMatches(request: CaptureSubmission, result: CaptureIntakeResult): boolean {
+  return (result.status === "accepted" || result.status === "duplicate") && equal(request, result.record.submission);
+}
+export function analysisReceiptMatches(request: ObservationEnvelope, result: ObservationIntakeResult): boolean {
+  return (result.status === "accepted" || result.status === "duplicate") && equal(request.scope, result.record.scope)
+    && equal(withoutObservationId(request.submission), withoutObservationId(result.record.revision.submission))
+    && (result.status === "duplicate" || request.submission.observationId === result.record.revision.submission.observationId);
 }
 function security(response: CookieJsonResponse): CommonFailure | null {
   const code = securityCode(response);
@@ -96,10 +104,10 @@ export function createCaptureCookieTransport(options: CookieJsonOptions = {}): C
     inputValidator: (input: unknown) => ServiceValidation<I>, resultValidator: (input: unknown) => ServiceValidation<R>,
     matches: (input: I, result: R) => boolean, metadata = false): Promise<R> {
     let checked: ServiceValidation<I>;
-    try { checked = inputValidator(snapshot(supplied)); }
+    try { checked = inputValidator(captureJsonSnapshot(supplied)); }
     catch { return Object.freeze({ status: "rejected", reason: "invalid_payload" }) as R; }
     if (!checked.ok) return Object.freeze({ status: "rejected", reason: "invalid_payload" }) as R;
-    const input = snapshot(checked.value) as I;
+    const input = captureJsonSnapshot(checked.value) as I;
     const epoch = generation;
     let response: CookieJsonResponse;
     try { response = await client.post(path, input, signal); }
@@ -118,7 +126,7 @@ export function createCaptureCookieTransport(options: CookieJsonOptions = {}): C
     if (!result.ok || !(response.status === expectedStatus(result.value, metadata)
       || (result.value.status === "rejected" && result.value.reason === "invalid_payload" && [413, 415].includes(response.status)))
       || !matches(input, result.value)) throw new CookieJsonError("invalid_response");
-    return snapshot(result.value) as R;
+    return captureJsonSnapshot(result.value) as R;
   }
   return {
     issue: (input, signal) => send("/api/observations/capture-streams", input, signal,
@@ -142,14 +150,12 @@ export function createCaptureCookieTransport(options: CookieJsonOptions = {}): C
       }),
     capture: (input, signal) => send("/api/observations/captures", input, signal,
       validateCaptureSubmission, validateCaptureIntakeResult, (request, result) => {
-        return result.status !== "accepted" && result.status !== "duplicate" || equal(request, result.record.submission);
+        return result.status !== "accepted" && result.status !== "duplicate" || captureReceiptMatches(request, result);
       }, true),
     analysis: (input, signal) => send("/api/observations/analyses", input, signal,
       validateObservationEnvelope, validateObservationIntakeResult, (request, result) => {
         if (result.status !== "accepted" && result.status !== "duplicate") return true;
-        return equal(request.scope, result.record.scope)
-          && equal(withoutObservationId(request.submission), withoutObservationId(result.record.revision.submission))
-          && (result.status === "duplicate" || request.submission.observationId === result.record.revision.submission.observationId);
+        return analysisReceiptMatches(request, result);
       }, true),
     cancelPending() { generation++; client.cancelPending(); },
   };

@@ -222,7 +222,7 @@ test("one-day and seven-day cleanup use exact expiry, only indexed matching file
   for (const days of [1, 7]) {
     const h = harness(); const v = await input(); v.policy.retentionDays = days;
     const { row } = await saved(h, { policy: v.policy }); h.files.set("my-homework.png", new Uint8Array(PNG));
-    h.owner = null; // Offline cleanup does not borrow an active student's authority.
+    // The signed-in owner may clean offline without an active study/capture session.
     h.now += days * DAY - 1; assert.deepEqual(await h.store.cleanup(), []); assert.equal(h.files.has(row.fileName), true);
     h.now++; assert.deepEqual(await h.store.cleanup(), [{ evidenceId: "evidence-a", status: "deleted", reason: null }]);
     assert.equal(h.files.has("my-homework.png"), true); assert.equal(h.files.has(row.fileName), false);
@@ -420,4 +420,146 @@ test("a file conflict discovered after deletion intent survives restart and rest
   assert.equal((await h.store.cleanup())[0].reason, "file_conflict");
   assert.equal(h.deletes.length, 0);
   assert.deepEqual(h.files.get(row.fileName), PNG);
+});
+
+test("cleanup denies absent authority before scanning and never mutates a foreign owner's expired row", async () => {
+  const h = harness(); const { row } = await saved(h); h.now += 7 * DAY;
+  const before = structuredClone(row); let scans = 0; h.hooks.indexList = () => { scans++; };
+  h.owner = null;
+  await assert.rejects(h.store.cleanup(), { message: "unauthorized" }); assert.equal(scans, 0);
+  h.owner = { ...owner, studentId: "student-b" };
+  assert.deepEqual(await h.store.cleanup(), [{ evidenceId: "evidence-a", status: "skipped", reason: "unauthorized" }]);
+  assert.deepEqual(h.rows.get("evidence-a"), before); assert.equal(h.folderLookups, 1);
+  assert.equal(h.deletes.length, 0); assert.equal(h.locks.size, 0);
+});
+
+test("cleanup skips a valid mixed-owner row without folder access while deleting its own expired row", async () => {
+  const h = harness(); const { row } = await saved(h); h.now += 7 * DAY;
+  const foreign = structuredClone(row); foreign.ref.evidenceId = "foreign-evidence";
+  foreign.ref.studentId = "student-b"; foreign.folderId = "foreign-folder";
+  foreign.fileName = `rhv-${"b".repeat(64)}.png`;
+  assert.equal(isLocalPhotoRecord(foreign), true);
+  h.rows.set(foreign.ref.evidenceId, foreign); h.files.set(foreign.fileName, new Uint8Array(PNG));
+  const before = structuredClone(foreign); const lookups = h.folderLookups;
+  const results = await h.store.cleanup();
+  assert.deepEqual(results.map(r => [r.evidenceId, r.status, r.reason]), [["evidence-a", "deleted", null], ["foreign-evidence", "skipped", "unauthorized"]]);
+  assert.deepEqual(h.rows.get("foreign-evidence"), before); assert.equal(h.files.has(foreign.fileName), true);
+  assert.equal(h.folderLookups, lookups + 1); assert.deepEqual(h.deletes, [row.fileName]);
+});
+
+test("cleanup pins its initial owner across list completion instead of adopting a newly selected student", async () => {
+  const h = harness(); const { row } = await saved(h); h.now += 7 * DAY;
+  const before = structuredClone(row); h.hooks.indexList = () => { h.owner = { ...owner, studentId: "student-b" }; };
+  await assert.rejects(h.store.cleanup(), { message: "unauthorized" });
+  assert.deepEqual(h.rows.get("evidence-a"), before); assert.equal(h.deletes.length, 0); assert.equal(h.locks.size, 0);
+});
+
+test("cleanup rechecks authority after lock, row, folder, permission and file boundaries without failure writes", async () => {
+  for (const boundary of ["lock", "indexGet", "getFolder", "permission", "getFileHandle", "getFile"]) {
+    const h = harness(); const { row } = await saved(h); h.now += 7 * DAY;
+    const before = structuredClone(row); h.hooks[boundary] = () => { h.owner = null; };
+    const result = await h.store.cleanup();
+    assert.equal(result[0].status, "skipped", boundary); assert.equal(result[0].reason, "unauthorized", boundary);
+    assert.deepEqual(h.rows.get("evidence-a"), before, boundary); assert.equal(h.files.has(row.fileName), true, boundary);
+    assert.equal(h.deletes.length, 0, boundary); assert.equal(h.locks.size, 0, boundary);
+  }
+});
+
+test("cleanup rechecks authority after arrayBuffer and hash reads before deletion intent", async () => {
+  for (const boundary of ["arrayBuffer", "hash"]) {
+    const h = harness(); const { row } = await saved(h); h.now += 7 * DAY;
+    const before = structuredClone(row); const original = crypto.subtle.digest;
+    if (boundary === "arrayBuffer") {
+      const originalGet = h.directory.getFileHandle;
+      h.directory.getFileHandle = async (...args) => {
+        const handle = await originalGet(...args); const originalFile = handle.getFile;
+        handle.getFile = async () => {
+          const value = await originalFile(); const originalBytes = value.arrayBuffer.bind(value);
+          value.arrayBuffer = async () => { const bytes = await originalBytes(); h.owner = null; return bytes; };
+          return value;
+        }; return handle;
+      };
+    } else crypto.subtle.digest = async (...args) => { const result = await original.apply(crypto.subtle, args); h.owner = null; return result; };
+    try {
+      assert.deepEqual(await h.store.cleanup(), [{ evidenceId: "evidence-a", status: "skipped", reason: "unauthorized" }]);
+      assert.deepEqual(h.rows.get("evidence-a"), before); assert.equal(h.deletes.length, 0); assert.equal(h.locks.size, 0);
+    } finally { crypto.subtle.digest = original; }
+  }
+});
+
+test("cleanup does not persist permission or index failures that settle after authority is revoked", async () => {
+  for (const boundary of ["permission", "indexGet", "getFile"]) {
+    const h = harness(); const { row } = await saved(h); h.now += 7 * DAY;
+    const before = structuredClone(row); h.hooks[boundary] = () => { h.owner = null; throw new DOMException("private-canary", "NotAllowedError"); };
+    const result = await h.store.cleanup(); assert.equal(result[0].reason, "unauthorized", boundary);
+    assert.equal(result[0].status, "skipped", boundary); assert.deepEqual(h.rows.get("evidence-a"), before, boundary);
+    assert.equal(JSON.stringify(result).includes("private-canary"), false); assert.equal(h.locks.size, 0);
+  }
+});
+
+test("cleanup leaves committed deletion intent after authority changes during intent commit and later recovers", async () => {
+  const h = harness(); const { row } = await saved(h); h.now += 7 * DAY;
+  h.hooks.put = next => { if (next.ref.localState === "deleting") h.owner = null; };
+  assert.deepEqual(await h.store.cleanup(), [{ evidenceId: "evidence-a", status: "skipped", reason: "unauthorized" }]);
+  const intent = h.rows.get("evidence-a"); assert.equal(intent.ref.localState, "deleting"); assert.equal(intent.lastFailure, null);
+  assert.equal(intent.ref.localExpiresAt, row.ref.localExpiresAt); assert.equal(h.files.has(row.fileName), true); assert.equal(h.deletes.length, 0);
+  h.owner = { ...owner }; delete h.hooks.put;
+  assert.equal((await h.store.cleanup())[0].status, "deleted"); assert.equal(h.deletes.length, 1);
+});
+
+test("cleanup retains native removal lock through revoked in-flight I/O and leaves recoverable intent without a success ACK", async () => {
+  const h = harness(); const { row } = await saved(h); h.now += 7 * DAY;
+  const gate = deferred(); let entered = false;
+  h.hooks.removeEntry = () => { entered = true; return gate.promise; };
+  const pending = h.store.cleanup(); await until(() => entered); h.owner = null;
+  assert.equal(h.locks.has("rhv-photo:evidence-a"), true); assert.equal(h.files.has(row.fileName), true);
+  const another = createLocalPhotoStore({ ...h.ports, currentOwner: () => ({ ...owner }) });
+  assert.equal((await another.cleanup())[0].reason, "busy"); assert.equal(h.locks.size, 1);
+  gate.resolve(); assert.deepEqual(await pending, [{ evidenceId: "evidence-a", status: "skipped", reason: "unauthorized" }]);
+  assert.equal(h.files.has(row.fileName), false); assert.equal(h.rows.get("evidence-a").ref.localState, "deleting");
+  assert.equal(h.rows.get("evidence-a").lastFailure, null); assert.equal(h.locks.size, 0);
+  h.owner = { ...owner }; delete h.hooks.removeEntry;
+  assert.equal((await h.store.cleanup())[0].status, "deleted"); assert.equal(h.deletes.length, 1);
+});
+
+test("cleanup rechecks scope after final native verification and after missing-file bookkeeping commits", async () => {
+  for (const missing of [false, true]) {
+    const h = harness(); const { row } = await saved(h); h.now += 7 * DAY;
+    if (missing) h.files.delete(row.fileName);
+    h.hooks.put = next => { if (next.ref.localState === (missing ? "missing" : "deleted")) h.owner = null; };
+    assert.deepEqual(await h.store.cleanup(), [{ evidenceId: "evidence-a", status: "skipped", reason: "unauthorized" }]);
+    assert.equal(h.rows.get("evidence-a").lastFailure, missing ? "missing" : null);
+    assert.equal(h.rows.get("evidence-a").ref.localExpiresAt, row.ref.localExpiresAt); assert.equal(h.locks.size, 0);
+  }
+});
+
+test("cleanup refuses a row whose persisted owner changed after the scan without inspecting its folder", async () => {
+  const h = harness(); const { row } = await saved(h); h.now += 7 * DAY;
+  const beforeLookups = h.folderLookups;
+  h.hooks.indexGet = id => {
+    const changed = structuredClone(h.rows.get(id)); changed.ref.studentId = "student-b";
+    h.rows.set(id, changed);
+  };
+  assert.deepEqual(await h.store.cleanup(), [{ evidenceId: "evidence-a", status: "skipped", reason: "unauthorized" }]);
+  assert.equal(h.rows.get("evidence-a").ref.studentId, "student-b");
+  assert.equal(h.rows.get("evidence-a").revision, row.revision); assert.equal(h.folderLookups, beforeLookups);
+  assert.equal(h.deletes.length, 0); assert.equal(h.locks.size, 0);
+});
+
+test("cleanup does not acknowledge failure bookkeeping that commits after authority changes", async () => {
+  const h = harness(); await saved(h); h.now += 7 * DAY; h.permission = "denied";
+  let commits = 0;
+  h.hooks.put = next => { if (next.lastFailure === "permission_required") { commits++; h.owner = null; } };
+  assert.deepEqual(await h.store.cleanup(), [{ evidenceId: "evidence-a", status: "skipped", reason: "unauthorized" }]);
+  assert.equal(commits, 1); assert.equal(h.rows.get("evidence-a").lastFailure, "permission_required");
+  assert.equal(h.deletes.length, 0); assert.equal(h.locks.size, 0);
+});
+
+test("cleanup abort during native removal retains the lease until I/O settles and suppresses success", async () => {
+  const h = harness(); await saved(h); h.now += 7 * DAY; const gate = deferred(); let entered = false;
+  const abort = new AbortController(); h.hooks.removeEntry = () => { entered = true; return gate.promise; };
+  const pending = h.store.cleanup(abort.signal); await until(() => entered); abort.abort();
+  assert.equal(h.locks.has("rhv-photo:evidence-a"), true); gate.resolve();
+  assert.deepEqual(await pending, [{ evidenceId: "evidence-a", status: "skipped", reason: "cancelled" }]);
+  assert.equal(h.rows.get("evidence-a").ref.localState, "deleting"); assert.equal(h.locks.size, 0);
 });

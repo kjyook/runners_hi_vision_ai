@@ -4,6 +4,7 @@ import { createAuthTransport } from "./auth/transport";
 import { RosterWorkspace } from "./roster/workspace";
 import { StudyWorkspaceController } from "./study/controller";
 import { StudentStudyWorkspace } from "./study/workspace";
+import { StudentCaptureWorkspace } from "./capture/workspace";
 import type { ServiceRole } from "@runners-high/contracts";
 
 const roleNames: Record<ServiceRole, string> = { student: "학생", teacher: "선생님", facility_admin: "학습관 관리자" };
@@ -98,6 +99,7 @@ export function App() {
       </section>
       {auth.phase === "signed_in" && auth.session && <RosterWorkspace key={auth.session.accountId} session={auth.session} onRelogin={() => void controller?.logout()} />}
       {study && <StudentStudyWorkspace controller={study} />}
+      {controller && study && <StudentCaptureWorkspace auth={controller} study={study} />}
     </main>
     <footer className="site-footer">러너스하이 학습관</footer>
   </div>;

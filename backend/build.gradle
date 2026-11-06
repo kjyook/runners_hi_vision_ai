@@ -79,6 +79,9 @@ tasks.named('test') {
     systemProperty 'rhv.observation-intake.http.max-json-bytes', '16384'
     systemProperty 'rhv.observation-intake.http.max-concurrent-requests', '8'
     systemProperty 'rhv.observation-intake.http.request-timeout', '5s'
+
+    // Synthetic facility only; explicit test settings, never an operating fallback.
+    systemProperty 'rhv.capture-settings.registry-json', '{"schemaVersion":1,"version":"capture-test-v1","facilities":[{"facilityId":"facility","capture":{"version":"sampling-test-v1","analysisScheduleVersion":"analysis-test-v1","cadenceMs":20000,"maxLatenessMs":500,"frameTimeoutMs":5000,"processingTimeoutMs":10000,"mimeType":"image/jpeg","targetScope":"assigned_study_place"},"storage":{"version":"retention-test-v1","retentionDays":7,"maxLocalImageBytes":100000000,"minFreeBytes":0,"maxTransferGraceMs":5000},"camera":{"width":640,"height":480,"jpegQuality":0.8},"delivery":{"maxRecords":5000,"maxPayloadBytes":16777216,"maxAttempts":10,"retryDelayMs":5000,"entryTtlMs":86400000,"ackRetentionMs":3600000,"leaseMs":30000,"pollMs":1000},"maintenanceIntervalMs":3600000}]}'
     useJUnitPlatform()
     maxParallelForks = 1
     testLogging { events 'passed', 'skipped', 'failed'; exceptionFormat 'full' }

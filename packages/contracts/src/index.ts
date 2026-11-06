@@ -36,3 +36,5 @@ export * from "./service/capture-clock.js";
 export * from "./service/observation-intake.js";
 
 export * from "./service/evidence.js";
+
+export * from "./service/student-capture-settings.js";

@@ -38,7 +38,7 @@ class ObservationIntakeBodyFilterTest {
         assertEquals("private, no-store",output.getHeader("Cache-Control"));
     }
     @Test void completeBodyDispatchesAndTheValueIsDetachedDeepImmutable()throws Exception {
-        for(String route:java.util.List.of("/api/observations/captures","/api/observations/analyses")) {
+        for(String route:java.util.List.of("/api/observations/captures","/api/observations/analyses","/api/observations/capture-settings")) {
         var filter=filter(256);var request=request("{\"nested\":{\"value\":1}}");var response=new MockHttpServletResponse();var called=new AtomicInteger();
         request.setRequestURI(route);
         FilterChain chain=(a,b)->called.incrementAndGet();filter.doFilter(request,response,chain);assertEquals(0,called.get());
@@ -51,7 +51,7 @@ class ObservationIntakeBodyFilterTest {
     @Test void incompleteTimeoutReleasesSlotAndLateBytesCannotDispatch()throws Exception {
         var filter=filter(128);var pending=new Request(new byte[]{'{','"'},false);pending.declared=100;var output=new MockHttpServletResponse();
         filter.doFilter(pending,output,(a,b)->fail("must not invoke domain"));pending.pump();
-        var rejected=request("{}");rejected.setRequestURI("/api/observations/analyses");var rejectedOutput=new MockHttpServletResponse();filter.doFilter(rejected,rejectedOutput,(a,b)->fail());assertError(rejectedOutput,503,"dependency_failure");
+        var rejected=request("{}");rejected.setRequestURI("/api/observations/capture-settings");var rejectedOutput=new MockHttpServletResponse();filter.doFilter(rejected,rejectedOutput,(a,b)->fail());assertError(rejectedOutput,503,"dependency_failure");
         for(var listener:pending.async().getListeners())listener.onTimeout(new AsyncEvent(pending.async()));assertError(output,503,"dependency_failure");
         pending.stream.listener.onAllDataRead();assertNull(pending.async().getDispatchedPath());
         var next=request("{}");filter.doFilter(next,new MockHttpServletResponse(),(a,b)->fail());assertNotNull(next.stream.listener);next.pump();next.async().complete();
@@ -86,7 +86,7 @@ class ObservationIntakeBodyFilterTest {
         }
         var request=request("{}");request.setMethod("GET");var called=new AtomicInteger();filter(4).doFilter(request,new MockHttpServletResponse(),(a,b)->called.incrementAndGet());assertEquals(1,called.get());assertNull(request.stream.listener);
         var registration=new ObservationIntakeBodyFilter.Registration().observationIntakeBodyBoundary(policy(128));
-        assertEquals(java.util.Set.of("/api/observations/captures","/api/observations/analyses"),java.util.Set.copyOf(registration.getUrlPatterns()));
+        assertEquals(java.util.Set.of("/api/observations/captures","/api/observations/analyses","/api/observations/capture-settings"),java.util.Set.copyOf(registration.getUrlPatterns()));
         assertEquals(Ordered.LOWEST_PRECEDENCE-100,registration.getOrder());
     }
 }
