@@ -16,7 +16,7 @@ SPEC-001의 승인 대상은 버전 1의 목적·범위·관찰/평가 계약·A
 | [SPEC-002](002-web-vision-candidates/spec.md) | 추가 두 후보의 웹 로컬 비교 |
 | [SPEC-003](003-daily-study-report/spec.md) | v6·WI-01 계약/port·WI-02 순수 집계·WI-03 문장/발행 port 구현 승인·실제 서비스 연결 미완료 |
 | [SPEC-004](004-focus-observation-research/spec.md) | v2 approved·독립 분류기 학습·기존/새 결합·보정·부분 신체 평가·PC Chrome 검증·WI-01~04 |
-| [SPEC-005](005-study-monitoring-dashboard/spec.md) | v5 draft·최근 30/60분·반복 관찰 관리 대상·집중 참고 대시보드·WI-01~04 |
+| [SPEC-005](005-study-monitoring-dashboard/spec.md) | v6 draft·최근 30/60분·반복 관찰 관리 대상·집중 참고 대시보드 조회·WI-01~04. episode 확인·메모/이력은 SPEC-009-WI-03 별도 승인 대기 |
 | [SPEC-006](006-service-access-and-roster/spec.md) | v1·WI-01 계약/fixture 구현 승인·WI-02/03 실제 인증/명부 미정 조건 유지 |
 | [SPEC-007](007-student-study-capture/spec.md) | v3·WI-01 source-v2 세션 명령/학생 상태·실제 로컬 SQLite/HTTP·Chrome 검증/리뷰 PASS·실제 인증 통합 미완료·WI-02~04 후속 |
 | [SPEC-008](008-observation-delivery-and-evidence/spec.md) | v3·WI-01 source-v4 근거 요청/권한·실제 파일/SQLite/HTTP 로컬 검증/리뷰 PASS·WI-02/03 실제 기기/전체 연결 미완료 |
