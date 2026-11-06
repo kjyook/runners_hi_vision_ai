@@ -27,6 +27,34 @@ public final class MysqlReportPublicationRepository implements ReportPublication
     private Map<String,Object> storedLatest(ReportJdbcBoundary bound,String facility,String date){
         var row=one(rows(bound,"SELECT facility_id,service_date,latest_revision FROM rhv_report_day WHERE facility_id=? AND service_date=?",facility,date));if(row==null)return null;require(Objects.equals(row.get("facility_id"),facility)&&Objects.equals(row.get("service_date"),date));long revision=integer(row,"latest_revision");if(revision==0)return null;var bundle=storedBundle(bound,facility,date,revision);require(bundle!=null);return bundle;
     }
+    Map<String,Object> completedSlot(String facility,String date,String slot) {
+        identifier(facility,date);
+        require(member(slot,"first_22","supplement_02"));
+        return jobs.execute(facility,date,context->{
+            try (var bound = new ReportJdbcBoundary(jdbc)) {
+                bound.check();
+                var row = one(jdbc.queryForList("SELECT * FROM rhv_report_slot WHERE facility_id=? AND service_date=? AND slot=?",
+                        facility,date,slot));
+                bound.check();
+                var completed = validatedSlot(row,facility,date,slot,revision->storedBundle(bound,facility,date,revision));
+                context.now();
+                return completed;
+            }
+        });
+    }
+    private static Map<String,Object> validatedSlot(Map<String,Object> row,String facility,String date,String name,
+            java.util.function.LongFunction<Map<String,Object>> readBundle) {
+        if (row == null) return null;
+        require(Objects.equals(row.get("facility_id"),facility)&&Objects.equals(row.get("service_date"),date));
+        var slot = slotRow(row);
+        require(Objects.equals(slot.get("slot"),name));
+        var bundle = readBundle.apply(integer(slot,"facilityRevision"));
+        require(bundle != null);
+        var metadata = object(bundle.get("metadata"));
+        require(Objects.equals(slot.get("policyHash"),metadata.get("policyHash"))
+                && Objects.equals(slot.get("inputSemanticHash"),metadata.get("inputSemanticHash")));
+        return slot;
+    }
     @Override public Map<String,Object> getLatest(String facility,String date){return transaction(facility,date,Transaction::getLatest);}
     @Override public Map<String,Object> getRevision(String facility,String date,long revision){return transaction(facility,date,tx->tx.getRevision(revision));}
     @Override public <T>T transaction(String facility,String date,Function<Transaction,T> operation){identifier(facility,date);Objects.requireNonNull(operation);return jobs.execute(facility,date,context->{try(var bound=new ReportJdbcBoundary(jdbc)){var tx=new Tx(context,bound);try{tx.lock();T result=operation.apply(tx);tx.validateWrites();tx.alive();return result;}finally{tx.active=false;}}});}
@@ -43,7 +71,11 @@ public final class MysqlReportPublicationRepository implements ReportPublication
         void lock(){var intake=query("SELECT singleton,revision FROM rhv_intake_revision WHERE singleton=1");require(intake.size()==1&&integer(intake.getFirst(),"singleton")==1);integer(intake.getFirst(),"revision");int changed=write("INSERT INTO rhv_report_day (facility_id,service_date,latest_revision) VALUES (?,?,0) ON DUPLICATE KEY UPDATE latest_revision=latest_revision",facility,date);require(changed>=0&&changed<=2);var row=one(query("SELECT facility_id,service_date,latest_revision FROM rhv_report_day WHERE facility_id=? AND service_date=?",facility,date));require(row!=null&&Objects.equals(row.get("facility_id"),facility)&&Objects.equals(row.get("service_date"),date));latest=integer(row,"latest_revision");}
         @Override public Map<String,Object> getLatest(){alive();if(latest==0)return null;var bundle=getRevision(latest);require(bundle!=null);return bundle;}
         @Override public Map<String,Object> getRevision(long revision){alive();require(revision>0&&revision<=MAX);var result=storedBundle(bound,facility,date,revision);alive();return result;}
-        @Override public Map<String,Object> getSlot(String name){alive();require(member(name,"first_22","supplement_02"));var row=one(query("SELECT * FROM rhv_report_slot WHERE facility_id=? AND service_date=? AND slot=?",facility,date,name));if(row==null)return null;require(Objects.equals(row.get("facility_id"),facility)&&Objects.equals(row.get("service_date"),date));var slot=slotRow(row);require(Objects.equals(slot.get("slot"),name));var bundle=getRevision(integer(slot,"facilityRevision"));require(bundle!=null&&Objects.equals(slot.get("policyHash"),object(bundle.get("metadata")).get("policyHash"))&&Objects.equals(slot.get("inputSemanticHash"),object(bundle.get("metadata")).get("inputSemanticHash")));return slot;}
+        @Override public Map<String,Object> getSlot(String name){
+            alive();require(member(name,"first_22","supplement_02"));
+            var row=one(query("SELECT * FROM rhv_report_slot WHERE facility_id=? AND service_date=? AND slot=?",facility,date,name));
+            return validatedSlot(row,facility,date,name,this::getRevision);
+        }
         @Override public void putBundle(Map<String,Object> raw,List<Map<String,Object>> intents){
             alive();var bundle=ReportRecords.bundle(raw);scope(bundle,facility,date);var f=object(bundle.get("facility"));var metadata=object(bundle.get("metadata"));long revision=integer(f,"revision");require(revision==latest+1&&Objects.equals(metadata.get("policyHash"),policyHash));
             var expectedIntents=new HashSet<Object>();for(var selection:records(bundle.get("evidenceSelections")))for(Object id:(List<?>)selection.get("intentIds"))require(expectedIntents.add(id));var suppliedIntents=new HashSet<Object>();for(var rawIntent:Objects.requireNonNull(intents)){var intent=ReportRecords.intent(rawIntent);require(suppliedIntents.add(intent.get("intentId")));var selections=records(bundle.get("evidenceSelections")).stream().filter(v->Objects.equals(v.get("studentId"),intent.get("studentId"))&&Objects.equals(v.get("reportId"),intent.get("reportId"))&&Objects.equals(v.get("revision"),intent.get("reportRevision"))).toList();require(selections.size()==1&&((List<?>)selections.getFirst().get("intentIds")).contains(intent.get("intentId")));}require(expectedIntents.equals(suppliedIntents));
