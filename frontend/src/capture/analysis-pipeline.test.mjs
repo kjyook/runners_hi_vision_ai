@@ -62,6 +62,36 @@ test("constructor is inert and same immutable Blob feeds valid A after durable c
 test("missing model configuration preserves capture without invented provenance or analysis",async()=>{
  const f=fixture({configured:false});try{await f.pipeline.consume(await imageInput(),signal().signal);assert.equal(f.entries.length,1);assert.equal(f.calls.a,0);assert.equal(f.calls.ids,0);assert.equal(f.pipeline.getSnapshot().issue,"model_unconfigured");}finally{f.pipeline.destroy();}
 });
+test("capture without provenance preserves its preparation error even if the runner changes during enqueue",async()=>{
+ const f=fixture({configured:false}),gate=deferred();
+ f.hooks.prepare=()=>{f.setBehavior({phase:"error",model:null,issue:"model_error"});return false;};
+ try{
+  assert.equal(await f.pipeline.prepare(),false);assert.equal(f.pipeline.getSnapshot().issue,"model_error");
+  f.hooks.enqueue=kind=>kind==="capture"?gate.promise:undefined;
+  const task=f.pipeline.consume(await imageInput(),signal().signal);await until(()=>f.events.includes("enqueue-capture"));
+  f.setBehavior({phase:"ready",model:clone(model),issue:null});gate.resolve();await task;
+  assert.deepEqual(f.entries.map(entry=>entry.kind),["capture"]);assert.equal(f.calls.captureQueued,1);
+  assert.equal(f.calls.a,0);assert.equal(f.calls.ids,0);assert.equal(f.pipeline.getSnapshot().issue,"model_error");
+ }finally{f.pipeline.destroy();}
+});
+test("replacement authority does not inherit the old capture's model preparation error",async()=>{
+ const f=fixture({configured:false}),gate=deferred();
+ f.setBehavior({phase:"error",model:null,issue:"model_error"});
+ f.hooks.enqueue=kind=>kind==="capture"?gate.promise:undefined;
+ f.store.list=async own=>clone(f.entries.filter(entry=>entry.owner.accountId===own.accountId));
+ try{
+  const task=f.pipeline.consume(await imageInput("old-capture"),signal().signal);await until(()=>f.events.includes("enqueue-capture"));
+  const replacement={...owner,accountId:"other"};
+  f.setAuthority({...f.authority,owner:replacement,epoch:"epoch2"});
+  f.setBehavior({phase:"idle",model:null,issue:"model_unconfigured"});gate.resolve();await task;
+  assert.equal(f.pipeline.getSnapshot().issue,null);assert.equal(f.calls.captureQueued,0);
+  await f.pipeline.consume(await imageInput("new-capture"),signal().signal);
+  assert.equal(f.pipeline.getSnapshot().issue,"model_unconfigured");
+  assert.deepEqual(f.entries.map(({kind,owner,body})=>[kind,owner.accountId,body.captureId]),
+   [["capture","account","old-capture"],["capture","other","new-capture"]]);
+  assert.equal(f.calls.a,0);assert.equal(f.calls.ids,0);
+ }finally{f.pipeline.destroy();}
+});
 test("B errors, mismatched capture and private extras retain exact A and cannot fabricate direction",async()=>{
  for(const make of[()=>{throw Error("/private/path");},()=>({...goodFocus("foreign")}),()=>({...goodFocus("capture"),localPath:"secret"})]){
   const focus={analyze:async(...args)=>make(...args),stop(){},destroy(){}};const f=fixture({focus});try{await f.pipeline.consume(await imageInput(),signal().signal);const a=f.analysis()[0].submission;assert.deepEqual(a.factors,factors);assert.equal(a.focus.status,"failed");assert.equal(a.focus.reason,"model_error");assert.equal(a.focus.headDirection,null);assert.equal(JSON.stringify(a).includes("secret"),false);}finally{f.pipeline.destroy();}
