@@ -1,0 +1,30 @@
+# 실제 공동 DB 연결용(준비만 해 둠). 실행: SPRING_PROFILES_ACTIVE=shared ./gradlew bootRun
+# 접속 정보는 환경 변수로만 받는다(.env.example 참고). 기본값이 없으므로 빠지면 시작 시 실패한다.
+spring:
+  datasource:
+    url: ${SUPERVISOR_DB_URL}
+    username: ${SUPERVISOR_DB_USERNAME}
+    password: ${SUPERVISOR_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${SUPERVISOR_DB_POOL_SIZE:10}
+  flyway:
+    # 감독관 전용 테이블만 만든다. 기관·학생·감독관은 공동 DB 의 기존 테이블(또는 뷰)을 읽는다.
+    enabled: ${SUPERVISOR_DB_MIGRATE:true}
+    locations: classpath:db/migration
+    # 이미 다른 테이블이 있는 DB 이므로 기준선부터 시작하고, 이력 테이블은 따로 둔다.
+    baseline-on-migrate: true
+    baseline-version: 0
+  jpa:
+    hibernate:
+      # 공동 DB 의 테이블/뷰가 엔티티와 맞는지 시작 시 확인한다(맞지 않으면 실패).
+      ddl-auto: ${SUPERVISOR_DB_DDL_AUTO:validate}
+
+supervisor:
+  db:
+    # 공동 DB 의 실제 이름이 다르면 환경 변수로 바꾼다(컬럼까지 다르면 같은 컬럼을 노출하는 뷰를 만든다).
+    table-names:
+      institutions: ${SUPERVISOR_TABLE_INSTITUTIONS:institutions}
+      students: ${SUPERVISOR_TABLE_STUDENTS:students}
+      supervisors: ${SUPERVISOR_TABLE_SUPERVISORS:supervisors}
+  images:
+    store: ${SUPERVISOR_IMAGE_STORE:none}

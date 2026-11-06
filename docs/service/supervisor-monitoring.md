@@ -1,0 +1,181 @@
+# 감독관 모니터링 아키텍처
+
+이 기능은 학생 기기의 카메라 캡처와 Vision AI 결과를 받아 학생별 상태를 판정합니다. 근거 이미지를 고르고, 기관별 감독관 대시보드에 실시간으로 보냅니다. 2026-11-06 사용자가 업로드한 감독관 기능 개발 명세(CLAUDE.md)와 `project 3` 감독관 데모 화면 구성을 기준으로 작성했습니다. 같은 날 받은 후속 요청(실제 DB 연결 준비, 3분류, 카메라·이미지 송수신, 비동기 처리, 최근 분석 표시 제거)도 반영했습니다.
+
+판정 기준·API 경로·DB 모델은 **팀 승인 전 제안값**입니다. 저장소 절차의 SPEC·workitem 승인 기록은 아직 만들지 않았으며, 운영 정책으로 취급하지 않습니다.
+
+## 사용자가 정한 사항
+
+- 백엔드는 Spring Boot, DB 는 MySQL 입니다. 기존 NestJS 골격(`backend/`)은 그대로 두고 `supervisor-api/` 를 별도 모듈로 추가했습니다.
+- 데이터는 나중에 실제 DB 하나로 연결합니다. 지금은 연결을 위한 준비만 해 둡니다(`shared` 프로파일).
+- 화면 분류는 **비몰입 / 확인 필요 / 몰입** 3개입니다. 확인 필요에는 의심과 카메라·연결 문제가 함께 들어갑니다. 학습 세션이 없거나 휴식 중인 학생은 분류하지 않고 목록 맨 아래에만 표시합니다.
+- 카메라 화면의 5개 카테고리 값은 **분석기 인터페이스**로 분리합니다. 실제 모델이 정해지기 전까지는 수동 입력(체크박스)을 씁니다.
+- 대시보드에서 "최근 분석 n초 전"과 같은 경과 시간 표시는 뺐습니다.
+- 신뢰도는 판정·표시에 사용하지 않습니다. 비몰입도 점수 계산은 다른 팀원 담당이며, 화면은 `nonFocusScore` 를 표시만 합니다(없으면 "집계 전").
+
+## 전체 구조
+
+```text
+학생 기기 /student (카메라)                                 감독관 /supervisor
+  getUserMedia → 20초마다 JPEG 캡처                            ▲ HTTP(최초·재접속·30초)  ▲ STOMP
+  → 분석기(현재 수동 입력) → 전송 대기열(순서 유지·재시도)       │                          │
+        │ POST /api/vision/frames (multipart: metadata + image)  │                          │
+        ▼                                                        │                          │
+┌──────────────────────────── supervisor-api (Spring Boot) ─────────────────────────────────┐
+│ [동기] FrameIngestService: 검증 → 권한 → frameId 중복 → 이미지 형식·크기 확인 → ImageStore 저장 │
+│        → vision_images·vision_frames(PENDING) 저장 → 202 ACCEPTED                          │
+│ [비동기] FrameDispatcher: 학생별 레인(단일 스레드 N개)에서 PENDING 을 캡처 순서대로            │
+│        → MonitoringService.applyPending: 학생 행 잠금 → 세션 확인 → MonitoringEngine          │
+│        → 상태·구간 저장 → 비몰입 신규 진입 시 이벤트 + 근거 이미지 3장 + 알림 1건               │
+│ realtime: 커밋 후 /topic/institutions/{id}/students · /alerts                              │
+│ scheduler: 수신 끊김 → CHECK_REQUIRED(10초) · 남은 PENDING 재처리(30초)                     │
+└────────────────────────────────────────────────────────────────────────────────────────────┘
+        │ JPA/Flyway                       │ ImageStore
+        ▼                                  ▼
+   MySQL (local: docker / shared: 실제 DB)   로컬 폴더(local-dir) / 실제 저장소(추후 구현)
+```
+
+## 데이터 처리 흐름
+
+### 1. 카메라 캡처와 전송 (`frontend/app/student`, `frontend/lib/student`)
+
+1. 학생 기기 토큰으로 연결하고 `GET /api/vision/me` 로 학생을 확인합니다.
+2. "학습 시작"을 누르면 카메라 권한을 요청하고, 새 `sessionId` 로 즉시 1장, 이후 20초마다 1장을 캡처합니다(테스트용 5·10초 선택 가능). 긴 변 640px, JPEG 품질 0.7 입니다.
+3. 분석기(`FrameAnalyzer`)가 5개 카테고리를 돌려줍니다. 카메라가 끊기거나 분석할 수 없으면 이미지 없이 `frameStatus=UNAVAILABLE` 로 보냅니다.
+4. 전송 대기열(`UploadQueue`)이 캡처 순서대로 한 장씩 보냅니다. 네트워크·5xx 오류는 남겨 두었다가 같은 `frameId` 로 다시 보내므로 서버가 중복을 걸러 냅니다. 4xx 는 버리고, 대기열이 30장을 넘으면 오래된 것부터 버립니다.
+5. 접수된 프레임은 1.5초 뒤 `GET /api/vision/frames/{frameId}` 로 판정 반영 여부를 확인해 전송 기록에 표시합니다.
+6. 휴식·재개·종료는 `PATCH /api/vision/sessions/{sessionId}` 입니다. 휴식 중에는 캡처하지 않고, 서버도 그 세션 프레임을 판정하지 않습니다.
+
+### 2. 수신(동기) — 202 로 바로 응답
+
+1. 캡처 시각이 서버 시각보다 2분 이상 미래면 400, 분석된 프레임에 `categories` 가 없으면 400 입니다.
+2. 권한: 학생 토큰은 자기 학생만, 수집 서비스 토큰은 자기 기관 학생만 보낼 수 있습니다. 다른 학생의 세션 ID 면 409 입니다.
+3. `frameId` 가 이미 있으면 200 `DUPLICATE` 로 응답하고 아무것도 저장하지 않습니다.
+4. 이미지는 매직 바이트로 JPEG·PNG·WebP 인지 확인합니다(415). 2MB 를 넘으면 413 입니다. 통과하면 `img_<UUID>` 참조값으로 ImageStore 에 저장하고 메타데이터를 `vision_images` 에 남깁니다. 저장소가 꺼져 있으면(`none`) 프레임만 접수하고 `imageStored=false` 로 알립니다.
+5. 프레임을 `PENDING` 으로 저장하고 202 `ACCEPTED` 로 응답합니다. 커밋된 뒤에만 판정 작업을 예약합니다.
+
+### 3. 판정(비동기) — 학생별 순서 보장
+
+- 레인은 단일 스레드 실행기 N개(기본 4)입니다. 같은 학생은 `studentId mod N` 레인에서만 처리되므로 순서가 섞이지 않고, 다른 학생끼리는 병렬입니다.
+- 작업은 "그 학생의 PENDING 을 캡처 순서대로 모두 처리"입니다. 예약 신호가 여러 번 와도 한 번으로 합칩니다. 조금 늦게 도착한 프레임도 큐에 함께 있으면 캡처 순서대로 처리됩니다.
+- 프레임마다 학생 행을 `SELECT … FOR UPDATE` 로 잠근 트랜잭션에서 판정합니다. 결과는 `APPLIED`, `IGNORED_OUT_OF_ORDER`, `IGNORED_SESSION_PAUSED`, `IGNORED_SESSION_ENDED`, `REJECTED_SESSION_MISMATCH` 로 기록하고, 오류가 나면 `FAILED` 로 표시한 뒤 다음 프레임으로 넘어갑니다.
+- 세션 변경(PATCH)도 같은 레인에서, 먼저 도착한 프레임을 다 처리한 뒤 실행합니다.
+- 대기열이 넘치거나 서버가 재시작되어도 프레임은 DB 에 PENDING 으로 남습니다. 기동 시와 30초마다 다시 예약합니다.
+- 연결 끊김 판단은 수신 시각(`receivedAt`) 기준이므로 판정이 잠시 밀려도 영향받지 않습니다.
+
+### 4. 판정 엔진 (`monitoring/engine`, Spring·DB 의존 없음)
+
+| 조건 | 추적 행동 |
+| --- | --- |
+| `presence=false` | `ABSENCE` (다른 값 무시) |
+| `lyingDown=true` / `phoneUsage=true` | `LYING_DOWN` / `PHONE_USAGE` (동시 감지 시 둘 다) |
+| 위 행동 없음 + `handVisible=false` | `AMBIGUOUS` (단독 비몰입 불가) |
+| 그 외 | 추적 없음 — 실제 몰입의 확정 증거가 아님 |
+
+- 지속 시간은 최초 감지 캡처 시각부터 마지막 감지 캡처 시각까지입니다. 프레임 수 × 20초로 계산하지 않습니다.
+- 1장 미검출이면 구간을 유지하고, 연속 2장이면 끝냅니다. 행동마다 따로 계산하고, 그중 가장 강한 수준이 상태가 됩니다. 수준이 같으면 가장 오래 지속된 행동이 대표 사유입니다.
+- 유효 프레임 간격이 60초를 넘으면 구간을 끊습니다. 분석 불가 프레임이나 60초 무수신이면 `CHECK_REQUIRED` 입니다.
+
+| 행동 | 확인 필요(의심) | 비몰입 |
+| --- | ---: | ---: |
+| 자리 비움 | 120초 | 300초 |
+| 엎드림 | 60초 | 180초 |
+| 휴대폰 사용 | 60초 | 180초 |
+| 고개 숙임·손 미검출 | 설정하지 않음(미확정) | 설정 불가 |
+
+모든 값은 `supervisor-api/src/main/resources/application.yml` 의 `monitoring.*` 에서 바꿉니다.
+
+### 5. 화면 3분류
+
+판정 상태는 엔진 안에서 4개로 유지합니다. 그래야 카메라 문제를 비몰입으로 세지 않습니다. 화면 분류는 서버가 `category` 로 내려줍니다.
+
+| 판정 상태(`status`) | 화면 분류(`category`) | `checkReason` |
+| --- | --- | --- |
+| NON_FOCUSED | NON_FOCUSED 비몰입 | — |
+| SUSPECTED | CHECK_NEEDED 확인 필요 | SUSPECTED_BEHAVIOR |
+| CHECK_REQUIRED | CHECK_NEEDED 확인 필요 | CAMERA_OR_CONNECTION |
+| FOCUSED | FOCUSED 몰입 | — |
+| (세션 없음·휴식·종료) | null — 분류하지 않음 | — |
+
+### 6. 비몰입 이벤트·알림·이미지 확인
+
+- `NON_FOCUSED` 로 **새로 들어갈 때만** 이벤트 1건과 알림 1건을 만듭니다. 해제 후 다시 들어가면 새 이벤트입니다.
+- 근거 이미지는 최초 감지·중간·확정 시점의 최대 3장입니다. 참조가 없는 프레임은 건너뜁니다.
+- 감독관은 학생 상세에서 **현재 카메라 이미지**(현재 세션의 최신 캡처)와 근거 이미지를 봅니다. 원본은 기관 권한을 확인한 API 로만 바이트를 받고(`Cache-Control: no-store, private`), 브라우저에서는 blob URL 로만 표시합니다.
+
+### 7. 실시간 전송
+
+- 메시지는 DB 커밋 후에만 보냅니다. STOMP CONNECT 에 감독관 토큰이 필요하고, SUBSCRIBE 는 자기 기관 채널만 허용합니다.
+- 화면은 최초 진입·재연결·30초마다 HTTP 로 전체 상태를 받고, 그 사이 변경만 메시지로 병합합니다.
+
+## 실제 DB 연결 준비 (`shared` 프로파일)
+
+| 항목 | 준비한 것 |
+| --- | --- |
+| 접속 정보 | `SUPERVISOR_DB_URL`·`_USERNAME`·`_PASSWORD` 환경 변수(기본값 없음 → 빠지면 시작 실패). `supervisor-api/.env.example` 참고 |
+| 테이블 분리 | `db/migration` 에는 감독관 전용 테이블만 있습니다. 기관·학생·감독관 테이블은 `db/directory` 로 옮겼고 local·test 에서만 만듭니다. 감독관 전용 테이블끼리만 외래 키를 겁니다 |
+| Flyway | 이력 테이블을 `supervisor_flyway_history` 로 분리했습니다. `baseline-on-migrate` 로 기존 테이블이 있는 DB 에서 시작합니다. DB 관리자가 직접 만들려면 `SUPERVISOR_DB_MIGRATE=false` 로 둡니다 |
+| 이름 맞추기 | 공동 DB 의 기관·학생·감독관 테이블 이름이 다르면 `SUPERVISOR_TABLE_STUDENTS` 등으로 바꿉니다. 컬럼까지 다르면 아래 컬럼을 노출하는 뷰를 만듭니다 |
+| 검증 | `ddl-auto=validate` 라 이름·형식이 맞지 않으면 시작할 때 바로 실패합니다 |
+
+엔티티가 읽는 컬럼은 다음과 같습니다.
+
+- `institutions(id, name)`
+- `students(id, institution_id, name, seat_label)`
+- `supervisors(id, institution_id, name)`
+
+인증(`api_tokens`)은 임시 구현입니다. 실제 계정 체계가 정해지면 `TokenAuthService` 만 교체합니다.
+
+## API
+
+| 메서드·경로 | 주체 | 설명 |
+| --- | --- | --- |
+| `GET /api/vision/me` | STUDENT, INGEST_SERVICE | 토큰의 학생·기관 확인 |
+| `POST /api/vision/frames` | STUDENT, INGEST_SERVICE | multipart: `metadata`(JSON) + `image`(선택). 202 ACCEPTED / 200 DUPLICATE |
+| `POST /api/vision/results` | STUDENT, INGEST_SERVICE | JSON 만(이미지는 기존 시스템 참조값 `imageRef`). 202 / 200 |
+| `GET /api/vision/frames/{frameId}` | STUDENT, INGEST_SERVICE | 처리 결과(PENDING → APPLIED 등) |
+| `PATCH /api/vision/sessions/{sessionId}` | STUDENT, INGEST_SERVICE | `ACTIVE`·`PAUSED`·`ENDED` |
+| `GET /api/supervisor/me` | SUPERVISOR | 감독관·기관 정보 |
+| `GET /api/supervisor/students` | SUPERVISOR | 기관 학생 목록·상태·`category` |
+| `GET /api/supervisor/students/{id}` | SUPERVISOR | 상세: 최신 카메라 이미지, 행동별 진행, 이벤트·근거 이미지, 기준 |
+| `GET /api/supervisor/students/{id}/images/{imageRef}` | SUPERVISOR | 학생 카메라 캡처 원본 |
+| `GET /api/supervisor/students/{id}/events` | SUPERVISOR | 비몰입 이벤트 목록 |
+| `GET /api/supervisor/alerts?status=OPEN\|ACKNOWLEDGED\|ALL` | SUPERVISOR | 알림 목록 |
+| `PATCH /api/supervisor/alerts/{id}/acknowledge` | SUPERVISOR | 확인 처리 |
+| `GET /api/supervisor/events/{id}/images[/{type}]` | SUPERVISOR | 근거 이미지 목록·원본 |
+
+타 기관 자원은 404 로 응답합니다. 응답 형태의 원본은 `packages/contracts/src/supervisor.ts` 입니다.
+
+## DB (MySQL, Flyway)
+
+| 테이블 | 위치 | 역할 |
+| --- | --- | --- |
+| `institutions`, `students`, `supervisors` | `db/directory` (local·test 전용) | 실제 공동 DB 의 것을 대신하는 로컬 대역 |
+| `api_tokens` | `db/migration` | 임시 인증(토큰 SHA-256 해시) |
+| `monitoring_sessions` | `db/migration` | 학습 세션 경계·상태 |
+| `vision_frames` | `db/migration` | 프레임 결과·처리 상태(PENDING…)·이미지 참조 |
+| `vision_images` | `db/migration` | 업로드 이미지 메타데이터(형식·크기·SHA-256) |
+| `student_monitoring_states`, `behavior_episodes` | `db/migration` | 현재 상태, 행동 구간 |
+| `non_focus_events`, `event_evidence_images`, `supervisor_alerts` | `db/migration` | 비몰입 구간, 근거 이미지, 알림 |
+
+## 감독관 화면 구성 (`/supervisor`)
+
+- 상단: 어두운 헤더(탭: 실시간 현황판 / 알림 n) + 상태 바(기관·감독관, 실시간 연결 상태, 새로고침).
+- 현황판: 요약 필터(전체·비몰입·확인 필요·몰입) → 분류별 색 묶음(빨강·노랑·초록). 맨 아래에 세션 없음·휴식 목록이 있습니다.
+- 학생 카드: 이름·좌석, 분류 배지, 사유 줄(비몰입: 행동·지속 시간 / 확인 필요: "의심 행동 · 휴대폰 사용 1분 20초" 또는 "카메라·연결 문제"), 분류 시작 시각, 미확인 알림, 점수.
+- 학생 상세: 결론 문장 → 현재 정보 → 현재 카메라 이미지 → 행동별 진행 막대 → 비몰입 이력·근거 이미지 → 판정 기준과 한계 안내.
+- 알림: 미확인/전체, 1클릭 확인 처리, 학생 상세로 이동, 새 알림 토스트.
+
+## 남은 확인 사항
+
+- 실제 공동 DB 의 접속 정보, 기관·학생·감독관 테이블 구조, 인증 체계.
+- 이미지 원본을 둘 실제 저장소(기존 학생 시스템·객체 저장소), 보관 기간, 개인정보 처리 기준. 지금은 로컬 폴더 구현만 있고 삭제 정책이 없습니다.
+- Vision AI 실제 출력 형식(분석기 구현 교체), 실제 캡처 간격.
+- 판정 기준·정상 복귀 기준·간격·타임아웃·대표 사유 방식 승인.
+- 점수 담당 팀원의 데이터 계약(`NonFocusScoreProvider`).
+- 다중 서버로 늘릴 때 레인(현재 서버 내 실행기)을 공용 큐로 바꿀지 여부.
+- 저장소 절차에 맞춘 SPEC·workitem 등록과 승인.
+
+## 실행과 검증
+
+실행 방법·개발용 토큰·시뮬레이터는 [supervisor-api README](../../supervisor-api/README.md)를 봅니다.

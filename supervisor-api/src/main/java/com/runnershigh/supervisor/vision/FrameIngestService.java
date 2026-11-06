@@ -1,0 +1,165 @@
+package com.runnershigh.supervisor.vision;
+
+import com.runnershigh.supervisor.auth.AuthPrincipal;
+import com.runnershigh.supervisor.auth.PrincipalType;
+import com.runnershigh.supervisor.common.ApiException;
+import com.runnershigh.supervisor.image.ImageFormats;
+import com.runnershigh.supervisor.image.ImageStore;
+import com.runnershigh.supervisor.monitoring.MonitoringEvents;
+import com.runnershigh.supervisor.monitoring.MonitoringProperties;
+import com.runnershigh.supervisor.monitoring.StudentMonitoringState;
+import com.runnershigh.supervisor.monitoring.StudentMonitoringStateRepository;
+import com.runnershigh.supervisor.monitoring.engine.Categories;
+import com.runnershigh.supervisor.monitoring.engine.FrameStatus;
+import com.runnershigh.supervisor.student.Student;
+import com.runnershigh.supervisor.student.StudentRepository;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.HexFormat;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 프레임 수신의 동기 구간: 검증 → 권한 → 중복 확인 → 이미지 저장 → PENDING 저장 → 202.
+ * 판정은 커밋 후 {@link com.runnershigh.supervisor.monitoring.FrameDispatcher} 가 학생별 순서대로 비동기 처리한다.
+ */
+@Service
+public class FrameIngestService {
+
+    private static final Logger log = LoggerFactory.getLogger(FrameIngestService.class);
+
+    private final StudentRepository students;
+    private final MonitoringSessionRepository sessions;
+    private final VisionFrameRepository frames;
+    private final VisionImageRepository images;
+    private final StudentMonitoringStateRepository states;
+    private final ImageStore imageStore;
+    private final MonitoringProperties properties;
+    private final ApplicationEventPublisher publisher;
+    private final Clock clock;
+    private final long maxImageBytes;
+
+    public FrameIngestService(StudentRepository students, MonitoringSessionRepository sessions,
+                              VisionFrameRepository frames, VisionImageRepository images,
+                              StudentMonitoringStateRepository states, ImageStore imageStore,
+                              MonitoringProperties properties, ApplicationEventPublisher publisher, Clock clock,
+                              @Value("${supervisor.images.max-bytes:2097152}") long maxImageBytes) {
+        this.students = students;
+        this.sessions = sessions;
+        this.frames = frames;
+        this.images = images;
+        this.states = states;
+        this.imageStore = imageStore;
+        this.properties = properties;
+        this.publisher = publisher;
+        this.clock = clock;
+        this.maxImageBytes = maxImageBytes;
+    }
+
+    /**
+     * @param imageBytes 학생 기기가 올린 캡처 원본(없으면 null). 있으면 저장 후 그 참조값을 프레임에 연결한다.
+     */
+    @Transactional
+    public IngestResponse accept(AuthPrincipal principal, VisionResultRequest req, byte[] imageBytes) {
+        Instant now = clock.instant();
+        Instant capturedAt = req.capturedAt().toInstant();
+        if (capturedAt.isAfter(now.plus(properties.effectiveMaxClockSkew()))) {
+            throw ApiException.badRequest("CAPTURED_AT_IN_FUTURE", "캡처 시각이 서버 시각보다 미래입니다.");
+        }
+        FrameStatus frameStatus = req.effectiveStatus();
+        if (frameStatus == FrameStatus.OK && req.categories() == null) {
+            throw ApiException.badRequest("CATEGORIES_REQUIRED", "분석된 프레임에는 categories 가 필요합니다.");
+        }
+        if (imageBytes != null && req.imageRef() != null) {
+            throw ApiException.badRequest("IMAGE_CONFLICT", "이미지 파일과 imageRef 를 함께 보낼 수 없습니다.");
+        }
+
+        Student student = students.findById(req.studentId()).orElseThrow(() -> ApiException.notFound("학생"));
+        StudentAccess.check(principal, student);
+        sessions.findById(req.sessionId()).ifPresent(s -> {
+            if (!s.getStudentId().equals(student.getId())) {
+                throw ApiException.conflict("SESSION_STUDENT_MISMATCH", "다른 학생의 세션 ID 입니다.");
+            }
+        });
+
+        var existing = frames.findByFrameId(req.frameId());
+        if (existing.isPresent()) {
+            return new IngestResponse(req.frameId(), IngestResponse.Result.DUPLICATE, existing.get().getImageRef(),
+                    existing.get().getImageRef() != null);
+        }
+
+        String imageRef = req.imageRef();
+        boolean stored = false;
+        if (imageBytes != null) {
+            String contentType = validateImage(imageBytes);
+            if (imageStore.writable()) {
+                imageRef = "img_" + UUID.randomUUID().toString().replace("-", "");
+                imageStore.save(imageRef, imageBytes, contentType);
+                images.save(new VisionImage(imageRef, student.getId(), req.sessionId(), req.frameId(), contentType,
+                        imageBytes.length, sha256(imageBytes), capturedAt, now));
+                stored = true;
+            } else {
+                log.warn("이미지 저장소가 꺼져 있어 원본을 저장하지 않았습니다: frameId={}", req.frameId());
+            }
+        }
+
+        Categories categories = frameStatus == FrameStatus.OK ? req.categories().toCategories() : null;
+        frames.saveAndFlush(new VisionFrame(req.frameId(), student.getId(), req.sessionId(), capturedAt, now,
+                frameStatus, categories, imageRef, FrameOutcome.PENDING));
+        publisher.publishEvent(new MonitoringEvents.FramesAccepted(student.getId()));
+        return new IngestResponse(req.frameId(), IngestResponse.Result.ACCEPTED, imageRef, stored || req.imageRef() != null);
+    }
+
+    @Transactional(readOnly = true)
+    public FrameStatusResponse frameStatus(AuthPrincipal principal, String frameId) {
+        VisionFrame f = frames.findByFrameId(frameId).orElseThrow(() -> ApiException.notFound("프레임"));
+        Student student = students.findById(f.getStudentId()).orElseThrow(() -> ApiException.notFound("프레임"));
+        try {
+            StudentAccess.check(principal, student);
+        } catch (ApiException e) {
+            throw ApiException.notFound("프레임");
+        }
+        var status = states.findById(student.getId())
+                .filter(s -> f.getSessionId().equals(s.getSessionId()))
+                .map(StudentMonitoringState::getStatus).orElse(null);
+        return new FrameStatusResponse(f.getFrameId(), f.getOutcome(), f.getCapturedAt(), f.getReceivedAt(),
+                f.getProcessedAt(), f.getImageRef(), status);
+    }
+
+    @Transactional(readOnly = true)
+    public VisionMeResponse me(AuthPrincipal principal) {
+        if (principal.type() == PrincipalType.STUDENT && principal.studentId() != null) {
+            Student s = students.findById(principal.studentId()).orElseThrow(() -> ApiException.notFound("학생"));
+            return new VisionMeResponse(principal.type(), principal.institutionId(), s.getId(), s.getName(), s.getSeatLabel());
+        }
+        return new VisionMeResponse(principal.type(), principal.institutionId(), null, null, null);
+    }
+
+    private String validateImage(byte[] bytes) {
+        if (bytes.length == 0) {
+            throw ApiException.badRequest("IMAGE_EMPTY", "이미지가 비어 있습니다.");
+        }
+        if (bytes.length > maxImageBytes) {
+            throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "IMAGE_TOO_LARGE",
+                    "이미지가 너무 큽니다(최대 " + (maxImageBytes / 1024) + "KB).");
+        }
+        return ImageFormats.detect(bytes).orElseThrow(() ->
+                new ApiException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "IMAGE_TYPE_UNSUPPORTED", "JPEG·PNG·WebP 이미지만 받습니다."));
+    }
+
+    static String sha256(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}
