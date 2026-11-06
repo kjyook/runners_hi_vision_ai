@@ -26,7 +26,7 @@ export interface CaptureProducerPorts {
   readonly currentBinding: () => CaptureSessionBinding | null;
   readonly nextId: () => string;
   /** WI-03/08 consumes this immutable image and its original binding. No network in this module. */
-  readonly consume: (capture: ProducedCapture, signal: AbortSignal) => Promise<void>;
+  readonly consume: (capture: ProducedCapture, signal: AbortSignal, remainingProcessingMs: () => number) => Promise<void>;
   /** WI-08 persists/forwards plan and interruption telemetry, separately from session commands. */
   readonly onEvent: (event: CaptureProducerEvent) => void;
 }
@@ -197,6 +197,7 @@ export class StudyCaptureProducer {
         || !Number.isSafeInteger(frame.height) || frame.height <= 0) throw new Error("invalid_frame");
       const reading = Object.freeze({ ...frameReading });
       captured = true;
+      const processingDeadline = this.ports.timer.monotonicNow() + a.run.policy.processingTimeoutMs;
       timeout = this.ports.timer.set(() => { if (this.active === a) this.stop("processing_timeout"); }, a.run.policy.processingTimeoutMs);
       const captureId = this.ports.nextId();
       const evidenceId = this.ports.nextId();
@@ -222,7 +223,8 @@ export class StudyCaptureProducer {
       if (!this.current(a)) return;
       // Local storage failure does not invent a model failure or discard analyzable image bytes.
       await this.ports.consume(Object.freeze({ run: a.run, capture,
-        scheduledAt: instant(a.anchorWall + ordinal * a.run.policy.cadenceMs), image, local }), a.abort.signal);
+        scheduledAt: instant(a.anchorWall + ordinal * a.run.policy.cadenceMs), image, local }), a.abort.signal,
+        () => processingDeadline - this.ports.timer.monotonicNow());
       if (!this.current(a)) return;
       this.emit({ kind: "capture_completed", captureId, run: a.run, at: instant(this.ports.clock.now()) });
     } catch (error) {

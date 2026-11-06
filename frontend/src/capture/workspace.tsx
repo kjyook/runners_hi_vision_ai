@@ -15,6 +15,11 @@ const issues: Readonly<Record<string, string>> = {
   network_error: "인터넷 연결을 확인해 주세요.", timeout: "응답을 확인하지 못했습니다. 같은 요청을 다시 확인해 주세요.",
   csrf_rejected: "요청 권한을 다시 확인해 주세요.", invalid_response: "서버 응답을 확인하지 못했습니다.",
   cleanup_failed: "일부 지난 사진을 정리하지 못했습니다. 폴더 권한과 저장 공간을 확인해 주세요.",
+  delivery_queue_failed: "전송 대기열에 기록을 저장하지 못했습니다. 저장 공간과 연결을 확인해 주세요.",
+  model_unconfigured: "사진 판독 모델이 아직 설정되지 않았습니다. 사진과 촬영 기록은 남길 수 있습니다.",
+  model_unavailable: "사진 판독을 준비하지 못했습니다. 촬영 준비를 다시 확인해 주세요.",
+  model_error: "사진 판독 중 오류가 발생했습니다. 촬영 기록과 판독 실패를 구분해 남깁니다.",
+  unsupported_input: "현재 사진을 판독할 수 없습니다.", resource_limit: "판독 시간이 초과됐거나 기기 자원이 부족합니다.", cancelled: "사진 판독이 중단됐습니다.",
   controlled_elsewhere: "다른 탭에서 촬영 중입니다.", stream_expired: "촬영 연결 시간이 지났습니다. 다시 준비해 주세요.",
   capture_late: "기기가 대기 상태여서 일부 사진을 촬영하지 못했습니다.",
 };
@@ -22,15 +27,16 @@ function CaptureControls({ controller }: {controller: CaptureWorkspaceController
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   if (!state.visible) return null;
   const busy = state.phase === "preparing";
-  const issue = state.issue ?? state.protocol.issue ?? state.delivery.issue ?? state.producer.issue;
+  const issue = state.issue ?? state.protocol.issue ?? state.delivery.issue ?? state.producer.issue ?? state.analysis.issue;
   const running = state.producer.phase === "running" || state.producer.phase === "acquiring";
   return <div className="capture-controls">
     <div className="capture-heading"><div><span className="eyebrow">사진 기록</span><h2 id="student-capture-title">내 학습 사진</h2></div>
       <span className={running ? "capture-pill active" : "capture-pill"}>{running ? "촬영 중" : state.phase === "preparing" ? "준비 중" : "촬영 대기"}</span></div>
-    <p className="capture-note">사진은 이 기기의 선택한 폴더에 저장합니다. 촬영 기록은 자동 전송하며, 사진 판독 연결은 준비 중입니다. 근거 사진은 필요한 경우에 요청합니다.</p>
+    <p className="capture-note">사진은 이 기기의 선택한 폴더에 저장합니다. 촬영 기록과 준비된 모델의 판독 결과를 자동 전송하며, 근거 사진은 필요한 경우에 요청합니다.</p>
     <div className="capture-checks"><span>저장 폴더 <strong>{state.folder === "ready" ? "준비됨" : state.folder === "permission_required" ? "권한 필요" : state.folder === "choosing" ? "선택 중" : "선택 필요"}</strong></span>
       <span>카메라 <strong>{state.camera === "ready" ? "준비됨" : state.camera === "starting" ? "준비 중" : "준비 필요"}</strong></span>
-      <span>촬영 연결 <strong>{state.protocol.phase === "ready" ? "준비됨" : state.protocol.phase === "uncertain" ? "확인 필요" : "준비 필요"}</strong></span></div>
+      <span>촬영 연결 <strong>{state.protocol.phase === "ready" ? "준비됨" : state.protocol.phase === "uncertain" ? "확인 필요" : "준비 필요"}</strong></span>
+      <span>사진 판독 <strong>{state.analysis.behavior.phase === "ready" ? "준비됨" : state.analysis.behavior.phase === "preparing" ? "준비 중" : "준비 필요"}</strong></span></div>
     {issue && <p className="capture-alert" role="alert">{issues[issue] ?? "촬영 또는 전송 상태를 확인하지 못했습니다. 연결·권한을 확인한 뒤 다시 시도해 주세요."}</p>}
     <div className="capture-actions">
       <button type="button" className="secondary-button" disabled={busy} onClick={() => void controller.prepare()}>{busy ? "준비 중…" : state.protocol.pendingStage ? "같은 촬영 요청 확인" : "촬영 준비"}</button>
@@ -44,7 +50,7 @@ function CaptureControls({ controller }: {controller: CaptureWorkspaceController
     <div className="capture-delivery"><span>확인 대기·전송 중 <strong>{state.delivery.queued}</strong></span><span>서버 확인 <strong>{state.delivery.acknowledged}</strong></span>
       <span>실패 <strong>{state.delivery.failed}</strong></span><span>확인 기한 종료 <strong>{state.delivery.expired}</strong></span>
       <button type="button" className="text-button" disabled={state.phase !== "ready"} onClick={() => void controller.flush()}>전송 다시 확인</button></div>
-    <p className="capture-caption">사진 판독 연결은 준비 중입니다. 현재 전송 대기열에는 촬영 기록만 저장합니다. 확인 기한이 끝난 기록도 서버에 이미 도착했을 수 있습니다.</p>
+    <p className="capture-caption">이 화면에서 판독 결과 대기열에 저장한 기록 {state.analysis.analysisQueued}건. 기존 다섯 관찰의 판독 결과를 촬영 기록과 구분해 보냅니다. 새 집중 추정 모델은 아직 검증 중이며 점수를 표시하지 않습니다. 확인 기한이 끝난 기록도 서버에 이미 도착했을 수 있습니다.</p>
     <p className="capture-caption">원본은 7일이 지난 뒤 로그인한 학생의 기기가 확인되거나 화면으로 돌아올 때 정리합니다. 앱이 닫혀 있거나 폴더 권한이 없으면 삭제가 미뤄집니다.</p>
   </div>;
 }

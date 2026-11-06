@@ -3,7 +3,7 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import tseslint from "typescript-eslint";
 
 export default defineConfig([
-  globalIgnores([".next/**", "dist/**", "next-env.d.ts"]),
+  globalIgnores([".next/**", "dist/**", "next-env.d.ts", "src/capture/model-vendor/**/*.mjs"]),
   eslint.configs.recommended,
   {
     files: ["**/*.{ts,tsx}"],
