@@ -21,3 +21,4 @@ export * from "./service/access.js";
 export * from "./service/roster.js";
 export * from "./service/fixtures.js";
 export * from "./service/auth-session.js";
+export * from "./service/roster-management.js";

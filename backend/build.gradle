@@ -24,6 +24,11 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 tasks.named('test') {
+    // Explicit test-only cache/input budgets; production properties remain required.
+    systemProperty 'rhv.roster.snapshot-ttl', '5m'
+    systemProperty 'rhv.roster.max-snapshots', '1000'
+    systemProperty 'rhv.roster.max-rows', '1000'
+    systemProperty 'rhv.roster.max-json-bytes', '16384'
     useJUnitPlatform()
     maxParallelForks = 1
     testLogging { events 'passed', 'skipped', 'failed'; exceptionFormat 'full' }
