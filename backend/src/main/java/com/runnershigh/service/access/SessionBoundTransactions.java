@@ -47,16 +47,27 @@ public final class SessionBoundTransactions {
     /** No directory revision increment. All callback writes and validators share the same transaction. */
     public <T> T execute(AccountPrincipal principal, HttpSession session, String action,
             String facilityId, String studentId, Function<Context, T> callback) {
+        return execute(principal, session, action, facilityId, studentId, false, callback);
+    }
+
+    /** Authorizes an exact student through the caller's current teacher membership and assignment. */
+    public <T> T executeForAssignedTeacher(AccountPrincipal principal, HttpSession session, String action,
+            String facilityId, String studentId, Function<Context, T> callback) {
+        return execute(principal, session, action, facilityId, studentId, true, callback);
+    }
+
+    private <T> T execute(AccountPrincipal principal, HttpSession session, String action,
+            String facilityId, String studentId, boolean requireAssignedTeacher, Function<Context, T> callback) {
         String sessionId = sessionId(session);
         return directory.read(principal, action, facilityId, studentId, ignored -> {
-            Validation initial = validate(principal, session, sessionId, action, facilityId, studentId);
+            Validation initial = validate(principal, session, sessionId, action, facilityId, studentId, requireAssignedTeacher);
             var context = new Context(ignored, hash(sessionId), action, initial);
             try {
                 T result = Objects.requireNonNull(callback).apply(context);
                 context.acceptingValidators = false;
                 for (Runnable validator : List.copyOf(context.validators)) validator.run();
                 // Last check occurs after user/domain validators, which may themselves consume time.
-                Validation last = validate(principal, session, sessionId, action, facilityId, studentId);
+                Validation last = validate(principal, session, sessionId, action, facilityId, studentId, requireAssignedTeacher);
                 if (!initial.authorization().scope().equals(last.authorization().scope()))
                     throw new AccessDeniedException("forbidden");
                 context.expiresAt = last.expiresAt();
@@ -116,7 +127,7 @@ public final class SessionBoundTransactions {
     }
 
     private Validation validate(AccountPrincipal principal, HttpSession session, String sessionId,
-            String action, String facilityId, String studentId) {
+            String action, String facilityId, String studentId, boolean requireAssignedTeacher) {
         if (!sessionId.equals(sessionId(session)) || principal == null) throw unauthenticated();
         var rows = jdbc.query("SELECT PRINCIPAL_NAME, EXPIRY_TIME FROM SPRING_SESSION WHERE SESSION_ID=? FOR UPDATE",
                 (row, index) -> new SessionRow(row.getString(1), row.getLong(2)), sessionId);
@@ -129,7 +140,10 @@ public final class SessionBoundTransactions {
         Instant idle = Instant.ofEpochMilli(rows.getFirst().expiryTime());
         Instant expiresAt = idle.isBefore(absolute) ? idle : absolute;
         if (!now.isBefore(expiresAt)) throw unauthenticated();
-        if (!(access.authorizeLocked(principal.accountId(), action, facilityId, studentId, now) instanceof AccessDecision.Allowed allowed))
+        var decision = requireAssignedTeacher
+                ? access.authorizeLocked(principal.accountId(), action, facilityId, studentId, now, true)
+                : access.authorizeLocked(principal.accountId(), action, facilityId, studentId, now);
+        if (!(decision instanceof AccessDecision.Allowed allowed))
             throw new AccessDeniedException("forbidden");
         return new Validation(expiresAt, allowed);
     }
