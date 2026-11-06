@@ -45,6 +45,25 @@ class ExposureTests(unittest.TestCase):
             self.record([{**fresh, 'sha256': 'board'}])
         self.assertEqual(self.record([fresh])['previousEventCount'], 0)
 
+    def test_derivative_reuses_an_exposed_file_or_sample_through_a_lineage_alias(self):
+        self.record()
+        derivative = sample(sampleId='new', sha256='new-pixels', boardSha256='new-board',
+                            groupId='new-group', decodedRgbSha256='new-rgb')
+        for alias, identity in [('originalSha256', 'pixels'), ('sourceSampleId', 'a'),
+                                ('sourceBoardSha256', 'board')]:
+            with self.subTest(alias=alias), self.assertRaisesRegex(ValueError, 'previously exposed'):
+                self.record([{**derivative, alias: identity}])
+        retry = self.record([{**derivative, 'originalSha256': 'pixels'}], diagnostic=True)
+        self.assertEqual(retry['previousEventCount'], 1)
+
+    def test_two_new_crops_sharing_one_recorded_original_are_related(self):
+        self.record([sample(originalSha256='common-source')])
+        derivative = sample(sampleId='new', sha256='new-pixels', boardSha256='new-board',
+                            groupId='new-group', decodedRgbSha256='new-rgb',
+                            parentSha256='common-source')
+        with self.assertRaisesRegex(ValueError, 'previously exposed'):
+            self.record([derivative])
+
     def test_diagnostic_cannot_restore_eligibility_and_records_history(self):
         exposed = sample(exposure={'eligibleForIndependentFinalTest': False})
         with self.assertRaisesRegex(ValueError, 'previously unexposed'):

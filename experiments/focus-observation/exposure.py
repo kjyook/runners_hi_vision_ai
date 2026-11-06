@@ -14,8 +14,13 @@ import uuid
 
 
 IDENTITIES = {
-    'sampleId': 'sample', 'sha256': 'file-sha', 'boardSha256': 'file-sha',
+    'sampleId': 'sample', 'parentSampleId': 'sample',
+    'sourceSampleId': 'sample', 'originalSampleId': 'sample',
+    'sha256': 'file-sha', 'parentSha256': 'file-sha',
+    'sourceSha256': 'file-sha', 'originalSha256': 'file-sha',
+    'boardSha256': 'file-sha', 'sourceBoardSha256': 'file-sha',
     'decodedRgbSha256': 'rgb-sha', 'groupId': 'group', 'componentId': 'group',
+    'familyId': 'family',
 }
 
 
