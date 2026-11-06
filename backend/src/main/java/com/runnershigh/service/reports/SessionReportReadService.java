@@ -17,6 +17,10 @@ public final class SessionReportReadService {
         AccessDecision.Allowed authorization();
         Map<String,Object> latest(String date);
         Map<String,Object> revision(String date,long revision);
+        default List<Map<String,Object>> evidenceAvailability(String date,Map<String,Object> bundle,
+                List<Map<String,Object>> visibleReports) {
+            return List.of();
+        }
         Map<String,Object> studentRevision(String date,String reportId,long revision);
     }
     interface Boundary {<T>T execute(AccountPrincipal actor,HttpSession session,String facilityId,String studentId,Function<Access,T> operation);}
@@ -27,6 +31,10 @@ public final class SessionReportReadService {
                 public AccessDecision.Allowed authorization(){return ctx.authorization();}
                 public Map<String,Object> latest(String date){return repository.readLatest(ctx,facility,date);}
                 public Map<String,Object> revision(String date,long revision){return repository.readRevision(ctx,facility,date,revision);}
+                public List<Map<String,Object>> evidenceAvailability(String date,Map<String,Object> bundle,
+                        List<Map<String,Object>> visibleReports) {
+                    return repository.readEvidenceAvailability(ctx,facility,date,bundle,visibleReports);
+                }
                 public Map<String,Object> studentRevision(String date,String reportId,long revision){
                     return repository.readStudentRevision(ctx,facility,date,student,reportId,revision);
                 }
@@ -54,7 +62,15 @@ public final class SessionReportReadService {
         if(actor==null||session==null)return map("status","forbidden","reason","unauthenticated");
         try{return boundary.execute(actor,session,(String)query.get("facilityId"),(String)query.get("studentId"),access->{
             var grant=access.authorization();requireScope(grant.scope(),query);var result=lookup.apply(access);
-            if(result==null)return map("status","not_found");return project(result,grant,query);
+            if(result==null)return map("status","not_found");
+            var projected = project(result,grant,query);
+            if (!"available".equals(projected.get("status")) || object(result.get("metadata")).get("evidencePolicy") == null) {
+                return projected;
+            }
+            var report = new LinkedHashMap<>(object(projected.get("report")));
+            report.put("evidenceAvailability",access.evidenceAvailability((String)query.get("serviceDate"),
+                    result,records(report.get("reports"))));
+            return map("status","available","report",copy(report));
         });}catch(AuthenticationException denied){return map("status","forbidden","reason","unauthenticated");}
         catch(AccessDeniedException denied){return map("status","forbidden","reason","forbidden");}
         catch(RuntimeException unavailable){return map("status","retryable_error","reason","dependency_failure");}
