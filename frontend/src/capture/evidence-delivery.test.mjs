@@ -134,3 +134,52 @@ test("cancel interrupts the old poll before a new session can read a file", asyn
   assert.equal(state.reads,0);
   assert.equal(state.cancelCalls,1);
 });
+
+test("a recovered ACK reaches the caller before another poll can fail", async () => {
+  const { state, transport, controller, store } = controllerFixture();
+  transport.upload = async () => {
+    state.uploads++;
+    state.ready = true;
+    throw new CookieJsonError("network_error");
+  };
+  assert.deepEqual(await controller.flush(store),[{ requestId: request.requestId, status: "pending" }]);
+  transport.poll = async () => { throw new CookieJsonError("network_error"); };
+  assert.deepEqual(await controller.flush(store),[{ requestId: request.requestId, status: "stored", ack }]);
+  await assert.rejects(controller.flush(store),{ code: "network_error" });
+  assert.equal(state.uploads,1);
+});
+
+test("an interrupted file lease preserves the upload receipt even while its promise is settling", async () => {
+  const { state, transport, controller, store } = controllerFixture();
+  const next = { ...request, requestId: "next-request", evidenceId: "next-evidence" };
+  transport.poll = async () => [request,next];
+  let rejectUpload;
+  transport.upload = async () => {
+    state.uploads++;
+    state.ready = true;
+    return new Promise((_,reject) => { rejectUpload = reject; });
+  };
+  const interrupted = {
+    async read(selection,consume,signal) {
+      assert.equal(selection.requestId,request.requestId);
+      void consume(bytes,signal).catch(() => {});
+      return { status: "failed", reason: "request_expired" };
+    },
+  };
+  assert.deepEqual(await controller.flush(interrupted),[{ requestId: request.requestId, status: "pending" }]);
+  rejectUpload(new CookieJsonError("aborted"));
+  assert.deepEqual(await controller.flush(store),[{ requestId: request.requestId, status: "stored", ack }]);
+  assert.equal(state.uploads,1);
+});
+
+test("a confirmed upload is returned before another selected request starts", async () => {
+  const { state, transport, controller, store } = controllerFixture();
+  const next = { ...request, requestId: "next-request", evidenceId: "next-evidence" };
+  transport.poll = async () => [request,next];
+  transport.receipt = async selection => {
+    if (selection.requestId === next.requestId) throw new CookieJsonError("network_error");
+    return null;
+  };
+  assert.deepEqual(await controller.flush(store),[{ requestId: request.requestId, status: "stored", ack }]);
+  assert.equal(state.uploads,1);
+});

@@ -33,7 +33,7 @@ function terminalRequest(error: unknown): boolean {
   return ["unavailable","request_unavailable"].includes(code(error));
 }
 function retryable(error: unknown): boolean {
-  return ["network_error","timeout","dependency_failure","temporarily_unavailable","invalid_response","receipt_available"].includes(code(error));
+  return ["network_error","timeout","aborted","dependency_failure","temporarily_unavailable","invalid_response","receipt_available"].includes(code(error));
 }
 
 /** Scoped polling and transfer. A caller owns the lifecycle and schedules flushes on the current grant. */
@@ -94,8 +94,9 @@ export class StudentEvidenceController {
         const recovered = await this.recover(request,signal);
         if (!this.current(flight)) return [];
         this.pending = null;
-        if (recovered === "unavailable") results.push({ requestId: request.requestId, status: "unavailable" });
-        else if (recovered) results.push({ requestId: request.requestId, status: "stored", ack: recovered });
+        // Return a resolved receipt before doing network work that could mask its outcome.
+        if (recovered === "unavailable") return [{ requestId: request.requestId, status: "unavailable" }];
+        if (recovered) return [{ requestId: request.requestId, status: "stored", ack: recovered }];
       } else {
         this.pending = null;
       }
@@ -113,13 +114,18 @@ export class StudentEvidenceController {
         const prior = await this.recover(request,signal);
         if (!this.current(flight)) return [];
         if (prior) {
-          results.push(prior === "unavailable" ? { requestId, status: prior } : { requestId, status: "stored", ack: prior });
-          continue;
+          if (prior === "unavailable") {
+            results.push({ requestId, status: prior });
+            continue;
+          }
+          results.push({ requestId, status: "stored", ack: prior });
+          break;
         }
         flight.selected = request;
-        const attempt: { ack?: EvidenceStorageAck; error?: unknown } = {};
+        const attempt: { started: boolean; ack?: EvidenceStorageAck; error?: unknown } = { started: false };
         const local = await store.read(request,async (bytes,leaseSignal) => {
           if (!this.current(flight) || leaseSignal.aborted) throw new CookieJsonError("aborted");
+          attempt.started = true;
           this.pending = { grant, request };
           try { attempt.ack = await this.options.transport.upload(request,bytes,leaseSignal); }
           catch (error) { attempt.error = error; throw error; }
@@ -129,8 +135,9 @@ export class StudentEvidenceController {
         if (attempt.ack) {
           this.pending = null;
           results.push({ requestId, status: "stored", ack: attempt.ack });
-        } else if (attempt.error && retryable(attempt.error)) {
-          // An unknown response can follow a successful commit. Recheck receipt before another local read.
+          break;
+        } else if (attempt.started && (!attempt.error || retryable(attempt.error))) {
+          // The lease can end before the upload promise settles. Recover this receipt before another file.
           results.push({ requestId, status: "pending" });
           break;
         } else if (attempt.error) {
