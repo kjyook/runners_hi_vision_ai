@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import com.runnershigh.service.access.AccessDecision;
 import com.runnershigh.service.access.DirectoryTransactions;
@@ -161,7 +162,8 @@ public class RosterService {
     }
     public Map<String,Object> managed(AccountPrincipal actor,String facility) {
         return tx.read(actor,"roster.manage",facility,null,c->{
-            var asOf=stamp(c.now());
+            // The membership timestamps have millisecond precision. Keep JDBC rounding from crossing the boundary.
+            var asOf=stamp(c.now().truncatedTo(ChronoUnit.MILLIS));
             var rows=jdbc.queryForList("""
                     SELECT m.*,a.login_id,a.status AS account_status
                     FROM (

@@ -206,11 +206,19 @@ class RosterIntegrationTest {
   assertThat(ended.get("membershipId")).isEqualTo("cross-a");
   assertThat(ended.get("membershipActive")).isEqualTo(false);
 
-  clock.advance(30);
+  clock.value=firstStart.toInstant().minusNanos(1);
+  var beforeFirst=managedAccount(managedAccounts(admin,api("managed-accounts")),"teacher");
+  assertThat(beforeFirst.get("membershipId")).isEqualTo("scheduled-teacher");
+  assertThat(beforeFirst.get("membershipActive")).isEqualTo(false);
+  clock.value=firstStart.toInstant();
   var first=managedAccount(managedAccounts(admin,api("managed-accounts")),"teacher");
   assertThat(first.get("membershipId")).isEqualTo("teacher-member");
   assertThat(first.get("membershipActive")).isEqualTo(true);
-  clock.advance(30);
+  clock.value=secondStart.toInstant().minusNanos(1);
+  var beforeSecond=managedAccount(managedAccounts(admin,api("managed-accounts")),"teacher");
+  assertThat(beforeSecond.get("membershipId")).isEqualTo("teacher-member");
+  assertThat(beforeSecond.get("membershipActive")).isEqualTo(true);
+  clock.value=secondStart.toInstant();
   var second=managedAccount(managedAccounts(admin,api("managed-accounts")),"teacher");
   assertThat(second.get("membershipId")).isEqualTo("scheduled-teacher");
   assertThat(second.get("membershipActive")).isEqualTo(true);
