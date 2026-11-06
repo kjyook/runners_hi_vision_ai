@@ -183,3 +183,46 @@ test("a confirmed upload is returned before another selected request starts", as
   assert.deepEqual(await controller.flush(store),[{ requestId: request.requestId, status: "stored", ack }]);
   assert.equal(state.uploads,1);
 });
+
+test("a pending receipt remains recoverable when the server commits before the next poll", async () => {
+  const { state, transport, controller, store } = controllerFixture();
+  transport.upload = async () => {
+    state.uploads++;
+    throw new CookieJsonError("network_error");
+  };
+  assert.deepEqual(await controller.flush(store),[{ requestId: request.requestId, status: "pending" }]);
+  transport.poll = async () => {
+    state.ready = true;
+    return [{ ...request, requestId: "other-request", evidenceId: "other-evidence" }];
+  };
+  assert.deepEqual(await controller.flush(store),[{ requestId: request.requestId, status: "pending" }]);
+  assert.deepEqual(await controller.flush(store),[{ requestId: request.requestId, status: "stored", ack }]);
+  assert.equal(state.reads,1);
+  assert.equal(state.uploads,1);
+});
+
+test("a polled pending ID can retry its upload when the original did not commit", async () => {
+  const { state, transport, controller, store } = controllerFixture();
+  transport.upload = async selection => {
+    assert.equal(selection.requestId,request.requestId);
+    if (++state.uploads === 1) throw new CookieJsonError("network_error");
+    return ack;
+  };
+  assert.deepEqual(await controller.flush(store),[{ requestId: request.requestId, status: "pending" }]);
+  assert.deepEqual(await controller.flush(store),[{ requestId: request.requestId, status: "stored", ack }]);
+  assert.equal(state.uploads,2);
+});
+
+test("a revoked receipt surfaces denial and lets a later poll check the current selection", async () => {
+  const { state, transport, controller, store } = controllerFixture();
+  transport.upload = async () => {
+    state.uploads++;
+    throw new CookieJsonError("network_error");
+  };
+  assert.deepEqual(await controller.flush(store),[{ requestId: request.requestId, status: "pending" }]);
+  transport.receipt = async () => { throw new CookieJsonError("unauthorized",403); };
+  await assert.rejects(controller.flush(store),{ code: "unauthorized" });
+  transport.poll = async () => [];
+  assert.deepEqual(await controller.flush(store),[]);
+  assert.equal(state.uploads,1);
+});

@@ -33,7 +33,7 @@ public final class StudentEvidenceController {
         return metadata(request, body->{
             var ref=EvidenceWire.local(body);
             return service.registerLocal(SessionEvidenceUploadAdmission.actor(),request.getSession(false),
-                    admission.proof(request),ref,admission.policy(ref),blobs,ids);
+                    admission.proof(request),ref,admission.policy(request,ref),blobs,ids);
         });
     }
 
@@ -42,7 +42,7 @@ public final class StudentEvidenceController {
         return metadata(request, body->{
             var scope=scope(body);
             return service.poll(SessionEvidenceUploadAdmission.actor(),request.getSession(false),
-                    admission.proof(request),scope,admission.policy(scope),blobs,ids);
+                    admission.proof(request),scope,admission.policy(request,scope),blobs,ids);
         });
     }
 
@@ -53,7 +53,7 @@ public final class StudentEvidenceController {
                 throw new EvidenceUploadBodyFilter.AdmissionFailure(400);
             var scope=scope(pick(body,"facilityId","studentId","deviceId"));
             return service.receipt(SessionEvidenceUploadAdmission.actor(),request.getSession(false),
-                    admission.proof(request),scope,(String)body.get("requestId"),admission.policy(scope),blobs,ids);
+                    admission.proof(request),scope,(String)body.get("requestId"),admission.policy(request,scope),blobs,ids);
         });
     }
 

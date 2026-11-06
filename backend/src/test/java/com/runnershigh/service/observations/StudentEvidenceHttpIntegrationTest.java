@@ -148,6 +148,16 @@ class StudentEvidenceHttpIntegrationTest {
         var empty=fixture.post(student.client(),"/api/evidence/requests",scope);
         assertEquals(List.of(),fixture.body(empty).get("value"));
 
+        for(String facility:List.of("facility","unconfigured")){
+            var foreign=map("facilityId",facility,"studentId","other","deviceId",student.device());
+            var foreignRef=new LinkedHashMap<>(ref);foreignRef.putAll(foreign);
+            var foreignReceipt=new LinkedHashMap<>(foreign);foreignReceipt.put("requestId","foreign-request");
+            assertEquals(403,fixture.post(student.client(),"/api/evidence/local",foreignRef).statusCode());
+            assertEquals(403,fixture.post(student.client(),"/api/evidence/requests",foreign).statusCode());
+            assertEquals(403,fixture.post(student.client(),"/api/evidence/receipt",foreignReceipt).statusCode());
+            assertEquals(403,binary(student,"foreign-request",original,fixture.csrf(student.client()),facility,"other",student.device()).statusCode());
+        }
+
         var unselected=fixture.post(teacher,"/api/test-fixture/evidence-selection",map("reportId","unselected","binding",binding));
         assertEquals("evidence_not_selected",fixture.body(unselected).get("reason"),unselected.body());
         assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_evidence_request",Long.class));
@@ -268,8 +278,13 @@ class StudentEvidenceHttpIntegrationTest {
 
     private HttpResponse<String> binary(CaptureClockHttpIntegrationTest.Active student,String id,byte[] bytes,String csrf,String device)
             throws Exception {
+        return binary(student,id,bytes,csrf,"facility","student",device);
+    }
+
+    private HttpResponse<String> binary(CaptureClockHttpIntegrationTest.Active student,String id,byte[] bytes,String csrf,
+            String facility,String studentId,String device) throws Exception {
         var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/evidence/content")).timeout(Duration.ofSeconds(15))
-                .header("Content-Type","image/jpeg").header("X-RHV-Facility","facility").header("X-RHV-Student","student")
+                .header("Content-Type","image/jpeg").header("X-RHV-Facility",facility).header("X-RHV-Student",studentId)
                 .header("X-RHV-Device",device).header("X-RHV-Evidence-Request",id);
         if(csrf!=null)request.header("X-CSRF-TOKEN",csrf);
         return student.client().http().send(request.POST(HttpRequest.BodyPublishers.ofByteArray(bytes)).build(),HttpResponse.BodyHandlers.ofString());

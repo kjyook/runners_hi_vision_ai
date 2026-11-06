@@ -1,13 +1,17 @@
 package com.runnershigh.service.evidence;
 
 import com.runnershigh.service.auth.AccountPrincipal;
+import com.runnershigh.service.devices.DeviceFailure;
 import com.runnershigh.service.devices.DevicePolicy;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import static com.runnershigh.service.observations.ObservationValues.*;
 
@@ -37,18 +41,24 @@ public final class SessionEvidenceUploadAdmission implements EvidenceUploadBodyF
         if(cookies!=null)for(var cookie:cookies)if(devicePolicy.cookieName().equals(cookie.getName())){proof=cookie.getValue();count++;}
         if(count!=1||proof==null||proof.isEmpty())throw denied(403);return proof;
     }
-    EvidencePolicy policy(Map<String,Object> scope){
+    EvidencePolicy policy(HttpServletRequest request,Map<String,Object> scope){
+        var actor=actor();var session=request.getSession(false);if(session==null)throw denied(401);
+        return policy(actor,session,proof(request),scope);
+    }
+    private EvidencePolicy policy(AccountPrincipal actor,HttpSession session,String proof,Map<String,Object> scope){
         final EvidencePolicy selected;
-        try{selected=policies.apply((String)scope.get("facilityId"));}catch(RuntimeException unavailable){throw denied(503);}
+        try{selected=service.policyForStudent(actor,session,proof,scope,policies);}
+        catch(AuthenticationException unauthenticated){throw denied(401);}
+        catch(AccessDeniedException forbidden){throw denied(403);}
+        catch(DeviceFailure failure){throw denied(failure.status()==401?401:failure.status()==403?403:503);}
+        catch(RuntimeException unavailable){throw denied(503);}
         if(selected==null)throw denied(503);return selected;
     }
     @Override public EvidenceUploadBodyFilter.Permit authorize(HttpServletRequest request){
-        AccountPrincipal actor=actor();if(request.getSession(false)==null)throw denied(401);
-        var scope=scope(request);String id=header(request,REQUEST);var policy=policy(scope);
-        final Map<String,Object> result;
-        try{result=service.authorizeUpload(actor,request.getSession(false),proof(request),scope,id,policy);}
-        catch(EvidenceUploadBodyFilter.AdmissionFailure failure){throw failure;}
-        catch(RuntimeException unavailable){throw denied(503);}
+        var actor=actor();var session=request.getSession(false);if(session==null)throw denied(401);
+        var scope=scope(request);String id=header(request,REQUEST),proof=proof(request);
+        var policy=policy(actor,session,proof,scope);
+        var result=service.authorizeUpload(actor,session,proof,scope,id,policy);
         if(!Objects.equals(result.get("status"),"ok"))throw denied(switch((String)result.get("reason")){
             case "dependency_failure" -> 503;
             case "unauthenticated" -> 401;
@@ -64,9 +74,11 @@ public final class SessionEvidenceUploadAdmission implements EvidenceUploadBodyF
     /** Called after bounded collection. Re-resolve the current principal/session/device and policy;
      * the kernel revalidates request, canonical capture, selection and expiry before file publication/ACK. */
     public Map<String,Object> upload(HttpServletRequest request,EvidenceBlobStore blobs,Supplier<String> ids){
-        AccountPrincipal actor=actor();if(request.getSession(false)==null)throw denied(401);
+        var actor=actor();var session=request.getSession(false);if(session==null)throw denied(401);
+        String proof=proof(request);
         var body=EvidenceUploadBodyFilter.payload(request);var selected=body.permit().request();
         var scope=pick(selected,"facilityId","studentId","deviceId");
-        return service.upload(actor,request.getSession(false),proof(request),scope,(String)selected.get("requestId"),body.bytes(),policy(scope),blobs,ids);
+        return service.upload(actor,session,proof,scope,(String)selected.get("requestId"),body.bytes(),
+                policy(actor,session,proof,scope),blobs,ids);
     }
 }

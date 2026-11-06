@@ -132,6 +132,12 @@ public final class SessionEvidenceService {
         };}
     }
     private Map<String,Object> safe(Supplier<Map<String,Object>> operation){try{return operation.get();}catch(org.springframework.security.core.AuthenticationException denied){return map("status","rejected","reason","unauthenticated");}catch(AccessDeniedException denied){return map("status","rejected","reason","not_authorized");}catch(com.runnershigh.service.devices.DeviceFailure denied){return denied.status()==401?map("status","rejected","reason","unauthenticated"):denied.status()==403?map("status","rejected","reason","device_not_authorized"):map("status","retryable_error","reason","dependency_failure");}catch(com.runnershigh.service.observations.ObservationFailure invalid){return map("status","rejected","reason","invalid_payload");}catch(RuntimeException failed){return map("status","retryable_error","reason","dependency_failure");}}
+    /** Resolve facility configuration only under the current student and device authority. */
+    EvidencePolicy policyForStudent(AccountPrincipal actor,HttpSession session,String proof,Map<String,Object> scope,
+            Function<String,EvidencePolicy> policies){
+        var request=new Request(actor,session,proof,"observation.write",scope,null);
+        return request.execute(access->policies.apply(text(request.scope,"facilityId")));
+    }
     public Map<String,Object> registerLocal(AccountPrincipal actor,HttpSession session,String proof,Object raw,EvidencePolicy policy,EvidenceBlobStore blobs,Supplier<String>ids){return safe(()->{var value=EvidenceWire.local(raw);var r=new Request(actor,session,proof,"observation.write",value,null);return r.finish(r.kernel(policy,blobs,ids).registerLocal(value,r.credential));});}
     public Map<String,Object> poll(AccountPrincipal actor,HttpSession session,String proof,Object rawScope,EvidencePolicy policy,EvidenceBlobStore blobs,Supplier<String>ids){return safe(()->{require(keys(rawScope,"facilityId","studentId","deviceId"));var scope=owner(object(rawScope));var r=new Request(actor,session,proof,"observation.write",scope,null);return r.finish(r.kernel(policy,blobs,ids).poll(scope,r.credential,POLL_BATCH_SIZE));});}
     public Map<String,Object> receipt(AccountPrincipal actor,HttpSession session,String proof,Object rawScope,String requestId,EvidencePolicy policy,EvidenceBlobStore blobs,Supplier<String>ids){return safe(()->{

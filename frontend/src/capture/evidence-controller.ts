@@ -89,31 +89,44 @@ export class StudentEvidenceController {
     this.active = flight;
     const results: Outcome[] = [];
     try {
-      if (this.pending && sameGrant(grant,this.pending.grant)) {
-        const request = this.pending.request;
-        const recovered = await this.recover(request,signal);
-        if (!this.current(flight)) return [];
-        this.pending = null;
-        // Return a resolved receipt before doing network work that could mask its outcome.
-        if (recovered === "unavailable") return [{ requestId: request.requestId, status: "unavailable" }];
-        if (recovered) return [{ requestId: request.requestId, status: "stored", ack: recovered }];
+      const pending = this.pending && sameGrant(grant,this.pending.grant) ? this.pending.request : null;
+      if (pending) {
+        try {
+          const recovered = await this.recover(pending,signal);
+          if (!this.current(flight)) return [];
+          if (recovered) {
+            this.pending = null;
+            return [recovered === "unavailable" ? { requestId: pending.requestId, status: recovered }
+              : { requestId: pending.requestId, status: "stored", ack: recovered }];
+          }
+        } catch (error) {
+          // A denied receipt cannot be recovered under this grant. Let a later poll reassess selection.
+          if (this.current(flight) && error instanceof CookieJsonError && error.status === 403
+            && error.code !== "csrf_rejected") this.pending = null;
+          throw error;
+        }
       } else {
         this.pending = null;
       }
-      const selected = await this.options.transport.poll(grant.owner,signal);
+      const polled = await this.options.transport.poll(grant.owner,signal);
+      if (!this.current(flight)) return [];
+      const selected = pending ? polled.filter(request => request.requestId === pending.requestId) : polled;
+      // The server may have committed between receipt_pending and poll, which excludes ready requests.
+      if (pending && selected.length === 0) return [{ requestId: pending.requestId, status: "pending" }];
       for (const request of selected) {
         if (!this.current(flight)) return [];
         if (!sameOwner(request,grant.owner) || request.status !== "waiting_device")
           throw new CookieJsonError("invalid_response");
         const requestId = request.requestId;
         if (this.options.now() >= Date.parse(request.expiresAt)) {
-          results.push({ requestId, status: "unavailable" });
+          results.push({ requestId, status: pending ? "pending" : "unavailable" });
           continue;
         }
         // Another tab/device retry may have committed after the poll.
         const prior = await this.recover(request,signal);
         if (!this.current(flight)) return [];
         if (prior) {
+          if (pending) this.pending = null;
           if (prior === "unavailable") {
             results.push({ requestId, status: prior });
             continue;
@@ -141,10 +154,11 @@ export class StudentEvidenceController {
           results.push({ requestId, status: "pending" });
           break;
         } else if (attempt.error) {
-          this.pending = null;
+          // An error from this retry does not settle a previous upload with an unknown outcome.
+          if (!pending) this.pending = null;
           if (!terminalRequest(attempt.error) && !["invalid_payload","conflict"].includes(code(attempt.error)))
             throw attempt.error;
-          results.push({ requestId, status: "unavailable" });
+          results.push({ requestId, status: pending ? "pending" : "unavailable" });
         } else if (local.status === "failed") {
           results.push({ requestId, status: "local_unavailable", evidenceId: request.evidenceId, reason: local.reason });
         }
