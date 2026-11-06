@@ -38,11 +38,11 @@ class EvaluationTests(unittest.TestCase):
 
     def test_different_file_and_group_cannot_reuse_original_source(self):
         prior = [{"sampleId": "train", "sha256": "original", "groupId": "train-group"}]
-        held_out = [{"sampleId": "test", "sha256": "crop", "groupId": "test-group",
-                     "originalSha256": "original",
-                     "exposure": {"eligibleForIndependentFinalTest": True}}]
-        with self.assertRaisesRegex(ValueError, "Evaluation lineage overlap"):
-            assert_unseen(prior, held_out)
+        held_out = {"sampleId": "test", "sha256": "crop", "groupId": "test-group",
+                    "exposure": {"eligibleForIndependentFinalTest": True}}
+        for alias in ("originalSha256", "sourceImageSha256"):
+            with self.subTest(alias=alias), self.assertRaisesRegex(ValueError, "Evaluation lineage overlap"):
+                assert_unseen(prior, [{**held_out, alias: "original"}])
 
     def test_run_rejects_lossless_reencoding_from_pinned_inventory(self):
         with TemporaryDirectory() as directory:

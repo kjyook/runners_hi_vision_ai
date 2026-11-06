@@ -49,7 +49,7 @@ class ExposureTests(unittest.TestCase):
         self.record()
         derivative = sample(sampleId='new', sha256='new-pixels', boardSha256='new-board',
                             groupId='new-group', decodedRgbSha256='new-rgb')
-        for alias, identity in [('originalSha256', 'pixels'), ('sourceSampleId', 'a'),
+        for alias, identity in [('originalSha256', 'pixels'), ('sourceImageSha256', 'pixels'), ('sourceSampleId', 'a'),
                                 ('sourceBoardSha256', 'board')]:
             with self.subTest(alias=alias), self.assertRaisesRegex(ValueError, 'previously exposed'):
                 self.record([{**derivative, alias: identity}])

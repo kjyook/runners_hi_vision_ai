@@ -48,6 +48,14 @@ class DatasetBoundaryTests(unittest.TestCase):
         with self.assertRaisesRegex(AuditError, "Split leakage"):
             audit_partitions(rows, {"a": ("train", "a"), "b": ("calibration", "b")})
 
+    def test_source_image_file_hash_links_and_survives_inventory_export(self):
+        source = row("a")
+        derivative = row("b", path="/tmp/focus-derivative.png", sourceImageSha256=source["sha256"])
+        self.assertEqual(connected_components([source, derivative]), [[source, derivative]])
+        exported = manifest_sample(derivative, ("train", "component"), None)
+        self.assertEqual(exported["sourceImageSha256"], source["sha256"])
+        self.assertEqual(connected_components([source, exported]), [[source, exported]])
+
     def test_existing_labels_cannot_become_focus_ground_truth(self):
         source = row("a", path="/tmp/focus-test.png", split="test",
                      labels={"reading_or_writing": "yes"}, humanReviewed=True)

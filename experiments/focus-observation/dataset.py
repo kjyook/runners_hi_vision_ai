@@ -28,6 +28,7 @@ LINEAGE_KEYS = {
     "sha256": "file",
     "parentSha256": "file",
     "sourceSha256": "file",
+    "sourceImageSha256": "file",
     "originalSha256": "file",
     "decodedRgbSha256": "rgb",
     "boardSha256": "board",
@@ -217,6 +218,7 @@ def audit_board_crop(row: dict[str, Any], paths_by_hash: dict[str, list[str]]) -
 def manifest_sample(row: dict[str, Any], assignment: tuple[str, str], board_path: str | None) -> dict[str, Any]:
     split, component = assignment
     return {
+        **{key: row[key] for key in LINEAGE_KEYS if key in row},
         "sampleId": row["sampleId"],
         "path": str(Path(row["path"]).resolve()),
         "sha256": row["sha256"],
