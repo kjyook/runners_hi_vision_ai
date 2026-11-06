@@ -34,6 +34,7 @@ export interface CapturePlanLifecycle {
   readonly current: () => boolean;
   readonly readTime: () => CaptureTimeReading;
   readonly recordStart: (reading: CaptureTimeReading) => Promise<void>;
+  readonly beforeFirstFrame?: () => Promise<"permission_required" | "session_changed" | null>;
   readonly recordStop: (reading: CaptureTimeReading | null, reason: string, captureEnabled: boolean) => Promise<void>;
 }
 export interface CaptureProducerState {
@@ -145,6 +146,13 @@ export class StudyCaptureProducer {
           return false;
         }
         if (!this.current(a)) { if (this.active === a) this.stop("session_changed"); return false; }
+        if (plan.beforeFirstFrame) {
+          const issue = await plan.beforeFirstFrame();
+          if (issue || !this.current(a)) {
+            if (this.active === a) this.stop(issue ?? "session_changed");
+            return false;
+          }
+        }
         const now = this.planTime(plan);
         if (now?.clockSyncId !== reading.clockSyncId || now.generation !== reading.generation) {
           this.stop("plan_clock_unavailable"); return false;

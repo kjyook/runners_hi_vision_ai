@@ -397,3 +397,33 @@ test("explicit STOP invalidates START while folder permission is still pending",
  assert.equal(await f.controller.start(),true);
  f.controller.destroy();
 });
+
+test("folder permission revoked while START commits prevents the first frame and records STOP", async () => {
+ const startEntered=deferred(), startCommit=deferred(), stopped=deferred();
+ let frames=0;
+ const f=fixture({createProducer:ports=>new StudyCaptureProducer(ports), createTime:calibratedTime,
+  openPlans:async()=>({
+   start(record) { startEntered.resolve(record); return startCommit.promise; },
+   async stop(record, endpoint) { stopped.resolve({record,endpoint}); },
+   close() {},
+  }),
+  createLocks:()=>({tryAcquire:async()=>({release(){}})}),
+ });
+ f.camera.capture=async()=>{frames++;throw Error();};
+ assert.equal(await f.controller.prepare(),true);
+ assert.equal(await f.controller.chooseFolder(),true);
+ assert.equal(await f.controller.prepareCamera(),true);
+ const starting=f.controller.start(), start=await startEntered.promise;
+ f.setPermission("denied");
+ startCommit.resolve();
+ assert.equal(await starting,false);
+ const stop=await stopped.promise;
+ assert.deepEqual(stop.record,start);
+ assert.equal(stop.endpoint.reason,"permission_required");
+ assert.equal(stop.endpoint.captureEnabled,false);
+ assert.equal(frames,0);
+ assert.deepEqual(f.calls.enqueues,[]);
+ assert.equal(f.controller.getSnapshot().folder,"permission_required");
+ assert.equal(f.camera.getState().status,"idle");
+ f.controller.destroy();
+});

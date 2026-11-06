@@ -135,6 +135,10 @@ const issueCode = (e: unknown) => {
   const code = e && typeof e === "object" && "code" in e ? e.code : e instanceof Error ? e.message : null;
   return typeof code === "string" && /^[a-z_]{1,64}$/.test(code) ? code : "setup_failed";
 };
+async function hasFolderWritePermission(folder: LocalFolderRecord): Promise<boolean> {
+  try { return await folder.handle.queryPermission({ mode: "readwrite" }) === "granted"; }
+  catch { return false; }
+}
 
 /** Host authority and resources are separate: pausing a session does not erase its durable metadata. */
 export class CaptureWorkspaceController {
@@ -509,17 +513,9 @@ export class CaptureWorkspaceController {
     const epoch = this.epoch;
     const ownsCapture = () => this.resourceCurrent(r) && epoch === this.epoch && r.folder === folder && !!this.grant();
     const currentAttempt = () => this.startAttempt === attempt && ownsCapture();
-    let permission: PermissionState;
-    try { permission = await folder.handle.queryPermission({ mode: "readwrite" }); }
-    catch {
-      if (currentAttempt()) {
-        r.producer.stop("permission_required");
-        this.publish({ folder: "permission_required", issue: "permission_required", canCapture: false });
-      }
-      return false;
-    }
+    const canWrite = await hasFolderWritePermission(folder);
     if (!currentAttempt()) return false;
-    if (permission !== "granted") {
+    if (!canWrite) {
       r.producer.stop("permission_required");
       this.publish({ folder: "permission_required", issue: "permission_required", canCapture: false }); return false;
     }
@@ -550,6 +546,14 @@ export class CaptureWorkspaceController {
       recordStart: reading => {
         planStart = { ...planIdentity, reading };
         return r.plans.start(planStart);
+      },
+      beforeFirstFrame: async () => {
+        // Folder permission can change while the START transaction is committing.
+        const permitted = await hasFolderWritePermission(folder);
+        if (!currentAttempt()) return "session_changed";
+        if (permitted) return null;
+        this.publish({ folder: "permission_required", issue: "permission_required", canCapture: false });
+        return "permission_required";
       },
       recordStop: async (reading, reason, captureEnabled) => {
         if (!planStart) throw new Error("plan_start_missing");
