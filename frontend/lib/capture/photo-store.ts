@@ -113,10 +113,10 @@ export function createLocalPhotoStore(ports: LocalPhotoStorePorts): LocalPhotoSt
       return clone(rows);
     } catch { return fail("index_error"); }
   }
-  async function put(row: LocalPhotoRecord, expected: number | null): Promise<LocalPhotoRecord> {
+  async function put(row: LocalPhotoRecord, expected: number | null, mode?: "rotate-quota-reservation"): Promise<LocalPhotoRecord> {
     if (!isLocalPhotoRecord(row)) fail("index_error");
     let saved: boolean;
-    try { saved = await ports.index.put(clone(row), expected); } catch { return fail("index_error"); }
+    try { saved = await ports.index.put(clone(row), expected, mode); } catch { return fail("index_error"); }
     if (!saved) fail("index_conflict");
     return clone(row);
   }
@@ -251,11 +251,41 @@ export function createLocalPhotoStore(ports: LocalPhotoStorePorts): LocalPhotoSt
     return results;
   }
 
+  async function rotateQuotaReservation(directory: LocalFolderRecord, row: LocalPhotoRecord, signal?: AbortSignal): Promise<LocalPhotoRecord | null> {
+    const current = () => owned(row.ref, signal);
+    current();
+    const { facilityId, studentId, deviceId, captureId, evidenceId, contentHash } = row.ref;
+    // The same evidence identity gets one alternate reservation, even across reloads.
+    const key = JSON.stringify(["quota-recovery-v1", facilityId, studentId, deviceId, captureId, evidenceId, contentHash]);
+    const fileName = `rhv-${await hash(new TextEncoder().encode(key))}${row.fileName.slice(row.fileName.lastIndexOf("."))}`;
+    current();
+    if (fileName === row.fileName) return null;
+    const latest = await folder(row.folderId, row.ref);
+    current();
+    if (latest.handle !== directory.handle && !await latest.handle.isSameEntry?.(directory.handle)) return null;
+    current();
+    await permission(latest);
+    current();
+    if (await file(latest, fileName) !== null) return null;
+    current();
+    const at = instant(currentTime());
+    if (at < row.ref.lastConfirmedAt) return null;
+    // Leave the old path untouched. It never became a verified original and a concurrent
+    // editor may have written it during the failed attempt.
+    return put({ ...row, fileName, revision: row.revision + 1, lastFailure: "storage_full",
+      ref: { ...row.ref, localState: "storage_error", lastConfirmedAt: at } }, row.revision, "rotate-quota-reservation");
+  }
+
   async function save(raw: SaveLocalPhoto, signal?: AbortSignal): Promise<SaveLocalPhotoResult> {
     let row: LocalPhotoRecord | null = null;
     let budgetLease: ExclusiveLease | null = null;
     let lease: ExclusiveLease | null = null;
     let writable: Awaited<ReturnType<PhotoFileHandle["createWritable"]>> | null = null;
+    const abortWritable = async () => {
+      const writer = writable;
+      writable = null;
+      if (writer !== null) await writer.abort();
+    };
     let createdIndex = false;
     try {
       const input = copyInput(raw);
@@ -303,7 +333,7 @@ export function createLocalPhotoStore(ports: LocalPhotoStorePorts): LocalPhotoSt
       if (row.lastFailure === "file_conflict") fail("file_conflict");
       await permission(directory);
       owned(input.capture, signal);
-      let handle = await file(directory, row.fileName);
+      const handle = await file(directory, row.fileName);
       owned(input.capture, signal);
       if (handle !== null) {
         if (createdIndex) fail("file_conflict");
@@ -339,18 +369,34 @@ export function createLocalPhotoStore(ports: LocalPhotoStorePorts): LocalPhotoSt
         if (free !== null && input.bytes.byteLength > free - input.policy.minFreeBytes) fail("storage_full");
         if (await file(directory, row.fileName) !== null) fail("file_conflict");
         owned(input.capture, signal);
-        handle = await directory.handle.getFileHandle(row.fileName, { create: true });
+        const created = await directory.handle.getFileHandle(row.fileName, { create: true });
         owned(input.capture, signal);
-        if (handle.kind !== "file" || (await handle.getFile()).size !== 0) fail("file_conflict");
+        if (created.kind !== "file" || (await created.getFile()).size !== 0) fail("file_conflict");
         owned(input.capture, signal);
-        writable = await handle.createWritable({ keepExistingData: false });
-        owned(input.capture, signal);
-        await writable.write(input.bytes);
+        try {
+          writable = await created.createWritable({ keepExistingData: false });
+          owned(input.capture, signal);
+          await writable.write(input.bytes);
+        } catch (error) {
+          if (reasonOf(error) === "storage_full") {
+            try {
+              // A rejected open has no stream. A failed write must abort its stream first.
+              await abortWritable();
+              const rotated = await rotateQuotaReservation(directory, row, signal);
+              if (rotated) {
+                row = rotated;
+                owned(input.capture, signal);
+                return { status: "failed", reason: "storage_full", ref: clone(row.ref) };
+              }
+            } catch { /* Preserve the previous path when a new reservation cannot be confirmed. */ }
+          }
+          throw error;
+        }
         owned(input.capture, signal);
         await writable.close();
         writable = null;
         owned(input.capture, signal);
-        await checkedBytes(handle, row.ref);
+        await checkedBytes(created, row.ref);
         owned(input.capture, signal);
       }
       if (currentTime() >= Date.parse(row.ref.localExpiresAt)) fail("expired");
@@ -359,9 +405,16 @@ export function createLocalPhotoStore(ports: LocalPhotoStorePorts): LocalPhotoSt
       return { status: "stored", ref: clone(row.ref) };
     } catch (error) {
       let reason = reasonOf(error);
-      if (writable !== null) { try { await writable.abort(); } catch { /* Never expose raw OS paths. */ } }
+      if (writable !== null) { try { await abortWritable(); } catch { /* Never expose raw OS paths. */ } }
       if (row !== null && !["index_conflict", "index_error", "unauthorized", "cancelled"].includes(reason)) {
-        try { row = await rememberFailure(row, reason); } catch { reason = "index_error"; }
+        try {
+          owned(row.ref, signal);
+          row = await rememberFailure(row, reason);
+          owned(row.ref, signal);
+        } catch (failure) {
+          const code = reasonOf(failure);
+          reason = code === "cancelled" || code === "unauthorized" ? code : "index_error";
+        }
       }
       return { status: "failed", reason, ref: row === null ? null : clone(row.ref) };
     } finally { lease?.release(); budgetLease?.release(); }

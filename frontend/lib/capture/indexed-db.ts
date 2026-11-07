@@ -44,10 +44,10 @@ function validFolder(value: unknown): value is LocalFolderRecord {
 function copyFolder(value: LocalFolderRecord): LocalFolderRecord {
   return { folderId: value.folderId, owner: { ...value.owner }, handle: value.handle };
 }
-function immutableIdentity(record: LocalPhotoRecord): string {
+function immutableIdentity(record: LocalPhotoRecord, fileName = record.fileName): string {
   const { ref, policy } = record;
   return JSON.stringify([
-    record.sessionId, record.folderId, record.fileName,
+    record.sessionId, record.folderId, fileName,
     ref.schemaVersion, ref.facilityId, ref.studentId, ref.deviceId, ref.captureId, ref.evidenceId,
     ref.contentHash, ref.capturedAt, ref.captureTimeTrust, ref.mimeType, ref.byteSize,
     ref.retentionAnchor.startedAt, ref.retentionAnchor.basis, ref.retentionAnchor.reason,
@@ -261,14 +261,17 @@ function createIndex(db: IDBDatabase): LocalPhotoIndex & { close(): void } {
         };
       });
     },
-    async put(input, expectedRevision) {
+    async put(input, expectedRevision, mode) {
+      const rotate = mode === "rotate-quota-reservation";
       let record: LocalPhotoRecord;
       try {
         if (!isLocalPhotoRecord(input) || !(expectedRevision === null
           || Number.isSafeInteger(expectedRevision) && expectedRevision >= 1)
           || input.revision !== (expectedRevision === null ? 1 : expectedRevision + 1)
           // A new row is the write-ahead record, never proof of an already completed file write.
-          || expectedRevision === null && input.storedAt !== null) throw failure("invalid_input");
+          || expectedRevision === null && input.storedAt !== null
+          || rotate && (expectedRevision === null || input.storedAt !== null
+            || input.ref.localState !== "storage_error" || input.lastFailure !== "storage_full")) throw failure("invalid_input");
         record = structuredClone(input);
         if (!isLocalPhotoRecord(record)) throw failure("invalid_input");
       } catch (error) { throw failure(errorCode(error)); }
@@ -289,8 +292,12 @@ function createIndex(db: IDBDatabase): LocalPhotoIndex & { close(): void } {
                   store.add(record);
                 } else {
                   assertPhoto(prior);
-                  if (expectedRevision === null || prior.revision !== expectedRevision
-                    || immutableIdentity(prior) !== immutableIdentity(record)
+                  const sameIdentity = rotate
+                    ? prior.fileName !== record.fileName && prior.storedAt === null && prior.lastFailure !== "file_conflict"
+                      && ["pending", "storage_error", "permission_required"].includes(prior.ref.localState)
+                      && immutableIdentity(prior, record.fileName) === immutableIdentity(record)
+                    : immutableIdentity(prior) === immutableIdentity(record);
+                  if (expectedRevision === null || prior.revision !== expectedRevision || !sameIdentity
                     // Save completion is recorded once. A later permission/storage error must
                     // retain this history so recovery cannot silently recreate a deleted original.
                     || (prior.storedAt !== null ? record.storedAt !== prior.storedAt
