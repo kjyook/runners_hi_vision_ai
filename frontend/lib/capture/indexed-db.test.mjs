@@ -181,6 +181,33 @@ test("CAS is atomic across competing inserts and updates, with detached snapshot
   index.close();
 });
 
+test("quota rotation is a filename-only CAS on a never-stored reservation", async () => {
+  const { index } = await setup();
+  assert.equal(await index.put(record(), null), true);
+  const next = record("evidence-a", { revision: 2, fileName: `rhv-${"b".repeat(64)}.jpg`, lastFailure: "storage_full" });
+  next.ref.localState = "storage_error";
+  assert.equal(await index.put(next, 1), false);
+  const retargeted = structuredClone(next); retargeted.ref.captureId = "wrong";
+  assert.equal(await index.put(retargeted, 1, "rotate-quota-reservation"), false);
+  const other = record("evidence-b", { fileName: next.fileName });
+  other.ref.captureId = "capture-b";
+  assert.equal(await index.put(other, null), true);
+  await rejectsCode(index.put(next, 1, "rotate-quota-reservation"), "index_conflict");
+  assert.deepEqual(await index.get("evidence-a"), record());
+  next.fileName = `rhv-${"c".repeat(64)}.jpg`;
+  assert.deepEqual(await Promise.all([
+    index.put(next, 1, "rotate-quota-reservation"), index.put(next, 1, "rotate-quota-reservation"),
+  ]), [true, false]);
+  const stored = structuredClone(next);
+  stored.revision++; stored.storedAt = at; stored.ref.localState = "stored"; stored.lastFailure = null;
+  assert.equal(await index.put(stored, 2), true);
+  const rejected = structuredClone(next);
+  rejected.revision = 4; rejected.fileName = `rhv-${"d".repeat(64)}.jpg`;
+  assert.equal(await index.put(rejected, 3, "rotate-quota-reservation"), false);
+  assert.deepEqual(await index.get("evidence-a"), stored);
+  index.close();
+});
+
 test("caller mutations after invocation cannot retarget the pending write", async () => {
   const { index } = await setup();
   const item = record(), pending = index.put(item, null);

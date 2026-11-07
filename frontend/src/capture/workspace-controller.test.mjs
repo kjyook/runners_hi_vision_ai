@@ -427,3 +427,190 @@ test("folder permission revoked while START commits prevents the first frame and
  assert.equal(f.camera.getState().status,"idle");
  f.controller.destroy();
 });
+
+test("only the confirmed live folder can be cleaned offline, without restoring capture authority",async()=>{
+ const original=Object.getOwnPropertyDescriptor(globalThis,"navigator");
+ const network={onLine:true};
+ Object.defineProperty(globalThis,"navigator",{configurable:true,value:network});
+ let cleanup, normalPorts, offlinePorts, wall=now;
+ const f=fixture({
+  createStore:ports=>{
+   if(!normalPorts)normalPorts=ports;else offlinePorts=ports;
+   return{cleanup:async()=>{if(!ports.currentOwner())throw Error("unauthorized");return ports.index.list();}};
+  },
+  maintenance:store=>{cleanup=store.cleanup;return{run:store.cleanup,stop(){}};},
+ });
+ f.runtime.timer.now=()=>wall;
+ try{
+  assert.equal(await f.controller.prepare(),true);
+  assert.equal(await f.controller.chooseFolder(),true);
+  const folder=f.calls.remember[0];
+  const storedFolder={...folder,handle:{...folder.handle,isSameEntry:async other=>other===folder.handle}};
+  f.photoIndex.getFolder=async id=>id===folder.folderId?storedFolder:null;
+  const old={folderId:folder.folderId,storedAt:new Date(now-1).toISOString()};
+  const unmanaged={folderId:"other-folder",storedAt:old.storedAt};
+  const later={folderId:folder.folderId,storedAt:new Date(now+1).toISOString()};
+  f.photoIndex.list=async()=>[old,unmanaged,later,{folderId:folder.folderId,storedAt:null}];
+  network.onLine=false;
+  f.host.set({...f.host.state,phase:"disconnected",connection:null});
+  f.controller.setAvailable(false);
+  assert.deepEqual(await cleanup(),[old]);
+  assert.equal(normalPorts.currentOwner(),null);
+  assert.equal(await offlinePorts.index.getFolder(folder.folderId),storedFolder);
+  assert.equal(await offlinePorts.index.getFolder("other-folder"),null);
+  assert.equal(await offlinePorts.authorizeRequest({}),false);
+  assert.equal(await f.controller.start(),false);
+  const flushes=f.calls.flush.length;await f.controller.flush();assert.equal(f.calls.flush.length,flushes);
+  f.advance(300000);
+  assert.deepEqual(await cleanup(),[old]);
+  assert.equal(await f.controller.start(),false);
+  wall=Date.parse(f.auth.state.session.expiresAt);
+  await assert.rejects(cleanup(),/unauthorized/);
+  wall=now;
+  await assert.rejects(cleanup(),/unauthorized/);
+  f.auth.set({...f.auth.state,phase:"signed_out",session:null});
+  await assert.rejects(cleanup(),/unauthorized/);
+  const cold=fixture({}, {available:false});
+  try{assert.equal(await cold.controller.prepare(),false);assert.equal(cold.calls.photos,0);}
+  finally{cold.controller.destroy();}
+ }finally{
+  f.controller.destroy();
+  if(original)Object.defineProperty(globalThis,"navigator",original);else delete globalThis.navigator;
+ }
+});
+
+test("pagehide before going offline preserves only the confirmed cleanup scope",async()=>{
+ const network={onLine:true};
+ const browserDocument=Object.assign(new globalThis.EventTarget(),{visibilityState:"visible"});
+ const browserWindow=new globalThis.EventTarget();
+ const environment={navigator:network,document:browserDocument,window:browserWindow};
+ const originals=Object.keys(environment).map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]);
+ for(const [key,value] of Object.entries(environment))Object.defineProperty(globalThis,key,{configurable:true,value});
+ let cleanup, offlinePorts;
+ const f=fixture({
+  createStore:ports=>{
+   if(!f.calls.storePorts)f.calls.storePorts=ports;else offlinePorts=ports;
+   return{cleanup:async()=>{if(!ports.currentOwner())throw Error("unauthorized");return ports.index.list();}};
+  },
+  maintenance:store=>{cleanup=store.cleanup;return{run:store.cleanup,stop(){}};},
+ },{available:undefined});
+ try{
+  assert.equal(await f.controller.prepare(),true);
+  assert.equal(await f.controller.chooseFolder(),true);
+  const folder=f.calls.remember[0];
+  const previous={folderId:folder.folderId,storedAt:new Date(now-1).toISOString()};
+  f.photoIndex.list=async()=>[previous];
+
+  browserWindow.dispatchEvent(new globalThis.Event("pagehide"));
+  f.host.set({...f.host.state,phase:"disconnected",connection:null});
+  browserDocument.visibilityState="hidden";
+  browserDocument.dispatchEvent(new globalThis.Event("visibilitychange"));
+  network.onLine=false;
+  browserWindow.dispatchEvent(new globalThis.Event("offline"));
+  browserDocument.visibilityState="visible";
+  browserDocument.dispatchEvent(new globalThis.Event("visibilitychange"));
+  browserWindow.dispatchEvent(new globalThis.Event("pageshow"));
+
+  assert.deepEqual(await cleanup(),[previous]);
+  assert.equal(f.calls.storePorts.currentOwner(),null);
+  assert.equal(await offlinePorts.authorizeRequest({}),false);
+  assert.equal(await f.controller.start(),false);
+  const flushes=f.calls.flush.length;
+  await f.controller.flush();
+  assert.equal(f.calls.flush.length,flushes);
+  f.auth.set({...f.auth.state,phase:"signed_out",session:null});
+  await assert.rejects(cleanup(),/unauthorized/);
+ }finally{
+  f.controller.destroy();
+  for(const [key,descriptor] of originals){
+   if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];
+  }
+ }
+});
+
+test("offline cleanup loses its confirmed owner after switching student or registered device",async()=>{
+ const original=Object.getOwnPropertyDescriptor(globalThis,"navigator");
+ const otherStudent={...member,membershipId:"other-membership",studentId:"other-student"};
+ const changes=[
+  {selectedMembershipId:otherStudent.membershipId},
+  {phase:"connected",connection:{...connection,deviceId:"other-device"}},
+  {phase:"connected",connection:{...connection,registrationRevision:2}},
+  {issue:"registration_revoked"},
+ ];
+ try{
+  for(const change of changes){
+   const network={onLine:true};
+   Object.defineProperty(globalThis,"navigator",{configurable:true,value:network});
+   let cleanup;
+   const f=fixture({
+    createStore:createLocalPhotoStore,
+    maintenance:store=>{cleanup=store.cleanup;return{run:store.cleanup,stop(){}};},
+   });
+   try{
+    const memberships=[member,otherStudent];
+    f.auth.set({...f.auth.state,session:{...f.auth.state.session,memberships}});
+    f.host.set({...f.host.state,memberships});
+    assert.equal(await f.controller.prepare(),true);
+    assert.equal(await f.controller.chooseFolder(),true);
+    network.onLine=false;
+    f.host.set({...f.host.state,phase:"disconnected",connection:null});
+    f.controller.setAvailable(false);
+    assert.deepEqual(await cleanup(),[]);
+    const disconnected=f.host.state;
+    f.host.set({...disconnected,...change});
+    await assert.rejects(cleanup(),/unauthorized/);
+    f.host.set(disconnected);
+    await assert.rejects(cleanup(),/unauthorized/);
+   }finally{f.controller.destroy();}
+  }
+ }finally{
+  if(original)Object.defineProperty(globalThis,"navigator",original);else delete globalThis.navigator;
+ }
+});
+
+test("offline cleanup requires the remembered folder and its current readwrite permission",async()=>{
+ const original=Object.getOwnPropertyDescriptor(globalThis,"navigator");
+ const network={onLine:true};
+ Object.defineProperty(globalThis,"navigator",{configurable:true,value:network});
+ let cleanup, folder, row, fileReads=0, removals=0, permissionReads=0;
+ const f=fixture({
+  createStore:createLocalPhotoStore,
+  createLocks:()=>({tryAcquire:async()=>({release(){}})}),
+  maintenance:store=>{cleanup=store.cleanup;return{run:store.cleanup,stop(){}};},
+ });
+ const queryPermission=f.folder.queryPermission;
+ f.folder.queryPermission=options=>{assert.deepEqual(options,{mode:"readwrite"});permissionReads++;return queryPermission(options);};
+ f.folder.getFileHandle=async()=>{fileReads++;throw Error("unexpected file access");};
+ f.folder.removeEntry=async()=>{removals++;};
+ f.photoIndex.getFolder=async id=>folder?.folderId===id?folder:null;
+ f.photoIndex.list=async()=>row?[row]:[];
+ f.photoIndex.get=async()=>row;
+ f.photoIndex.put=async next=>{row=next;return true;};
+ try{
+  assert.equal(await f.controller.prepare(),true);
+  assert.equal(await f.controller.chooseFolder(),true);
+  const verified=f.calls.remember[0], {local}=await producedFixture();
+  const startedAt=new Date(now-7*86400000).toISOString();
+  row={revision:1,storedAt:startedAt,sessionId:binding.sessionId,folderId:verified.folderId,
+   fileName:`rhv-${"b".repeat(64)}.jpg`,policy:settings.storage,lastFailure:null,
+   ref:{...local.ref,capturedAt:startedAt,retentionAnchor:{...local.ref.retentionAnchor,startedAt},
+    localExpiresAt:new Date(now).toISOString(),lastConfirmedAt:startedAt}};
+  network.onLine=false;
+  f.host.set({...f.host.state,phase:"disconnected",connection:null});
+  f.controller.setAvailable(false);
+  const failed=[{evidenceId:local.ref.evidenceId,status:"failed",reason:"permission_required"}];
+  const priorPermissionReads=permissionReads;
+  assert.deepEqual(await cleanup(),failed);
+  assert.equal(permissionReads,priorPermissionReads);
+  folder=verified;
+  f.setPermission("denied");
+  assert.deepEqual(await cleanup(),failed);
+  assert.equal(permissionReads,priorPermissionReads+1);
+  assert.equal(fileReads,0);
+  assert.equal(removals,0);
+  assert.equal(row.ref.localState,"permission_required");
+ }finally{
+  f.controller.destroy();
+  if(original)Object.defineProperty(globalThis,"navigator",original);else delete globalThis.navigator;
+ }
+});

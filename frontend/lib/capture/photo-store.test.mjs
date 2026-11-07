@@ -50,7 +50,7 @@ function harness() {
           return {
             async write(bytes) { await hook("write", name, bytes); pending = new Uint8Array(bytes); h.writes++; },
             async close() { await hook("close", name); h.files.set(name, pending); h.closes++; },
-            async abort() { h.aborts++; },
+            async abort() { h.aborts++; await hook("abort", name); },
           };
         },
       };
@@ -65,11 +65,12 @@ function harness() {
   h.index = {
     async get(id) { await hook("indexGet", id); return structuredClone(h.rows.get(id) ?? null); },
     async list() { await hook("indexList"); return structuredClone([...h.rows.values()]); },
-    async put(row, expected) {
+    async put(row, expected, mode) {
       assert.equal(isLocalPhotoRecord(row), true, "store produced a valid local record");
-      await hook("put", row, expected);
+      await hook("put", row, expected, mode);
       const previous = h.rows.get(row.ref.evidenceId);
       if ((previous?.revision ?? null) !== expected) return false;
+      if (previous && previous.fileName !== row.fileName && mode !== "rotate-quota-reservation") return false;
       if (row.revision !== (expected ?? 0) + 1) return false;
       h.rows.set(row.ref.evidenceId, structuredClone(row)); return true;
     },
@@ -281,10 +282,112 @@ test("capacity budget/full disk/unknown reserve never evict unexpired or foreign
   const h = harness(); h.free = null;
   assert.equal((await h.store.save(await input())).status, "stored", "zero reserve is explicit and allows unknown disk capacity");
 });
-test("actual quota exception is storage_full and releases both locks", async () => {
-  const h = harness(); h.hooks.write = () => { throw new DOMException("secret path", "QuotaExceededError"); };
-  assert.equal((await h.store.save(await input())).reason, "storage_full"); assert.equal(h.locks.size, 0);
+const quotaError = () => new DOMException("secret path", "QuotaExceededError");
+
+for (const operation of ["createWritable", "write"]) {
+  test(`quota failure in ${operation} rotates once and preserves the original path and retry identity`, async () => {
+    const h = harness();
+    h.files.set("outside.png", new Uint8Array());
+    const value = await input();
+    let original;
+    h.hooks.put = (row, expected) => { if (expected === null) original = row; };
+    h.hooks[operation] = () => { throw quotaError(); };
+    const failed = await h.store.save(value);
+    const row = h.rows.get(value.evidenceId);
+    assert.equal(failed.reason, "storage_full");
+    assert.notEqual(row.fileName, original.fileName);
+    assert.deepEqual(h.deletes, []);
+    assert.deepEqual([...h.files.keys()], ["outside.png", original.fileName]);
+    assert.equal(h.locks.size, 0);
+    assert.equal(h.closes, 0);
+    assert.equal(h.aborts, operation === "write" ? 1 : 0);
+    delete h.hooks[operation];
+    h.now++;
+    const retried = await h.store.save(value);
+    assert.equal(retried.status, "stored");
+    assert.deepEqual(h.files.get(row.fileName), PNG);
+    assert.equal(retried.ref.evidenceId, value.evidenceId);
+    assert.equal(retried.ref.contentHash, await digest(PNG));
+    assert.deepEqual(retried.ref.retentionAnchor, original.ref.retentionAnchor);
+    assert.equal(retried.ref.localExpiresAt, original.ref.localExpiresAt);
+    assert.equal(h.files.get(original.fileName).length, 0);
+  });
+}
+
+test("quota rotation preserves a file written externally after abort and existing empty collisions", async () => {
+  const existing = harness();
+  existing.hooks.put = row => { if (row.ref.localState === "pending") existing.files.set(row.fileName, new Uint8Array()); };
+  const value = await input();
+  assert.equal((await existing.store.save(value)).reason, "file_conflict");
+  assert.equal(existing.files.size, 1);
+  assert.equal(existing.deletes.length, 0);
+
+  const h = harness();
+  let oldName;
+  h.hooks.abort = name => { oldName = name; h.files.set(name, Uint8Array.of(1, 2, 3)); };
+  h.hooks.write = () => { throw quotaError(); };
+  assert.equal((await h.store.save(value)).reason, "storage_full");
+  assert.notEqual(h.rows.get(value.evidenceId).fileName, oldName);
+  delete h.hooks.write;
+  assert.equal((await h.store.save(value)).status, "stored");
+  assert.deepEqual(h.files.get(oldName), Uint8Array.of(1, 2, 3));
+  assert.deepEqual(h.deletes, []);
 });
+
+for (const operation of ["createWritable", "write"]) {
+  test(`a repeated quota failure in ${operation} cannot allocate further reservation names`, async () => {
+    const h = harness();
+    const value = await input();
+    h.hooks[operation] = () => { throw quotaError(); };
+    assert.equal((await h.store.save(value)).reason, "storage_full");
+    const retryName = h.rows.get(value.evidenceId).fileName;
+    assert.equal((await h.store.save(value)).reason, "storage_full");
+    assert.equal(h.rows.get(value.evidenceId).fileName, retryName);
+    delete h.hooks[operation];
+    assert.equal((await h.store.save(value)).reason, "file_conflict");
+    assert.equal(h.files.size, 2);
+    assert.deepEqual(h.deletes, []);
+  });
+}
+
+test("quota recovery leaves the entry when abort fails, capture stops, owner changes or access is revoked", async () => {
+  for (const boundary of ["abort", "stop", "owner", "permission"]) {
+    const h = harness();
+    const controller = new AbortController();
+    let afterWrite = false, postFailureReads = 0;
+    h.hooks.getFile = () => { if (afterWrite) postFailureReads++; };
+    h.hooks.write = () => {
+      afterWrite = true;
+      if (boundary === "stop") controller.abort();
+      if (boundary === "owner") h.owner = { ...owner, studentId: "student-b" };
+      if (boundary === "permission") h.permission = "denied";
+      throw quotaError();
+    };
+    if (boundary === "abort") h.hooks.abort = () => { throw new Error("abort unavailable"); };
+    const result = await h.store.save(await input(), controller.signal);
+    assert.equal(result.reason, boundary === "stop" ? "cancelled" : boundary === "owner" ? "unauthorized" : "storage_full");
+    assert.equal(h.aborts, 1);
+    assert.equal(postFailureReads, 0);
+    assert.equal(h.deletes.length, 0);
+    assert.equal(h.files.size, 1);
+    const row = h.rows.get("evidence-a");
+    assert.equal(h.files.has(row.fileName), true);
+    if (["stop", "owner"].includes(boundary)) assert.equal(row.ref.localState, "pending");
+  }
+});
+
+test("quota error from close preserves valid committed bytes for idempotent recovery", async () => {
+  const h = harness();
+  h.hooks.close = name => { h.files.set(name, PNG); throw quotaError(); };
+  const value = await input();
+  assert.equal((await h.store.save(value)).reason, "storage_full");
+  assert.equal(h.deletes.length, 0);
+  assert.deepEqual([...h.files.values()][0], PNG);
+  delete h.hooks.close;
+  assert.equal((await h.store.save(value)).status, "stored");
+  assert.equal(h.writes, 1);
+});
+
 test("failed no-file reservations do not permanently consume the image budget", async () => {
   const h = harness(); const value = await input(); value.policy.maxLocalImageBytes = PNG.length;
   h.permission = "denied"; assert.equal((await h.store.save(value)).reason, "permission_required");
