@@ -60,7 +60,6 @@ for (let i = 0; i < FRAMES; i++) {
       sessionId: `sim-${sessionSuffix}-${studentId}`,
       frameId,
       capturedAt,
-      imageRef: frameId,
       ...(c === null ? { frameStatus: "UNAVAILABLE" } : { categories: c }),
     };
     try {

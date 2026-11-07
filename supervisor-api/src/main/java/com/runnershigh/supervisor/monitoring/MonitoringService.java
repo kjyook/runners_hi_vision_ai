@@ -25,6 +25,7 @@ import com.runnershigh.supervisor.vision.SessionState;
 import com.runnershigh.supervisor.vision.StudentAccess;
 import com.runnershigh.supervisor.vision.VisionFrame;
 import com.runnershigh.supervisor.vision.VisionFrameRepository;
+import com.runnershigh.supervisor.vision.VisionImageRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.EnumMap;
@@ -53,6 +54,7 @@ public class MonitoringService {
     private final BehaviorEpisodeRepository episodes;
     private final NonFocusEventRepository nonFocusEvents;
     private final EventEvidenceImageRepository evidenceImages;
+    private final VisionImageRepository visionImages;
     private final AlertService alerts;
     private final MonitoringEngine engine;
     private final MonitoringProperties properties;
@@ -62,7 +64,8 @@ public class MonitoringService {
     public MonitoringService(StudentRepository students, MonitoringSessionRepository sessions,
                              VisionFrameRepository frames, StudentMonitoringStateRepository states,
                              BehaviorEpisodeRepository episodes, NonFocusEventRepository nonFocusEvents,
-                             EventEvidenceImageRepository evidenceImages, AlertService alerts,
+                             EventEvidenceImageRepository evidenceImages, VisionImageRepository visionImages,
+                             AlertService alerts,
                              MonitoringEngine engine, MonitoringProperties properties,
                              ApplicationEventPublisher publisher, Clock clock) {
         this.students = students;
@@ -72,6 +75,7 @@ public class MonitoringService {
         this.episodes = episodes;
         this.nonFocusEvents = nonFocusEvents;
         this.evidenceImages = evidenceImages;
+        this.visionImages = visionImages;
         this.alerts = alerts;
         this.engine = engine;
         this.properties = properties;
@@ -283,12 +287,28 @@ public class MonitoringService {
                 .filter(f -> FrameClassifier.classify(f.categories()).contains(reason))
                 .map(f -> new FrameRef(f.getFrameId(), f.getCapturedAt(), f.getImageRef()))
                 .toList();
-        for (EvidencePick pick : EvidenceSelector.select(ep, candidates)) {
+        for (EvidencePick pick : ownedEvidence(student.getId(), EvidenceSelector.select(ep, candidates))) {
             evidenceImages.save(new EventEvidenceImage(event.getId(), pick.imageRef(), pick.frameId(),
                     pick.capturedAt(), pick.type()));
         }
         state.setOpenEventId(event.getId());
         alerts.raise(event);
+    }
+
+    /**
+     * 근거 이미지 후보 중 서버가 저장했고(vision_images) 이 학생 소유로 확인된 것만 남긴다.
+     * 검증되지 않은 참조값(다른 학생·기관의 이미지, 외부 문자열)은 이벤트 근거로 저장하지 않는다.
+     */
+    List<EvidencePick> ownedEvidence(long studentId, List<EvidencePick> picks) {
+        List<EvidencePick> owned = new java.util.ArrayList<>();
+        for (EvidencePick pick : picks) {
+            if (pick.imageRef() != null && visionImages.findByImageRefAndStudentId(pick.imageRef(), studentId).isPresent()) {
+                owned.add(pick);
+            } else {
+                log.warn("소유가 확인되지 않은 이미지 참조를 근거에서 제외: studentId={}, type={}", studentId, pick.type());
+            }
+        }
+        return owned;
     }
 
     private void endOpenEvent(StudentMonitoringState state, Instant at, String endStatus) {

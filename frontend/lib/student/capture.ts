@@ -56,12 +56,20 @@ export type QueueEvent =
 
 /**
  * 전송 대기열: 캡처 순서대로 한 장씩 보낸다(비동기 전송, 화면을 막지 않음).
- * 네트워크·서버 오류는 남겨 두었다가 다음 기회에 같은 frameId 로 다시 보낸다.
- * 요청 자체가 잘못된 경우(4xx)는 버린다. 대기열이 넘치면 가장 오래된 것부터 버린다.
+ *
+ * - `head`  : 지금 전송 중이거나, 재시도할 오류로 다음 전송을 기다리는 프레임(최대 1장).
+ * - `waiting`: 아직 보내지 않은 프레임. 용량(maxItems)과 overflow 정책(가장 오래된 것부터 버림)은 여기에만 적용한다.
+ *
+ * head 는 waiting 과 분리되어 있어 전송 중에 새 프레임이 들어와 overflow 가 나도 밀려나지 않는다.
+ * 전송이 끝나면 위치(shift)가 아니라 head 로 잡아 둔 바로 그 프레임만 정리하므로 다른 프레임을 지우지 않는다.
+ * 네트워크·서버 오류는 head 에 남겨 다음 flush 에 같은 frameId 로 다시 보낸다(서버가 중복을 거름).
+ * 요청 자체가 잘못된 경우(4xx)나 재시도 한도를 넘으면 버린다.
+ * flush 는 한 번에 하나만 실행되며, 실행 중에 다시 부르면 진행 중인 같은 작업을 돌려준다(동시 send 없음).
  */
 export class UploadQueue {
-  private readonly items: QueuedFrame[] = [];
-  private running = false;
+  private readonly waiting: QueuedFrame[] = [];
+  private head: QueuedFrame | null = null;
+  private current: Promise<void> | null = null;
 
   constructor(
     private readonly send: SendFn,
@@ -70,44 +78,52 @@ export class UploadQueue {
     private readonly maxAttempts = 5,
   ) {}
 
+  /** 보내지 못한 프레임 수(전송 중·재시도 대기 1장 포함) */
   get size(): number {
-    return this.items.length;
+    return this.waiting.length + (this.head ? 1 : 0);
   }
 
   enqueue(frame: Omit<QueuedFrame, "attempts">): void {
-    this.items.push({ ...frame, attempts: 0 });
-    while (this.items.length > this.maxItems) {
-      const dropped = this.items.shift();
+    this.waiting.push({ ...frame, attempts: 0 });
+    while (this.waiting.length > this.maxItems) {
+      const dropped = this.waiting.shift();
       if (dropped) this.onEvent({ kind: "dropped", frame: dropped, error: "대기열이 가득 차 오래된 프레임을 버렸습니다." });
     }
   }
 
   /** 대기 중인 프레임을 순서대로 보낸다. 재시도할 오류가 나면 그 자리에서 멈춘다(순서 유지). */
-  async flush(): Promise<void> {
-    if (this.running) return;
-    this.running = true;
-    try {
-      while (this.items.length > 0) {
-        const frame = this.items[0]!;
-        frame.attempts += 1;
-        try {
-          const response = await this.send(frame);
-          this.items.shift();
-          this.onEvent({ kind: "sent", frame, response });
-        } catch (e) {
-          const message = e instanceof Error ? e.message : String(e);
-          const retryable = isRetryable(e);
-          if (!retryable || frame.attempts >= this.maxAttempts) {
-            this.items.shift();
-            this.onEvent({ kind: "dropped", frame, error: message });
-            continue;
-          }
-          this.onEvent({ kind: "retry", frame, error: message });
-          return;
-        }
+  flush(): Promise<void> {
+    if (!this.current) {
+      this.current = this.drain().finally(() => {
+        this.current = null;
+      });
+    }
+    return this.current;
+  }
+
+  private async drain(): Promise<void> {
+    for (;;) {
+      if (!this.head) {
+        const next = this.waiting.shift();
+        if (!next) return;
+        this.head = next;
       }
-    } finally {
-      this.running = false;
+      const frame = this.head;
+      frame.attempts += 1;
+      try {
+        const response = await this.send(frame);
+        this.head = null;
+        this.onEvent({ kind: "sent", frame, response });
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e);
+        if (!isRetryable(e) || frame.attempts >= this.maxAttempts) {
+          this.head = null;
+          this.onEvent({ kind: "dropped", frame, error: message });
+          continue;
+        }
+        this.onEvent({ kind: "retry", frame, error: message });
+        return; // head 에 남겨 두고 다음 flush 에서 같은 프레임부터 다시 보낸다
+      }
     }
   }
 }

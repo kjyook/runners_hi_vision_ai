@@ -10,6 +10,7 @@ SPEC-001의 승인 대상은 버전 1의 목적·범위·관찰/평가 계약·A
 | --- | --- |
 | [SPEC-001](001-web-vision-comparison/spec.md) | 발표용 웹 Vision 세 방식 비교 |
 | [SPEC-002](002-web-vision-candidates/spec.md) | 추가 두 후보의 웹 로컬 비교 |
+| [SPEC-003](003-supervisor-monitoring/spec.md) | 감독관 실시간 모니터링(카메라 수신·비몰입 판정·기관별 대시보드) — v1 승인(2026-11-07), 독립 검증 대기 |
 
 승인 내용은 각 스펙의 사람 승인 기록, 현재 우선순위·배정·단계는 [TODO](todo.md), 수행 근거는 각 WI와 [보고서](../reports/README.md)를 확인합니다. 이 안내는 별도 승인·상태 원본이 아닙니다.
 

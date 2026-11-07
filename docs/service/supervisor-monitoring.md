@@ -2,7 +2,7 @@
 
 이 기능은 학생 기기의 카메라 캡처와 Vision AI 결과를 받아 학생별 상태를 판정합니다. 근거 이미지를 고르고, 기관별 감독관 대시보드에 실시간으로 보냅니다. 2026-11-06 사용자가 업로드한 감독관 기능 개발 명세(CLAUDE.md)와 `project 3` 감독관 데모 화면 구성을 기준으로 작성했습니다. 같은 날 받은 후속 요청(실제 DB 연결 준비, 3분류, 카메라·이미지 송수신, 비동기 처리, 최근 분석 표시 제거)도 반영했습니다.
 
-판정 기준·API 경로·DB 모델은 **팀 승인 전 제안값**입니다. 저장소 절차의 SPEC·workitem 승인 기록은 아직 만들지 않았으며, 운영 정책으로 취급하지 않습니다.
+판정 기준·API 경로·DB 모델은 SPEC-003 v1 로 승인된 값입니다. 정식 요구사항은 [SPEC-003](../spec/003-supervisor-monitoring/spec.md) v1(2026-11-07 사용자 승인)입니다. 승인 범위 밖의 미정 사항은 그 스펙의 Q-07~10 을 따릅니다.
 
 ## 사용자가 정한 사항
 
@@ -52,7 +52,8 @@
 2. 권한: 학생 토큰은 자기 학생만, 수집 서비스 토큰은 자기 기관 학생만 보낼 수 있습니다. 다른 학생의 세션 ID 면 409 입니다.
 3. `frameId` 가 이미 있으면 200 `DUPLICATE` 로 응답하고 아무것도 저장하지 않습니다.
 4. 이미지는 매직 바이트로 JPEG·PNG·WebP 인지 확인합니다(415). 2MB 를 넘으면 413 입니다. 통과하면 `img_<UUID>` 참조값으로 ImageStore 에 저장하고 메타데이터를 `vision_images` 에 남깁니다. 저장소가 꺼져 있으면(`none`) 프레임만 접수하고 `imageStored=false` 로 알립니다.
-5. 프레임을 `PENDING` 으로 저장하고 202 `ACCEPTED` 로 응답합니다. 커밋된 뒤에만 판정 작업을 예약합니다.
+5. 클라이언트가 `imageRef` 를 직접 보내면, 학생 토큰은 403 `IMAGE_REF_NOT_ALLOWED` 입니다. 수집 서비스 토큰은 `vision_images` 에 있는 같은 학생 소유 이미지일 때만 허용하고, 그 외는 403 `IMAGE_REF_NOT_OWNED` 입니다(2026-11-07 보안 수정).
+6. 프레임을 `PENDING` 으로 저장하고 202 `ACCEPTED` 로 응답합니다. 커밋된 뒤에만 판정 작업을 예약합니다.
 
 ### 3. 판정(비동기) — 학생별 순서 보장
 
@@ -100,7 +101,8 @@
 ### 6. 비몰입 이벤트·알림·이미지 확인
 
 - `NON_FOCUSED` 로 **새로 들어갈 때만** 이벤트 1건과 알림 1건을 만듭니다. 해제 후 다시 들어가면 새 이벤트입니다.
-- 근거 이미지는 최초 감지·중간·확정 시점의 최대 3장입니다. 참조가 없는 프레임은 건너뜁니다.
+- 근거 이미지는 최초 감지·중간·확정 시점의 최대 3장입니다. 참조가 없거나, 서버가 저장했고 그 학생 소유로 확인되지 않은 참조는 건너뜁니다.
+- 근거 이미지 원본은 이벤트의 기관뿐 아니라 이미지 소유 학생(=이벤트 학생)과 그 학생의 기관(=감독관 기관)이 모두 맞을 때만 돌려줍니다. 하나라도 다르면 404 입니다.
 - 감독관은 학생 상세에서 **현재 카메라 이미지**(현재 세션의 최신 캡처)와 근거 이미지를 봅니다. 원본은 기관 권한을 확인한 API 로만 바이트를 받고(`Cache-Control: no-store, private`), 브라우저에서는 blob URL 로만 표시합니다.
 
 ### 7. 실시간 전송
@@ -132,7 +134,7 @@
 | --- | --- | --- |
 | `GET /api/vision/me` | STUDENT, INGEST_SERVICE | 토큰의 학생·기관 확인 |
 | `POST /api/vision/frames` | STUDENT, INGEST_SERVICE | multipart: `metadata`(JSON) + `image`(선택). 202 ACCEPTED / 200 DUPLICATE |
-| `POST /api/vision/results` | STUDENT, INGEST_SERVICE | JSON 만(이미지는 기존 시스템 참조값 `imageRef`). 202 / 200 |
+| `POST /api/vision/results` | STUDENT, INGEST_SERVICE | JSON 만. `imageRef` 는 수집 서비스가 이 서버에 저장된 같은 학생 이미지를 가리킬 때만 허용(학생 토큰은 403). 202 / 200 |
 | `GET /api/vision/frames/{frameId}` | STUDENT, INGEST_SERVICE | 처리 결과(PENDING → APPLIED 등) |
 | `PATCH /api/vision/sessions/{sessionId}` | STUDENT, INGEST_SERVICE | `ACTIVE`·`PAUSED`·`ENDED` |
 | `GET /api/supervisor/me` | SUPERVISOR | 감독관·기관 정보 |
@@ -174,7 +176,7 @@
 - 판정 기준·정상 복귀 기준·간격·타임아웃·대표 사유 방식 승인.
 - 점수 담당 팀원의 데이터 계약(`NonFocusScoreProvider`).
 - 다중 서버로 늘릴 때 레인(현재 서버 내 실행기)을 공용 큐로 바꿀지 여부.
-- 저장소 절차에 맞춘 SPEC·workitem 등록과 승인.
+- [SPEC-003](../spec/003-supervisor-monitoring/spec.md) WI-01~07 의 독립 verifier 검증·reviewer 리뷰.
 
 ## 실행과 검증
 

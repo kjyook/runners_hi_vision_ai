@@ -92,11 +92,16 @@ public class FrameIngestService {
 
         var existing = frames.findByFrameId(req.frameId());
         if (existing.isPresent()) {
+            if (!existing.get().getStudentId().equals(student.getId())) {
+                // 다른 학생의 frameId: 그 프레임의 이미지 참조값을 알려 주지 않는다.
+                throw ApiException.conflict("FRAME_ID_CONFLICT", "이미 다른 학생에게 사용된 frameId 입니다.");
+            }
             return new IngestResponse(req.frameId(), IngestResponse.Result.DUPLICATE, existing.get().getImageRef(),
                     existing.get().getImageRef() != null);
         }
 
-        String imageRef = req.imageRef();
+        // 클라이언트가 지정한 imageRef 는 서버가 소유권을 확인한 경우에만 프레임(→ 근거 이미지)에 연결한다.
+        String imageRef = verifiedClientImageRef(principal, student, req.imageRef());
         boolean stored = false;
         if (imageBytes != null) {
             String contentType = validateImage(imageBytes);
@@ -115,7 +120,29 @@ public class FrameIngestService {
         frames.saveAndFlush(new VisionFrame(req.frameId(), student.getId(), req.sessionId(), capturedAt, now,
                 frameStatus, categories, imageRef, FrameOutcome.PENDING));
         publisher.publishEvent(new MonitoringEvents.FramesAccepted(student.getId()));
-        return new IngestResponse(req.frameId(), IngestResponse.Result.ACCEPTED, imageRef, stored || req.imageRef() != null);
+        return new IngestResponse(req.frameId(), IngestResponse.Result.ACCEPTED, imageRef, imageRef != null);
+    }
+
+    /**
+     * 클라이언트가 보낸 imageRef 검증.
+     * <ul>
+     *   <li>학생 기기 토큰: 허용하지 않는다(이미지는 /api/vision/frames 로 함께 올리고 참조값은 서버가 만든다).</li>
+     *   <li>수집 서비스 토큰: 이 서버에 저장된 이미지(vision_images)이고 같은 학생 소유일 때만 허용한다.</li>
+     * </ul>
+     * 존재하지 않는 참조와 남의 참조를 같은 응답으로 거부해 다른 학생 이미지의 존재 여부를 드러내지 않는다.
+     */
+    String verifiedClientImageRef(AuthPrincipal principal, Student student, String clientRef) {
+        if (clientRef == null || clientRef.isBlank()) {
+            return null;
+        }
+        if (principal.type() != PrincipalType.INGEST_SERVICE) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "IMAGE_REF_NOT_ALLOWED",
+                    "학생 기기는 imageRef 를 직접 지정할 수 없습니다. 이미지는 /api/vision/frames 로 함께 보내세요.");
+        }
+        return images.findByImageRefAndStudentId(clientRef, student.getId())
+                .map(VisionImage::getImageRef)
+                .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "IMAGE_REF_NOT_OWNED",
+                        "이 학생의 이미지로 확인되지 않는 imageRef 입니다."));
     }
 
     @Transactional(readOnly = true)

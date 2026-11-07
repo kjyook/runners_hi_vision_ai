@@ -167,7 +167,13 @@ public class SupervisorQueryService {
                 .orElseThrow(() -> ApiException.notFound("이벤트"));
         EventEvidenceImage img = evidence.findByEventIdAndSelectionType(e.getId(), type)
                 .orElseThrow(() -> ApiException.notFound("근거 이미지"));
-        return imageStore.load(img.getImageRef()).orElseThrow(() -> ApiException.notFound("근거 이미지 원본"));
+        // 이벤트 기관만이 아니라 참조된 이미지의 소유 학생·기관까지 확인한다.
+        // (이미지 소유 학생 = 이벤트 학생, 그 학생이 감독관 기관 소속) 하나라도 어긋나면 존재를 드러내지 않고 404.
+        VisionImage owned = visionImages.findByImageRefAndStudentId(img.getImageRef(), e.getStudentId())
+                .orElseThrow(() -> ApiException.notFound("근거 이미지"));
+        students.findByIdAndInstitutionId(owned.getStudentId(), p.institutionId())
+                .orElseThrow(() -> ApiException.notFound("근거 이미지"));
+        return imageStore.load(owned.getImageRef()).orElseThrow(() -> ApiException.notFound("근거 이미지 원본"));
     }
 
     // ------------------------------------------------------------------

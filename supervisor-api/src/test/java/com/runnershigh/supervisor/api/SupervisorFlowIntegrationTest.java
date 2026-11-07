@@ -24,6 +24,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -52,6 +53,9 @@ class SupervisorFlowIntegrationTest {
     @Autowired
     MockMvc mvc;
 
+    @Autowired
+    JdbcTemplate jdbc;
+
     private final OffsetDateTime base = OffsetDateTime.now(ZoneOffset.ofHours(9)).minusMinutes(30).truncatedTo(ChronoUnit.SECONDS);
 
     private String json(long studentId, String session, String frameId, long offsetSeconds,
@@ -68,7 +72,30 @@ class SupervisorFlowIntegrationTest {
                                boolean presence, boolean lying, boolean phone) throws Exception {
         return mvc.perform(post("/api/vision/results").header("Authorization", token)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(json(studentId, session, frameId, offsetSeconds, presence, lying, phone, true)));
+                .content(json(studentId, session, frameId, offsetSeconds, presence, lying, phone, false)));
+    }
+
+    /** 캡처 이미지와 결과를 함께 보낸다(multipart). 서버가 만든 imageRef 를 돌려준다. */
+    private String uploadAndAwait(String token, long studentId, String session, String frameId, long offsetSeconds,
+                                  boolean presence, boolean lying, boolean phone) throws Exception {
+        String meta = json(studentId, session, frameId, offsetSeconds, presence, lying, phone, false);
+        String body = mvc.perform(multipart("/api/vision/frames")
+                        .file(new MockMultipartFile("metadata", "", MediaType.APPLICATION_JSON_VALUE, meta.getBytes()))
+                        .file(new MockMultipartFile("image", "frame.jpg", MediaType.IMAGE_JPEG_VALUE, JPEG))
+                        .header("Authorization", token))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.imageStored").value(true))
+                .andReturn().getResponse().getContentAsString();
+        assertEquals("APPLIED", awaitOutcome(token, frameId));
+        return JsonPath.read(body, "$.imageRef");
+    }
+
+    private ResultActions sendWithImageRef(String token, long studentId, String session, String frameId, long offsetSeconds,
+                                           String imageRef) throws Exception {
+        String body = json(studentId, session, frameId, offsetSeconds, true, false, false, false)
+                .replace("\"categories\"", "\"imageRef\": \"" + imageRef + "\", \"categories\"");
+        return mvc.perform(post("/api/vision/results").header("Authorization", token)
+                .contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     /** 비동기 판정이 끝날 때까지 기다린 뒤 처리 결과(outcome)를 돌려준다 */
@@ -96,8 +123,8 @@ class SupervisorFlowIntegrationTest {
 
     @Test
     void 휴대폰_지속시_비몰입_알림_1회_그리고_3분류_조회() throws Exception {
-        for (int i = 0; i <= 12; i++) { // 0~240초
-            sendAndAwait(INGEST_A, 102, "s-102", "f102-" + i, i * 20L, true, false, true);
+        for (int i = 0; i <= 12; i++) { // 0~240초, 카메라 이미지 포함
+            uploadAndAwait(INGEST_A, 102, "s-102", "f102-" + i, i * 20L, true, false, true);
         }
         mvc.perform(get("/api/supervisor/students").header("Authorization", SUPERVISOR_A))
                 .andExpect(status().isOk())
@@ -106,7 +133,7 @@ class SupervisorFlowIntegrationTest {
                 .andExpect(jsonPath("$.students[?(@.studentId == 102)].reason").value("PHONE_USAGE"))
                 .andExpect(jsonPath("$.students[?(@.studentId == 102)].durationSeconds").value(240))
                 .andExpect(jsonPath("$.students[?(@.studentId == 103)].sessionState").value("NONE"))
-                .andExpect(jsonPath("$.students[?(@.studentId == 103)].category").value(nullValue()))
+                .andExpect(jsonPath("$.students[?(@.studentId == 103)].category").value((Object) null))
                 .andExpect(jsonPath("$.students[0].nonFocusScore").value(nullValue()));
 
         mvc.perform(get("/api/supervisor/alerts?status=OPEN").header("Authorization", SUPERVISOR_A))
@@ -153,7 +180,7 @@ class SupervisorFlowIntegrationTest {
     }
 
     @Test
-    void 알림_확인과_근거이미지_원본_없음() throws Exception {
+    void 알림_확인과_imageRef_없는_이벤트() throws Exception {
         for (int i = 0; i <= 9; i++) {
             sendAndAwait(INGEST_A, 105, "s-105", "f105-" + i, i * 20L, true, true, false);
         }
@@ -170,9 +197,9 @@ class SupervisorFlowIntegrationTest {
         mvc.perform(patch("/api/supervisor/alerts/" + alertId + "/acknowledge").header("Authorization", SUPERVISOR_A))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.acknowledged").value(true));
 
+        // 이미지 없이 보낸 프레임만으로 만든 이벤트: 근거 이미지 참조 0건, 원본 요청은 404 → 화면은 "참조 없음" 처리
         mvc.perform(get("/api/supervisor/events/" + eventId + "/images").header("Authorization", SUPERVISOR_A))
-                .andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(3)));
-        // imageRef 만 보내고 원본이 저장소에 없으면 404 → 화면은 "원본 없음" 처리
+                .andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(0)));
         mvc.perform(get("/api/supervisor/events/" + eventId + "/images/START").header("Authorization", SUPERVISOR_A))
                 .andExpect(status().isNotFound());
         mvc.perform(get("/api/supervisor/events/" + eventId + "/images").header("Authorization", SUPERVISOR_B))
@@ -209,6 +236,52 @@ class SupervisorFlowIntegrationTest {
                         .file(new MockMultipartFile("image", "x.jpg", MediaType.IMAGE_JPEG_VALUE, "not-an-image-file".getBytes()))
                         .header("Authorization", STUDENT_107))
                 .andExpect(status().isUnsupportedMediaType());
+    }
+
+    @Test
+    void imageRef_소유권_검증과_기관_간_이미지_차단() throws Exception {
+        // 109(A 기관, 다른 테스트가 쓰지 않는 학생)와 201(B 기관)이 각자 이미지를 올린다
+        String imgOf109 = uploadAndAwait(INGEST_A, 109, "s-109", "f109-0", 0, true, false, false);
+        String imgOf201 = uploadAndAwait(INGEST_B, 201, "s-201", "f201-0", 0, true, false, false);
+
+        // 1) 학생 기기가 다른 학생의 imageRef 를 보냄 → 403, 프레임 미생성
+        sendWithImageRef(STUDENT_101, 101, "s-101r", "f101-ref", 0, imgOf109)
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("IMAGE_REF_NOT_ALLOWED"));
+        mvc.perform(get("/api/vision/frames/f101-ref").header("Authorization", STUDENT_101)).andExpect(status().isNotFound());
+        // 2) 수집 서비스가 다른 기관 학생의 imageRef 를 보냄 → 403
+        sendWithImageRef(INGEST_A, 104, "s-104r", "f104-ref", 0, imgOf201)
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("IMAGE_REF_NOT_OWNED"));
+        // 같은 기관이라도 다른 학생의 이미지는 거부
+        sendWithImageRef(INGEST_A, 104, "s-104r", "f104-ref2", 20, imgOf109)
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("IMAGE_REF_NOT_OWNED"));
+        // 자기 학생의 서버 저장 이미지는 참조 가능
+        sendWithImageRef(INGEST_A, 109, "s-109", "f109-ref", 20, imgOf109)
+                .andExpect(status().isAccepted()).andExpect(jsonPath("$.imageRef").value(imgOf109));
+
+        // 3) 이벤트와 이미지의 기관이 다른 비정상 근거 행 → 원본 조회 404(B 기관 이미지가 A 감독관에게 노출되지 않음)
+        for (int i = 1; i <= 9; i++) {
+            uploadAndAwait(INGEST_A, 109, "s-109", "f109-" + i, 20L + i * 20L, false, false, false); // 자리 비움 20~200초
+        }
+        for (int i = 10; i <= 16; i++) {
+            uploadAndAwait(INGEST_A, 109, "s-109", "f109-" + i, 20L + i * 20L, false, false, false); // 340초까지 → 비몰입(300초)
+        }
+        String alerts = mvc.perform(get("/api/supervisor/alerts?status=ALL").header("Authorization", SUPERVISOR_A))
+                .andReturn().getResponse().getContentAsString();
+        List<Number> eventIds = JsonPath.read(alerts, "$[?(@.studentId == 109)].eventId");
+        assertEquals(1, eventIds.size());
+        long eventId = eventIds.get(0).longValue();
+
+        // 4) 정상 근거 이미지 → 200 + 원본 바이트
+        byte[] ok = mvc.perform(get("/api/supervisor/events/" + eventId + "/images/START").header("Authorization", SUPERVISOR_A))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        assertArrayEquals(JPEG, ok);
+
+        jdbc.update("UPDATE event_evidence_images SET image_ref = ? WHERE event_id = ? AND selection_type = 'START'", imgOf201, eventId);
+        mvc.perform(get("/api/supervisor/events/" + eventId + "/images/START").header("Authorization", SUPERVISOR_A))
+                .andExpect(status().isNotFound());
+        // B 기관 감독관도 A 기관 이벤트로는 볼 수 없음
+        mvc.perform(get("/api/supervisor/events/" + eventId + "/images/START").header("Authorization", SUPERVISOR_B))
+                .andExpect(status().isNotFound());
     }
 
     @Test
