@@ -5,7 +5,7 @@ export interface PhotoMaintenance {
   stop(): void;
 }
 /** Startup/resume and daily cleanup. Closing the app necessarily postpones filesystem operations. */
-export function startPhotoMaintenance(store: LocalPhotoStore, onFailure: () => void,
+export function startPhotoMaintenance(store: Pick<LocalPhotoStore, "cleanup">, onFailure: () => void,
   intervalMs = 86_400_000): PhotoMaintenance {
   if (!Number.isSafeInteger(intervalMs) || intervalMs < 1 || intervalMs > 2_147_483_647)
     throw new Error("invalid_cleanup_interval");
