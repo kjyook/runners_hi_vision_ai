@@ -38,3 +38,6 @@ export * from "./service/observation-intake.js";
 export * from "./service/evidence.js";
 
 export * from "./service/student-capture-settings.js";
+export * from "./service/capture-plan-policy.js";
+export * from "./service/report-content.js";
+export * from "./service/report-confirmation.js";

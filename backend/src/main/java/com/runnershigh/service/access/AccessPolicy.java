@@ -72,13 +72,19 @@ final class AccessPolicy {
         if (s.facilityStatus() == null) require(s.students().isEmpty() && s.memberships().isEmpty() && s.assignments().isEmpty());
     }
     static AccessDecision decide(AccessSnapshot s, String action, String facilityId, String studentId, Instant now) {
-        if (!validRequest(action, facilityId, studentId, now)) return AccessDecision.deny("invalid_request");
+        return decide(s, action, facilityId, studentId, now, false);
+    }
+    static AccessDecision decide(AccessSnapshot s, String action, String facilityId, String studentId, Instant now,
+            boolean requireAssignedTeacher) {
+        if (!validRequest(action, facilityId, studentId, now) || (requireAssignedTeacher && studentId == null))
+            return AccessDecision.deny("invalid_request");
         validateSnapshot(s);
         require(s.facilityId().equals(facilityId));
         if (!"active".equals(s.accountStatus())) return AccessDecision.deny("account_disabled");
         if (!"active".equals(s.facilityStatus())) return AccessDecision.deny("facility_unavailable");
         var memberships = s.memberships().stream().filter(m -> m.accountId().equals(s.accountId())
-                && effective(m.validFrom(), m.validUntil(), now) && CAPABILITIES.get(m.role()).contains(action)).toList();
+                && effective(m.validFrom(), m.validUntil(), now) && CAPABILITIES.get(m.role()).contains(action)
+                && (!requireAssignedTeacher || "teacher".equals(m.role()))).toList();
         var student = studentId == null ? null : s.students().stream().filter(x -> x.studentId().equals(studentId)).findFirst().orElse(null);
         if (studentId != null && student == null) return AccessDecision.deny("forbidden");
         if (memberships.stream().anyMatch(m -> "facility_admin".equals(m.role())))

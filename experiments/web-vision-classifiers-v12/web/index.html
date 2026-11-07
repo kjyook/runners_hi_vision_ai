@@ -1,0 +1,23 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><title>독서·엎드림·보류 개선 v12 웹 검증</title>
+<style>body{font:16px system-ui;max-width:900px;margin:48px auto;color:#202124}button{font:inherit;padding:12px 20px;margin-right:10px}pre{white-space:pre-wrap;background:#f4f4f4;padding:20px}</style>
+<h1>독서·엎드림·보류 개선 v12 웹 검증</h1><p>새 시험64장과 재학습에 사용한 과거520장을 구분해 전체·중앙 입력의 판정을 대조합니다.</p>
+<button id="wasm">WASM 검증 실행</button><button id="webgpu">WebGPU 검증 실행</button><pre id="status">준비됨</pre>
+<script type="module">
+const status=document.querySelector('#status');let active=false;
+for(const provider of ['wasm','webgpu'])document.querySelector('#'+provider).onclick=()=>{
+ if(active)return;active=true;document.querySelectorAll('button').forEach(b=>b.disabled=true);const visibility=[];
+ const changed=()=>visibility.push({at:new Date().toISOString(),state:document.visibilityState});document.addEventListener('visibilitychange',changed);
+ const worker=new Worker('/worker.mjs',{type:'module'});
+ function end(){worker.terminate();active=false;document.removeEventListener('visibilitychange',changed);document.querySelectorAll('button').forEach(b=>b.disabled=false);}
+ worker.onmessage=async({data})=>{
+  if(data.kind==='progress')status.textContent=data.message;
+  else if(data.kind==='result'){
+   try{data.result.visibility=visibility;data.result.visibleAtEnd=document.visibilityState;
+    const r=await fetch('/results',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data.result)});
+    if(!r.ok)throw Error(await r.text());status.textContent='완료: '+JSON.stringify(await r.json(),null,2);
+   }catch(e){status.textContent='저장 오류: '+e.message;}finally{end();}
+  }else{status.textContent='실행 오류: '+data.message;end();}
+ };
+ worker.onerror=e=>{status.textContent='Worker 오류: '+e.message;end();};worker.postMessage({provider,visibleAtStart:document.visibilityState});
+};
+</script></html>

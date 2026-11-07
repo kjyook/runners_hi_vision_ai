@@ -14,14 +14,14 @@ SPEC-001의 승인 대상은 버전 1의 목적·범위·관찰/평가 계약·A
 | --- | --- |
 | [SPEC-001](001-web-vision-comparison/spec.md) | 발표용 웹 Vision 세 방식 비교 |
 | [SPEC-002](002-web-vision-candidates/spec.md) | 추가 두 후보의 웹 로컬 비교 |
-| [SPEC-003](003-daily-study-report/spec.md) | v6·WI-01 계약/port·WI-02 순수 집계·WI-03 문장/발행 port 구현 승인·실제 서비스 연결 미완료 |
+| [SPEC-003](003-daily-study-report/spec.md) | v7 approved·A의 다섯 관찰과 수치 집중값 미제공, 불변 타임라인·22/02 개발 발행·선정 근거·교사 기본 확인 화면 |
 | [SPEC-004](004-focus-observation-research/spec.md) | v2 approved·독립 분류기 학습·기존/새 결합·보정·부분 신체 평가·PC Chrome 검증·WI-01~04 |
-| [SPEC-005](005-study-monitoring-dashboard/spec.md) | v5 draft·최근 30/60분·반복 관찰 관리 대상·집중 참고 대시보드·WI-01~04 |
+| [SPEC-005](005-study-monitoring-dashboard/spec.md) | v6 draft·최근 30/60분·반복 관찰 관리 대상·집중 참고 대시보드 조회·WI-01~04. episode 확인·메모/이력은 SPEC-009-WI-03 별도 승인 대기 |
 | [SPEC-006](006-service-access-and-roster/spec.md) | v1·WI-01 계약/fixture 구현 승인·WI-02/03 실제 인증/명부 미정 조건 유지 |
-| [SPEC-007](007-student-study-capture/spec.md) | v3·WI-01 source-v2 세션 명령/학생 상태·실제 로컬 SQLite/HTTP·Chrome 검증/리뷰 PASS·실제 인증 통합 미완료·WI-02~04 후속 |
-| [SPEC-008](008-observation-delivery-and-evidence/spec.md) | v3·WI-01 source-v4 근거 요청/권한·실제 파일/SQLite/HTTP 로컬 검증/리뷰 PASS·WI-02/03 실제 기기/전체 연결 미완료 |
-| [SPEC-009](009-teacher-review-records/spec.md) | v1 draft·버전별 교사 확인·메모/변경 이력·WI-01~03 |
-| [SPEC-010](010-service-operations-and-pilot/spec.md) | v3 draft·운영 정책/보관·전체 통합·실기기/교사 파일럿·WI-01~03 |
+| [SPEC-007](007-student-study-capture/spec.md) | v4 approved·기존 A만 실행하는 세션/촬영·로컬 START/STOP·실제 학생 흐름 |
+| [SPEC-008](008-observation-delivery-and-evidence/spec.md) | v4 approved·라벨/촬영 실행 ACK·선택 근거·양쪽 7일과 실제 전달 통합 |
+| [SPEC-009](009-teacher-review-records/spec.md) | v2 approved·WI-01/02 일일 보고 revision 기본 확인. WI-03 메모/이력/episode는 별도 승인 대기 |
+| [SPEC-010](010-service-operations-and-pilot/spec.md) | v4 approved·WI-01/02 한 학습관 개발 정책·실제 E2E. WI-03 현장 평가/운영은 별도 승인 대기 |
 
 승인 내용은 각 스펙의 사람 승인 기록, 현재 우선순위·배정·단계는 [TODO](todo.md), 수행 근거는 각 WI와 [보고서](../reports/README.md)를 확인합니다. 이 안내는 별도 승인·상태 원본이 아닙니다.
 

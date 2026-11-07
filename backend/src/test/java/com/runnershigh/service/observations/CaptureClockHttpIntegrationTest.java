@@ -28,7 +28,7 @@ import static com.runnershigh.service.observations.ObservationValues.*;
     "rhv.capture-clock.max-round-trip-ms=10000","rhv.capture-clock.max-commit-delay-ms=10000","rhv.capture-clock.max-uncertainty-ms=10000"
 })
 class CaptureClockHttpIntegrationTest {
-    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902")
+    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withCommand("--skip-log-bin")
             .withDatabaseName("capture_clock_http").withUsername("test").withPassword("test")
             .withUrlParam("connectionTimeZone","UTC").withUrlParam("forceConnectionTimeZoneToSession","true");
     @DynamicPropertySource static void database(DynamicPropertyRegistry properties) {
@@ -66,6 +66,7 @@ class CaptureClockHttpIntegrationTest {
     Map<String,Object> issue(Active active,String id) {return map("schemaVersion",1L,"requestId",id,"facilityId","facility","studentId","student","deviceId",active.device,"sessionId",active.session,"sessionRevision",1L,"clientInstanceId","tab");}
     long bindings(){return jdbc.queryForObject("SELECT COUNT(*) FROM rhv_capture_stream_binding",Long.class);}
     @BeforeEach void seed() {
+        jdbc.update("DELETE FROM rhv_report_roster_history");
         // Connection DELETE writes an epoch, so clear epochs after deleting live connections.
         for(String table:List.of("rhv_capture_clock_receipt","rhv_capture_clock_challenge","rhv_capture_stream_binding","rhv_study_command","rhv_session_event_revision","rhv_session_event_identity","rhv_study_state",
                 "rhv_device_receipt","rhv_device_connection","rhv_device_connection_epoch","rhv_device_registration","rhv_device_enrollment",
@@ -94,6 +95,60 @@ class CaptureClockHttpIntegrationTest {
     long receipts(){return jdbc.queryForObject("SELECT COUNT(*) FROM rhv_capture_clock_receipt",Long.class);}
     long profiles(){return jdbc.queryForObject("SELECT COUNT(*) FROM rhv_capture_clock_receipt WHERE clock_sync_id IS NOT NULL",Long.class);}
     String storedReceipt(){return jdbc.queryForObject("SELECT record_json FROM rhv_capture_clock_receipt",String.class);}
+    private ClockRun clockAt(double sentMono, double receivedMono) throws Exception {
+        var active=active();
+        String stream=stream(active);
+        var request=new LinkedHashMap<>(probeRequest(active,stream,"fixed-probe"));
+        request.put("clientSentMonoMs",sentMono);
+        var response=post(active.client,PROBE,request);
+        assertEquals(200,response.statusCode(),response.body());
+        assertEquals("issued",body(response).get("status"));
+        var received=Instant.parse((String)request.get("clientSentWallAt")).plusMillis(Math.round(receivedMono-sentMono));
+        return new ClockRun(active,stream,copy(request),object(body(response).get("challenge")),
+                com.runnershigh.service.shared.ServiceTime.format(received),receivedMono);
+    }
+    @Test void fractionalClockRoundTripPreservesExactRetriesAndRejectsAdjacentDouble() throws Exception {
+        var run=clockAt(1234.1000000238419,1547.6000000238419);
+        var probeReplay=post(run.active.client,PROBE,run.probeRequest);
+        assertEquals(200,probeReplay.statusCode(),probeReplay.body());
+        assertEquals("duplicate",body(probeReplay).get("status"));
+        assertEquals(run.challenge,body(probeReplay).get("challenge"));
+        var changedProbe=new LinkedHashMap<>(run.probeRequest);
+        changedProbe.put("clientSentMonoMs",Math.nextUp(((Number)run.probeRequest.get("clientSentMonoMs")).doubleValue()));
+        assertEquals("idempotency_conflict",body(post(run.active.client,PROBE,changedProbe)).get("reason"));
+        var commit=commitRequest(run,"fixed-commit");
+        var first=post(run.active.client,COMMIT,commit);
+        assertEquals(200,first.statusCode(),first.body());
+        var measurement=object(body(first).get("measurement"));
+        assertEquals(Double.doubleToRawLongBits(run.receivedMono),
+                Double.doubleToRawLongBits(((Number)measurement.get("clientReceivedMonoMs")).doubleValue()));
+        var replay=post(run.active.client,COMMIT,commit);
+        assertEquals(200,replay.statusCode(),replay.body());
+        assertEquals("duplicate",body(replay).get("status"));
+        assertEquals(measurement,body(replay).get("measurement"));
+        var changedCommit=new LinkedHashMap<>(commit);
+        changedCommit.put("clientReceivedMonoMs",Math.nextUp(run.receivedMono));
+        var conflict=post(run.active.client,COMMIT,changedCommit);
+        assertEquals(409,conflict.statusCode(),conflict.body());
+        assertEquals("idempotency_conflict",body(conflict).get("reason"));
+        assertEquals(1,challenges());assertEquals(1,receipts());
+    }
+    @Test void existingNumericClockRowsStillReplayWithoutRewriting() throws Exception {
+        var run=clockAt(2000.125,2400.125);
+        var commit=commitRequest(run,"legacy-commit");
+        var first=post(run.active.client,COMMIT,commit);
+        assertEquals(200,first.statusCode(),first.body());
+        jdbc.update("UPDATE rhv_capture_clock_challenge SET record_json=JSON_SET(record_json,'$.request.clientSentMonoMs',2000.125)");
+        jdbc.update("UPDATE rhv_capture_clock_receipt SET record_json=JSON_SET(record_json,'$.request.clientReceivedMonoMs',2400.125,'$.measurement.clientReceivedMonoMs',2400.125)");
+        String stored=storedReceipt();
+        var probe=post(run.active.client,PROBE,run.probeRequest);
+        assertEquals(200,probe.statusCode(),probe.body());
+        assertEquals(run.challenge,body(probe).get("challenge"));
+        var replay=post(run.active.client,COMMIT,commit);
+        assertEquals(200,replay.statusCode(),replay.body());
+        assertEquals(body(first).get("measurement"),body(replay).get("measurement"));
+        assertEquals(stored,storedReceipt());
+    }
     @Test void exactProbeAndCommitReplaysKeepNonceAndFirstProfileWithoutRecalculation()throws Exception {
         var run=clock();var replay=post(run.active.client,PROBE,run.probeRequest);assertEquals(200,replay.statusCode());
         var result=ObservationCaptureClockWire.probeResult(body(replay));assertEquals("duplicate",result.get("status"));

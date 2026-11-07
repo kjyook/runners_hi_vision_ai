@@ -29,7 +29,7 @@ import tools.jackson.databind.ObjectMapper;
 )
 @Import(DeviceIntegrationTest.Configuration.class)
 class DeviceIntegrationTest {
-    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withDatabaseName("device_http").withUsername("test").withPassword("test").withUrlParam("connectionTimeZone","UTC").withUrlParam("forceConnectionTimeZoneToSession","true");
+    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withCommand("--skip-log-bin").withDatabaseName("device_http").withUsername("test").withPassword("test").withUrlParam("connectionTimeZone","UTC").withUrlParam("forceConnectionTimeZoneToSession","true");
     @DynamicPropertySource static void db(DynamicPropertyRegistry r){
         r.add("spring.datasource.url",MYSQL::getJdbcUrl);
         r.add("spring.datasource.username",MYSQL::getUsername);
@@ -165,6 +165,7 @@ class DeviceIntegrationTest {
         return"/api/student-devices/"+id+"/"+op;
     }
     @BeforeEach void seed(){
+        jdbc.update("DELETE FROM rhv_report_roster_history");
         clock.reset();
         for(String table:List.of("rhv_device_receipt","rhv_device_connection","rhv_device_registration","rhv_device_enrollment","rhv_roster_snapshot_row","rhv_roster_snapshot","SPRING_SESSION_ATTRIBUTES","SPRING_SESSION","rhv_teacher_assignment","rhv_membership","rhv_student","rhv_facility","rhv_account"))jdbc.update("DELETE FROM "+table);
         jdbc.update("UPDATE rhv_directory_version SET revision=1");
@@ -218,7 +219,8 @@ class DeviceIntegrationTest {
         assertThat(post(c,path(id,"connect"),mutation("after-revoke",2)).statusCode()).isEqualTo(403);
         assertThat(jdbc.queryForObject("SELECT revision FROM rhv_directory_version",Long.class)).isEqualTo(1L);
         var captures=List.of(Map.of("kind","registration","data",body(reg)),Map.of("kind","connection","data",body(conn)),Map.of("kind","connection","data",body(disconnected)),Map.of("kind","registration","data",body(revoked)));
-        Path output=Path.of("/Users/kjyook/coding/runners_hi_vision_ai/.local/device-registration-2026-11-03/device-wire-responses.json");
+        Path output=Path.of("build","test-fixtures","device-wire-responses.json");
+        Files.createDirectories(output.getParent());
         Files.writeString(output,json.writeValueAsString(captures));
     }
     @Test void sameStudentOtherBrowserAndForeignActorsCannotClaimDevice()throws Exception{

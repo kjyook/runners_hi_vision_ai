@@ -21,17 +21,23 @@ const issues: Readonly<Record<string, string>> = {
   model_error: "사진 판독 중 오류가 발생했습니다. 촬영 기록과 판독 실패를 구분해 남깁니다.",
   unsupported_input: "현재 사진을 판독할 수 없습니다.", resource_limit: "판독 시간이 초과됐거나 기기 자원이 부족합니다.", cancelled: "사진 판독이 중단됐습니다.",
   controlled_elsewhere: "다른 탭에서 촬영 중입니다.", stream_expired: "촬영 연결 시간이 지났습니다. 다시 준비해 주세요.",
+  plan_policy_unavailable: "촬영 설정을 확인하지 못했습니다. 다시 시도해 주세요.",
+  plan_journal_unavailable: "이 기기에서 촬영 기록 저장소를 열지 못했습니다.",
+  plan_clock_unavailable: "촬영 시각을 확인하지 못했습니다. 촬영 연결을 다시 준비해 주세요.",
+  plan_start_failed: "촬영 시작 기록을 저장하지 못해 촬영을 시작하지 않았습니다.",
+  plan_stop_failed: "카메라는 꺼졌지만 촬영 중지 기록을 저장하지 못했습니다.",
   capture_late: "기기가 대기 상태여서 일부 사진을 촬영하지 못했습니다.",
 };
 function CaptureControls({ controller }: {controller: CaptureWorkspaceController}) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   if (!state.visible) return null;
-  const busy = state.phase === "preparing";
-  const issue = state.issue ?? state.protocol.issue ?? state.delivery.issue ?? state.producer.issue ?? state.analysis.issue;
+  const busy = state.phase === "preparing" || state.planPolicy === "preparing";
+  const planIssue = state.producer.issue?.startsWith("plan_") ? state.producer.issue : null;
+  const issue = planIssue ?? state.issue ?? state.protocol.issue ?? ((state.planPolicy === "uncertain" || state.planPolicy === "blocked") ? "plan_policy_unavailable" : null) ?? state.delivery.issue ?? state.producer.issue ?? state.analysis.issue;
   const running = state.producer.phase === "running" || state.producer.phase === "acquiring";
   return <div className="capture-controls">
     <div className="capture-heading"><div><span className="eyebrow">사진 기록</span><h2 id="student-capture-title">내 학습 사진</h2></div>
-      <span className={running ? "capture-pill active" : "capture-pill"}>{running ? "촬영 중" : state.phase === "preparing" ? "준비 중" : "촬영 대기"}</span></div>
+      <span className={state.producer.phase === "running" ? "capture-pill active" : "capture-pill"}>{state.producer.phase === "running" ? "촬영 중" : running || state.phase === "preparing" ? "준비 중" : "촬영 대기"}</span></div>
     <p className="capture-note">사진은 이 기기의 선택한 폴더에 저장합니다. 촬영 기록과 준비된 모델의 판독 결과를 자동 전송하며, 근거 사진은 필요한 경우에 요청합니다.</p>
     <div className="capture-checks"><span>저장 폴더 <strong>{state.folder === "ready" ? "준비됨" : state.folder === "permission_required" ? "권한 필요" : state.folder === "choosing" ? "선택 중" : "선택 필요"}</strong></span>
       <span>카메라 <strong>{state.camera === "ready" ? "준비됨" : state.camera === "starting" ? "준비 중" : "준비 필요"}</strong></span>
@@ -39,7 +45,7 @@ function CaptureControls({ controller }: {controller: CaptureWorkspaceController
       <span>사진 판독 <strong>{state.analysis.behavior.phase === "ready" ? "준비됨" : state.analysis.behavior.phase === "preparing" ? "준비 중" : "준비 필요"}</strong></span></div>
     {issue && <p className="capture-alert" role="alert">{issues[issue] ?? "촬영 또는 전송 상태를 확인하지 못했습니다. 연결·권한을 확인한 뒤 다시 시도해 주세요."}</p>}
     <div className="capture-actions">
-      <button type="button" className="secondary-button" disabled={busy} onClick={() => void controller.prepare()}>{busy ? "준비 중…" : state.protocol.pendingStage ? "같은 촬영 요청 확인" : "촬영 준비"}</button>
+      <button type="button" className="secondary-button" disabled={busy} onClick={() => void controller.prepare()}>{busy ? "준비 중…" : state.protocol.pendingStage || state.planPolicy === "uncertain" ? "같은 촬영 요청 확인" : "촬영 준비"}</button>
       <button type="button" className="secondary-button" disabled={state.phase !== "ready" || state.folder === "choosing"} onClick={() => void controller.chooseFolder()}>저장 폴더 선택</button>
       {state.folder === "permission_required" && <button type="button" className="secondary-button" onClick={() => void controller.grantFolderPermission()}>폴더 권한 허용</button>}
       <button type="button" className="secondary-button" disabled={state.phase !== "ready" || state.camera === "starting"} onClick={() => void controller.prepareCamera()}>카메라 준비</button>
@@ -76,7 +82,9 @@ export function StudentCaptureWorkspace({ auth, study }: {auth: AuthController; 
   useEffect(() => {
     if (!video.current) return;
     const cleanup = new PhotoRetentionController({ auth, study }); setRetention(cleanup);
-    const owned = new CaptureWorkspaceController({ auth, study, video: video.current }); setController(owned);
+    const owned = new CaptureWorkspaceController({ auth, study, video: video.current,
+      requirePlanPolicy: import.meta.env?.VITE_CAPTURE_PLAN_POLICY_REQUIRED === "true" });
+    setController(owned);
     return () => { owned.destroy(); cleanup.destroy(); };
   }, [auth, study]);
   const visible = session.phase === "signed_in" && host.memberships.some(m => m.role === "student");

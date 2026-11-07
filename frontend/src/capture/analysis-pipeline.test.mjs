@@ -62,6 +62,36 @@ test("constructor is inert and same immutable Blob feeds valid A after durable c
 test("missing model configuration preserves capture without invented provenance or analysis",async()=>{
  const f=fixture({configured:false});try{await f.pipeline.consume(await imageInput(),signal().signal);assert.equal(f.entries.length,1);assert.equal(f.calls.a,0);assert.equal(f.calls.ids,0);assert.equal(f.pipeline.getSnapshot().issue,"model_unconfigured");}finally{f.pipeline.destroy();}
 });
+test("capture without provenance preserves its preparation error even if the runner changes during enqueue",async()=>{
+ const f=fixture({configured:false}),gate=deferred();
+ f.hooks.prepare=()=>{f.setBehavior({phase:"error",model:null,issue:"model_error"});return false;};
+ try{
+  assert.equal(await f.pipeline.prepare(),false);assert.equal(f.pipeline.getSnapshot().issue,"model_error");
+  f.hooks.enqueue=kind=>kind==="capture"?gate.promise:undefined;
+  const task=f.pipeline.consume(await imageInput(),signal().signal);await until(()=>f.events.includes("enqueue-capture"));
+  f.setBehavior({phase:"ready",model:clone(model),issue:null});gate.resolve();await task;
+  assert.deepEqual(f.entries.map(entry=>entry.kind),["capture"]);assert.equal(f.calls.captureQueued,1);
+  assert.equal(f.calls.a,0);assert.equal(f.calls.ids,0);assert.equal(f.pipeline.getSnapshot().issue,"model_error");
+ }finally{f.pipeline.destroy();}
+});
+test("replacement authority does not inherit the old capture's model preparation error",async()=>{
+ const f=fixture({configured:false}),gate=deferred();
+ f.setBehavior({phase:"error",model:null,issue:"model_error"});
+ f.hooks.enqueue=kind=>kind==="capture"?gate.promise:undefined;
+ f.store.list=async own=>clone(f.entries.filter(entry=>entry.owner.accountId===own.accountId));
+ try{
+  const task=f.pipeline.consume(await imageInput("old-capture"),signal().signal);await until(()=>f.events.includes("enqueue-capture"));
+  const replacement={...owner,accountId:"other"};
+  f.setAuthority({...f.authority,owner:replacement,epoch:"epoch2"});
+  f.setBehavior({phase:"idle",model:null,issue:"model_unconfigured"});gate.resolve();await task;
+  assert.equal(f.pipeline.getSnapshot().issue,null);assert.equal(f.calls.captureQueued,0);
+  await f.pipeline.consume(await imageInput("new-capture"),signal().signal);
+  assert.equal(f.pipeline.getSnapshot().issue,"model_unconfigured");
+  assert.deepEqual(f.entries.map(({kind,owner,body})=>[kind,owner.accountId,body.captureId]),
+   [["capture","account","old-capture"],["capture","other","new-capture"]]);
+  assert.equal(f.calls.a,0);assert.equal(f.calls.ids,0);
+ }finally{f.pipeline.destroy();}
+});
 test("B errors, mismatched capture and private extras retain exact A and cannot fabricate direction",async()=>{
  for(const make of[()=>{throw Error("/private/path");},()=>({...goodFocus("foreign")}),()=>({...goodFocus("capture"),localPath:"secret"})]){
   const focus={analyze:async(...args)=>make(...args),stop(){},destroy(){}};const f=fixture({focus});try{await f.pipeline.consume(await imageInput(),signal().signal);const a=f.analysis()[0].submission;assert.deepEqual(a.factors,factors);assert.equal(a.focus.status,"failed");assert.equal(a.focus.reason,"model_error");assert.equal(a.focus.headDirection,null);assert.equal(JSON.stringify(a).includes("secret"),false);}finally{f.pipeline.destroy();}
@@ -105,6 +135,18 @@ test("external abort and stop settle an uncooperative model without new analysis
 });
 test("stage-local A deadline queues a truthful failed observation while authority remains valid",async()=>{
  const f=fixture();f.hooks.a=()=>new Promise(()=>{});const task=f.pipeline.consume(await imageInput(),signal().signal);await until(()=>f.calls.a===1);f.advance(1000);try{await task;assert.equal(f.analysis()[0].submission.failureReason,"resource_limit");assert.equal(f.analysis()[0].submission.factors,null);assert.equal(f.calls.stopA,1);}finally{f.pipeline.destroy();}
+});
+test("elapsed capture work leaves time to enqueue an inference timeout before producer abort",{timeout:5000},async()=>{
+ const f=fixture(),a=signal(),started=deferred();const deadline=f.options.timer.now()+300;
+ f.hooks.enqueue=kind=>{if(kind==="capture")f.advance(100);};
+ f.hooks.a=()=>{started.resolve();return new Promise(()=>{});};
+ f.options.timer.set(()=>a.abort(),300);
+ try{
+  const task=f.pipeline.consume(await imageInput(),a.signal,()=>deadline-f.options.timer.now());
+  await started.promise;f.advance(149);assert.equal(f.analysis().length,0);
+  f.advance(1);await task;
+  assert.equal(a.signal.aborted,false);assert.equal(f.analysis()[0].submission.failureReason,"resource_limit");
+ }finally{f.pipeline.destroy();}
 });
 test("stage-local B deadline stops B and still queues completed A; external cutoff remains separate",async()=>{
  let calls=0,stops=0;const f=fixture({focus:{analyze:()=>{calls++;return new Promise(()=>{});},stop(){stops++;},destroy(){}}});const task=f.pipeline.consume(await imageInput(),signal().signal);await until(()=>calls===1);f.advance(1000);try{await task;const a=f.analysis()[0].submission;assert.deepEqual(a.factors,factors);assert.equal(a.inferenceStatus,"success");assert.equal(a.focus.status,"failed");assert.equal(a.focus.reason,"resource_limit");assert.equal(stops,1);assert.equal(f.calls.stopA,0);}finally{f.pipeline.destroy();}

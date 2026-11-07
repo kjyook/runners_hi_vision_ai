@@ -58,7 +58,7 @@ import com.runnershigh.service.access.AccessService;
 @Import(AuthenticationIntegrationTest.Configuration.class)
 class AuthenticationIntegrationTest {
     @Container static final MySQLContainer MYSQL = new MySQLContainer(DockerImageName.parse(
-            "mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902"))
+            "mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902")).withCommand("--skip-log-bin")
             .withDatabaseName("authentication_test").withUsername("test").withPassword("test")
             .withUrlParam("connectionTimeZone", "UTC").withUrlParam("forceConnectionTimeZoneToSession", "true");
     @DynamicPropertySource static void database(DynamicPropertyRegistry properties) {
@@ -135,6 +135,7 @@ class AuthenticationIntegrationTest {
                 .map(c -> "RHV_SESSION=" + c.getValue()).findFirst().orElseThrow();
     }
     private void clearData() {
+        jdbc.update("DELETE FROM rhv_report_roster_history");
         jdbc.update("DELETE FROM SPRING_SESSION_ATTRIBUTES"); jdbc.update("DELETE FROM SPRING_SESSION");
         jdbc.update("DELETE FROM rhv_teacher_assignment"); jdbc.update("DELETE FROM rhv_membership");
         jdbc.update("DELETE FROM rhv_student"); jdbc.update("DELETE FROM rhv_facility"); jdbc.update("DELETE FROM rhv_account");

@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @Testcontainers
 class DirectoryTransactionsMysqlTest {
     @Container static final MySQLContainer MYSQL = new MySQLContainer(
-        "mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902")
+        "mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withCommand("--skip-log-bin")
         .withDatabaseName("directory_test").withUsername("test").withPassword("test-only-directory-password");
     static final Instant NOW = Instant.parse("2026-11-03T12:00:00.000Z");
     static HikariDataSource pool;
@@ -49,6 +49,7 @@ class DirectoryTransactionsMysqlTest {
     }
     @AfterAll static void close() { if (pool != null) pool.close(); }
     @BeforeEach void seed() {
+        jdbc.update("DELETE FROM rhv_report_roster_history");
         jdbc.update("DELETE FROM rhv_teacher_assignment"); jdbc.update("DELETE FROM rhv_membership");
         jdbc.update("DELETE FROM rhv_student"); jdbc.update("DELETE FROM rhv_facility"); jdbc.update("DELETE FROM rhv_account");
         jdbc.update("UPDATE rhv_directory_version SET revision=1 WHERE singleton=1");

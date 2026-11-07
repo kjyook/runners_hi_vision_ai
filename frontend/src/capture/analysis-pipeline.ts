@@ -148,7 +148,7 @@ export class StudentAnalysisPipeline {
     if (f.abort.signal.aborted) fail(f.reason);
     if (!this.current(f)) fail("stale_authority");
   }
-  private boundary<T>(f: Flight, action: () => T | Promise<T>, timeout = true, onTimeout?: () => void): Promise<T> {
+  private boundary<T>(f: Flight, action: () => T | Promise<T>, timeoutMs: number | null = this.options.analysisTimeoutMs, onTimeout?: () => void): Promise<T> {
     this.check(f);
     return new Promise<T>((resolve, reject) => {
       let settled = false, deadline: unknown = null;
@@ -156,11 +156,11 @@ export class StudentAnalysisPipeline {
       const abort = () => { if (settled) return; settled = true; detach(); reject(new StudentAnalysisError(f.reason)); };
       f.abort.signal.addEventListener("abort", abort, { once: true });
       if (f.abort.signal.aborted) { abort(); return; }
-      if (timeout) deadline = this.options.timer.set(() => {
+      if (timeoutMs !== null) deadline = this.options.timer.set(() => {
         if (settled) return; settled = true; detach();
         try { onTimeout?.(); } catch { /* Timeout still settles the pipeline. */ }
         reject(new StudentAnalysisError("resource_limit"));
-      }, this.options.analysisTimeoutMs);
+      }, timeoutMs);
       Promise.resolve().then(() => { if (settled) throw new StudentAnalysisError("resource_limit"); this.check(f); return action(); }).then(value => {
         if (settled) return; settled = true; detach();
         try { this.check(f); resolve(value); } catch (error) { reject(error); }
@@ -193,7 +193,7 @@ export class StudentAnalysisPipeline {
     let ready = false;
     const f = this.makeFlight("prepare", authority, signal, async flight => {
       try {
-        ready = await this.boundary(flight, () => this.options.behavior.prepare(flight.abort.signal), false);
+        ready = await this.boundary(flight, () => this.options.behavior.prepare(flight.abort.signal), null);
         this.check(flight);
         const behavior = behaviorSnapshot(this.options.behavior);
         ready = ready && behavior.phase === "ready";
@@ -209,14 +209,14 @@ export class StudentAnalysisPipeline {
   private prepared(f: Flight): boolean {
     return f.prepared && !this.disposed && !f.abort.signal.aborted && f.generation === this.generation && this.matches(f);
   }
-  consume(raw: ProducedCapture, signal: AbortSignal): Promise<void> {
+  consume(raw: ProducedCapture, signal: AbortSignal, remainingProcessingMs?: () => number): Promise<void> {
     if (this.disposed || this.stopping || signal.aborted) return Promise.resolve();
     if (this.flight) return Promise.reject(new StudentAnalysisError("resource_limit"));
     const authority = authoritySnapshot(this.options.currentAuthority); if (!authority) return Promise.reject(new StudentAnalysisError("stale_authority"));
     let produced: ProducedCapture;
     try { produced = pinProduced(raw, authority); } catch { return Promise.reject(new StudentAnalysisError("invalid_input")); }
-    const model = behaviorSnapshot(this.options.behavior).model;
-    const f = this.makeFlight("consume", authority, signal, flight => this.execute(flight, produced, model));
+    const behavior = behaviorSnapshot(this.options.behavior);
+    const f = this.makeFlight("consume", authority, signal, flight => this.execute(flight, produced, behavior, remainingProcessingMs));
     this.publish({ phase: "analyzing", issue: null, focusStatus: "unavailable" });
     return f.task;
   }
@@ -244,7 +244,15 @@ export class StudentAnalysisPipeline {
     }
     return null;
   }
-  private async execute(f: Flight, produced: ProducedCapture, model: ModelProvenance | null): Promise<void> {
+  private async execute(f: Flight, produced: ProducedCapture, { model, issue }: BehaviorModelSnapshot,
+    remainingProcessingMs?: () => number): Promise<void> {
+    const inferenceTimeout = () => {
+      if (!remainingProcessingMs) return this.options.analysisTimeoutMs;
+      // Leave part of the current producer budget for recording the inference outcome.
+      const usable = Math.floor(remainingProcessingMs() * 0.75);
+      if (!Number.isSafeInteger(usable) || usable < 1) return fail("resource_limit");
+      return Math.min(this.options.analysisTimeoutMs, usable);
+    };
     try {
       const captureQueued = await this.enqueue(f, "capture", produced.capture);
       this.check(f);
@@ -253,7 +261,7 @@ export class StudentAnalysisPipeline {
       const previous = await this.existing(f, produced.capture.captureId);
       this.check(f);
       if (previous) { this.publish({ phase: "ready", issue: null }); return; }
-      if (!model) { this.publish({ phase: "error", issue: "model_unconfigured" }); return; }
+      if (!model) { this.publish({ phase: "error", issue: issue ?? "model_unavailable" }); return; }
       let factors: FiveFactorObservation | null = null, reason: ObservationFailureReason | null = null;
       const bytes = await this.boundary(f, () => Blob.prototype.arrayBuffer.call(produced.image));
       const digest = await this.boundary(f, () => crypto.subtle.digest("SHA-256", bytes));
@@ -262,7 +270,7 @@ export class StudentAnalysisPipeline {
         && ["image/jpeg", "image/png", "image/webp"].includes(produced.image.type);
       if (!imageValid) reason = "unsupported_input";
       else try {
-        const result = captureJsonSnapshot(await this.boundary(f, () => this.options.behavior.analyze(produced.capture.captureId, produced.image, f.abort.signal), true, () => this.options.behavior.stop()));
+        const result = captureJsonSnapshot(await this.boundary(f, () => this.options.behavior.analyze(produced.capture.captureId, produced.image, f.abort.signal), inferenceTimeout(), () => this.options.behavior.stop()));
         if (!exact(result, ["captureId", "status", "model", result && typeof result === "object" && "status" in result && result.status === "success" ? "factors" : "reason"])
           || result.captureId !== produced.capture.captureId || !isModelProvenance(result.model) || !modelEqual(result.model, model)) throw new Error();
         if (result.status === "success" && isFiveFactorObservation(result.factors)) factors = captureJsonSnapshot(result.factors) as FiveFactorObservation;
@@ -271,7 +279,7 @@ export class StudentAnalysisPipeline {
       } catch (error) { this.check(f); reason = modelFailure(error); }
       let focus = unavailableFocus(produced.capture.captureId, "not_run", imageValid ? "model_unavailable" : "unsupported_input");
       if (this.options.focus && imageValid) try {
-        const result = validateFocusObservation(captureJsonSnapshot(await this.boundary(f, () => this.options.focus!.analyze(produced.capture.captureId, produced.image, factors, f.abort.signal), true, () => this.options.focus?.stop())));
+        const result = validateFocusObservation(captureJsonSnapshot(await this.boundary(f, () => this.options.focus!.analyze(produced.capture.captureId, produced.image, factors, f.abort.signal), inferenceTimeout(), () => this.options.focus?.stop())));
         if (!result.ok || result.value.captureId !== produced.capture.captureId) throw new Error();
         focus = result.value;
       } catch (error) { this.check(f); focus = unavailableFocus(produced.capture.captureId, "failed", modelFailure(error)); }

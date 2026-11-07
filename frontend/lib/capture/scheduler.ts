@@ -4,7 +4,7 @@ import { BrowserCameraError } from "./browser-camera.ts";
 import { isCaptureTimeReading } from "./capture-time.ts";
 import type {
   CameraCapturePort, CaptureClock, CaptureLocks, CaptureProducerEvent, CaptureRun,
-  CaptureSessionBinding, ExclusiveLease, LocalPhotoStore, ProducedCapture, SaveLocalPhotoResult,
+  CaptureSessionBinding, CaptureTimeReading, ExclusiveLease, LocalPhotoStore, ProducedCapture, SaveLocalPhotoResult,
 } from "./types.ts";
 
 export interface CaptureTimer {
@@ -26,9 +26,16 @@ export interface CaptureProducerPorts {
   readonly currentBinding: () => CaptureSessionBinding | null;
   readonly nextId: () => string;
   /** WI-03/08 consumes this immutable image and its original binding. No network in this module. */
-  readonly consume: (capture: ProducedCapture, signal: AbortSignal) => Promise<void>;
-  /** WI-08 persists/forwards plan and interruption telemetry, separately from session commands. */
+  readonly consume: (capture: ProducedCapture, signal: AbortSignal, remainingProcessingMs: () => number) => Promise<void>;
+  /** UI telemetry. Durable plan writes use the separate run-scoped lifecycle. */
   readonly onEvent: (event: CaptureProducerEvent) => void;
+}
+export interface CapturePlanLifecycle {
+  readonly current: () => boolean;
+  readonly readTime: () => CaptureTimeReading;
+  readonly recordStart: (reading: CaptureTimeReading) => Promise<void>;
+  readonly beforeFirstFrame?: () => Promise<"permission_required" | "session_changed" | null>;
+  readonly recordStop: (reading: CaptureTimeReading | null, reason: string, captureEnabled: boolean) => Promise<void>;
 }
 export interface CaptureProducerState {
   readonly phase: "idle" | "acquiring" | "running" | "stopped" | "error";
@@ -38,6 +45,9 @@ export interface CaptureProducerState {
 }
 type Active = {
   run: CaptureRun;
+  plan: CapturePlanLifecycle | undefined;
+  planStart: Promise<void> | null;
+  settlingPlan: boolean;
   abort: AbortController;
   lease: ExclusiveLease | null;
   anchorWall: number;
@@ -69,6 +79,7 @@ const instant = (ms: number): string => {
 export class StudyCaptureProducer {
   private active: Active | null = null;
   private draining: Promise<void> | null = null;
+  private planSettlement: Promise<void> | null = null;
   private readonly listeners = new Set<() => void>();
   private state: CaptureProducerState = Object.freeze({ phase: "idle", streamId: null, issue: null, inFlight: false });
 
@@ -83,56 +94,116 @@ export class StudyCaptureProducer {
     for (const listener of this.listeners) { try { listener(); } catch { /* A UI listener cannot own the camera lease. */ } }
   }
   private current(a: Active): boolean {
-    return this.active === a && !a.stopped && !a.abort.signal.aborted
-      && sameBinding(a.run.binding, this.ports.currentBinding());
+    if (this.active !== a || a.stopped || a.abort.signal.aborted) return false;
+    // Refreshing authority can synchronously stop the producer.
+    return sameBinding(a.run.binding, this.ports.currentBinding())
+      && (a.plan?.current() ?? true) && this.active === a;
+  }
+  private release(a: Active): void {
+    if (a.busy || a.settlingPlan) return;
+    const lease = a.lease; a.lease = null; lease?.release();
+  }
+  private planTime(plan: CapturePlanLifecycle): CaptureTimeReading | null {
+    try {
+      const reading = plan.readTime();
+      return isCaptureTimeReading(reading) ? Object.freeze({ ...reading }) : null;
+    } catch { return null; }
   }
   private emit(event: CaptureProducerEvent): boolean {
     try { this.ports.onEvent(freeze(structuredClone(event))); return true; }
     catch { this.stop("event_sink_failed"); return false; }
   }
-  async start(input: CaptureRun): Promise<boolean> {
-    if (this.active || this.draining || !isCaptureRun(input) || !sameBinding(input.binding, this.ports.currentBinding())) return false;
+  async start(input: CaptureRun, plan?: CapturePlanLifecycle): Promise<boolean> {
+    if (this.active || this.draining || this.planSettlement || !isCaptureRun(input)
+      || !sameBinding(input.binding, this.ports.currentBinding()) || (plan && !plan.current())) return false;
     const run = freeze(structuredClone(input));
-    const a: Active = { run, abort: new AbortController(), lease: null, anchorWall: 0,
+    const a: Active = { run, plan, planStart: null, settlingPlan: false, abort: new AbortController(), lease: null, anchorWall: 0,
       anchorMono: 0, lastMono: 0, nextOrdinal: 0, nextCapture: 0, timer: null, started: false, stopped: false, busy: false };
     this.active = a;
     this.publish({ phase: "acquiring", streamId: run.captureStreamId, issue: null, inFlight: false });
     try {
       // Identity fields are encoded as an unambiguous tuple. Two tabs of one student share this lock.
       a.lease = await this.ports.locks.tryAcquire(`study-capture:${JSON.stringify([run.binding.facilityId, run.binding.studentId])}`, a.abort.signal);
-      if (!this.current(a)) { a.lease?.release(); if (this.active === a) this.stop("session_changed"); return false; }
+      if (!this.current(a)) {
+        if (this.active === a) this.stop("session_changed");
+        else this.release(a);
+        return false;
+      }
       if (!a.lease) { this.stop("controlled_elsewhere"); return false; }
-      a.anchorWall = this.ports.clock.now();
-      a.anchorMono = this.ports.timer.monotonicNow();
+      const reading = plan ? this.planTime(plan) : null;
+      if (plan && !reading?.clockSyncId) { this.stop("plan_clock_unavailable"); return false; }
+      a.anchorWall = reading ? Date.parse(reading.capturedAt) : this.ports.clock.now();
+      a.anchorMono = reading?.observedMonotonicMs ?? this.ports.timer.monotonicNow();
       a.lastMono = a.anchorMono;
       if (!Number.isFinite(a.anchorMono)) throw new Error("clock_invalid");
       const at = instant(a.anchorWall);
+      if (plan && reading) {
+        // Set the promise before calling the sink so a reentrant STOP can settle it.
+        a.planStart = Promise.resolve().then(() => plan.recordStart(reading));
+        try { await a.planStart; }
+        catch {
+          if (this.active === a) { a.planStart = null; this.stop("plan_start_failed"); }
+          return false;
+        }
+        if (!this.current(a)) { if (this.active === a) this.stop("session_changed"); return false; }
+        if (plan.beforeFirstFrame) {
+          const issue = await plan.beforeFirstFrame();
+          if (issue || !this.current(a)) {
+            if (this.active === a) this.stop(issue ?? "session_changed");
+            return false;
+          }
+        }
+        const now = this.planTime(plan);
+        if (now?.clockSyncId !== reading.clockSyncId || now.generation !== reading.generation) {
+          this.stop("plan_clock_unavailable"); return false;
+        }
+      }
       a.started = true;
-      if (!this.emit({ kind: "plan_started", run, anchorAt: at, at })) return false;
+      if (!this.emit({ kind: "plan_started", run, anchorAt: at, at }) || this.active !== a) return false;
       this.publish({ phase: "running" });
       this.tick(a);
       return this.current(a);
     } catch {
       if (this.active === a) this.stop("start_failed");
-      a.lease?.release();
+      this.release(a);
       return false;
     }
   }
+  /** Teardown closes the old owner's journal only after a pending STOP has settled. */
+  whenPlanSettled(): Promise<void> { return this.planSettlement ?? Promise.resolve(); }
   /** Called immediately on pause, hidden/offline, identity replacement, or explicit stop. */
   stop(reason = "stopped"): void {
     const a = this.active;
     if (!a) return;
     this.active = null;
     a.stopped = true;
+    // Read the original clock before abort, camera listeners or protocol refresh can invalidate it.
+    const reading = a.plan && a.planStart ? this.planTime(a.plan) : null;
+    if (a.plan && a.planStart) {
+      const plan = a.plan;
+      const captureEnabled = a.started;
+      a.settlingPlan = true;
+      const task = a.planStart.then(
+        () => plan.recordStop(reading, reason, captureEnabled),
+        () => { if (this.planSettlement === task) this.publish({ phase: "error", issue: "plan_start_failed" }); },
+      ).catch(() => {
+        if (this.planSettlement === task) this.publish({ phase: "error", issue: "plan_stop_failed" });
+      }).finally(() => {
+        a.settlingPlan = false;
+        if (this.planSettlement === task) this.planSettlement = null;
+        this.release(a);
+      });
+      this.planSettlement = task;
+    }
     a.abort.abort();
     if (a.timer !== null) this.ports.timer.clear(a.timer);
     try { this.ports.camera.stop(); } catch { /* Still abort work and release the owned lease. */ }
     // An unabortable filesystem operation retains the capture lease until it actually settles.
-    if (!a.busy) a.lease?.release();
+    this.release(a);
     let issue: string | null = reason === "stopped" ? null : reason;
     if (a.started) {
       try {
-        const at = instant(this.ports.clock.now());
+        const at = reading?.capturedAt ?? instant(this.ports.clock.now());
         this.ports.onEvent(freeze({ kind: "interrupted", run: a.run, at, reason }));
         this.ports.onEvent(freeze({ kind: "plan_stopped", run: a.run, anchorAt: instant(a.anchorWall), at }));
       } catch { issue = "event_sink_failed"; }
@@ -173,7 +244,7 @@ export class StudyCaptureProducer {
     this.publish({ inFlight: true });
     const task = this.process(a, ordinal).finally(() => {
       a.busy = false;
-      if (a.stopped) a.lease?.release();
+      if (a.stopped) this.release(a);
       if (this.draining === task) { this.draining = null; this.publish({ inFlight: false }); }
     });
     this.draining = task;
@@ -184,6 +255,7 @@ export class StudyCaptureProducer {
     let timeout: unknown = null;
     let captured = false;
     try {
+      if (!this.current(a)) return;
       timeout = this.ports.timer.set(() => { if (this.active === a) this.stop("camera_timeout"); }, a.run.policy.frameTimeoutMs);
       const frame = await this.ports.camera.capture(a.abort.signal);
       this.ports.timer.clear(timeout); timeout = null;
@@ -197,6 +269,7 @@ export class StudyCaptureProducer {
         || !Number.isSafeInteger(frame.height) || frame.height <= 0) throw new Error("invalid_frame");
       const reading = Object.freeze({ ...frameReading });
       captured = true;
+      const processingDeadline = this.ports.timer.monotonicNow() + a.run.policy.processingTimeoutMs;
       timeout = this.ports.timer.set(() => { if (this.active === a) this.stop("processing_timeout"); }, a.run.policy.processingTimeoutMs);
       const captureId = this.ports.nextId();
       const evidenceId = this.ports.nextId();
@@ -222,7 +295,8 @@ export class StudyCaptureProducer {
       if (!this.current(a)) return;
       // Local storage failure does not invent a model failure or discard analyzable image bytes.
       await this.ports.consume(Object.freeze({ run: a.run, capture,
-        scheduledAt: instant(a.anchorWall + ordinal * a.run.policy.cadenceMs), image, local }), a.abort.signal);
+        scheduledAt: instant(a.anchorWall + ordinal * a.run.policy.cadenceMs), image, local }), a.abort.signal,
+        () => processingDeadline - this.ports.timer.monotonicNow());
       if (!this.current(a)) return;
       this.emit({ kind: "capture_completed", captureId, run: a.run, at: instant(this.ports.clock.now()) });
     } catch (error) {

@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @Testcontainers
 class AccessServiceMysqlTest {
     @Container static final MySQLContainer MYSQL = new MySQLContainer(
-            "mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902")
+            "mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withCommand("--skip-log-bin")
             .withDatabaseName("access_test").withUsername("access_test").withPassword(UUID.randomUUID().toString());
     static HikariDataSource dataSource;
     static JdbcTemplate jdbc;
@@ -51,6 +51,7 @@ class AccessServiceMysqlTest {
     @BeforeEach void seed() { seed(GoldenFixture.CASES.getFirst().directory()); }
     private static void seed(GoldenFixture.Directory directory) {
         new TransactionTemplate(transactions).executeWithoutResult(ignored -> {
+            jdbc.update("DELETE FROM rhv_report_roster_history");
             jdbc.update("DELETE FROM rhv_teacher_assignment"); jdbc.update("DELETE FROM rhv_membership");
             jdbc.update("DELETE FROM rhv_student"); jdbc.update("DELETE FROM rhv_facility"); jdbc.update("DELETE FROM rhv_account");
             jdbc.update("UPDATE rhv_directory_version SET revision = 1 WHERE singleton = 1");

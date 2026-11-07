@@ -4,6 +4,7 @@ import { CaptureWorkspaceController } from "./workspace-controller.ts";
 import { behaviorV15Model } from "./behavior-v15-policy.ts";
 import { createLocalPhotoStore } from "../../lib/capture/photo-store.ts";
 import { createCaptureTimeSource } from "../../lib/capture/capture-time.ts";
+import { StudyCaptureProducer } from "../../lib/capture/scheduler.ts";
 const { structuredClone, setImmediate, Blob, AbortController, File, DOMException, Buffer, crypto } = globalThis;
 const now=Date.parse("2026-11-04T03:00:00.000Z");
 const owner={accountId:"account",facilityId:"facility",studentId:"student",deviceId:"device"};
@@ -15,7 +16,7 @@ const ready={status:"ready",settings,observedAt:new Date(now).toISOString()};
 const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});return{promise,resolve};};
 function source(state){const listeners=new Set();return{state,getSnapshot(){return this.state;},subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn);},set(next){this.state=next;for(const fn of listeners)fn();},listeners};}
 function observable(initial){const s=source(initial);return{getSnapshot:()=>s.state,subscribe:fn=>s.subscribe(fn),set:v=>s.set(v)};}
-function fixture(overrides={}){
+function fixture(overrides={}, options={}){
  const auth=source({phase:"signed_in",session:{schemaVersion:1,accountId:"account",loginId:"student",authenticatedAt:new Date(now).toISOString(),expiresAt:new Date(now+86400000).toISOString(),memberships:[member]},issue:null,retryAfterSeconds:null});
  const host=source({phase:"connected",memberships:[member],selectedMembershipId:"membership",connection,issue:null,study:{phase:"ready"}});
  let currentBinding=binding;host.captureBinding=()=>host.state.phase==="connected"?currentBinding:null;
@@ -28,10 +29,11 @@ function fixture(overrides={}){
  let cameraState={status:"idle",failure:null};const cameraObs=observable(cameraState);
  const camera={getState:()=>cameraState,subscribe:cameraObs.subscribe,async start(){calls.camera++;cameraState={status:"ready",failure:null};cameraObs.set(cameraState);},stop(){calls.cameraStops++;cameraState={status:"idle",failure:null};cameraObs.set(cameraState);},capture:async()=>{throw Error();}};
  const producer=observable({phase:"idle",streamId:null,issue:null,inFlight:false});
- producer.start=async run=>{producer.run=run;producer.set({phase:"running",streamId:run.captureStreamId,issue:null,inFlight:false});return true;};
- producer.stop=()=>{calls.producerStops++;producer.set({phase:"stopped",streamId:null,issue:null,inFlight:false});};
- const protocol=observable({phase:"idle",binding:null,pendingStage:null,issue:null});let activeStream=null;
- protocol.prepare=async()=>{const authority=calls.protocolOptions.currentAuthority();if(!authority)return false;activeStream={...authority.binding,schemaVersion:1,captureStreamId:"stream",bindingRevision:"binding-v1",issuedAt:new Date(now).toISOString(),validUntil:new Date(now+300000).toISOString()};protocol.set({phase:"ready",binding:activeStream,pendingStage:null,issue:null});return true;};
+ producer.start=async run=>{if(!calls.producerPorts.currentBinding())return false;producer.run=run;producer.set({phase:"running",streamId:run.captureStreamId,issue:null,inFlight:false});return true;};
+ producer.stop=()=>{calls.producerStops++;producer.set({phase:"stopped",streamId:producer.getSnapshot().streamId,issue:null,inFlight:false});};
+ producer.whenPlanSettled=async()=>{};
+ const protocol=observable({phase:"idle",binding:null,pendingStage:null,issue:null});let activeStream=null,streamId="stream";
+ protocol.prepare=async()=>{const authority=calls.protocolOptions.currentAuthority();if(!authority)return false;activeStream={...authority.binding,schemaVersion:1,captureStreamId:streamId,bindingRevision:"binding-v1",issuedAt:new Date(now).toISOString(),validUntil:new Date(now+300000).toISOString()};protocol.set({phase:"ready",binding:activeStream,pendingStage:null,issue:null});return true;};
  protocol.retry=protocol.prepare;protocol.activeBinding=()=>activeStream;
  protocol.refresh=()=>{if(!calls.protocolOptions.currentAuthority()){activeStream=null;protocol.set({phase:"idle",binding:null,pendingStage:null,issue:null});}};
  protocol.destroy=()=>{calls.protocolDestroyed++;activeStream=null;};
@@ -44,14 +46,15 @@ function fixture(overrides={}){
   timer:{now:()=>now,set:(cb,delay)=>{const token=++id;timers.set(token,{cb,delay});return token;},clear:token=>timers.delete(token)},
   monotonicNow:()=>mono,nextId:()=>`id_${++id}`,digestOwner:async o=>{assert.deepEqual(o,owner);return "a".repeat(64);},
   openPhotos:async name=>{calls.photos++;calls.dbNames.push(name);return photoIndex;},openDelivery:async name=>{calls.delivery++;calls.dbNames.push(name);return delivery;},
+  openPlans:async name=>{calls.dbNames.push(name);return{start:async()=>{},stop:async()=>{},close(){}};},
   createTransport:()=>({issue:async()=>{},probe:async()=>{},commit:async()=>{},capture:async()=>{},analysis:async()=>{},cancelPending(){calls.transportCancelled++;}}),
   createTime:createCaptureTimeSource,createProtocol:opts=>{calls.protocolOptions=opts;return protocol;},createCamera:()=>camera,
   createStore:ports=>{calls.storePorts=ports;return{save:async()=>{},cleanup:async()=>[],read:async()=>{}};},createLocks:()=>({tryAcquire:async()=>null}),
   createProducer:ports=>{calls.producerPorts=ports;return producer;},createBehaviorModel:()=>behavior,createDispatcher:opts=>{dispatcherOptions=opts;return dispatch;},
   maintenance:()=>({run:async()=>{},stop(){calls.maintenanceStop++;}}),chooseFolder:async()=>{calls.choose++;return folder;},...overrides,
  };
- const controller=new CaptureWorkspaceController({auth,study:host,video:{},runtime,available:true});
- return{controller,auth,host,calls,runtime,photoIndex,delivery,folder,camera,producer,protocol,dispatch,behavior,timers,setBinding(v){currentBinding=v;host.set({...host.state});},setPermission(v){permission=v;},advance(ms){mono+=ms;for(const [id,t] of [...timers]){timers.delete(id);t.cb();}}};
+ const controller=new CaptureWorkspaceController({auth,study:host,video:{},runtime,available:true,...options});
+ return{controller,auth,host,calls,runtime,photoIndex,delivery,folder,camera,producer,protocol,dispatch,behavior,timers,setBinding(v){currentBinding=v;host.set({...host.state});},setPermission(v){permission=v;},setStreamId(value){streamId=value;},advance(ms){mono+=ms;for(const [id,t] of [...timers]){timers.delete(id);t.cb();}}};
 }
 const turn=()=>new Promise(resolve=>setImmediate(resolve));
 async function producedFixture(local={status:"stored",ref:null}){
@@ -64,7 +67,7 @@ test("constructor is inert; actual-shaped settings prepare owner stores, never c
  const f=fixture();assert.equal(f.calls.settings,0);assert.equal(f.calls.photos,0);assert.equal(f.calls.choose,0);assert.equal(f.calls.camera,0);
  assert.equal(await f.controller.prepare(),true);assert.equal(f.calls.settings,1);assert.equal(f.calls.photos,1);assert.equal(f.calls.delivery,1);
  assert.equal(f.calls.choose,0);assert.equal(f.calls.camera,0);assert.equal(f.controller.getSnapshot().canCapture,false);
- assert.deepEqual(f.calls.dbNames,[`rhv-photos-v1-${"a".repeat(64)}`,`rhv-delivery-v1-${"a".repeat(64)}`]);
+ assert.deepEqual(f.calls.dbNames,[`rhv-photos-v1-${"a".repeat(64)}`,`rhv-delivery-v1-${"a".repeat(64)}`,`rhv-capture-plans-v1-${"a".repeat(64)}`]);
  assert.equal(await f.calls.storePorts.freeBytes({}),null);assert.equal(await f.calls.storePorts.authorizeRequest({}),false);
  f.controller.destroy();assert.equal(f.calls.closedPhotos,1);assert.equal(f.calls.closedDelivery,1);assert.equal(f.timers.size,0);assert.equal(f.auth.listeners.size,0);assert.equal(f.host.listeners.size,0);
 });
@@ -243,13 +246,184 @@ test("configured A joins actual pipeline and durable-shaped capture then analysi
   assert.equal(f.producer.getSnapshot().phase,"running");assert.equal(JSON.stringify(payload).includes("synthetic-frame"),false);
  }finally{f.controller.destroy();}
 });
-test("late configured A completion after logout cannot enqueue analysis or update replacement UI",async()=>{
- const gate=deferred(),model=configuredModel();let started=false;
- model.analyze=async captureId=>{started=true;await gate.promise;return{captureId,status:"success",model:behaviorV15Model,factors:fiveFactors};};
+test("explicit restart prepares a stopped model while keeping the existing stream",async()=>{
+ const model=configuredModel();let preparations=0;const prepare=model.prepare;
+ model.prepare=async()=>{preparations++;return prepare();};
+ model.stop=()=>model.set({phase:"idle",model:behaviorV15Model,issue:"cancelled"});
+ const f=fixture({createBehaviorModel:()=>model});try{
+  assert.equal(await f.controller.prepare(),true);assert.equal(await f.controller.chooseFolder(),true);
+  assert.equal(await f.controller.prepareCamera(),true);assert.equal(await f.controller.start(),true);
+  f.controller.stop();assert.equal(model.getSnapshot().phase,"idle");
+  assert.equal(await f.controller.prepareCamera(),true);assert.equal(await f.controller.start(),true);
+  assert.equal(preparations,2);assert.equal(f.producer.run.captureStreamId,"stream");
+  await f.calls.producerPorts.consume(await producedFixture(),new AbortController().signal);
+  assert.equal(f.calls.enqueues.at(-1).body.submission.inferenceStatus,"success");
+ }finally{f.controller.destroy();}
+});
+test("late configured A completion after logout cannot enqueue analysis or update replacement UI",{timeout:5000},async()=>{
+ const started=deferred(),gate=deferred(),model=configuredModel();
+ model.analyze=async captureId=>{started.resolve();await gate.promise;return{captureId,status:"success",model:behaviorV15Model,factors:fiveFactors};};
  const f=fixture({createBehaviorModel:()=>model});try{
   await f.controller.prepare();const pending=f.calls.producerPorts.consume(await producedFixture(),new AbortController().signal);
-  for(let i=0;i<100&&!started;i++)await turn();assert.equal(started,true);
+  await Promise.race([started.promise,pending.then(()=>assert.fail("analysis ended before the model started"))]);
   f.auth.set({...f.auth.state,phase:"signed_out",session:null});gate.resolve();await pending;
   assert.deepEqual(f.calls.enqueues.map(row=>row.kind),["capture"]);assert.equal(f.controller.getSnapshot().analysis.analysisQueued,0);assert.equal(f.controller.getSnapshot().localSaved,0);
- }finally{f.controller.destroy();}
+ }finally{gate.resolve();f.controller.destroy();}
+});
+
+test("required policy prevents fallback and uses the server cadence with the same retry request", async () => {
+ const requests = [];
+ const f = fixture({createPlanPolicyTransport: () => ({
+  async prepare(q) {
+   requests.push(q);
+   if (requests.length === 1) return {status:"retryable_error", requestId:q.requestId, reason:"dependency_failure"};
+   return {
+    status:"ready", requestId:q.requestId, usable:true, observedAt:new Date(now).toISOString(),
+    policy:{...binding, schemaVersion:1, policyReceiptId:"policy-"+q.captureStreamId, captureStreamId:q.captureStreamId, bindingRevision:"binding-v1",
+     settingsVersion:"settings-v2", capture:{...settings.capture, cadenceMs:60000}, policyHash:"a".repeat(64),
+     issuedAt:new Date(now).toISOString(), validUntil:new Date(now+300000).toISOString()},
+   };
+  },
+  cancelPending(){},
+ })}, {requirePlanPolicy:true});
+ assert.equal(await f.controller.prepare(), false);
+ assert.equal(f.controller.getSnapshot().planPolicy, "uncertain");
+ assert.equal(await f.controller.chooseFolder(), true);
+ assert.equal(await f.controller.prepareCamera(), true);
+ assert.equal(await f.controller.start(), false);
+ assert.equal(f.producer.run, undefined);
+ assert.equal(await f.controller.prepare(), true);
+ assert.equal(requests.length, 2);
+ assert.deepEqual(requests[1], requests[0]);
+ assert.equal(await f.controller.start(), true);
+ assert.deepEqual(f.producer.run.policy, {...settings.capture, cadenceMs:60000});
+ assert.deepEqual(f.producer.run.storagePolicy, settings.storage);
+ f.controller.stop();
+ assert.equal(f.producer.getSnapshot().streamId,"stream");
+ f.setStreamId("replacement-stream");
+ assert.equal(await f.controller.prepare(), true);
+ assert.equal(await f.controller.prepareCamera(), true);
+ assert.equal(await f.controller.start(), true);
+ assert.equal(f.producer.run.captureStreamId,"replacement-stream");
+ f.advance(300000);
+ assert.equal(f.controller.getSnapshot().canCapture, false);
+ assert.equal(f.producer.getSnapshot().phase, "stopped");
+ f.controller.destroy();
+});
+
+test("required policy without its transport fails preparation and closes the stores", async () => {
+ const f = fixture({}, {requirePlanPolicy:true});
+ assert.equal(await f.controller.prepare(), false);
+ assert.equal(f.controller.getSnapshot().issue, "plan_policy_unavailable");
+ assert.equal(await f.controller.start(), false);
+ assert.equal(f.calls.closedPhotos, 1);
+ assert.equal(f.calls.closedDelivery, 1);
+ f.controller.destroy();
+});
+
+function calibratedTime(options) {
+ const time = createCaptureTimeSource(options), sample = time.sample();
+ assert.equal(time.install({schemaVersion:1,clockSyncId:"clock-receipt",captureStreamId:"stream",clientClockGeneration:sample.generation,
+  clientReceivedMonoMs:sample.monotonicMs,estimatedServerAtClientReceive:new Date(now+1000).toISOString(),uncertaintyMs:5,
+  validFrom:new Date(now+1000).toISOString(),validUntil:new Date(now+300000).toISOString(),policyVersion:"clock-v1",maxDriftPpm:10},sample,"stream"),true);
+ return time;
+}
+
+test("old student's START and STOP settle in their original journal after logout, without a first frame", async () => {
+ const startEntered=deferred(), startCommit=deferred(), stopEntered=deferred(), stopCommit=deferred();
+ let closed=0, frames=0;
+ const f=fixture({createProducer:ports=>new StudyCaptureProducer(ports), createTime:calibratedTime,
+  openPlans:async()=>({
+   start(record) { startEntered.resolve(record); return startCommit.promise; },
+   stop(record, endpoint) { stopEntered.resolve({record,endpoint}); return stopCommit.promise; },
+   close() { closed++; },
+  }),
+  createPlanPolicyTransport:()=>({
+   async prepare(q) { return {status:"ready",requestId:q.requestId,usable:true,observedAt:new Date(now).toISOString(),
+    policy:{...binding,schemaVersion:1,policyReceiptId:"prepared-policy",captureStreamId:q.captureStreamId,bindingRevision:"binding-v1",
+     settingsVersion:"settings-v2",capture:{...settings.capture,cadenceMs:60000},policyHash:"b".repeat(64),
+     issuedAt:new Date(now).toISOString(),validUntil:new Date(now+300000).toISOString()}}; },
+   cancelPending(){},
+  }),
+  createLocks:()=>({tryAcquire:async()=>({release(){}})}),
+ },{requirePlanPolicy:true});
+ f.camera.capture=async()=>{frames++;throw Error();};
+ assert.equal(await f.controller.prepare(),true);
+ assert.equal(await f.controller.chooseFolder(),true);
+ assert.equal(await f.controller.prepareCamera(),true);
+ const starting=f.controller.start(), start=await startEntered.promise;
+ assert.equal(frames,0);
+ assert.equal(f.controller.getSnapshot().producer.phase,"acquiring");
+ assert.deepEqual(start.binding,binding);
+ assert.equal(start.accountId,"account");
+ assert.equal(start.policyReceiptId,"prepared-policy");
+ assert.equal(start.settingsVersion,"settings-v2");
+ assert.equal(start.cadenceMs,60000);
+ assert.equal(start.reading.capturedAt,new Date(now+1000).toISOString());
+ assert.equal(Object.hasOwn(start,"folderId"),false);
+ f.auth.set({...f.auth.state,phase:"signed_out",session:null});
+ assert.equal(f.camera.getState().status,"idle");
+ assert.equal(closed,0);
+ startCommit.resolve();
+ const stopped=await stopEntered.promise;
+ assert.equal(await starting,false);
+ assert.deepEqual(stopped.record,start);
+ assert.equal(stopped.endpoint.reason,"workspace_changed");
+ assert.equal(stopped.endpoint.captureEnabled,false);
+ assert.equal(stopped.endpoint.reading.generation,start.reading.generation);
+ assert.equal(stopped.endpoint.reading.clockSyncId,"clock-receipt");
+ assert.equal(closed,0);
+ stopCommit.resolve(); await turn();
+ assert.equal(closed,1);
+ assert.equal(frames,0);
+ assert.deepEqual(f.calls.enqueues,[]);
+ assert.equal(f.controller.getSnapshot().visible,false);
+ f.controller.destroy();
+});
+
+test("explicit STOP invalidates START while folder permission is still pending", async () => {
+ const f=fixture();
+ assert.equal(await f.controller.prepare(),true);
+ assert.equal(await f.controller.chooseFolder(),true);
+ assert.equal(await f.controller.prepareCamera(),true);
+ const permission=deferred();
+ f.folder.queryPermission=()=>permission.promise;
+ const oldStart=f.controller.start();
+ f.controller.stop();
+ assert.equal(await f.controller.prepareCamera(),true);
+ permission.resolve("granted");
+ assert.equal(await oldStart,false);
+ assert.equal(f.producer.run,undefined);
+ assert.equal(await f.controller.start(),true);
+ f.controller.destroy();
+});
+
+test("folder permission revoked while START commits prevents the first frame and records STOP", async () => {
+ const startEntered=deferred(), startCommit=deferred(), stopped=deferred();
+ let frames=0;
+ const f=fixture({createProducer:ports=>new StudyCaptureProducer(ports), createTime:calibratedTime,
+  openPlans:async()=>({
+   start(record) { startEntered.resolve(record); return startCommit.promise; },
+   async stop(record, endpoint) { stopped.resolve({record,endpoint}); },
+   close() {},
+  }),
+  createLocks:()=>({tryAcquire:async()=>({release(){}})}),
+ });
+ f.camera.capture=async()=>{frames++;throw Error();};
+ assert.equal(await f.controller.prepare(),true);
+ assert.equal(await f.controller.chooseFolder(),true);
+ assert.equal(await f.controller.prepareCamera(),true);
+ const starting=f.controller.start(), start=await startEntered.promise;
+ f.setPermission("denied");
+ startCommit.resolve();
+ assert.equal(await starting,false);
+ const stop=await stopped.promise;
+ assert.deepEqual(stop.record,start);
+ assert.equal(stop.endpoint.reason,"permission_required");
+ assert.equal(stop.endpoint.captureEnabled,false);
+ assert.equal(frames,0);
+ assert.deepEqual(f.calls.enqueues,[]);
+ assert.equal(f.controller.getSnapshot().folder,"permission_required");
+ assert.equal(f.camera.getState().status,"idle");
+ f.controller.destroy();
 });

@@ -1,4 +1,4 @@
-import test from "node:test";
+import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { createHash } from "node:crypto";
@@ -20,7 +20,25 @@ function deferred() {
   const promise = new Promise((a, b) => { resolve = a; reject = b; });
   return { promise, resolve, reject };
 }
-async function flush() { for (let i = 0; i < 5; i++) await setImmediate(); }
+const pendingDigests = new Set();
+test.before(() => {
+  const subtle = globalThis.crypto.subtle;
+  const digest = subtle.digest.bind(subtle);
+  mock.method(subtle, "digest", (...args) => {
+    const pending = digest(...args).finally(() => pendingDigests.delete(pending));
+    pendingDigests.add(pending);
+    return pending;
+  });
+});
+test.after(() => mock.restoreAll());
+
+async function flush() {
+  for (let i = 0; i < 5; i++) {
+    await setImmediate();
+    // Complete the real Web Crypto work before advancing the fixture clock.
+    await Promise.allSettled(pendingDigests);
+  }
+}
 function harness(overrides = {}) {
   let mono = 0, sequence = 0, nextTimer = 0, owner = structuredClone(binding), stopped = 0, releases = 0;
   const timers = new Map(), events = [], saves = [], outputs = [], frames = [];
@@ -268,4 +286,89 @@ test("frame port properties are sampled once before validation and byte hashing"
   assert.equal(imageReads, 1); assert.equal(readingReads, 1); assert.equal(h.outputs.length, 1);
   assert.equal(h.outputs[0].image, image); assert.equal(h.outputs[0].capture.clockSyncId, "sync-once");
   assert.equal(h.outputs[0].capture.imageRef.contentHash, createHash("sha256").update("sampled-once").digest("hex")); h.producer.stop();
+});
+
+function planLifecycle(h, overrides = {}) {
+  return {
+    current: () => true,
+    readTime: () => {
+      const mono = h.ports.timer.monotonicNow();
+      return { capturedAt: new Date(base + 3000 + mono).toISOString(), clockSyncId: "receipt", clockUncertaintyMs: 2,
+        generation: "old-axis", observedMonotonicMs: mono };
+    },
+    recordStart: async () => {}, recordStop: async () => {}, ...overrides,
+  };
+}
+
+test("durable START gates the first frame and anchors slots to the original calibrated time", async () => {
+  const h = harness(), commit = deferred(), starts = [];
+  const plan = planLifecycle(h, { recordStart: reading => { starts.push(reading); return commit.promise; } });
+  const starting = h.producer.start(run, plan);
+  await flush();
+  assert.equal(h.producer.getSnapshot().phase, "acquiring");
+  assert.equal(h.frames.length, 0);
+  assert.equal(await h.producer.start(run, plan), false);
+  await h.advance(100);
+  commit.resolve();
+  assert.equal(await starting, true);
+  await flush();
+  assert.equal(h.outputs[0].scheduledAt, starts[0].capturedAt);
+  assert.equal(h.outputs[0].capture.analysisSlotId, "slot-a_0");
+  h.producer.stop(); await h.producer.whenPlanSettled();
+});
+
+test("failed START saves no frames, emits no STOP, and permits a new plan", async () => {
+  const h = harness(), stops = [];
+  const failed = planLifecycle(h, { recordStart: async () => { throw Error("storage"); }, recordStop: async (...args) => { stops.push(args); } });
+  assert.equal(await h.producer.start(run, failed), false);
+  assert.equal(h.producer.getSnapshot().issue, "plan_start_failed");
+  assert.equal(h.frames.length, 0);
+  assert.equal(h.stopped, 1);
+  assert.equal(h.releases, 1);
+  assert.deepEqual(stops, []);
+  assert.equal(await h.producer.start({ ...run, slotIdPrefix: "new-plan" }, planLifecycle(h)), true);
+  h.producer.stop(); await h.producer.whenPlanSettled(); await flush();
+});
+
+test("STOP aborts camera before pending START commits and keeps the old clock and lease through STOP", async () => {
+  let reset = false;
+  const h = harness({ camera: { capture: async () => { assert.fail("stopped before any frame"); }, stop() { reset = true; } } });
+  const startCommit = deferred(), stopCommit = deferred(), endpoints = [];
+  const plan = planLifecycle(h, { recordStart: () => startCommit.promise, recordStop: (reading, reason) => {
+    endpoints.push({ reading, reason }); return stopCommit.promise;
+  } });
+  const readTime = plan.readTime;
+  plan.readTime = () => { assert.equal(reset, false); return readTime(); };
+  const pending = h.producer.start(run, plan);
+  await h.advance(300);
+  h.setBinding({ ...binding, studentId: "replacement" });
+  h.producer.stop("workspace_changed");
+  assert.equal(reset, true);
+  assert.deepEqual(endpoints, []);
+  assert.equal(h.releases, 0);
+  startCommit.resolve();
+  assert.equal(await pending, false);
+  assert.equal(endpoints.length, 1);
+  assert.equal(endpoints[0].reason, "workspace_changed");
+  assert.equal(endpoints[0].reading.generation, "old-axis");
+  assert.equal(endpoints[0].reading.observedMonotonicMs, 300);
+  assert.equal(h.releases, 0);
+  stopCommit.resolve();
+  await h.producer.whenPlanSettled();
+  assert.equal(h.releases, 1);
+});
+
+test("loss of calibration while START commits leaves the STOP time unverified and captures no frame", async () => {
+  const h = harness(), commit = deferred(), endpoints = [];
+  const plan = planLifecycle(h, { recordStart: () => commit.promise, recordStop: async (...args) => { endpoints.push(args); } });
+  const calibrated = plan.readTime;
+  const starting = h.producer.start(run, plan);
+  await flush();
+  plan.readTime = () => ({ ...calibrated(), generation: "new-axis", clockSyncId: null, clockUncertaintyMs: null });
+  commit.resolve();
+  assert.equal(await starting, false);
+  await h.producer.whenPlanSettled();
+  assert.equal(h.frames.length, 0);
+  assert.equal(endpoints[0][0].clockSyncId, null);
+  assert.equal(endpoints[0][1], "plan_clock_unavailable");
 });

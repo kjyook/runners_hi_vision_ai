@@ -2,6 +2,7 @@ package com.runnershigh.service.auth;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.Clock;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -22,17 +23,27 @@ public class AuthAccountRepository {
                         && principal.loginId().equals(r.getString(3)), principal.accountId()));
     }
     void insertInitial(String accountId, String loginId, String hash, String facilityId,
-                       String facilityName, String membershipId, Instant now) {
-        jdbc.queryForObject("SELECT revision FROM rhv_directory_version WHERE singleton=1 FOR UPDATE", Long.class);
+                       String facilityName, String membershipId, Instant now, Clock clock) {
+        Long revision = jdbc.queryForObject("SELECT revision FROM rhv_directory_version WHERE singleton=1 FOR UPDATE", Long.class);
         Long accounts = jdbc.queryForObject("SELECT COUNT(*) FROM rhv_account", Long.class);
         Long facilities = jdbc.queryForObject("SELECT COUNT(*) FROM rhv_facility", Long.class);
         if (accounts == null || facilities == null || accounts != 0 || facilities != 0)
             throw new IllegalStateException("bootstrap_requires_empty_installation");
+        if (revision == null || revision < 1) throw new IllegalStateException("Invalid directory revision");
+        long nextRevision = Math.addExact(revision, 1);
+        var rosterHistory = new com.runnershigh.service.roster.MysqlRosterHistoryRepository(jdbc);
+        Instant preparedAt = java.util.Objects.requireNonNull(clock).instant();
+        if (preparedAt.isBefore(now)) throw new IllegalStateException("Invalid directory snapshot time");
+        rosterHistory.beforeMutation(revision, preparedAt);
         jdbc.update("INSERT INTO rhv_account(account_id,login_id,password_hash,status,auth_version,created_at) VALUES (?,?,?,'active',1,?)",
                 accountId, loginId, hash, Timestamp.from(now));
         jdbc.update("INSERT INTO rhv_facility(facility_id,display_name,status) VALUES (?,?,'active')", facilityId, facilityName);
         jdbc.update("INSERT INTO rhv_membership(membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES (?,?,?,'facility_admin',NULL,?,NULL)",
                 membershipId, accountId, facilityId, Timestamp.from(now));
-        jdbc.update("UPDATE rhv_directory_version SET revision=revision+1 WHERE singleton=1");
+        if (jdbc.update("UPDATE rhv_directory_version SET revision=revision+1 WHERE singleton=1") != 1)
+            throw new IllegalStateException("Invalid directory revision");
+        Instant appliedAt = clock.instant();
+        if (appliedAt.isBefore(preparedAt)) throw new IllegalStateException("Invalid directory snapshot time");
+        rosterHistory.afterMutation(nextRevision, appliedAt);
     }
 }

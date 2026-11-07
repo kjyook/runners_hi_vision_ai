@@ -63,6 +63,12 @@ test("logout requires confirmed 204, while a subsequent CSRF refresh failure can
   await assert.rejects(sequence([csrf(), json({}, 403)]).transport.logout(), code("csrf_rejected"));
   await assert.rejects(sequence([csrf(), new Error("private network details")]).transport.logout(), code("network_error"));
 });
+test("logout reconciles a revoked session before posting a logout request", async () => {
+  const revoked = sequence([json({}, 401), json({}, 401)]);
+  await revoked.transport.logout();
+  assert.deepEqual(revoked.calls.map(({ path }) => path), ["/api/auth/csrf", "/api/auth/session"]);
+  await assert.rejects(sequence([json({}, 401), json(session)]).transport.logout(), code("unauthenticated"));
+});
 test("invalid input fails before network; response and network details never escape errors", async () => {
   const h = sequence([]); await assert.rejects(h.transport.login("../other", "password"), code("invalid_input"));
   assert.equal(h.calls.length, 0);

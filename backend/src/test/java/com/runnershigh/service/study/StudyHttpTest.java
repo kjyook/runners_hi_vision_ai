@@ -29,7 +29,7 @@ import static com.runnershigh.service.study.StudyWire.*;
 })
 @org.springframework.context.annotation.Import(StudyHttpTest.ProbeConfiguration.class)
 class StudyHttpTest {
-    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withDatabaseName("study_http").withUsername("test").withPassword("test").withUrlParam("connectionTimeZone","UTC").withUrlParam("forceConnectionTimeZoneToSession","true");
+    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902").withCommand("--skip-log-bin").withDatabaseName("study_http").withUsername("test").withPassword("test").withUrlParam("connectionTimeZone","UTC").withUrlParam("forceConnectionTimeZoneToSession","true");
     @DynamicPropertySource static void db(DynamicPropertyRegistry registry) { registry.add("spring.datasource.url",MYSQL::getJdbcUrl);registry.add("spring.datasource.username",MYSQL::getUsername);registry.add("spring.datasource.password",MYSQL::getPassword); }
     @Value("${local.server.port}")int port;
     @Autowired JdbcTemplate jdbc;
@@ -74,6 +74,7 @@ class StudyHttpTest {
     Map<String,Object> command(String device,String command,String kind,long revision,String session) { var result=new LinkedHashMap<>(query(device));result.putAll(map("schemaVersion",1L,"commandId",command,"kind",kind,"expectedRevision",revision,"sessionId",session));return result; }
     long commands() { return jdbc.queryForObject("SELECT COUNT(*) FROM rhv_study_command",Long.class); }
     @BeforeEach void seed() {
+        jdbc.update("DELETE FROM rhv_report_roster_history");
         for(String table:List.of("rhv_study_command","rhv_session_event_revision","rhv_session_event_identity","rhv_study_state","rhv_device_receipt","rhv_device_connection","rhv_device_registration","rhv_device_enrollment","rhv_roster_snapshot_row","rhv_roster_snapshot","SPRING_SESSION_ATTRIBUTES","SPRING_SESSION","rhv_teacher_assignment","rhv_membership","rhv_student","rhv_facility","rhv_account"))jdbc.update("DELETE FROM "+table);
         jdbc.update("UPDATE rhv_directory_version SET revision=1");if(passwordHash==null)passwordHash=encoder.encode(PASSWORD);Instant before=Instant.now().minusSeconds(60);
         for(String account:List.of("student","other","teacher","admin"))jdbc.update("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)",account,account+".login",passwordHash,Timestamp.from(before));
@@ -90,7 +91,9 @@ class StudyHttpTest {
         var duplicate=post(c,"/api/study/session/commands",first);assertEquals("duplicate",body(duplicate).get("status"));assertEquals(body(start).get("eventId"),body(duplicate).get("eventId"));assertEquals("ended",object(object(body(duplicate).get("snapshot")).get("session")).get("state"));assertEquals(4,commands());
         captured.add(map("kind","command","httpStatus",200,"value",body(duplicate)));
         var events=jdbc.query("SELECT record_json FROM rhv_session_event_revision ORDER BY occurred_at_ms,event_id",(r,n)->StudyWire.event(json(r.getString(1))));
-        Path file=Path.of("/Users/kjyook/coding/runners_hi_vision_ai/.local/student-study-java-2026-11-03/study-wire-responses.json");Files.writeString(file,encode(map("responses",captured,"events",events)));
+        Path file=Path.of("build","test-fixtures","study-wire-responses.json");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file,encode(map("responses",captured,"events",events)));
         assertEquals(1L,jdbc.queryForObject("SELECT revision FROM rhv_directory_version",Long.class));
     }
     @Test void currentNewDeviceCanEndRevokedOldWriterWithoutChangingOriginalAttribution() throws Exception {
@@ -119,8 +122,10 @@ class StudyHttpTest {
         var c=login("student");String device=register(c);connect(c,device);String token=csrf(c);
         jdbc.update("UPDATE rhv_device_connection SET expires_at=?",Timestamp.from(Instant.now().minusMillis(1)));
         var expired=send(c,"POST","/api/study/session/commands",encode(command(device,"expired","start",0,null)),token,"application/json");assertEquals(403,expired.statusCode());assertEquals("device_denied",body(expired).get("reason"));assertEquals(0,commands());
-        jdbc.update("UPDATE SPRING_SESSION SET EXPIRY_TIME=? WHERE PRINCIPAL_NAME='student'",System.currentTimeMillis());
-        var rejected=send(c,"POST","/api/study/session/read",encode(query(device)),token,"application/json");assertTrue(rejected.statusCode()==401||rejected.statusCode()==403);assertTrue(Set.of("unauthenticated","csrf_rejected").contains(body(rejected).get("code")));assertEquals(0,commands());
+        jdbc.update("UPDATE rhv_device_connection SET expires_at=? WHERE device_id=?",Timestamp.from(Instant.now().plusSeconds(60)),device);
+        assertEquals(1,jdbc.update("UPDATE SPRING_SESSION SET LAST_ACCESS_TIME=0,EXPIRY_TIME=0 WHERE PRINCIPAL_NAME='student'"));
+        var rejected=send(c,"POST","/api/study/session/read",encode(query(device)),token,"application/json");assertTrue(rejected.statusCode()==401||rejected.statusCode()==403);
+        String code=(String)body(rejected).get("code");assertTrue("unauthenticated".equals(code)||"csrf_rejected".equals(code),rejected::body);assertEquals(0,commands());
     }
     @Test void membershipRevocationAndDatabaseCorruptionAreNeverEmptySuccess() throws Exception {
         var c=login("student");String device=register(c);connect(c,device);String token=csrf(c);

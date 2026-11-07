@@ -198,9 +198,18 @@ public final class DeviceService {
     }
     /** Observation ingestion requires its own current action, not a study or roster capability. */
     public VerifiedBinding authorizeObservation(SessionBoundTransactions.Context ctx,String facility,String student,String device,String enrollmentProof){
+        ctx.requireJdbc(jdbc);
         return authorizeForAction(ctx,"observation.write",facility,student,device,enrollmentProof);
     }
+    /** Current read-only verification for an already running before-commit validator. Registers no validator. */
+    public VerifiedBinding verifyObservation(SessionBoundTransactions.Context ctx,String facility,String student,String device,String enrollmentProof){
+        ctx.requireJdbc(jdbc);
+        return authorizeForAction(ctx,"observation.write",facility,student,device,enrollmentProof,false);
+    }
     private VerifiedBinding authorizeForAction(SessionBoundTransactions.Context ctx,String requiredAction,String facility,String student,String device,String enrollmentProof){
+        return authorizeForAction(ctx,requiredAction,facility,student,device,enrollmentProof,true);
+    }
+    private VerifiedBinding authorizeForAction(SessionBoundTransactions.Context ctx,String requiredAction,String facility,String student,String device,String enrollmentProof,boolean registerValidator){
         if(!requiredAction.equals(ctx.action()))throw fail(403,"device_denied");
         String account=ctx.authorization().accountId();
         if(!ctx.authorization().scope().equals(new com.runnershigh.service.access.AccessDecision.StudentsScope("students",facility,List.of(student)))){
@@ -214,7 +223,7 @@ public final class DeviceService {
         if(c==null)throw fail(403,"device_denied");
         Long version=jdbc.queryForObject("SELECT auth_version FROM rhv_account WHERE account_id=?",Long.class,account);
         validateConnection(c,r,new AccountPrincipal(account,"internal",version,ctx.startedAt()),ctx,true);
-        ctx.beforeCommit(()->{
+        if(registerValidator)ctx.beforeCommit(()->{
             Enrollment current=proof(enrollmentProof,ctx.now());
             Registration rr=loadRegistration(device);
             validateRegistration(rr,account,facility,student,current,ctx.now(),true);

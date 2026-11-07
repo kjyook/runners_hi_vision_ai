@@ -267,3 +267,51 @@ export function validateLocalCleanupRecord(value: unknown): ServiceValidation<Lo
     return invalid("cleanup.stateFields");
   return { ok: true, value: { ...value } as unknown as LocalCleanupRecord };
 }
+
+
+/** Data-only boundary for the two command/receipt interfaces; it is never an access capability. */
+function evidenceCommandSnapshot(value: unknown, active = new Set<object>(), depth = 0): unknown {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number") { if (!Number.isFinite(value)) throw new Error("invalid_evidence"); return value; }
+  if (typeof value !== "object" || depth > 32 || active.has(value)) throw new Error("invalid_evidence");
+  const prototype = Object.getPrototypeOf(value);
+  if (Array.isArray(value) ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null) throw new Error("invalid_evidence");
+  active.add(value);
+  try {
+    const descriptors = Object.getOwnPropertyDescriptors(value), ownKeys = Reflect.ownKeys(value);
+    if (Array.isArray(value)) {
+      if (ownKeys.length !== value.length + 1) throw new Error("invalid_evidence");
+      return Array.from({length:value.length}, (_, i) => {
+        const item = descriptors[String(i)];
+        if (!item || !item.enumerable || !("value" in item)) throw new Error("invalid_evidence");
+        return evidenceCommandSnapshot(item.value, active, depth + 1);
+      });
+    }
+    const copy: Record<string, unknown> = {};
+    for (const key of ownKeys) {
+      if (typeof key !== "string") throw new Error("invalid_evidence");
+      const item = descriptors[key];
+      if (!item || !item.enumerable || !("value" in item)) throw new Error("invalid_evidence");
+      Object.defineProperty(copy,key,{value:evidenceCommandSnapshot(item.value,active,depth+1),enumerable:true,writable:true,configurable:true});
+    }
+    return copy;
+  } finally { active.delete(value); }
+}
+export function validateEvidenceSelectionCommand(input: unknown): ServiceValidation<EvidenceSelectionCommand> {
+  let value: unknown;
+  try { value = evidenceCommandSnapshot(input); } catch { return invalid("selection"); }
+  if (!isServiceRecord(value) || !hasEvidenceKeys(value, ["requestKey", "binding", "usage"])) return invalid("selection");
+  if (!isServiceId(value.requestKey)) return invalid("selection.requestKey", "invalid_id");
+  const binding = validateEvidenceBinding(value.binding); if (!binding.ok) return binding;
+  const usage = validateEvidenceUsageRef(value.usage); if (!usage.ok) return usage;
+  return {ok:true,value:{requestKey:value.requestKey,binding:binding.value,usage:usage.value}};
+}
+export function validateEvidenceStorageAck(input: unknown): ServiceValidation<EvidenceStorageAck> {
+  let value: unknown;
+  try { value = evidenceCommandSnapshot(input); } catch { return invalid("storageAck"); }
+  if (!isServiceRecord(value) || !hasEvidenceKeys(value, ["requestId", "assetId", "contentHash", "storedAt", "serverExpiresAt"])) return invalid("storageAck");
+  if (!isServiceId(value.requestId) || !isServiceId(value.assetId) || !isObservationHash(value.contentHash)) return invalid("storageAck.binding");
+  if (!isServiceInstant(value.storedAt) || !isServiceInstant(value.serverExpiresAt)) return invalid("storageAck.time", "invalid_time");
+  if (value.serverExpiresAt <= value.storedAt) return invalid("storageAck.time", "invalid_period");
+  return {ok:true,value:{requestId:value.requestId,assetId:value.assetId,contentHash:value.contentHash,storedAt:value.storedAt,serverExpiresAt:value.serverExpiresAt}};
+}
