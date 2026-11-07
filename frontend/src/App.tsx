@@ -40,11 +40,17 @@ export function App() {
     setController(active);
     setStudy(activeStudy);
     void active.refresh();
-    const refresh = () => { if (document.visibilityState === "visible") void active.refresh(); };
+    const refresh = () => {
+      if (document.visibilityState === "visible" && navigator.onLine) void active.refresh();
+    };
     window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", refresh);
+    // Put auth in checking before the study and capture listeners can resume.
+    document.addEventListener("visibilitychange", refresh, true);
+    window.addEventListener("online", refresh, true);
     return () => {
-      window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh, true);
+      window.removeEventListener("online", refresh, true);
       activeStudy.destroy(); active.destroy();
     };
   }, []);

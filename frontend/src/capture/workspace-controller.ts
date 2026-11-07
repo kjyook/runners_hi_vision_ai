@@ -9,7 +9,7 @@ import { createLocalPhotoStore } from "../../lib/capture/photo-store.ts";
 import { startPhotoMaintenance, type PhotoMaintenance } from "../../lib/capture/maintenance.ts";
 import { StudyCaptureProducer, type CaptureProducerState, type CaptureProducerPorts } from "../../lib/capture/scheduler.ts";
 import { sameBinding, sameOwner } from "../../lib/capture/policy.ts";
-import type { LocalPhotoIndex, LocalPhotoStore, LocalPhotoStorePorts, LocalFolderRecord, CaptureSessionBinding, PhotoDirectoryHandle, CaptureProducerEvent } from "../../lib/capture/types.ts";
+import type { LocalPhotoIndex, LocalPhotoStore, LocalPhotoStorePorts, LocalPhotoRecord, LocalFolderRecord, CaptureSessionBinding, PhotoDirectoryHandle, CaptureProducerEvent } from "../../lib/capture/types.ts";
 import { CaptureProtocolController, type CaptureProtocolSnapshot } from "./protocol-controller.ts";
 import { createCaptureCookieTransport, type CaptureApiTransport } from "./transport.ts";
 import { openDeliveryStore } from "./delivery-store.ts";
@@ -51,7 +51,7 @@ export interface CaptureWorkspaceRuntime {
   readonly createProducer: (ports: CaptureProducerPorts) => Producer;
   readonly createBehaviorModel: () => BehaviorModelRunner;
   readonly createDispatcher: (options: DeliveryDispatcherOptions) => Dispatcher;
-  readonly maintenance: (store: LocalPhotoStore, onFailure: () => void, intervalMs: number) => PhotoMaintenance;
+  readonly maintenance: (store: Pick<LocalPhotoStore, "cleanup">, onFailure: () => void, intervalMs: number) => PhotoMaintenance;
   readonly chooseFolder: () => Promise<PhotoDirectoryHandle>;
 }
 const browserTimer: DeliveryTimer = { now: () => Date.now(), set: (cb, ms) => setTimeout(cb, ms), clear: h => clearTimeout(h as ReturnType<typeof setTimeout>) };
@@ -102,6 +102,17 @@ export interface CaptureWorkspaceSnapshot {
   readonly skipped: number;
   readonly lastPhoto: "none" | "stored" | "failed";
 }
+interface OfflinePhotoRetention {
+  readonly folder: LocalFolderRecord;
+  readonly checkedAt: number;
+  readonly registrationRevision: number;
+}
+function browserOffline(): boolean {
+  return typeof navigator !== "undefined" && navigator.onLine === false;
+}
+function documentHidden(): boolean {
+  return typeof document !== "undefined" && document.visibilityState === "hidden";
+}
 interface Resources {
   readonly owner: DeliveryOwner;
   readonly settings: StudentCaptureSettings;
@@ -120,6 +131,7 @@ interface Resources {
   readonly disposeSubscriptions: readonly (() => void)[];
   folder: LocalFolderRecord | null;
   pendingFolder: LocalFolderRecord | null;
+  offlineRetention: OfflinePhotoRetention | null;
 }
 interface Options {
   readonly auth: AuthSource;
@@ -151,6 +163,7 @@ export class CaptureWorkspaceController {
   private syncing = false;
   private updatingResources = false;
   private available: boolean;
+  private pageHidden = false;
   private owner: DeliveryOwner | null = null;
   private identity: string | null = null;
   private authorityKey: string | null = null;
@@ -169,13 +182,14 @@ export class CaptureWorkspaceController {
     this.available = options.available ?? (typeof document === "undefined" || document.visibilityState !== "hidden" && navigator.onLine);
     this.unsubscribe.push(options.auth.subscribe(() => this.synchronize()), options.study.subscribe(() => this.synchronize()));
     if (options.available === undefined && typeof document !== "undefined" && typeof window !== "undefined") {
-      const update = () => this.setAvailable(document.visibilityState !== "hidden" && navigator.onLine);
-      const hide = () => this.setAvailable(false);
+      const update = () => this.setAvailable(!this.pageHidden && !documentHidden() && navigator.onLine);
+      const hide = () => { this.pageHidden = true; update(); };
+      const show = () => { this.pageHidden = false; update(); };
       document.addEventListener("visibilitychange", update); window.addEventListener("online", update); window.addEventListener("offline", update);
-      window.addEventListener("pagehide", hide); window.addEventListener("pageshow", update);
+      window.addEventListener("pagehide", hide); window.addEventListener("pageshow", show);
       this.unsubscribe.push(() => {
         document.removeEventListener("visibilitychange", update); window.removeEventListener("online", update); window.removeEventListener("offline", update);
-        window.removeEventListener("pagehide", hide); window.removeEventListener("pageshow", update);
+        window.removeEventListener("pagehide", hide); window.removeEventListener("pageshow", show);
       });
     }
     this.synchronize();
@@ -204,6 +218,12 @@ export class CaptureWorkspaceController {
     return binding && this.owner && sameOwner(this.owner, binding) ? binding : null;
   }
   private resourceCurrent(r: Resources): boolean { return !this.disposed && this.resources === r && sameDeliveryOwner(this.owner, r.owner); }
+  private offlineRetention(r: Resources): OfflinePhotoRetention | null {
+    const proof = r.offlineRetention, host = this.options.study.getSnapshot();
+    return browserOffline() && this.resourceCurrent(r) && proof && r.folder === proof.folder
+      && this.state.folder === "ready" && host.phase === "disconnected" && host.connection === null && host.issue === null
+      ? proof : null;
+  }
   private usablePolicy(r: Resources, stream: CaptureStreamBinding | null) {
     const policy = r.planPolicy?.activePolicy();
     return policy && stream && sameBinding(policy, stream) && policy.captureStreamId === stream.captureStreamId
@@ -213,6 +233,16 @@ export class CaptureWorkspaceController {
     if (!this.resourceCurrent(r) || this.updatingResources) return;
     this.updatingResources = true;
     try {
+      const offline = browserOffline(), host = this.options.study.getSnapshot(), proof = r.offlineRetention;
+      const folder = this.state.folder === "ready" ? r.folder : null;
+      if (!offline && this.grant() && folder && host.connection && host.issue === null) {
+        r.offlineRetention = { folder, checkedAt: this.runtime.timer.now(), registrationRevision: host.connection.registrationRevision };
+      } else if (proof && (folder !== proof.folder || host.issue !== null
+        || (host.phase !== "connected" && host.phase !== "disconnected")
+        || (host.connection && host.connection.registrationRevision !== proof.registrationRevision)
+        || (!offline && !this.pageHidden && !documentHidden()))) {
+        r.offlineRetention = null;
+      }
       const protocol = r.protocol.getSnapshot(), producer = r.producer.getSnapshot(), camera = r.camera.getState();
       const binding = this.binding(), stream = r.protocol.activeBinding();
       const policy = this.usablePolicy(r, stream);
@@ -343,18 +373,22 @@ export class CaptureWorkspaceController {
       const ownedPolicy = planPolicy;
       rollback.push(() => ownedPolicy.destroy());
     }
-    const store = runtime.createStore({ index: photos, locks, clock: runtime.timer,
-      currentOwner: () => {
-        const auth = this.options.auth.getSnapshot(), host = this.options.study.getSnapshot(), session = auth.session;
-        const member = host.memberships.find(m => m.membershipId === host.selectedMembershipId && m.role === "student"
-          && m.facilityId === owner.facilityId && m.studentId === owner.studentId);
-        const identity = member && session ? JSON.stringify([session.accountId, session.authenticatedAt, member.membershipId, member.facilityId, member.studentId]) : null;
-        return sameDeliveryOwner(this.owner, owner) && auth.phase === "signed_in" && session?.accountId === owner.accountId
-          && Date.parse(session.expiresAt) > runtime.timer.now() && identity === this.identity
-          && session.memberships.some(m => m.membershipId === member?.membershipId && m.role === "student" && m.facilityId === owner.facilityId && m.studentId === owner.studentId)
-          && host.connection && sameOwner(host.connection, owner)
-          ? { facilityId: owner.facilityId, studentId: owner.studentId, deviceId: owner.deviceId } : null;
-      }, authorizeRequest: async () => false, freeBytes: async () => null });
+    const photoOwner = { facilityId: owner.facilityId, studentId: owner.studentId, deviceId: owner.deviceId };
+    const currentPhotoOwner = (offline: OfflinePhotoRetention | null = null) => {
+      const auth = this.options.auth.getSnapshot(), host = this.options.study.getSnapshot(), session = auth.session;
+      const member = host.memberships.find(m => m.membershipId === host.selectedMembershipId && m.role === "student"
+        && m.facilityId === owner.facilityId && m.studentId === owner.studentId);
+      const identity = member && session ? JSON.stringify([session.accountId, session.authenticatedAt, member.membershipId, member.facilityId, member.studentId]) : null;
+      const confirmed = offline ? this.offlineRetention(r) === offline : host.connection && sameOwner(host.connection, owner);
+      const current = sameDeliveryOwner(this.owner, owner) && auth.phase === "signed_in" && session?.accountId === owner.accountId
+        && Date.parse(session.expiresAt) > runtime.timer.now() && identity === this.identity
+        && session.memberships.some(m => m.membershipId === member?.membershipId && m.role === "student" && m.facilityId === owner.facilityId && m.studentId === owner.studentId);
+      if (offline && !current) r.offlineRetention = null;
+      return current && confirmed ? photoOwner : null;
+    };
+    const photoPorts: LocalPhotoStorePorts = { index: photos, locks, clock: runtime.timer,
+      currentOwner: () => currentPhotoOwner(), authorizeRequest: async () => false, freeBytes: async () => null };
+    const store = runtime.createStore(photoPorts);
     const camera = runtime.createCamera({ video: this.options.video, mimeType: settings.capture.mimeType, ...settings.camera, timeReader: time });
     rollback.push(() => camera.stop());
     const behavior = runtime.createBehaviorModel();
@@ -401,11 +435,30 @@ export class CaptureWorkspaceController {
       currentGrant: () => this.resourceCurrent(r) ? this.grant() : null,
       nextLeaseToken: () => this.nextId(), timer: runtime.timer, pollMs: settings.delivery.pollMs });
     rollback.push(() => dispatcher.stop());
-    const maintenance = runtime.maintenance(store, () => {
+    const maintenance = runtime.maintenance({ cleanup: async signal => {
+      if (!browserOffline()) return store.cleanup(signal);
+      const proof = this.offlineRetention(r);
+      if (!proof) throw new Error("unauthorized");
+      // The offline proof authorizes only deletion from the folder verified in this live page.
+      const eligible = (row: LocalPhotoRecord | null) => row !== null && row.folderId === proof.folder.folderId
+        && row.storedAt !== null && Date.parse(row.storedAt) <= proof.checkedAt;
+      const cleanupStore = runtime.createStore({ ...photoPorts, currentOwner: () => currentPhotoOwner(proof), index: {
+        ...photos,
+        list: async () => (await photos.list()).filter(eligible),
+        get: async id => { const row = await photos.get(id); return eligible(row) ? row : null; },
+        getFolder: async id => {
+          if (id !== proof.folder.folderId) return null;
+          const folder = await photos.getFolder(id);
+          if (!folder || !sameOwner(folder.owner, proof.folder.owner)) return null;
+          return folder.handle === proof.folder.handle || await folder.handle.isSameEntry?.(proof.folder.handle) ? folder : null;
+        },
+      } });
+      return cleanupStore.cleanup(signal);
+    } }, () => {
       if (this.resourceCurrent(r)) this.publish({ issue: "cleanup_failed" });
     }, settings.maintenanceIntervalMs);
     rollback.push(() => maintenance.stop());
-    const r: Resources = { owner, settings, photos, delivery, plans, time, transport, protocol, planPolicy, camera, producer, dispatcher, analysis, maintenance, folder: null, pendingFolder: null, disposeSubscriptions: [] };
+    const r: Resources = { owner, settings, photos, delivery, plans, time, transport, protocol, planPolicy, camera, producer, dispatcher, analysis, maintenance, folder: null, pendingFolder: null, offlineRetention: null, disposeSubscriptions: [] };
     installed = r; this.resources = r;
     const subscriptions = r.disposeSubscriptions as (() => void)[];
     for (const source of [camera, protocol, producer, dispatcher, analysis, ...(planPolicy ? [planPolicy] : [])] as Source<unknown>[]) {
