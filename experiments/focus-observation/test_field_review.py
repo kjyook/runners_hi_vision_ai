@@ -80,6 +80,78 @@ class FieldReviewTests(unittest.TestCase):
             self.write(self.dev, {'samples': [source]})
             with self.subTest(source=source), self.assertRaisesRegex(ValueError, 'overlaps development'): self.prepare()
 
+    def test_original_file_hash_blocks_development_overlap_for_a_distinct_crop(self):
+        original = self.root/'development-original.png'
+        image = Image.new('RGB', (12, 8), (170, 40, 80))
+        with Image.open(self.samples[0]['path']) as crop:
+            image.paste(crop, (2, 0))
+        image.save(original)
+        original_hash = field.file_sha(original)
+        self.write(self.dev, {'samples': [{'sampleId': 'development-original', 'path': str(original),
+            'sha256': original_hash, 'decodedRgbSha256': field.rgb_sha(image), 'groupId': 'development-group'}]})
+        intake = field.read(self.intake)
+        intake['samples'][0]['originalSha256'] = original_hash
+        self.write(self.intake, intake)
+        with self.assertRaisesRegex(ValueError, 'overlaps development'):
+            self.prepare()
+        self.assertFalse((self.root/'packet').exists())
+
+    def test_parent_sample_blocks_exposure_overlap_for_a_distinct_image(self):
+        previous = self.root/'exposed-parent.png'
+        image = Image.new('RGB', (10, 8), (200, 100, 50))
+        image.save(previous)
+        record_exposure(self.ledger, [{'sampleId': 'exposed-parent', 'sha256': field.file_sha(previous),
+            'decodedRgbSha256': field.rgb_sha(image), 'groupId': 'exposed-parent-group'}],
+            diagnostic=True, provenance={'testOnly': True})
+        intake = field.read(self.intake)
+        intake['samples'][0]['parentSampleId'] = 'exposed-parent'
+        self.write(self.intake, intake)
+        with self.assertRaisesRegex(ValueError, 'previously exposed'):
+            self.prepare()
+        self.assertFalse((self.root/'packet').exists())
+
+    def test_explicit_group_cannot_differ_from_the_source_group(self):
+        intake = field.read(self.intake)
+        intake['samples'][0]['groupId'] = 'old-group'
+        self.write(self.intake, intake)
+        with self.assertRaisesRegex(ValueError, 'groupId must match sourceGroup'):
+            self.prepare()
+        self.assertFalse((self.root/'packet').exists())
+
+    def test_supported_lineage_stays_private_and_keeps_computed_identities(self):
+        aliases = {'parentSampleId': 'private-parent-sample', 'sourceSampleId': 'private-source-sample',
+            'originalSampleId': 'private-original-sample', 'parentSha256': 'private-parent-hash',
+            'sourceSha256': 'private-source-hash', 'sourceImageSha256': 'private-source-image-hash',
+            'originalSha256': 'private-original-hash', 'boardSha256': 'private-board-hash',
+            'sourceBoardSha256': 'private-source-board-hash', 'familyId': 'private-family'}
+        forged = {'sha256': 'forged-file', 'decodedRgbSha256': 'forged-rgb',
+                  'orientedRgbSha256': 'forged-oriented-rgb', 'componentId': 'forged-component'}
+        intake = field.read(self.intake)
+        source = intake['samples'][0]
+        source.update(aliases, **forged, groupId=source['sourceGroup'], prompt='SECRET-PROMPT',
+                      labels={'value': 'SECRET-LABELS'})
+        self.write(self.intake, intake)
+        packet, path = self.prepare()
+        self.assertEqual(field.read(path), packet)
+        review_path = self.root/'review.json'
+        self.write(review_path, self.review(packet))
+        final = field.finalize(path, [review_path], self.root/'final')
+        for samples in (packet['samples'], final['samples']):
+            row = next(r for r in samples if r['sampleId'] == source['sampleId'])
+            self.assertEqual({key: row[key] for key in aliases}, aliases)
+            self.assertEqual(row['groupId'], source['sourceGroup'])
+            self.assertEqual(row['sha256'], field.file_sha(Path(source['path'])))
+            with Image.open(source['path']) as image:
+                self.assertEqual(row['decodedRgbSha256'], field.rgb_sha(image))
+                self.assertEqual(row['orientedRgbSha256'], field.rgb_sha(ImageOps.exif_transpose(image)))
+            self.assertTrue(row['componentId'].startswith('field-component-'))
+            self.assertTrue({'prediction', 'prompt', 'labels'}.isdisjoint(row))
+        for public in ('index.html', 'blank-review.json'):
+            rendered = (path.parent/'review'/public).read_text()
+            for hidden in (*aliases.values(), *forged.values(), 'SECRET-PROMPT', 'SECRET-LABELS',
+                           'SECRET-PREDICTION', source['sampleId'], source['sourceGroup']):
+                self.assertNotIn(hidden, rendered)
+
     def test_reencoded_duplicate_is_rejected_by_pixels(self):
         with Image.open(self.samples[0]['path']) as image:
             metadata = PngImagePlugin.PngInfo(); metadata.add_text('fixture', 'different container')

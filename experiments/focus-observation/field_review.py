@@ -17,7 +17,7 @@ import sqlite3
 
 from PIL import Image, ImageOps
 
-from dataset import file_sha, rgb_sha, lineage_tokens
+from dataset import LINEAGE_KEYS, file_sha, rgb_sha, lineage_tokens
 
 KIND = 'focus-blind-field-review-v1'
 CLASSES = ('no', 'yes', 'unknown')
@@ -150,6 +150,8 @@ def prepare(intake_path, development_path, candidate_path, ledger, out, *, mode=
         for key in ('subjectGroup', 'sceneGroup', 'sourceGroup'):
             row[key] = required_text(source.get(key), key)
         row['groupId'] = row['sourceGroup']
+        if source.get('groupId') is not None and source['groupId'] != row['groupId']:
+            raise ValueError('Intake groupId must match sourceGroup')
         row['sha256'] = file_sha(path)
         with Image.open(path) as im:
             if im.format not in ('PNG', 'JPEG', 'WEBP') or getattr(im, 'n_frames', 1) != 1:
@@ -159,6 +161,9 @@ def prepare(intake_path, development_path, candidate_path, ledger, out, *, mode=
                 raise ValueError('Invalid image dimensions')
             row.update(decodedRgbSha256=rgb_sha(im), orientedRgbSha256=rgb_sha(oriented),
                        size=list(oriented.size), imageFormat=im.format)
+        for key in LINEAGE_KEYS:
+            if key not in row and source.get(key) is not None:
+                row[key] = required_text(source[key], key)
         if sid in ids or row['sha256'] in files or row['orientedRgbSha256'] in pixels:
             raise ValueError('Duplicate sample, file or decoded image in complete cohort')
         ids.add(sid); files.add(row['sha256']); pixels.add(row['orientedRgbSha256']); rows.append(row)
