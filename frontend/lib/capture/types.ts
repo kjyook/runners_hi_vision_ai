@@ -65,8 +65,8 @@ export interface LocalPhotoRecord {
 }
 export interface LocalPhotoIndex {
   get(evidenceId: string): Promise<LocalPhotoRecord | null>;
-  /** Atomic CAS; expectedRevision=null means create only. */
-  put(record: LocalPhotoRecord, expectedRevision: number | null): Promise<boolean>;
+  /** Atomic CAS. The quota mode changes only the filename of a never-stored reservation. */
+  put(record: LocalPhotoRecord, expectedRevision: number | null, mode?: "rotate-quota-reservation"): Promise<boolean>;
   list(): Promise<readonly LocalPhotoRecord[]>;
   rememberFolder(folder: LocalFolderRecord): Promise<void>;
   getFolder(folderId: string): Promise<LocalFolderRecord | null>;
