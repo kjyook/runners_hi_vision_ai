@@ -105,9 +105,13 @@ export interface CaptureWorkspaceSnapshot {
 interface OfflinePhotoRetention {
   readonly folder: LocalFolderRecord;
   readonly checkedAt: number;
+  readonly registrationRevision: number;
 }
 function browserOffline(): boolean {
   return typeof navigator !== "undefined" && navigator.onLine === false;
+}
+function documentHidden(): boolean {
+  return typeof document !== "undefined" && document.visibilityState === "hidden";
 }
 interface Resources {
   readonly owner: DeliveryOwner;
@@ -159,6 +163,7 @@ export class CaptureWorkspaceController {
   private syncing = false;
   private updatingResources = false;
   private available: boolean;
+  private pageHidden = false;
   private owner: DeliveryOwner | null = null;
   private identity: string | null = null;
   private authorityKey: string | null = null;
@@ -177,13 +182,14 @@ export class CaptureWorkspaceController {
     this.available = options.available ?? (typeof document === "undefined" || document.visibilityState !== "hidden" && navigator.onLine);
     this.unsubscribe.push(options.auth.subscribe(() => this.synchronize()), options.study.subscribe(() => this.synchronize()));
     if (options.available === undefined && typeof document !== "undefined" && typeof window !== "undefined") {
-      const update = () => this.setAvailable(document.visibilityState !== "hidden" && navigator.onLine);
-      const hide = () => this.setAvailable(false);
+      const update = () => this.setAvailable(!this.pageHidden && !documentHidden() && navigator.onLine);
+      const hide = () => { this.pageHidden = true; update(); };
+      const show = () => { this.pageHidden = false; update(); };
       document.addEventListener("visibilitychange", update); window.addEventListener("online", update); window.addEventListener("offline", update);
-      window.addEventListener("pagehide", hide); window.addEventListener("pageshow", update);
+      window.addEventListener("pagehide", hide); window.addEventListener("pageshow", show);
       this.unsubscribe.push(() => {
         document.removeEventListener("visibilitychange", update); window.removeEventListener("online", update); window.removeEventListener("offline", update);
-        window.removeEventListener("pagehide", hide); window.removeEventListener("pageshow", update);
+        window.removeEventListener("pagehide", hide); window.removeEventListener("pageshow", show);
       });
     }
     this.synchronize();
@@ -227,12 +233,15 @@ export class CaptureWorkspaceController {
     if (!this.resourceCurrent(r) || this.updatingResources) return;
     this.updatingResources = true;
     try {
-      if (!browserOffline()) {
-        r.offlineRetention = this.grant() && r.folder && this.state.folder === "ready"
-          ? { folder: r.folder, checkedAt: this.runtime.timer.now() } : null;
-      } else {
-        const host = this.options.study.getSnapshot();
-        if (host.issue !== null || (host.phase !== "connected" && host.phase !== "disconnected")) r.offlineRetention = null;
+      const offline = browserOffline(), host = this.options.study.getSnapshot(), proof = r.offlineRetention;
+      const folder = this.state.folder === "ready" ? r.folder : null;
+      if (!offline && this.grant() && folder && host.connection && host.issue === null) {
+        r.offlineRetention = { folder, checkedAt: this.runtime.timer.now(), registrationRevision: host.connection.registrationRevision };
+      } else if (proof && (folder !== proof.folder || host.issue !== null
+        || (host.phase !== "connected" && host.phase !== "disconnected")
+        || (host.connection && host.connection.registrationRevision !== proof.registrationRevision)
+        || (!offline && !this.pageHidden && !documentHidden()))) {
+        r.offlineRetention = null;
       }
       const protocol = r.protocol.getSnapshot(), producer = r.producer.getSnapshot(), camera = r.camera.getState();
       const binding = this.binding(), stream = r.protocol.activeBinding();

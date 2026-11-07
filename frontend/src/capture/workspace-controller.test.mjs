@@ -479,12 +479,62 @@ test("only the confirmed live folder can be cleaned offline, without restoring c
  }
 });
 
+test("pagehide before going offline preserves only the confirmed cleanup scope",async()=>{
+ const network={onLine:true};
+ const browserDocument=Object.assign(new globalThis.EventTarget(),{visibilityState:"visible"});
+ const browserWindow=new globalThis.EventTarget();
+ const environment={navigator:network,document:browserDocument,window:browserWindow};
+ const originals=Object.keys(environment).map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]);
+ for(const [key,value] of Object.entries(environment))Object.defineProperty(globalThis,key,{configurable:true,value});
+ let cleanup, offlinePorts;
+ const f=fixture({
+  createStore:ports=>{
+   if(!f.calls.storePorts)f.calls.storePorts=ports;else offlinePorts=ports;
+   return{cleanup:async()=>{if(!ports.currentOwner())throw Error("unauthorized");return ports.index.list();}};
+  },
+  maintenance:store=>{cleanup=store.cleanup;return{run:store.cleanup,stop(){}};},
+ },{available:undefined});
+ try{
+  assert.equal(await f.controller.prepare(),true);
+  assert.equal(await f.controller.chooseFolder(),true);
+  const folder=f.calls.remember[0];
+  const previous={folderId:folder.folderId,storedAt:new Date(now-1).toISOString()};
+  f.photoIndex.list=async()=>[previous];
+
+  browserWindow.dispatchEvent(new globalThis.Event("pagehide"));
+  f.host.set({...f.host.state,phase:"disconnected",connection:null});
+  browserDocument.visibilityState="hidden";
+  browserDocument.dispatchEvent(new globalThis.Event("visibilitychange"));
+  network.onLine=false;
+  browserWindow.dispatchEvent(new globalThis.Event("offline"));
+  browserDocument.visibilityState="visible";
+  browserDocument.dispatchEvent(new globalThis.Event("visibilitychange"));
+  browserWindow.dispatchEvent(new globalThis.Event("pageshow"));
+
+  assert.deepEqual(await cleanup(),[previous]);
+  assert.equal(f.calls.storePorts.currentOwner(),null);
+  assert.equal(await offlinePorts.authorizeRequest({}),false);
+  assert.equal(await f.controller.start(),false);
+  const flushes=f.calls.flush.length;
+  await f.controller.flush();
+  assert.equal(f.calls.flush.length,flushes);
+  f.auth.set({...f.auth.state,phase:"signed_out",session:null});
+  await assert.rejects(cleanup(),/unauthorized/);
+ }finally{
+  f.controller.destroy();
+  for(const [key,descriptor] of originals){
+   if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];
+  }
+ }
+});
+
 test("offline cleanup loses its confirmed owner after switching student or registered device",async()=>{
  const original=Object.getOwnPropertyDescriptor(globalThis,"navigator");
  const otherStudent={...member,membershipId:"other-membership",studentId:"other-student"};
  const changes=[
   {selectedMembershipId:otherStudent.membershipId},
   {phase:"connected",connection:{...connection,deviceId:"other-device"}},
+  {phase:"connected",connection:{...connection,registrationRevision:2}},
   {issue:"registration_revoked"},
  ];
  try{
