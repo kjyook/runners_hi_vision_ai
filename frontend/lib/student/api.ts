@@ -1,4 +1,4 @@
-import type { SessionState, VisionFrameMetadata, VisionFrameStatus, VisionIngestResponse, VisionMe } from "@runners-high/contracts";
+import type { SessionState, VisionFrameMetadata, VisionFrameStatus, VisionIngestResponse, VisionMe, VisionSessionStatus } from "@runners-high/contracts";
 
 // 학생 기기 → supervisor-api. 토큰은 Authorization 헤더로만 보낸다.
 
@@ -21,7 +21,9 @@ export interface StudentApi {
   /** 캡처 이미지(선택)와 분석 결과를 multipart 로 보낸다. 202 ACCEPTED / 200 DUPLICATE */
   sendFrame(metadata: VisionFrameMetadata, image: Blob | null): Promise<VisionIngestResponse>;
   frameStatus(frameId: string): Promise<VisionFrameStatus>;
-  updateSession(sessionId: string, state: Exclude<SessionState, "NONE">): Promise<void>;
+  /** 200 반영(APPLIED/UNCHANGED) · 202 처리 중(IN_PROGRESS → sessionStatus 로 확인) · 503 미반영(다시 시도) */
+  updateSession(sessionId: string, state: Exclude<SessionState, "NONE">): Promise<VisionSessionStatus>;
+  sessionStatus(sessionId: string): Promise<VisionSessionStatus>;
 }
 
 export function createStudentApi(baseUrl: string, token: string, fetchImpl: FetchLike = (i, init) => fetch(i, init)): StudentApi {
@@ -63,11 +65,15 @@ export function createStudentApi(baseUrl: string, token: string, fetchImpl: Fetc
       return (await (await call(`/api/vision/frames/${encodeURIComponent(frameId)}`, { method: "GET" })).json()) as VisionFrameStatus;
     },
     async updateSession(sessionId, state) {
-      await call(`/api/vision/sessions/${encodeURIComponent(sessionId)}`, {
+      const res = await call(`/api/vision/sessions/${encodeURIComponent(sessionId)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ state }),
       });
+      return (await res.json()) as VisionSessionStatus;
+    },
+    async sessionStatus(sessionId) {
+      return (await (await call(`/api/vision/sessions/${encodeURIComponent(sessionId)}`, { method: "GET" })).json()) as VisionSessionStatus;
     },
   };
 }

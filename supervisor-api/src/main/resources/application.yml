@@ -50,6 +50,14 @@ monitoring:
     queue-capacity: 10000
     # 처리되지 않고 남은 PENDING 프레임을 다시 처리할 주기
     recovery-interval: PT30S
+    # 일시적 서버 오류(DB 연결·잠금 대기·타임아웃) 재시도. 데이터 형식 오류는 재시도하지 않는다.
+    # 재시도를 기다리는 동안 같은 학생의 뒤 프레임도 기다린다(캡처 순서 유지).
+    retry:
+      max-attempts: 3        # 첫 시도 포함. 넘으면 FAILED_RETRY_EXHAUSTED
+      initial-backoff: 2s    # 2s → 4s → … 두 배씩
+      max-backoff: 30s
+    # 세션 변경(PATCH)이 레인에서 끝나기를 기다리는 최대 시간. 넘으면 시작 전 작업은 취소, 실행 중이면 202 로 응답한다.
+    session-change-timeout: 30s
 
 supervisor:
   cors:
@@ -60,6 +68,9 @@ supervisor:
     local-dir: ${SUPERVISOR_IMAGE_DIR:./local-images}
     # 학생 기기 업로드 한도(바이트). JPEG·PNG·WebP 만 받는다.
     max-bytes: 2097152
+    # 정합성 점검: 저장한 지 orphan-grace 가 지났는데 DB(vision_images)에 없는 원본을 orphan-sweep-interval 마다 지운다.
+    orphan-grace: PT10M
+    orphan-sweep-interval: PT1H
   db:
     # 공동 DB 의 기관·학생·감독관 테이블 이름(shared 프로파일에서 환경 변수로 바꿈)
     table-names: {}

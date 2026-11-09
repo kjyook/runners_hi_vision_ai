@@ -289,7 +289,13 @@ class SupervisorFlowIntegrationTest {
         sendAndAwait(INGEST_A, 106, "s-106", "f106-0", 0, false, false, false);
         mvc.perform(patch("/api/vision/sessions/s-106").header("Authorization", INGEST_A)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"state\":\"PAUSED\"}"))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isOk()).andExpect(jsonPath("$.change").value("APPLIED"));
+        // 같은 요청을 다시 보내도 결과가 같다(멱등)
+        mvc.perform(patch("/api/vision/sessions/s-106").header("Authorization", INGEST_A)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"state\":\"PAUSED\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.change").value("UNCHANGED"));
+        mvc.perform(get("/api/vision/sessions/s-106").header("Authorization", INGEST_A))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.state").value("PAUSED"));
         send(INGEST_A, 106, "s-106", "f106-1", 20, false, false, false).andExpect(status().isAccepted());
         assertEquals("IGNORED_SESSION_PAUSED", awaitOutcome(INGEST_A, "f106-1"));
         mvc.perform(get("/api/supervisor/students/106").header("Authorization", SUPERVISOR_A))

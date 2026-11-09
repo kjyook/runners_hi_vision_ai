@@ -9,13 +9,14 @@ import org.springframework.data.repository.query.Param;
 
 public interface VisionFrameRepository extends JpaRepository<VisionFrame, Long> {
 
-    /** 비동기 판정 대기 프레임(캡처 순서) */
+    /** 비동기 판정 대기 프레임(캡처 순서)과 재시도 가능 시각 */
     @Query("""
-            select f.id from VisionFrame f
+            select new com.runnershigh.supervisor.vision.PendingFrameRef(f.id, f.nextAttemptAt) from VisionFrame f
             where f.studentId = :studentId and f.outcome = com.runnershigh.supervisor.vision.FrameOutcome.PENDING
             order by f.capturedAt asc, f.id asc
             """)
-    List<Long> findPendingIds(@Param("studentId") Long studentId, org.springframework.data.domain.Pageable page);
+    List<PendingFrameRef> findPendingQueue(@Param("studentId") Long studentId,
+                                           org.springframework.data.domain.Pageable page);
 
     @Query("select distinct f.studentId from VisionFrame f where f.outcome = com.runnershigh.supervisor.vision.FrameOutcome.PENDING")
     List<Long> findStudentsWithPending();

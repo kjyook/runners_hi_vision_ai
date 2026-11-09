@@ -5,6 +5,7 @@ import com.runnershigh.supervisor.auth.AuthPrincipal;
 import com.runnershigh.supervisor.auth.CurrentPrincipal;
 import com.runnershigh.supervisor.common.ApiException;
 import com.runnershigh.supervisor.monitoring.FrameDispatcher;
+import com.runnershigh.supervisor.monitoring.LaneResult;
 import com.runnershigh.supervisor.monitoring.MonitoringService;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Valid;
@@ -24,6 +25,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * 학생 측(카메라·Vision AI) 입력 API. 수신은 202 로 즉시 응답하고 판정은 비동기로 처리한다.
@@ -95,17 +97,37 @@ public class VisionResultController {
         return ingest.frameStatus(principal, frameId);
     }
 
-    /** 세션 휴식·재개·종료. 같은 학생의 프레임 처리와 순서가 섞이지 않도록 판정 레인에서 실행한다. */
+    /** 세션 상태 조회. 변경 요청이 202(IN_PROGRESS)·503 으로 끝났을 때 실제 상태를 확인한다. */
+    @GetMapping("/sessions/{sessionId}")
+    public SessionStatusResponse session(@CurrentPrincipal AuthPrincipal principal, @PathVariable String sessionId) {
+        return monitoring.sessionStatus(principal, sessionId);
+    }
+
+    /**
+     * 세션 휴식·재개·종료. 같은 학생의 프레임 처리와 순서가 섞이지 않도록 판정 레인에서 실행한다.
+     * <ul>
+     *   <li>200: 반영됨(change=APPLIED) 또는 이미 그 상태(UNCHANGED). 목표 상태 지정이라 반복해도 안전하다.</li>
+     *   <li>202: 대기 시간을 넘겼지만 실행 중이라 끝까지 반영된다. Location 의 GET 으로 결과를 확인한다.</li>
+     *   <li>503 SESSION_CHANGE_NOT_APPLIED: 시작 전에 취소되어 반영되지 않았다. 같은 요청을 다시 보내면 된다.</li>
+     * </ul>
+     */
     @PatchMapping("/sessions/{sessionId}")
-    public ResponseEntity<Void> updateSession(@CurrentPrincipal AuthPrincipal principal,
-                                              @PathVariable String sessionId,
-                                              @Valid @RequestBody SessionUpdateRequest request) {
+    public ResponseEntity<SessionStatusResponse> updateSession(@CurrentPrincipal AuthPrincipal principal,
+                                                               @PathVariable String sessionId,
+                                                               @Valid @RequestBody SessionUpdateRequest request) {
         long studentId = monitoring.studentIdOfSession(sessionId);
-        dispatcher.runInLane(studentId, () -> {
-            monitoring.changeSessionState(principal, sessionId, request.state());
-            return null;
-        });
-        return ResponseEntity.noContent().build();
+        LaneResult<SessionStatusResponse> result = dispatcher.runInLane(studentId,
+                () -> monitoring.changeSessionState(principal, sessionId, request.state()));
+        return switch (result.status()) {
+            case COMPLETED -> ResponseEntity.ok(result.value());
+            case STILL_RUNNING -> ResponseEntity.accepted()
+                    .location(UriComponentsBuilder.fromPath("/api/vision/sessions/{id}")
+                            .buildAndExpand(sessionId).encode().toUri())
+                    .body(new SessionStatusResponse(sessionId, request.state(), null,
+                            SessionStatusResponse.Change.IN_PROGRESS));
+            case CANCELLED_NOT_STARTED -> throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "SESSION_CHANGE_NOT_APPLIED", "처리가 지연되어 세션 변경을 반영하지 않았습니다. 다시 시도하세요.");
+        };
     }
 
     private ResponseEntity<IngestResponse> accepted(AuthPrincipal principal, VisionResultRequest request, byte[] image) {
@@ -113,8 +135,9 @@ public class VisionResultController {
         try {
             response = ingest.accept(principal, request, image);
         } catch (DataIntegrityViolationException e) {
-            // 같은 frameId 가 동시에 두 번 들어온 경우: 먼저 저장된 쪽만 처리된다.
-            response = new IngestResponse(request.frameId(), IngestResponse.Result.DUPLICATE, null, false);
+            // 같은 frameId 가 동시에 들어와 먼저 커밋된 쪽이 있는 경우만 중복 규칙으로 판단한다.
+            // 다른 제약 위반은 DUPLICATE 로 감추지 않고 실패시킨다.
+            response = ingest.resolveAfterConstraintViolation(principal, request, image, e);
         }
         HttpStatus status = response.result() == IngestResponse.Result.ACCEPTED ? HttpStatus.ACCEPTED : HttpStatus.OK;
         return ResponseEntity.status(status).body(response);

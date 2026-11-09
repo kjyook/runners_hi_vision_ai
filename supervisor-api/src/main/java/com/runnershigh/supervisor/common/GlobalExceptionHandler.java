@@ -1,5 +1,6 @@
 package com.runnershigh.supervisor.common;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -25,6 +26,13 @@ public class GlobalExceptionHandler {
                 .findFirst()
                 .orElse("요청 값이 올바르지 않습니다.");
         return ResponseEntity.badRequest().body(new ErrorResponse("INVALID_REQUEST", message));
+    }
+
+    /** 처리하지 못한 DB 제약 위반. 어떤 제약인지(내부 구조)는 응답에 드러내지 않는다. */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ResponseEntity<ErrorResponse> handleIntegrity(DataIntegrityViolationException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new ErrorResponse("DATA_CONFLICT", "저장 중 데이터 제약을 위반했습니다."));
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)

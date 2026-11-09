@@ -74,4 +74,12 @@ public class VisionImage {
     public int getSizeBytes() {
         return sizeBytes;
     }
+
+    public String getSha256() {
+        return sha256;
+    }
+
+    public String getFrameId() {
+        return frameId;
+    }
 }

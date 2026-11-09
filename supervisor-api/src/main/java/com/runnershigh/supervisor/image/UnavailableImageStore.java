@@ -19,4 +19,9 @@ public class UnavailableImageStore implements ImageStore {
     public void save(String imageRef, byte[] bytes, String contentType) {
         throw new IllegalStateException("이미지 저장소가 설정되지 않았습니다");
     }
+
+    @Override
+    public void delete(String imageRef) {
+        // 저장한 것이 없다
+    }
 }

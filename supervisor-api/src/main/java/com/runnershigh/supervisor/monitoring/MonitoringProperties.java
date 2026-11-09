@@ -24,7 +24,29 @@ public record MonitoringProperties(
         AsyncProperties async) {
 
     /** 비동기 판정 설정 */
-    public record AsyncProperties(Integer lanes, Integer queueCapacity, Duration recoveryInterval) {
+    public record AsyncProperties(Integer lanes, Integer queueCapacity, Duration recoveryInterval,
+                                  RetryProperties retry, Duration sessionChangeTimeout) {
+    }
+
+    /** 세션 변경이 레인에서 끝나기를 기다리는 최대 시간(기본 30초) */
+    public Duration effectiveSessionChangeTimeout() {
+        return async == null || async.sessionChangeTimeout() == null ? Duration.ofSeconds(30) : async.sessionChangeTimeout();
+    }
+
+    /** 일시적 오류 재시도: max-attempts(첫 시도 포함), initial-backoff(두 배씩 증가), max-backoff */
+    public record RetryProperties(Integer maxAttempts, Duration initialBackoff, Duration maxBackoff) {
+    }
+
+    public FrameRetryPolicy effectiveRetryPolicy() {
+        FrameRetryPolicy d = FrameRetryPolicy.defaults();
+        RetryProperties r = async == null ? null : async.retry();
+        if (r == null) {
+            return d;
+        }
+        return new FrameRetryPolicy(
+                r.maxAttempts() == null ? d.maxAttempts() : r.maxAttempts(),
+                r.initialBackoff() == null ? d.initialBackoff() : r.initialBackoff(),
+                r.maxBackoff() == null ? d.maxBackoff() : r.maxBackoff());
     }
 
     public int effectiveLanes() {

@@ -5,9 +5,13 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 import java.util.regex.Pattern;
 
 /**
@@ -18,6 +22,8 @@ public class LocalDirectoryImageStore implements ImageStore {
 
     private static final Pattern SAFE_REF = Pattern.compile("[A-Za-z0-9._-]{1,200}");
     private static final Map<String, String> EXT_TO_TYPE = new LinkedHashMap<>();
+    private static final String TEMP_PREFIX = ".upload-";
+    private static final String TEMP_SUFFIX = ".tmp";
 
     static {
         EXT_TO_TYPE.put(".jpg", "image/jpeg");
@@ -72,12 +78,84 @@ public class LocalDirectoryImageStore implements ImageStore {
             if (!target.startsWith(baseDir)) {
                 throw new IllegalArgumentException("잘못된 이미지 경로");
             }
-            Path tmp = Files.createTempFile(baseDir, ".upload-", ".tmp");
+            Path tmp = Files.createTempFile(baseDir, TEMP_PREFIX, TEMP_SUFFIX);
             Files.write(tmp, bytes);
             Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException e) {
             throw new UncheckedIOException("이미지를 저장하지 못했습니다", e);
         }
+    }
+
+    @Override
+    public void delete(String imageRef) {
+        if (!safe(imageRef)) {
+            return;
+        }
+        try {
+            for (String ext : EXT_TO_TYPE.keySet()) {
+                Path file = baseDir.resolve(imageRef + ext).normalize();
+                if (file.startsWith(baseDir)) {
+                    Files.deleteIfExists(file);
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("이미지를 지우지 못했습니다", e);
+        }
+    }
+
+    @Override
+    public List<String> listStoredBefore(Instant before, int limit) {
+        List<String> refs = new ArrayList<>();
+        if (!Files.isDirectory(baseDir)) {
+            return refs;
+        }
+        try (Stream<Path> files = Files.list(baseDir)) {
+            for (Path file : (Iterable<Path>) files::iterator) {
+                if (refs.size() >= limit) {
+                    break;
+                }
+                String ref = refOf(file.getFileName().toString());
+                if (ref != null && Files.isRegularFile(file)
+                        && Files.getLastModifiedTime(file).toInstant().isBefore(before)) {
+                    refs.add(ref);
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("이미지 목록을 읽지 못했습니다", e);
+        }
+        return refs;
+    }
+
+    @Override
+    public int purgeTempFilesBefore(Instant before) {
+        if (!Files.isDirectory(baseDir)) {
+            return 0;
+        }
+        int deleted = 0;
+        try (Stream<Path> files = Files.list(baseDir)) {
+            for (Path file : (Iterable<Path>) files::iterator) {
+                String name = file.getFileName().toString();
+                if (name.startsWith(TEMP_PREFIX) && name.endsWith(TEMP_SUFFIX)
+                        && Files.getLastModifiedTime(file).toInstant().isBefore(before)
+                        && Files.deleteIfExists(file)) {
+                    deleted++;
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("임시 파일을 정리하지 못했습니다", e);
+        }
+        return deleted;
+    }
+
+    /** "{ref}.jpg" → ref. 지원하는 확장자가 아니거나 안전하지 않은 이름이면 null */
+    private static String refOf(String fileName) {
+        for (String ext : EXT_TO_TYPE.keySet()) {
+            if (fileName.endsWith(ext)) {
+                String ref = fileName.substring(0, fileName.length() - ext.length());
+                return safe(ref) ? ref : null;
+            }
+        }
+        return null;
     }
 
     private static boolean safe(String ref) {

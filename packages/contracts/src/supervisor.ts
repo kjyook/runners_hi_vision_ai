@@ -226,7 +226,7 @@ export interface VisionIngestResponse {
   readonly imageStored: boolean;
 }
 
-export const FRAME_OUTCOMES = ["PENDING", "APPLIED", "IGNORED_OUT_OF_ORDER", "IGNORED_SESSION_PAUSED", "IGNORED_SESSION_ENDED", "REJECTED_SESSION_MISMATCH", "FAILED"] as const;
+export const FRAME_OUTCOMES = ["PENDING", "APPLIED", "IGNORED_OUT_OF_ORDER", "IGNORED_SESSION_PAUSED", "IGNORED_SESSION_ENDED", "REJECTED_SESSION_MISMATCH", "FAILED_INVALID_DATA", "FAILED_RETRY_EXHAUSTED", "FAILED"] as const;
 export type FrameOutcome = (typeof FRAME_OUTCOMES)[number];
 
 export interface VisionFrameStatus {
@@ -237,6 +237,14 @@ export interface VisionFrameStatus {
   readonly processedAt: string | null;
   readonly imageRef: string | null;
   readonly currentStatus: MonitoringStatus | null;
+}
+
+/** GET·PATCH /api/vision/sessions/{sessionId}. change 는 PATCH 응답에만 있다(GET 은 null). */
+export interface VisionSessionStatus {
+  readonly sessionId: string;
+  readonly state: Exclude<SessionState, "NONE">;
+  readonly stateChangedAt: string | null;
+  readonly change: "APPLIED" | "UNCHANGED" | "IN_PROGRESS" | null;
 }
 
 export interface VisionMe {

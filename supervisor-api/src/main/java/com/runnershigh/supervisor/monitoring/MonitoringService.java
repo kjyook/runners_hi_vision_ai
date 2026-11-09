@@ -22,6 +22,7 @@ import com.runnershigh.supervisor.vision.FrameOutcome;
 import com.runnershigh.supervisor.vision.MonitoringSession;
 import com.runnershigh.supervisor.vision.MonitoringSessionRepository;
 import com.runnershigh.supervisor.vision.SessionState;
+import com.runnershigh.supervisor.vision.SessionStatusResponse;
 import com.runnershigh.supervisor.vision.StudentAccess;
 import com.runnershigh.supervisor.vision.VisionFrame;
 import com.runnershigh.supervisor.vision.VisionFrameRepository;
@@ -98,7 +99,7 @@ public class MonitoringService {
         Instant now = clock.instant();
         Student student = students.findForUpdate(f.getStudentId()).orElse(null);
         if (student == null) {
-            f.markProcessed(FrameOutcome.FAILED, now);
+            f.markFailed(FrameOutcome.FAILED_INVALID_DATA, FrameFailureKind.INVALID_DATA.name() + ":STUDENT_NOT_FOUND", now);
             return;
         }
 
@@ -133,12 +134,40 @@ public class MonitoringService {
         }
     }
 
-    /** 판정 중 오류가 난 프레임을 별도 트랜잭션으로 FAILED 처리한다(무한 재시도 방지). */
+    /**
+     * 판정 중 오류가 난 프레임을 별도 트랜잭션으로 기록한다(판정 트랜잭션은 이미 롤백됨).
+     * <ul>
+     *   <li>INVALID_DATA → FAILED_INVALID_DATA, UNEXPECTED → FAILED (재시도 없음)</li>
+     *   <li>TRANSIENT → 시도 횟수가 남았으면 PENDING 유지 + 다음 시도 시각 기록, 넘었거나 {@code noMoreRetry} 면
+     *       FAILED_RETRY_EXHAUSTED</li>
+     * </ul>
+     *
+     * @param noMoreRetry 세션 변경 직전처럼 더 기다릴 수 없을 때 true(남은 재시도를 소진한 것으로 본다)
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void markFailed(long frameRowId) {
-        frames.findById(frameRowId)
-                .filter(f -> f.getOutcome() == FrameOutcome.PENDING)
-                .ifPresent(f -> f.markProcessed(FrameOutcome.FAILED, clock.instant()));
+    public FailureDecision recordFailure(long frameRowId, FrameFailureKind kind, Throwable error,
+                                         FrameRetryPolicy policy, boolean noMoreRetry) {
+        VisionFrame f = frames.findById(frameRowId).orElse(null);
+        if (f == null || f.getOutcome() != FrameOutcome.PENDING) {
+            return FailureDecision.alreadyHandled();
+        }
+        Instant now = clock.instant();
+        String summary = FrameFailureClassifier.describe(kind, error);
+        if (kind == FrameFailureKind.TRANSIENT && !noMoreRetry) {
+            var delay = policy.delayAfter(f.getAttemptCount() + 1);
+            if (delay.isPresent()) {
+                Instant retryAt = now.plus(delay.get());
+                f.scheduleRetry(summary, retryAt);
+                return FailureDecision.retryAt(retryAt);
+            }
+        }
+        FrameOutcome outcome = switch (kind) {
+            case INVALID_DATA -> FrameOutcome.FAILED_INVALID_DATA;
+            case TRANSIENT -> FrameOutcome.FAILED_RETRY_EXHAUSTED;
+            case UNEXPECTED -> FrameOutcome.FAILED;
+        };
+        f.markFailed(outcome, summary, now);
+        return FailureDecision.closed(outcome);
     }
 
     // ------------------------------------------------------------------ 세션 제어
@@ -150,13 +179,30 @@ public class MonitoringService {
                 .orElseThrow(() -> ApiException.notFound("세션"));
     }
 
+    /** 세션 상태 조회(변경 요청이 대기 시간을 넘겼을 때 결과 확인용). 권한이 없으면 존재 여부를 드러내지 않고 404 */
+    @Transactional(readOnly = true)
+    public SessionStatusResponse sessionStatus(AuthPrincipal principal, String sessionId) {
+        MonitoringSession session = sessions.findById(sessionId).orElseThrow(() -> ApiException.notFound("세션"));
+        Student student = students.findById(session.getStudentId()).orElseThrow(() -> ApiException.notFound("세션"));
+        try {
+            StudentAccess.check(principal, student);
+        } catch (ApiException e) {
+            throw ApiException.notFound("세션");
+        }
+        return SessionStatusResponse.of(session, null);
+    }
+
+    /**
+     * 세션을 목표 상태로 바꾼다. 목표 상태 지정 방식이라 같은 요청을 여러 번 보내도 결과가 같다(멱등):
+     * 이미 그 상태면 아무것도 바꾸지 않고 UNCHANGED 를 돌려준다. ENDED 에서 다른 상태로는 바꿀 수 없다(409).
+     */
     @Transactional
-    public void changeSessionState(AuthPrincipal principal, String sessionId, SessionState next) {
+    public SessionStatusResponse changeSessionState(AuthPrincipal principal, String sessionId, SessionState next) {
         MonitoringSession session = sessions.findById(sessionId).orElseThrow(() -> ApiException.notFound("세션"));
         Student student = students.findForUpdate(session.getStudentId()).orElseThrow(() -> ApiException.notFound("학생"));
         StudentAccess.check(principal, student);
         if (session.getState() == next) {
-            return;
+            return SessionStatusResponse.of(session, SessionStatusResponse.Change.UNCHANGED);
         }
         if (session.getState() == SessionState.ENDED) {
             throw ApiException.conflict("SESSION_ENDED", "종료된 세션은 다시 시작할 수 없습니다. 새 sessionId 를 사용하세요.");
@@ -170,6 +216,7 @@ public class MonitoringService {
         }
         session.changeState(next, now);
         publisher.publishEvent(new MonitoringEvents.StudentStatusChanged(student.getInstitutionId(), student.getId()));
+        return SessionStatusResponse.of(session, SessionStatusResponse.Change.APPLIED);
     }
 
     // ------------------------------------------------------------------ 연결 끊김

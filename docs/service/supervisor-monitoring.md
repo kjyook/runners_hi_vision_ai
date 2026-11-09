@@ -50,8 +50,13 @@
 
 1. 캡처 시각이 서버 시각보다 2분 이상 미래면 400, 분석된 프레임에 `categories` 가 없으면 400 입니다.
 2. 권한: 학생 토큰은 자기 학생만, 수집 서비스 토큰은 자기 기관 학생만 보낼 수 있습니다. 다른 학생의 세션 ID 면 409 입니다.
-3. `frameId` 가 이미 있으면 200 `DUPLICATE` 로 응답하고 아무것도 저장하지 않습니다.
+3. `frameId` 는 DB UNIQUE(`uk_vision_frames_frame_id`, 전체 학생 기준)입니다. 이미 있으면 처음 받은 내용과 비교합니다.
+   - 다른 학생의 frameId → 409 `FRAME_ID_CONFLICT`(그 프레임 정보는 알려 주지 않음)
+   - 세션·캡처 시각(1ms 미만 차이 무시)·분석 상태·카테고리·이미지(원본은 SHA-256, 지정 참조는 값)가 같음 → 200 `DUPLICATE`, 아무것도 저장하지 않음(재전송 멱등)
+   - 내용이 다름 → 409 `FRAME_ID_CONTENT_MISMATCH`. 처음 받은 내용을 유지하고 새 내용은 버립니다(학생 기기는 4xx 를 재시도하지 않음).
+   - 같은 frameId 가 동시에 들어와 저장 단계에서 제약 위반이 나면, 새 트랜잭션에서 먼저 커밋된 프레임을 찾아 같은 규칙으로 판단합니다. 그 프레임이 없으면 frameId 와 무관한 제약 위반이므로 `DUPLICATE` 로 감추지 않고 409 `DATA_CONFLICT` 로 실패시킵니다.
 4. 이미지는 매직 바이트로 JPEG·PNG·WebP 인지 확인합니다(415). 2MB 를 넘으면 413 입니다. 통과하면 `img_<UUID>` 참조값으로 ImageStore 에 저장하고 메타데이터를 `vision_images` 에 남깁니다. 저장소가 꺼져 있으면(`none`) 프레임만 접수하고 `imageStored=false` 로 알립니다.
+   - **이미지·DB 정합성**: 원본을 먼저 쓰고 같은 트랜잭션에서 `vision_images`·`vision_frames` 를 저장합니다. 트랜잭션이 커밋되지 않으면(중복 경합·DB 오류 등) 방금 쓴 원본을 바로 지웁니다. 원본 저장과 커밋 사이에 서버가 멈춰 남은 원본·임시 파일은 `ImageOrphanCleaner` 가 `supervisor.images.orphan-sweep-interval`(기본 1시간)마다, 저장한 지 `orphan-grace`(기본 10분)가 지났는데 `vision_images` 에 없는 것만 지웁니다. DB 에 기록된 이미지(근거 이미지 포함)는 지우지 않습니다. 보관 기간이 지난 이미지 삭제(보존 정책)는 아직 정하지 않았습니다.
 5. 클라이언트가 `imageRef` 를 직접 보내면, 학생 토큰은 403 `IMAGE_REF_NOT_ALLOWED` 입니다. 수집 서비스 토큰은 `vision_images` 에 있는 같은 학생 소유 이미지일 때만 허용하고, 그 외는 403 `IMAGE_REF_NOT_OWNED` 입니다(2026-11-07 보안 수정).
 6. 프레임을 `PENDING` 으로 저장하고 202 `ACCEPTED` 로 응답합니다. 커밋된 뒤에만 판정 작업을 예약합니다.
 
@@ -59,8 +64,31 @@
 
 - 레인은 단일 스레드 실행기 N개(기본 4)입니다. 같은 학생은 `studentId mod N` 레인에서만 처리되므로 순서가 섞이지 않고, 다른 학생끼리는 병렬입니다.
 - 작업은 "그 학생의 PENDING 을 캡처 순서대로 모두 처리"입니다. 예약 신호가 여러 번 와도 한 번으로 합칩니다. 조금 늦게 도착한 프레임도 큐에 함께 있으면 캡처 순서대로 처리됩니다.
-- 프레임마다 학생 행을 `SELECT … FOR UPDATE` 로 잠근 트랜잭션에서 판정합니다. 결과는 `APPLIED`, `IGNORED_OUT_OF_ORDER`, `IGNORED_SESSION_PAUSED`, `IGNORED_SESSION_ENDED`, `REJECTED_SESSION_MISMATCH` 로 기록하고, 오류가 나면 `FAILED` 로 표시한 뒤 다음 프레임으로 넘어갑니다.
+- 프레임마다 학생 행을 `SELECT … FOR UPDATE` 로 잠근 트랜잭션에서 판정합니다. 결과는 `APPLIED`, `IGNORED_OUT_OF_ORDER`, `IGNORED_SESSION_PAUSED`, `IGNORED_SESSION_ENDED`, `REJECTED_SESSION_MISMATCH` 로 기록합니다.
+- 판정 중 오류는 종류를 나눠 처리합니다(`FrameFailureClassifier`, 예외 원인 사슬 전체를 봄).
+
+  | 종류 | 예 | 처리 | 최종 상태 |
+  |---|---|---|---|
+  | 데이터 형식 오류 | OK 프레임의 카테고리 누락, 없는 학생, 엔진 입력 검증 실패, 제약 위반 | 재시도 없음, 다음 프레임 계속 | `FAILED_INVALID_DATA` |
+  | 일시적 서버 오류 | DB 연결 실패·커넥션 획득 실패, 잠금 대기·교착, 쿼리/트랜잭션 타임아웃 | `PENDING` 유지, 지수 대기 후 재시도(기본 최대 3회: 2초 → 4초) | 한도 초과 시 `FAILED_RETRY_EXHAUSTED` |
+  | 분류되지 않은 오류 | 프로그램 오류 등 | 재시도 없음, 다음 프레임 계속 | `FAILED` |
+
+  - 재시도를 기다리는 동안 **같은 학생의 뒤 프레임도 기다립니다**. 먼저 넘기면 재시도한 프레임이 `IGNORED_OUT_OF_ORDER` 가 되어 사실상 버려지기 때문입니다. 대기는 타이머로 예약해 레인 스레드를 막지 않으므로 같은 레인의 다른 학생은 영향을 받지 않습니다.
+  - 세션 변경(PATCH) 직전에는 대기 중인 프레임도 즉시 한 번 더 시도하고, 다시 일시 오류면 `FAILED_RETRY_EXHAUSTED` 로 닫은 뒤 세션을 바꿉니다(앞선 프레임을 먼저 확정).
+  - 실패 자체를 DB 에 기록하지 못하면(DB 응답 없음) 그 학생 처리를 멈추고, 프레임은 `PENDING` 으로 남아 주기 점검에서 다시 처리합니다.
+  - `vision_frames.attempt_count`·`next_attempt_at`·`last_error`("종류:원인 예외 클래스명", 메시지 미저장)로 추적합니다. 설정: `monitoring.async.retry.*`.
+- **실패한 프레임이 이후 판정에 미치는 영향**: `FAILED_*` 프레임은 엔진에 넣지 않으므로 그 시각의 관찰이 없는 것과 같습니다.
+  - 상태·구간은 바뀌지 않습니다. 실패를 비몰입·정상·확인 필요 어느 쪽으로도 세지 않습니다.
+  - 다음 유효 프레임까지 간격이 `max-frame-gap` 을 넘으면 진행 중 구간이 `DATA_GAP` 으로 끊깁니다(실패가 이어져도 비몰입이 쌓이지 않음).
+  - 실패가 `stale-after` 이상 이어지면 마지막 수신 시각이 갱신되지 않아 수신 끊김 점검이 `CHECK_REQUIRED` 로 바꿉니다.
+  - 근거 이미지 후보(`APPLIED` 만)에서 빠집니다.
 - 세션 변경(PATCH)도 같은 레인에서, 먼저 도착한 프레임을 다 처리한 뒤 실행합니다.
+  - **멱등성**: 목표 상태를 지정하는 요청이라 같은 요청을 반복해도 결과가 같습니다. 이미 그 상태면 아무것도 바꾸지 않고 200 `change=UNCHANGED`, 바꿨으면 200 `change=APPLIED` 입니다. 같은 학생의 요청은 한 레인에서 차례로 실행되므로 동시에 와도 한 번만 반영됩니다. `ENDED` 에서 다른 상태로는 409 입니다.
+  - **대기 시간 초과와 작업 취소**: `monitoring.async.session-change-timeout`(기본 30초)을 넘기면
+    - 아직 시작 전 → 작업을 취소하고 대기열에서 뺍니다. 나중에도 실행되지 않습니다. 503 `SESSION_CHANGE_NOT_APPLIED`(반영 안 됨, 같은 요청을 다시 보내면 됨).
+    - 이미 실행 중 → DB 트랜잭션 중간에 끊지 않고 끝까지 실행합니다. 202 `change=IN_PROGRESS` + `Location: /api/vision/sessions/{sessionId}`.
+    - "시작"은 앞선 프레임을 모두 반영한 뒤 상태 변경을 부르기 직전입니다. 시작과 취소는 하나의 상태 값 비교·교체로 정하므로, 취소로 응답했는데 실행되거나 실행 중인데 취소로 응답하는 경우가 없습니다.
+  - **타임아웃 후 상태 재조회**: `GET /api/vision/sessions/{sessionId}` 로 실제 상태(`state`, `stateChangedAt`)를 확인합니다. 202 를 받은 뒤 같은 요청을 다시 보내도 멱등이라 안전하지만, 확인은 GET 으로 합니다.
 - 대기열이 넘치거나 서버가 재시작되어도 프레임은 DB 에 PENDING 으로 남습니다. 기동 시와 30초마다 다시 예약합니다.
 - 연결 끊김 판단은 수신 시각(`receivedAt`) 기준이므로 판정이 잠시 밀려도 영향받지 않습니다.
 
@@ -133,10 +161,11 @@
 | 메서드·경로 | 주체 | 설명 |
 | --- | --- | --- |
 | `GET /api/vision/me` | STUDENT, INGEST_SERVICE | 토큰의 학생·기관 확인 |
-| `POST /api/vision/frames` | STUDENT, INGEST_SERVICE | multipart: `metadata`(JSON) + `image`(선택). 202 ACCEPTED / 200 DUPLICATE |
+| `POST /api/vision/frames` | STUDENT, INGEST_SERVICE | multipart: `metadata`(JSON) + `image`(선택). 202 ACCEPTED / 200 DUPLICATE / 409 FRAME_ID_CONFLICT·FRAME_ID_CONTENT_MISMATCH |
 | `POST /api/vision/results` | STUDENT, INGEST_SERVICE | JSON 만. `imageRef` 는 수집 서비스가 이 서버에 저장된 같은 학생 이미지를 가리킬 때만 허용(학생 토큰은 403). 202 / 200 |
 | `GET /api/vision/frames/{frameId}` | STUDENT, INGEST_SERVICE | 처리 결과(PENDING → APPLIED 등) |
-| `PATCH /api/vision/sessions/{sessionId}` | STUDENT, INGEST_SERVICE | `ACTIVE`·`PAUSED`·`ENDED` |
+| `PATCH /api/vision/sessions/{sessionId}` | STUDENT, INGEST_SERVICE | `ACTIVE`·`PAUSED`·`ENDED`. 200 APPLIED/UNCHANGED · 202 IN_PROGRESS · 503 SESSION_CHANGE_NOT_APPLIED |
+| `GET /api/vision/sessions/{sessionId}` | STUDENT, INGEST_SERVICE | 세션 상태 재조회(권한 없으면 404) |
 | `GET /api/supervisor/me` | SUPERVISOR | 감독관·기관 정보 |
 | `GET /api/supervisor/students` | SUPERVISOR | 기관 학생 목록·상태·`category` |
 | `GET /api/supervisor/students/{id}` | SUPERVISOR | 상세: 최신 카메라 이미지, 행동별 진행, 이벤트·근거 이미지, 기준 |

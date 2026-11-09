@@ -29,13 +29,13 @@
 - 학생 기기 토큰으로 연결 → `GET /api/vision/me` 로 학생 확인 → "학습 시작" 시 카메라 권한 요청, 새 `sessionId`, 즉시 1장 후 20초마다 캡처(긴 변 640px JPEG 0.7).
 - 분석기(`FrameAnalyzer`)가 5개 카테고리를 낸다. v1 은 체크박스 수동 입력이며 실제 모델 결과 형식이 정해지면 같은 인터페이스로 교체한다. 카메라가 끊기면 이미지 없이 `frameStatus=UNAVAILABLE`.
 - 전송 대기열: 캡처 순서대로 한 장씩 `POST /api/vision/frames`(multipart `metadata`+`image`). 전송 중·재시도 대기 프레임(head)은 대기열과 분리해 용량·overflow 의 영향을 받지 않는다. 대기열 용량 30장, 넘치면 가장 오래된 대기 프레임부터 버린다. 네트워크·5xx·429 는 같은 frameId 로 재시도(최대 5회), 그 외 4xx 는 버린다. send 는 동시에 하나만 실행한다.
-- 접수 후 `GET /api/vision/frames/{frameId}` 로 판정 반영 여부를 보여 준다. 휴식·재개·종료는 `PATCH /api/vision/sessions/{sessionId}`.
+- 접수 후 `GET /api/vision/frames/{frameId}` 로 판정 반영 여부를 보여 준다. 휴식·재개·종료는 `PATCH /api/vision/sessions/{sessionId}`(목표 상태 지정·멱등: 200 APPLIED/UNCHANGED, 대기 30초 초과 시 시작 전이면 취소 후 503 SESSION_CHANGE_NOT_APPLIED, 실행 중이면 202 IN_PROGRESS → `GET /api/vision/sessions/{sessionId}` 로 재조회). 이미지 원본은 수신 트랜잭션이 커밋되지 않으면 지우고, DB 에 없는 원본은 주기 점검으로 정리한다.
 
 ### 수신·판정 API
 
-- `POST /api/vision/frames`·`POST /api/vision/results`: 동기 구간에서 캡처 시각(미래 2분 초과 400)·카테고리(분석 프레임 필수 400)·권한(학생=자기 학생, 수집 서비스=자기 기관)·세션 소유(409)·frameId 중복(200 DUPLICATE, 다른 학생의 frameId 는 409)·이미지(JPEG/PNG/WebP 매직 바이트 415, 2MB 413)를 확인하고 `PENDING` 저장 후 202 `ACCEPTED`.
+- `POST /api/vision/frames`·`POST /api/vision/results`: 동기 구간에서 캡처 시각(미래 2분 초과 400)·카테고리(분석 프레임 필수 400)·권한(학생=자기 학생, 수집 서비스=자기 기관)·세션 소유(409)·frameId 중복(DB UNIQUE. 같은 내용이면 200 DUPLICATE, 내용이 다르면 409 FRAME_ID_CONTENT_MISMATCH, 다른 학생의 frameId 는 409, frameId 와 무관한 제약 위반은 409 DATA_CONFLICT)·이미지(JPEG/PNG/WebP 매직 바이트 415, 2MB 413)를 확인하고 `PENDING` 저장 후 202 `ACCEPTED`.
 - 이미지 참조값: 업로드 이미지는 서버가 `img_<UUID>` 로 만들고 `vision_images` 에 소유 학생과 함께 저장한다. 학생 토큰은 `imageRef` 를 직접 지정할 수 없다(403 `IMAGE_REF_NOT_ALLOWED`). 수집 서비스 토큰은 이 서버에 저장된 같은 학생의 이미지 참조만 지정할 수 있다(그 외 403 `IMAGE_REF_NOT_OWNED`).
-- 비동기 판정: 커밋 후 학생별 레인(단일 스레드 N개, 기본 4)에서 PENDING 을 캡처 순서대로 처리. 학생 행 잠금 트랜잭션. 결과 `APPLIED`·`IGNORED_OUT_OF_ORDER`·`IGNORED_SESSION_PAUSED`·`IGNORED_SESSION_ENDED`·`REJECTED_SESSION_MISMATCH`·`FAILED`. 세션 변경도 같은 레인에서 실행. 기동 시·30초마다 남은 PENDING 재처리.
+- 비동기 판정: 커밋 후 학생별 레인(단일 스레드 N개, 기본 4)에서 PENDING 을 캡처 순서대로 처리. 학생 행 잠금 트랜잭션. 결과 `APPLIED`·`IGNORED_OUT_OF_ORDER`·`IGNORED_SESSION_PAUSED`·`IGNORED_SESSION_ENDED`·`REJECTED_SESSION_MISMATCH`·`FAILED_INVALID_DATA`(데이터 형식 오류, 재시도 없음)·`FAILED_RETRY_EXHAUSTED`(일시 오류 재시도 한도 초과, 재시도 대기 중 같은 학생 뒤 프레임은 대기)·`FAILED`(분류 안 된 오류). 실패 프레임은 판정에 반영하지 않으며 관찰 누락으로 취급(구간 DATA_GAP·수신 끊김 규칙 적용). 상세는 감독관 모니터링 아키텍처 문서. 세션 변경도 같은 레인에서 실행. 기동 시·30초마다 남은 PENDING 재처리.
 
 ### 이벤트 분류 기준(판정 엔진)
 

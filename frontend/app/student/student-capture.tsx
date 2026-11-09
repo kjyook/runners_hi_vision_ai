@@ -46,7 +46,9 @@ const OUTCOME_LABEL: Record<FrameOutcome, string> = {
   IGNORED_SESSION_PAUSED: "휴식 중(미반영)",
   IGNORED_SESSION_ENDED: "종료 세션(미반영)",
   REJECTED_SESSION_MISMATCH: "세션 불일치",
-  FAILED: "처리 오류",
+  FAILED_INVALID_DATA: "데이터 형식 오류(미반영)",
+  FAILED_RETRY_EXHAUSTED: "서버 일시 오류(미반영)",
+  FAILED: "처리 오류(미반영)",
 };
 
 function readToken(): string | null {
@@ -321,7 +323,9 @@ function CaptureConsole({ api, me }: { api: StudentApi; me: VisionMe }) {
     if (state !== "ACTIVE") stopTimer();
     await flush();
     try {
-      await api.updateSession(sessionId, state);
+      const result = await api.updateSession(sessionId, state);
+      // 202: 서버가 대기 시간을 넘겼지만 처리 중이라 곧 반영된다(같은 요청을 다시 보내지 않음)
+      if (result.change === "IN_PROGRESS") setMessage("세션 변경을 처리 중입니다. 곧 반영됩니다.");
     } catch (e) {
       // 첫 프레임이 서버에 도착하기 전이면 세션이 아직 없다(404)
       setMessage(e instanceof Error ? `세션 변경 실패: ${e.message}` : "세션 변경 실패");
