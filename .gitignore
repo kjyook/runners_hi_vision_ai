@@ -23,3 +23,6 @@ artifacts/
 **/CLAUDE.local.md
 **/.claude/settings.local.json
 .claude/worktrees/
+
+# Cowork/Claude 작업 결과 미리보기(커밋하지 않음)
+Claude outputs/

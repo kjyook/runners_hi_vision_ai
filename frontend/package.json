@@ -8,7 +8,7 @@
     "start": "next start --hostname 127.0.0.1 --port 3000",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "next typegen && tsc -p tsconfig.json --noEmit",
-    "test": "node --experimental-transform-types --test lib/vision/*.test.mjs lib/vision/adapters/*.test.mjs"
+    "test": "node --experimental-transform-types --test lib/vision/*.test.mjs lib/vision/adapters/*.test.mjs lib/supervisor/*.test.mjs lib/student/*.test.mjs"
   },
   "dependencies": {
     "@huggingface/transformers": "4.3.1",

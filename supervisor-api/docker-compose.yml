@@ -1,0 +1,24 @@
+# 감독관 API 로컬 개발용 MySQL. 공동/운영 DB 가 아니다.
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: supervisor-mysql
+    environment:
+      MYSQL_DATABASE: supervisor
+      MYSQL_USER: supervisor
+      MYSQL_PASSWORD: supervisor1234
+      MYSQL_ROOT_PASSWORD: root1234
+      TZ: UTC
+    ports:
+      - "3308:3306"
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - supervisor-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  supervisor-mysql-data:
