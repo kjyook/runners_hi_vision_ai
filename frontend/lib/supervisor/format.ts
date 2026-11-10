@@ -48,3 +48,9 @@ export function formatScore(score: number | null | undefined): string {
   if (score === null || score === undefined || !Number.isFinite(score)) return "집계 전";
   return Number.isInteger(score) ? String(score) : score.toFixed(1);
 }
+
+/** 모델 신뢰값(0~1)을 백분율로. 없으면 "-" */
+export function formatConfidence(confidence: number | null | undefined): string {
+  if (confidence === null || confidence === undefined || !Number.isFinite(confidence)) return "-";
+  return `${Math.round(confidence * 100)}%`;
+}

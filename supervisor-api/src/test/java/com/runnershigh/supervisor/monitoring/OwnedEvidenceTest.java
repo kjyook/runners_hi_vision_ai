@@ -36,7 +36,7 @@ class OwnedEvidenceTest {
                 .thenReturn(Optional.of(new VisionImage("img_own", 102L, "s", "f", "image/jpeg", 1, "x", T, T)));
         MonitoringService service = new MonitoringService(mock(StudentRepository.class), mock(MonitoringSessionRepository.class),
                 mock(VisionFrameRepository.class), mock(StudentMonitoringStateRepository.class), mock(BehaviorEpisodeRepository.class),
-                mock(NonFocusEventRepository.class), mock(EventEvidenceImageRepository.class), images, mock(AlertService.class),
+                mock(NonFocusEventRepository.class), images, mock(AlertService.class),
                 new MonitoringEngine(EngineConfig.defaults()),
                 new MonitoringProperties(null, null, null, null, null, null, null, null, null),
                 mock(ApplicationEventPublisher.class), Clock.systemUTC());

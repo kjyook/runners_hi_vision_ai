@@ -12,7 +12,7 @@ import java.time.Instant;
 public class VisionImage {
 
     @Id
-    @Column(name = "image_ref")
+    @Column(name = "image_ref", length = 64)
     private String imageRef;
 
     @Column(name = "student_id", nullable = false)

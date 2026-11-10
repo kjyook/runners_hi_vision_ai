@@ -74,3 +74,13 @@ test("학생 API: multipart 전송·인증 헤더·오류 구분", async () => {
   await assert.rejects(api.updateSession("s", "PAUSED"), (e) => e.status === 404 && e.retryable === false);
   await assert.rejects(api.me(), (e) => e.status === 503 && e.retryable === true);
 });
+
+test("분석기가 unknown·신뢰값을 돌려주면 그대로 metadata 에 담는다 (SPEC-003 v2)", () => {
+  const categories = {
+    presence: { value: true, confidence: 0.98 }, lyingDown: false, phoneUsage: { value: "unknown", confidence: 0.4 },
+    headDown: "unknown", handVisible: true,
+  };
+  const meta = buildMetadata({ studentId: 101, sessionId: "s", frameId: "f", capturedAt: new Date(), categories });
+  assert.equal(meta.frameStatus, "OK");
+  assert.deepEqual(meta.categories, categories);
+});

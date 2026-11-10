@@ -3,7 +3,9 @@ package com.runnershigh.supervisor.supervisor;
 import com.runnershigh.supervisor.monitoring.engine.Behavior;
 import com.runnershigh.supervisor.monitoring.engine.BehaviorProgress;
 import com.runnershigh.supervisor.monitoring.engine.EvidenceType;
+import com.runnershigh.supervisor.monitoring.engine.FrameStatus;
 import com.runnershigh.supervisor.monitoring.engine.MonitoringStatus;
+import com.runnershigh.supervisor.monitoring.engine.Observation;
 import java.time.Instant;
 import java.util.List;
 
@@ -60,13 +62,37 @@ public final class SupervisorViews {
     public record LatestImageView(String imageRef, Instant capturedAt, String url) {
     }
 
+    /** 카테고리 하나의 AI 분석값. confidence 는 모델이 보내지 않았으면 null */
+    public record ObservationView(Observation value, Double confidence) {
+    }
+
+    public record CategoryObservationsView(
+            ObservationView presence,
+            ObservationView lyingDown,
+            ObservationView phoneUsage,
+            ObservationView headDown,
+            ObservationView handVisible) {
+    }
+
+    /**
+     * 현재 세션의 가장 최근 프레임 AI 분석값(SPEC-003 v2). 신뢰값은 표시만 하고 판정에는 쓰지 않는다.
+     * 분석 불가(UNAVAILABLE) 프레임이면 categories 는 null 이다.
+     */
+    public record LatestObservationView(
+            String frameId,
+            Instant capturedAt,
+            FrameStatus frameStatus,
+            CategoryObservationsView categories) {
+    }
+
     public record StudentDetailResponse(
             Instant serverTime,
             StudentStatusView student,
             LatestImageView latestImage,
             List<BehaviorProgress> behaviors,
             List<EventView> recentEvents,
-            List<ThresholdView> thresholds) {
+            List<ThresholdView> thresholds,
+            LatestObservationView latestObservation) {
     }
 
     public record MeResponse(long supervisorId, String supervisorName, long institutionId, String institutionName) {

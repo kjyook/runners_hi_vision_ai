@@ -11,15 +11,12 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.runnershigh.supervisor.alert.SupervisorAlertRepository;
 import com.runnershigh.supervisor.auth.AuthPrincipal;
 import com.runnershigh.supervisor.auth.PrincipalType;
 import com.runnershigh.supervisor.common.ApiException;
 import com.runnershigh.supervisor.image.ImageStore;
 import com.runnershigh.supervisor.image.StoredImage;
 import com.runnershigh.supervisor.monitoring.BehaviorEpisodeRepository;
-import com.runnershigh.supervisor.monitoring.EventEvidenceImage;
-import com.runnershigh.supervisor.monitoring.EventEvidenceImageRepository;
 import com.runnershigh.supervisor.monitoring.NonFocusEvent;
 import com.runnershigh.supervisor.monitoring.NonFocusEventRepository;
 import com.runnershigh.supervisor.monitoring.StudentMonitoringStateRepository;
@@ -33,6 +30,7 @@ import com.runnershigh.supervisor.student.StudentRepository;
 import com.runnershigh.supervisor.student.SupervisorRepository;
 import com.runnershigh.supervisor.vision.MonitoringSessionRepository;
 import com.runnershigh.supervisor.vision.VisionImage;
+import com.runnershigh.supervisor.vision.VisionFrameRepository;
 import com.runnershigh.supervisor.vision.VisionImageRepository;
 import java.time.Clock;
 import java.time.Instant;
@@ -51,23 +49,23 @@ class EventImageOwnershipTest {
 
     StudentRepository students = mock(StudentRepository.class);
     NonFocusEventRepository events = mock(NonFocusEventRepository.class);
-    EventEvidenceImageRepository evidence = mock(EventEvidenceImageRepository.class);
     VisionImageRepository visionImages = mock(VisionImageRepository.class);
     ImageStore imageStore = mock(ImageStore.class);
     SupervisorQueryService query;
+    final java.util.Map<Long, NonFocusEvent> eventMocks = new java.util.HashMap<>();
 
     final AuthPrincipal supervisorA = new AuthPrincipal(PrincipalType.SUPERVISOR, 1, null, 1L);
 
     @BeforeEach
     void setUp() {
         query = new SupervisorQueryService(students, mock(StudentMonitoringStateRepository.class), mock(MonitoringSessionRepository.class),
-                mock(BehaviorEpisodeRepository.class), events, evidence, mock(SupervisorAlertRepository.class),
+                mock(BehaviorEpisodeRepository.class), events,
                 mock(SupervisorRepository.class), mock(InstitutionRepository.class), mock(NonFocusScoreProvider.class),
-                imageStore, new MonitoringEngine(EngineConfig.defaults()), visionImages, Clock.systemUTC());
+                imageStore, new MonitoringEngine(EngineConfig.defaults()), visionImages, mock(VisionFrameRepository.class),
+                Clock.systemUTC());
         when(events.findByIdAndInstitutionId(anyLong(), anyLong())).thenReturn(Optional.empty());
         when(visionImages.findByImageRefAndStudentId(anyString(), anyLong())).thenReturn(Optional.empty());
         when(students.findByIdAndInstitutionId(anyLong(), anyLong())).thenReturn(Optional.empty());
-        when(evidence.findByEventIdAndSelectionType(anyLong(), any())).thenReturn(Optional.empty());
         when(imageStore.load(anyString())).thenReturn(Optional.of(new StoredImage(BYTES, "image/jpeg")));
     }
 
@@ -77,11 +75,12 @@ class EventImageOwnershipTest {
         when(e.getStudentId()).thenReturn(studentId);
         when(e.getInstitutionId()).thenReturn(institutionId);
         when(events.findByIdAndInstitutionId(eventId, institutionId)).thenReturn(Optional.of(e));
+        eventMocks.put(eventId, e);
     }
 
+    /** 근거 이미지 참조는 이벤트 컬럼(start_image_ref)에 있다(SPEC-003 v3) */
     private void evidenceRow(long eventId, String ref) {
-        when(evidence.findByEventIdAndSelectionType(eventId, EvidenceType.START))
-                .thenReturn(Optional.of(new EventEvidenceImage(eventId, ref, "f", T, EvidenceType.START)));
+        when(eventMocks.get(eventId).evidenceRef(EvidenceType.START)).thenReturn(ref);
     }
 
     private void image(String ref, long ownerStudentId) {

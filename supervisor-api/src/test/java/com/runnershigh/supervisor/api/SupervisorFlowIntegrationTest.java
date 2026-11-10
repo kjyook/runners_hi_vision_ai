@@ -276,7 +276,7 @@ class SupervisorFlowIntegrationTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
         assertArrayEquals(JPEG, ok);
 
-        jdbc.update("UPDATE event_evidence_images SET image_ref = ? WHERE event_id = ? AND selection_type = 'START'", imgOf201, eventId);
+        jdbc.update("UPDATE non_focus_events SET start_image_ref = ? WHERE id = ?", imgOf201, eventId);
         mvc.perform(get("/api/supervisor/events/" + eventId + "/images/START").header("Authorization", SUPERVISOR_A))
                 .andExpect(status().isNotFound());
         // B 기관 감독관도 A 기관 이벤트로는 볼 수 없음
@@ -302,6 +302,43 @@ class SupervisorFlowIntegrationTest {
                 .andExpect(jsonPath("$.student.sessionState").value("PAUSED"))
                 .andExpect(jsonPath("$.student.category").value(nullValue()))
                 .andExpect(jsonPath("$.behaviors", hasSize(0)));
+    }
+
+    @Test
+    void 카테고리_unknown_과_신뢰값을_받아_저장하고_상세에_표시한다() throws Exception {
+        // V3 마이그레이션 이후 스키마로 저장·조회되는지 확인한다(SPEC-003 v2).
+        String body = """
+                {"studentId":110,"sessionId":"s-110","frameId":"f110-0","capturedAt":"%s",
+                 "categories":{"presence":{"value":true,"confidence":0.97},"lyingDown":{"value":false,"confidence":0.88},
+                   "phoneUsage":{"value":"unknown","confidence":0.41},"headDown":"unknown","handVisible":true}}
+                """.formatted(base);
+        mvc.perform(post("/api/vision/results").header("Authorization", INGEST_A)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isAccepted());
+        assertEquals("APPLIED", awaitOutcome(INGEST_A, "f110-0"));
+        assertEquals("UNKNOWN", jdbc.queryForObject(
+                "select phone_usage from vision_frames where frame_id = 'f110-0'", String.class));
+        assertEquals(0.41, jdbc.queryForObject(
+                "select phone_usage_confidence from vision_frames where frame_id = 'f110-0'", Double.class));
+
+        mvc.perform(get("/api/supervisor/students/110").header("Authorization", SUPERVISOR_A))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.student.category").value("FOCUSED"))
+                .andExpect(jsonPath("$.latestObservation.frameId").value("f110-0"))
+                .andExpect(jsonPath("$.latestObservation.categories.presence.value").value("YES"))
+                .andExpect(jsonPath("$.latestObservation.categories.presence.confidence").value(0.97))
+                .andExpect(jsonPath("$.latestObservation.categories.phoneUsage.value").value("UNKNOWN"))
+                .andExpect(jsonPath("$.latestObservation.categories.headDown.confidence").value((Object) null));
+
+        // 신뢰값이 0~1 밖이거나 값 형식이 틀리면 400
+        String outOfRange = body.replace("f110-0", "f110-1").replace("0.41", "1.5");
+        mvc.perform(post("/api/vision/results").header("Authorization", INGEST_A)
+                        .contentType(MediaType.APPLICATION_JSON).content(outOfRange))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        String badValue = body.replace("f110-0", "f110-2").replace("\"headDown\":\"unknown\"", "\"headDown\":\"maybe\"");
+        mvc.perform(post("/api/vision/results").header("Authorization", INGEST_A)
+                        .contentType(MediaType.APPLICATION_JSON).content(badValue))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
     }
 
     @Test

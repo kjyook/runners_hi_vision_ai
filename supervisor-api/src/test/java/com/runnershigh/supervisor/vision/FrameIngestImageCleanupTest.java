@@ -62,7 +62,7 @@ class FrameIngestImageCleanupTest {
     private String acceptWithImage() {
         return service.accept(new AuthPrincipal(PrincipalType.STUDENT, 1, 101L, null),
                 new VisionResultRequest(101L, "s-101", "f-1", OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC), null, null,
-                        new VisionResultRequest.CategoriesPayload(true, false, false, false, true)), JPEG).imageRef();
+                        VisionResultRequest.CategoriesPayload.of(true, false, false, false, true)), JPEG).imageRef();
     }
 
     private static void complete(int status) {

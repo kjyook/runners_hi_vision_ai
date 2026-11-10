@@ -79,6 +79,14 @@ curl -X POST http://127.0.0.1:8080/api/vision/frames \
   -F 'image=@frame.jpg;type=image/jpeg'
 ```
 
+AI 모델의 신뢰값과 판단 불가(`unknown`)를 함께 보낼 때는 카테고리 값을 `{ "value", "confidence" }` 로 씁니다(SPEC-003 v2). 신뢰값은 0~1 이고 생략할 수 있으며, 저장·표시만 하고 판정에는 쓰지 않습니다.
+
+```sh
+curl -X POST http://127.0.0.1:8080/api/vision/results \
+  -H 'Authorization: Bearer dev-ingest-a' -H 'Content-Type: application/json' \
+  -d '{"studentId":102,"sessionId":"session-abc","frameId":"frame-002","capturedAt":"2026-11-06T14:30:20+09:00","categories":{"presence":{"value":true,"confidence":0.97},"lyingDown":{"value":false,"confidence":0.9},"phoneUsage":{"value":"unknown","confidence":0.41},"headDown":"unknown","handVisible":true}}'
+```
+
 처리 결과를 확인합니다.
 
 ```sh

@@ -62,7 +62,7 @@ class FrameIngestDuplicateTest {
 
     private static VisionResultRequest request(Instant capturedAt, boolean phone) {
         return new VisionResultRequest(101L, "s-101", "f-1", OffsetDateTime.ofInstant(capturedAt, ZoneOffset.ofHours(9)),
-                null, null, new VisionResultRequest.CategoriesPayload(true, false, phone, false, true));
+                null, null, VisionResultRequest.CategoriesPayload.of(true, false, phone, false, true));
     }
 
     private void existing(String imageRef) {

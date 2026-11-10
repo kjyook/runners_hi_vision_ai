@@ -37,11 +37,15 @@ public class BehaviorEpisodeEntity {
     @Column(name = "start_frame_id", nullable = false)
     private String startFrameId;
 
-    @Column(name = "start_image_ref")
+    @Column(name = "start_image_ref", length = 64)
     private String startImageRef;
 
     @Column(name = "last_seen_at", nullable = false)
     private Instant lastSeenAt;
+
+    /** 이 행동을 마지막으로 판단(감지·미검출)한 캡처 시각. 판단 보류 프레임은 바꾸지 않는다(V3 이전 행은 null). */
+    @Column(name = "last_observed_at")
+    private Instant lastObservedAt;
 
     @Column(name = "miss_streak", nullable = false)
     private int missStreak;
@@ -52,7 +56,7 @@ public class BehaviorEpisodeEntity {
     @Column(name = "confirm_frame_id")
     private String confirmFrameId;
 
-    @Column(name = "confirm_image_ref")
+    @Column(name = "confirm_image_ref", length = 64)
     private String confirmImageRef;
 
     @Column(name = "ended_at")
@@ -77,6 +81,7 @@ public class BehaviorEpisodeEntity {
 
     public void update(EpisodeState ep) {
         this.lastSeenAt = ep.lastSeenAt();
+        this.lastObservedAt = ep.lastObservedAt();
         this.missStreak = ep.missStreak();
         this.confirmedAt = ep.confirmedAt();
         this.confirmFrameId = ep.confirmFrameId();
@@ -91,7 +96,7 @@ public class BehaviorEpisodeEntity {
 
     public EpisodeState toState() {
         return new EpisodeState(behaviorType, startedAt, startFrameId, startImageRef, lastSeenAt, missStreak,
-                confirmedAt, confirmFrameId, confirmImageRef);
+                confirmedAt, confirmFrameId, confirmImageRef, lastObservedAt);
     }
 
     public Long getStudentId() {

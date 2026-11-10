@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { applyAlertMessage, applySnapshot, applyStatusMessage, countGroups, groupStudents, mergeAlerts, openAlertCount } from "./store.ts";
 import { encodeFrame, parseFrames, StompClient } from "./stomp.ts";
-import { formatDuration, formatKstTime, formatScore } from "./format.ts";
+import { formatConfidence, formatDuration, formatKstTime, formatScore } from "./format.ts";
 import { createSupervisorApi, supervisorWsUrl } from "./api.ts";
 
 const student = (id, over = {}) => ({
@@ -153,4 +153,12 @@ test("API 클라이언트: 인증 헤더, 이미지 404 는 null, 서버 경로�
   await assert.rejects(api.acknowledge(9), (e) => e.status === 404 && e.code === "NOT_FOUND");
   assert.equal(supervisorWsUrl("http://127.0.0.1:8080"), "ws://127.0.0.1:8080/ws");
   assert.equal(supervisorWsUrl("https://a.example"), "wss://a.example/ws");
+});
+
+test("AI 신뢰값은 백분율로, 없으면 - (SPEC-003 v2)", () => {
+  assert.equal(formatConfidence(0.873), "87%");
+  assert.equal(formatConfidence(1), "100%");
+  assert.equal(formatConfidence(0), "0%");
+  assert.equal(formatConfidence(null), "-");
+  assert.equal(formatConfidence(undefined), "-");
 });

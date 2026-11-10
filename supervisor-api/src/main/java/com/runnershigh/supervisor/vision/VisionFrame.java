@@ -1,6 +1,7 @@
 package com.runnershigh.supervisor.vision;
 
 import com.runnershigh.supervisor.monitoring.engine.Categories;
+import com.runnershigh.supervisor.monitoring.engine.Observation;
 import com.runnershigh.supervisor.monitoring.engine.FrameStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -12,7 +13,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
 
-/** 수신한 프레임 결과. 원본 이미지는 저장하지 않고 기존 시스템의 참조값만 보관한다. */
+/** 수신한 프레임 결과. 카테고리 값(YES/NO/UNKNOWN)·신뢰값과 이미지 참조값을 보관한다(원본은 ImageStore). */
 @Entity
 @Table(name = "vision_frames")
 public class VisionFrame {
@@ -40,21 +41,42 @@ public class VisionFrame {
     @Column(name = "frame_status", nullable = false)
     private FrameStatus frameStatus;
 
-    private Boolean presence;
+    @Enumerated(EnumType.STRING)
+    private Observation presence;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "lying_down")
-    private Boolean lyingDown;
+    private Observation lyingDown;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "phone_usage")
-    private Boolean phoneUsage;
+    private Observation phoneUsage;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "head_down")
-    private Boolean headDown;
+    private Observation headDown;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "hand_visible")
-    private Boolean handVisible;
+    private Observation handVisible;
 
-    @Column(name = "image_ref")
+    /** 카테고리별 신뢰값(0~1). 저장·표시만 하고 판정에는 쓰지 않는다(SPEC-003 v2). */
+    @Column(name = "presence_confidence")
+    private Double presenceConfidence;
+
+    @Column(name = "lying_down_confidence")
+    private Double lyingDownConfidence;
+
+    @Column(name = "phone_usage_confidence")
+    private Double phoneUsageConfidence;
+
+    @Column(name = "head_down_confidence")
+    private Double headDownConfidence;
+
+    @Column(name = "hand_visible_confidence")
+    private Double handVisibleConfidence;
+
+    @Column(name = "image_ref", length = 64)
     private String imageRef;
 
     @Enumerated(EnumType.STRING)
@@ -81,6 +103,12 @@ public class VisionFrame {
 
     public VisionFrame(String frameId, Long studentId, String sessionId, Instant capturedAt, Instant receivedAt,
                        FrameStatus frameStatus, Categories categories, String imageRef, FrameOutcome outcome) {
+        this(frameId, studentId, sessionId, capturedAt, receivedAt, frameStatus, categories, null, imageRef, outcome);
+    }
+
+    public VisionFrame(String frameId, Long studentId, String sessionId, Instant capturedAt, Instant receivedAt,
+                       FrameStatus frameStatus, Categories categories, CategoryConfidences confidences,
+                       String imageRef, FrameOutcome outcome) {
         this.frameId = frameId;
         this.studentId = studentId;
         this.sessionId = sessionId;
@@ -93,6 +121,13 @@ public class VisionFrame {
             this.phoneUsage = categories.phoneUsage();
             this.headDown = categories.headDown();
             this.handVisible = categories.handVisible();
+        }
+        if (categories != null && confidences != null) {
+            this.presenceConfidence = confidences.presence();
+            this.lyingDownConfidence = confidences.lyingDown();
+            this.phoneUsageConfidence = confidences.phoneUsage();
+            this.headDownConfidence = confidences.headDown();
+            this.handVisibleConfidence = confidences.handVisible();
         }
         this.imageRef = imageRef;
         this.outcome = outcome;
@@ -113,6 +148,15 @@ public class VisionFrame {
         return new Categories(presence, lyingDown, phoneUsage, headDown, handVisible);
     }
 
+    /** 저장된 신뢰값(분석 불가 프레임이면 null) */
+    public CategoryConfidences confidences() {
+        if (frameStatus != FrameStatus.OK) {
+            return null;
+        }
+        return new CategoryConfidences(presenceConfidence, lyingDownConfidence, phoneUsageConfidence,
+                headDownConfidence, handVisibleConfidence);
+    }
+
     public void markProcessed(FrameOutcome result, Instant at) {
         this.outcome = result;
         this.processedAt = at;
@@ -121,10 +165,10 @@ public class VisionFrame {
 
     /**
      * 같은 frameId 로 다시 온 요청이 처음 받은 내용과 같은지(이미지 제외). 재전송이면 같아야 한다.
-     * 캡처 시각은 DB 가 밀리초까지만 보관하므로 1ms 미만 차이는 같은 값으로 본다.
+     * 캡처 시각은 DB 가 밀리초까지만 보관하므로 1ms 미만 차이는 같은 값으로 본다. 카테고리 값과 신뢰값도 비교한다.
      */
     public boolean sameContent(Long otherStudentId, String otherSessionId, Instant otherCapturedAt,
-                               FrameStatus otherStatus, Categories otherCategories) {
+                               FrameStatus otherStatus, Categories otherCategories, CategoryConfidences otherConfidences) {
         if (!studentId.equals(otherStudentId) || !sessionId.equals(otherSessionId) || frameStatus != otherStatus) {
             return false;
         }
@@ -134,12 +178,18 @@ public class VisionFrame {
         if (frameStatus != FrameStatus.OK) {
             return true;
         }
+        CategoryConfidences other = otherConfidences == null ? CategoryConfidences.NONE : otherConfidences;
         return otherCategories != null
-                && Boolean.valueOf(otherCategories.presence()).equals(presence)
-                && Boolean.valueOf(otherCategories.lyingDown()).equals(lyingDown)
-                && Boolean.valueOf(otherCategories.phoneUsage()).equals(phoneUsage)
-                && Boolean.valueOf(otherCategories.headDown()).equals(headDown)
-                && Boolean.valueOf(otherCategories.handVisible()).equals(handVisible);
+                && otherCategories.presence() == presence
+                && otherCategories.lyingDown() == lyingDown
+                && otherCategories.phoneUsage() == phoneUsage
+                && otherCategories.headDown() == headDown
+                && otherCategories.handVisible() == handVisible
+                && java.util.Objects.equals(other.presence(), presenceConfidence)
+                && java.util.Objects.equals(other.lyingDown(), lyingDownConfidence)
+                && java.util.Objects.equals(other.phoneUsage(), phoneUsageConfidence)
+                && java.util.Objects.equals(other.headDown(), headDownConfidence)
+                && java.util.Objects.equals(other.handVisible(), handVisibleConfidence);
     }
 
     /** 일시적 오류: PENDING 을 유지하고 다음 시도 시각을 기록한다. */

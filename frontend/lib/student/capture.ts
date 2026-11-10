@@ -1,4 +1,4 @@
-import type { VisionCategories, VisionFrameMetadata, VisionIngestResponse } from "@runners-high/contracts";
+import type { VisionCategoryReadings, VisionFrameMetadata, VisionIngestResponse } from "@runners-high/contracts";
 
 // 학생 기기 캡처·전송 로직(순수). 브라우저 API(카메라·캔버스)는 화면 컴포넌트가 맡는다.
 
@@ -24,7 +24,7 @@ export function buildMetadata(input: {
   sessionId: string;
   frameId: string;
   capturedAt: Date;
-  categories: VisionCategories | null;
+  categories: VisionCategoryReadings | null;
 }): VisionFrameMetadata {
   const base = {
     studentId: input.studentId,

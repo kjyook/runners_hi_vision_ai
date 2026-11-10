@@ -1,15 +1,11 @@
 package com.runnershigh.supervisor.supervisor;
 
-import com.runnershigh.supervisor.alert.SupervisorAlert;
-import com.runnershigh.supervisor.alert.SupervisorAlertRepository;
 import com.runnershigh.supervisor.auth.AuthPrincipal;
 import com.runnershigh.supervisor.common.ApiException;
 import com.runnershigh.supervisor.image.ImageStore;
 import com.runnershigh.supervisor.image.StoredImage;
 import com.runnershigh.supervisor.monitoring.BehaviorEpisodeEntity;
 import com.runnershigh.supervisor.monitoring.BehaviorEpisodeRepository;
-import com.runnershigh.supervisor.monitoring.EventEvidenceImage;
-import com.runnershigh.supervisor.monitoring.EventEvidenceImageRepository;
 import com.runnershigh.supervisor.monitoring.NonFocusEvent;
 import com.runnershigh.supervisor.monitoring.NonFocusEventRepository;
 import com.runnershigh.supervisor.monitoring.StudentMonitoringState;
@@ -34,11 +30,21 @@ import com.runnershigh.supervisor.supervisor.SupervisorViews.StudentListResponse
 import com.runnershigh.supervisor.supervisor.SupervisorViews.StudentStatusView;
 import com.runnershigh.supervisor.supervisor.SupervisorViews.ThresholdView;
 import com.runnershigh.supervisor.supervisor.SupervisorViews.LatestImageView;
+import com.runnershigh.supervisor.monitoring.engine.Categories;
+import com.runnershigh.supervisor.monitoring.engine.FrameStatus;
+import com.runnershigh.supervisor.supervisor.SupervisorViews.CategoryObservationsView;
+import com.runnershigh.supervisor.supervisor.SupervisorViews.LatestObservationView;
+import com.runnershigh.supervisor.supervisor.SupervisorViews.ObservationView;
+import com.runnershigh.supervisor.vision.CategoryConfidences;
+import com.runnershigh.supervisor.vision.InvalidFrameDataException;
+import com.runnershigh.supervisor.vision.VisionFrame;
+import com.runnershigh.supervisor.vision.VisionFrameRepository;
 import com.runnershigh.supervisor.vision.MonitoringSession;
 import com.runnershigh.supervisor.vision.VisionImage;
 import com.runnershigh.supervisor.vision.VisionImageRepository;
 import com.runnershigh.supervisor.vision.MonitoringSessionRepository;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -60,36 +66,33 @@ public class SupervisorQueryService {
     private final MonitoringSessionRepository sessions;
     private final BehaviorEpisodeRepository episodes;
     private final NonFocusEventRepository events;
-    private final EventEvidenceImageRepository evidence;
-    private final SupervisorAlertRepository alerts;
     private final SupervisorRepository supervisors;
     private final InstitutionRepository institutions;
     private final NonFocusScoreProvider scores;
     private final ImageStore imageStore;
     private final MonitoringEngine engine;
     private final VisionImageRepository visionImages;
+    private final VisionFrameRepository visionFrames;
     private final Clock clock;
 
     public SupervisorQueryService(StudentRepository students, StudentMonitoringStateRepository states,
                                   MonitoringSessionRepository sessions, BehaviorEpisodeRepository episodes,
-                                  NonFocusEventRepository events, EventEvidenceImageRepository evidence,
-                                  SupervisorAlertRepository alerts, SupervisorRepository supervisors,
+                                  NonFocusEventRepository events, SupervisorRepository supervisors,
                                   InstitutionRepository institutions, NonFocusScoreProvider scores,
                                   ImageStore imageStore, MonitoringEngine engine, VisionImageRepository visionImages,
-                                  Clock clock) {
+                                  VisionFrameRepository visionFrames, Clock clock) {
         this.students = students;
         this.states = states;
         this.sessions = sessions;
         this.episodes = episodes;
         this.events = events;
-        this.evidence = evidence;
-        this.alerts = alerts;
         this.supervisors = supervisors;
         this.institutions = institutions;
         this.scores = scores;
         this.imageStore = imageStore;
         this.engine = engine;
         this.visionImages = visionImages;
+        this.visionFrames = visionFrames;
         this.clock = clock;
     }
 
@@ -138,7 +141,32 @@ public class SupervisorQueryService {
                 .map(img -> new LatestImageView(img.getImageRef(), img.getCapturedAt(),
                         "/api/supervisor/students/" + studentId + "/images/" + img.getImageRef()))
                 .orElse(null);
-        return new StudentDetailResponse(clock.instant(), view, latest, progress, eventViews(studentId, 10), thresholds);
+        LatestObservationView observation = state == null ? null
+                : visionFrames.findFirstByStudentIdAndSessionIdOrderByCapturedAtDesc(studentId, state.getSessionId())
+                .map(SupervisorQueryService::observationView)
+                .orElse(null);
+        return new StudentDetailResponse(clock.instant(), view, latest, progress, eventViews(studentId, 10), thresholds,
+                observation);
+    }
+
+    /** 가장 최근 프레임의 AI 분석값(카테고리 값 + 신뢰값). 데이터가 불완전하면 카테고리 없이 돌려준다. */
+    public static LatestObservationView observationView(VisionFrame f) {
+        CategoryObservationsView categories = null;
+        if (f.getFrameStatus() == FrameStatus.OK) {
+            try {
+                Categories c = f.categories();
+                CategoryConfidences k = f.confidences();
+                categories = new CategoryObservationsView(
+                        new ObservationView(c.presence(), k.presence()),
+                        new ObservationView(c.lyingDown(), k.lyingDown()),
+                        new ObservationView(c.phoneUsage(), k.phoneUsage()),
+                        new ObservationView(c.headDown(), k.headDown()),
+                        new ObservationView(c.handVisible(), k.handVisible()));
+            } catch (InvalidFrameDataException e) {
+                categories = null;
+            }
+        }
+        return new LatestObservationView(f.getFrameId(), f.getCapturedAt(), f.getFrameStatus(), categories);
     }
 
     /** 학생 기기가 올린 캡처 원본(같은 기관 감독관만). 학생·이미지가 맞지 않으면 404 */
@@ -157,19 +185,19 @@ public class SupervisorQueryService {
     public List<EvidenceImageView> eventImages(AuthPrincipal p, long eventId) {
         NonFocusEvent e = events.findByIdAndInstitutionId(eventId, p.institutionId())
                 .orElseThrow(() -> ApiException.notFound("이벤트"));
-        return evidence.findByEventIdOrderBySelectionTypeAsc(e.getId()).stream()
-                .sorted((a, b) -> a.getSelectionType().compareTo(b.getSelectionType()))
-                .map(this::imageView).toList();
+        return imageViews(e, capturedAtOf(List.of(e)));
     }
 
     public StoredImage eventImage(AuthPrincipal p, long eventId, EvidenceType type) {
         NonFocusEvent e = events.findByIdAndInstitutionId(eventId, p.institutionId())
                 .orElseThrow(() -> ApiException.notFound("이벤트"));
-        EventEvidenceImage img = evidence.findByEventIdAndSelectionType(e.getId(), type)
-                .orElseThrow(() -> ApiException.notFound("근거 이미지"));
+        String ref = e.evidenceRef(type);
+        if (ref == null) {
+            throw ApiException.notFound("근거 이미지");
+        }
         // 이벤트 기관만이 아니라 참조된 이미지의 소유 학생·기관까지 확인한다.
         // (이미지 소유 학생 = 이벤트 학생, 그 학생이 감독관 기관 소속) 하나라도 어긋나면 존재를 드러내지 않고 404.
-        VisionImage owned = visionImages.findByImageRefAndStudentId(img.getImageRef(), e.getStudentId())
+        VisionImage owned = visionImages.findByImageRefAndStudentId(ref, e.getStudentId())
                 .orElseThrow(() -> ApiException.notFound("근거 이미지"));
         students.findByIdAndInstitutionId(owned.getStudentId(), p.institutionId())
                 .orElseThrow(() -> ApiException.notFound("근거 이미지"));
@@ -189,8 +217,8 @@ public class SupervisorQueryService {
                 : episodes.findByStudentIdInAndEndedAtIsNull(ids).stream()
                 .collect(Collectors.groupingBy(BehaviorEpisodeEntity::getStudentId));
         Map<Long, Long> openAlertByStudent = new HashMap<>();
-        for (SupervisorAlert a : alerts.findByInstitutionIdAndAcknowledgedAtIsNull(institutionId)) {
-            openAlertByStudent.merge(a.getStudentId(), a.getId(), Math::max);
+        for (NonFocusEvent a : events.findByInstitutionIdAndAcknowledgedAtIsNull(institutionId)) {
+            openAlertByStudent.merge(a.getStudentId(), a.getId(), Math::max); // 알림 ID = 이벤트 ID
         }
         Map<Long, Double> scoreById = ids.isEmpty() ? Map.of() : scores.scoresFor(ids);
 
@@ -229,23 +257,31 @@ public class SupervisorQueryService {
         if (rows.isEmpty()) {
             return List.of();
         }
-        Map<Long, List<EventEvidenceImage>> imgs = evidence.findByEventIdIn(rows.stream().map(NonFocusEvent::getId).toList())
-                .stream().collect(Collectors.groupingBy(EventEvidenceImage::getEventId));
+        Map<String, Instant> capturedAt = capturedAtOf(rows);
         List<EventView> out = new ArrayList<>();
         for (NonFocusEvent e : rows) {
-            SupervisorAlert alert = alerts.findByEventId(e.getId()).orElse(null);
-            List<EvidenceImageView> images = imgs.getOrDefault(e.getId(), List.of()).stream()
-                    .sorted((a, b) -> a.getSelectionType().compareTo(b.getSelectionType()))
-                    .map(this::imageView).toList();
+            // 이벤트 1건 = 알림 1건(SPEC-003 v3): 알림 ID 는 이벤트 ID
             out.add(new EventView(e.getId(), e.getReason(), e.getStartedAt(), e.getConfirmedAt(), e.getEndedAt(),
-                    alert == null ? null : alert.getId(), alert != null && alert.getAcknowledgedAt() != null, images));
+                    e.getId(), e.getAcknowledgedAt() != null, imageViews(e, capturedAt)));
         }
         return out;
     }
 
-    private EvidenceImageView imageView(EventEvidenceImage img) {
-        return new EvidenceImageView(img.getSelectionType(), img.getImageRef(), img.getCapturedAt(),
-                "/api/supervisor/events/" + img.getEventId() + "/images/" + img.getSelectionType().name());
+    /** 근거 이미지의 캡처 시각은 이미지 메타데이터(vision_images)에서 읽는다 */
+    private Map<String, Instant> capturedAtOf(List<NonFocusEvent> rows) {
+        List<String> refs = rows.stream().flatMap(e -> e.evidenceRefs().values().stream()).distinct().toList();
+        if (refs.isEmpty()) {
+            return Map.of();
+        }
+        return visionImages.findAllById(refs).stream()
+                .collect(Collectors.toMap(VisionImage::getImageRef, VisionImage::getCapturedAt, (a, b) -> a));
+    }
+
+    private static List<EvidenceImageView> imageViews(NonFocusEvent e, Map<String, Instant> capturedAt) {
+        return e.evidenceRefs().entrySet().stream()
+                .map(en -> new EvidenceImageView(en.getKey(), en.getValue(), capturedAt.get(en.getValue()),
+                        "/api/supervisor/events/" + e.getId() + "/images/" + en.getKey().name()))
+                .toList();
     }
 
     private static MonitoringSnapshot snapshot(StudentMonitoringState st, List<BehaviorEpisodeEntity> open) {
