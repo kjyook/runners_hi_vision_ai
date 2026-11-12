@@ -4,7 +4,7 @@ import type { FrameOutcome, VisionCategories, VisionMe } from "@runners-high/con
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createManualAnalyzer, DEFAULT_CATEGORIES, type FrameAnalyzer } from "../../lib/student/analyzer";
 import { createStudentApi, StudentApiError, type StudentApi } from "../../lib/student/api";
-import { buildMetadata, frameIdOf, newSessionId, UploadQueue, type QueueEvent } from "../../lib/student/capture";
+import { buildMetadata, frameIdOf, newSessionId, shouldAttachImage, UploadQueue, type QueueEvent } from "../../lib/student/capture";
 import { supervisorApiBaseUrl } from "../../lib/supervisor/api";
 import { formatKstTime } from "../../lib/supervisor/format";
 import sv from "../supervisor/supervisor.module.css";
@@ -273,7 +273,8 @@ function CaptureConsole({ api, me }: { api: StudentApi; me: VisionMe }) {
     const image = await grab();
     const result = image ? await analyzer.analyze(image).catch(() => null) : null;
     const metadata = buildMetadata({ studentId, sessionId, frameId, capturedAt, categories: result });
-    const sendImage = result ? image : null; // 분석 불가 프레임은 이미지 없이 보낸다
+    // SPEC-003 v4: 행동 감지·판단 불가 프레임만 이미지를 붙인다. 평소 프레임과 분석 불가 프레임은 결과만 보낸다.
+    const sendImage = result && shouldAttachImage(result) ? image : null;
     setLog((items) => [{
       frameId,
       capturedAt: capturedAt.toISOString(),
@@ -430,11 +431,11 @@ function CaptureConsole({ api, me }: { api: StudentApi; me: VisionMe }) {
               {log.map((item) => (
                 <li key={item.frameId} className={styles.logItem}>
                   <span>{formatKstTime(item.capturedAt)}</span>
-                  <span>{item.unavailable ? "분석 불가" : item.sizeKb !== null ? `이미지 ${item.sizeKb}KB` : "이미지 없음"}</span>
+                  <span>{item.unavailable ? "분석 불가" : item.sizeKb !== null ? `이미지 ${item.sizeKb}KB` : "결과만(평소)"}</span>
                   <span className={item.send === "sent" || item.send === "duplicate" ? styles.ok : item.send === "dropped" ? styles.bad : styles.warn}>
                     {item.send === "queued" ? "전송 대기" : item.send === "sent" ? "수신됨" : item.send === "duplicate" ? "이미 수신됨" : item.send === "retry" ? "재시도 예정" : "전송 포기"}
                   </span>
-                  {item.imageStored === false && !item.unavailable && <span className={styles.warn}>이미지 미저장</span>}
+                  {item.imageStored === false && item.sizeKb !== null && <span className={styles.warn}>이미지 미저장</span>}
                   {item.outcome && (
                     <span className={item.outcome === "APPLIED" ? styles.ok : styles.warn}>{OUTCOME_LABEL[item.outcome]}</span>
                   )}

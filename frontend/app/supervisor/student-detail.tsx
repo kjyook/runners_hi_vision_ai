@@ -97,18 +97,19 @@ export function StudentDetail({ api, student, revision, onClose }: {
       {detail && (
         <>
           <section className={styles.section}>
-            <h3>2. 현재 카메라 이미지</h3>
+            <h3>2. 마지막 저장 이미지</h3>
+            <p className={styles.muted}>평소(행동이 감지되지 않은) 프레임은 이미지 없이 분석 결과만 받습니다. 아래 사진은 행동이 감지되었을 때 저장된 마지막 이미지입니다.</p>
             {detail.latestImage ? (
               <div className={styles.liveImage}>
                 <AuthImage
                   api={api}
                   url={detail.latestImage.url}
-                  alt={`${current.name} 카메라 이미지`}
+                  alt={`${current.name} 마지막 저장 이미지`}
                   caption={`${formatKstTime(detail.latestImage.capturedAt)} 캡처`}
                 />
               </div>
             ) : (
-              <p className={styles.muted}>이 학습 세션에서 받은 카메라 이미지가 없습니다.</p>
+              <p className={styles.muted}>이 학습 세션에서 저장된 이미지가 없습니다(행동이 감지된 프레임이 없음).</p>
             )}
             <ObservationTable observation={detail.latestObservation} />
           </section>

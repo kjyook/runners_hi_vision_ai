@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildMetadata, frameIdOf, isoWithOffset, newSessionId, UploadQueue } from "./capture.ts";
+import { buildMetadata, frameIdOf, isoWithOffset, newSessionId, shouldAttachImage, UploadQueue } from "./capture.ts";
 import { createManualAnalyzer, DEFAULT_CATEGORIES } from "./analyzer.ts";
 import { createStudentApi, StudentApiError } from "./api.ts";
 
@@ -83,4 +83,16 @@ test("분석기가 unknown·신뢰값을 돌려주면 그대로 metadata 에 담
   const meta = buildMetadata({ studentId: 101, sessionId: "s", frameId: "f", capturedAt: new Date(), categories });
   assert.equal(meta.frameStatus, "OK");
   assert.deepEqual(meta.categories, categories);
+});
+
+test("평소 프레임은 이미지 없이, 행동 감지·판단 불가 프레임만 이미지를 붙인다 (SPEC-003 v4)", () => {
+  const normal = { presence: true, lyingDown: false, phoneUsage: false, headDown: false, handVisible: true };
+  assert.equal(shouldAttachImage(normal), false);
+  assert.equal(shouldAttachImage({ ...normal, headDown: true }), false, "고개 숙임은 판정에 쓰지 않음");
+  assert.equal(shouldAttachImage({ ...normal, presence: false }), true);
+  assert.equal(shouldAttachImage({ ...normal, lyingDown: true }), true);
+  assert.equal(shouldAttachImage({ ...normal, phoneUsage: { value: true, confidence: 0.9 } }), true);
+  assert.equal(shouldAttachImage({ ...normal, handVisible: false }), true, "손 미검출(애매)");
+  assert.equal(shouldAttachImage({ ...normal, phoneUsage: "unknown" }), true, "판단 불가");
+  assert.equal(shouldAttachImage({ ...normal, presence: { value: true, confidence: 0.6 } }), false);
 });

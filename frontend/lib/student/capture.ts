@@ -1,4 +1,4 @@
-import type { VisionCategoryReadings, VisionFrameMetadata, VisionIngestResponse } from "@runners-high/contracts";
+import type { CategoryInput, VisionCategoryReadings, VisionFrameMetadata, VisionIngestResponse } from "@runners-high/contracts";
 
 // 학생 기기 캡처·전송 로직(순수). 브라우저 API(카메라·캔버스)는 화면 컴포넌트가 맡는다.
 
@@ -17,6 +17,23 @@ export function isoWithOffset(date: Date): string {
   const offsetMin = -date.getTimezoneOffset();
   const sign = offsetMin >= 0 ? "+" : "-";
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}${sign}${pad(Math.floor(Math.abs(offsetMin) / 60))}:${pad(Math.abs(offsetMin) % 60)}`;
+}
+
+/** 카테고리 값 하나를 true / false / "unknown" 으로 (값만 보낸 형식과 { value, confidence } 형식 모두) */
+export function categoryValue(input: CategoryInput): boolean | "unknown" {
+  return typeof input === "object" && input !== null ? input.value : input;
+}
+
+/**
+ * SPEC-003 v4: 평소(정상) 프레임은 결과만 보내고, 이미지는 행동이 감지되었거나 판단할 수 없는 프레임에만 붙인다.
+ * 서버 판정 규칙과 같은 기준이다 — 자리 비움(presence≠true), 엎드림·휴대폰(≠false), 손 미검출(handVisible≠true).
+ * headDown 은 판정에 쓰이지 않으므로 보지 않는다. 이 기준이면 근거 이미지(최초 감지·중간·확정)는 모두 이미지가 있는 프레임이다.
+ */
+export function shouldAttachImage(categories: VisionCategoryReadings): boolean {
+  return categoryValue(categories.presence) !== true
+    || categoryValue(categories.lyingDown) !== false
+    || categoryValue(categories.phoneUsage) !== false
+    || categoryValue(categories.handVisible) !== true;
 }
 
 export function buildMetadata(input: {

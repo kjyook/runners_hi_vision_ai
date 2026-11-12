@@ -7,6 +7,9 @@ spring:
   flyway:
     # db/directory: 공동 DB 에 있을 기관·학생·감독관 테이블의 로컬 대역, db/dev: 개발용 시드
     locations: classpath:db/migration,classpath:db/directory,classpath:db/dev
+    # 개발용 시드가 V1000 이라, 시드를 받은 로컬 DB 에 나중에 추가된 V2·V3·V4… 가 "번호가 더 낮다"는 이유로 막히지 않게 한다.
+    # 로컬 전용 설정이다(shared 프로파일은 순서대로만 적용).
+    out-of-order: true
 
 supervisor:
   images:
