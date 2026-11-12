@@ -1,6 +1,6 @@
 # 독립 학습 관찰 분류기
 
-[SPEC-004 v2](../../docs/spec/004-focus-observation-research/spec.md)와 WI-01~04의 로컬 연구 구현이다. 기존 다섯 판독 모델 A는 읽기 전용이며 B 학습, 결과 결합, 확률 보정의 산출물은 `.local/focus-observation-v1/`에 분리한다. 사진·라벨 원문·특징·가중치는 Git에 포함하지 않는다.
+[SPEC-004 v2](../../docs/spec/004-focus-observation-research/spec.md)와 WI-01~04의 로컬 연구 구현이다. 기존 다섯 판독 모델 A는 읽기 전용이며 B 학습, 결과 결합, 확률 보정의 산출물은 `.local/focus-observation-v1/`에 분리한다. 학습·평가용 사진과 라벨 원문, 특징, 가중치는 Git에 포함하지 않는다. 공유 승인된 합성 예시는 [시연용 보드와 판독 메모](demo-samples/README.md)에 있다.
 
 ## 현재 데이터와 목표
 
