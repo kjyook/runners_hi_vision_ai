@@ -92,6 +92,28 @@ export interface LatestImage {
   readonly url: string;
 }
 
+// ---- AI 분석값: 카테고리 값(YES/NO/UNKNOWN)과 신뢰값(0~1) (SPEC-003 v2) ----
+
+export const CATEGORY_KEYS = ["presence", "lyingDown", "phoneUsage", "headDown", "handVisible"] as const;
+export type CategoryKey = (typeof CATEGORY_KEYS)[number];
+/** UNKNOWN = AI 모델이 판단할 수 없다고 답한 값(그 행동의 판단을 보류한다) */
+export const OBSERVATIONS = ["YES", "NO", "UNKNOWN"] as const;
+export type Observation = (typeof OBSERVATIONS)[number];
+
+export interface CategoryObservation {
+  readonly value: Observation;
+  /** 모델이 보낸 신뢰값(0~1). 보내지 않았으면 null. 판정에는 쓰지 않고 표시만 한다 */
+  readonly confidence: number | null;
+}
+
+/** 현재 세션의 가장 최근 프레임 AI 분석값. 분석 불가 프레임이면 categories 는 null */
+export interface LatestObservation {
+  readonly frameId: string;
+  readonly capturedAt: string;
+  readonly frameStatus: "OK" | "UNAVAILABLE";
+  readonly categories: Readonly<Record<CategoryKey, CategoryObservation>> | null;
+}
+
 export interface StudentDetailResponse {
   readonly serverTime: string;
   readonly student: StudentStatus;
@@ -99,6 +121,7 @@ export interface StudentDetailResponse {
   readonly behaviors: readonly BehaviorProgress[];
   readonly recentEvents: readonly NonFocusEvent[];
   readonly thresholds: readonly ThresholdView[];
+  readonly latestObservation: LatestObservation | null;
 }
 
 export interface SupervisorAlert {
@@ -207,6 +230,17 @@ export interface VisionCategories {
   readonly handVisible: boolean;
 }
 
+/** 요청의 카테고리 값: true / false / "unknown"(판단 불가) */
+export type CategoryValue = boolean | "unknown";
+/** 값 + 신뢰값(0~1, 생략 가능) */
+export interface CategoryReading {
+  readonly value: CategoryValue;
+  readonly confidence?: number | null;
+}
+export type CategoryInput = CategoryValue | CategoryReading;
+/** 분석기가 보내는 5개 카테고리. VisionCategories(모두 true/false)도 이 형태에 들어간다 */
+export type VisionCategoryReadings = Readonly<Record<CategoryKey, CategoryInput>>;
+
 /** POST /api/vision/frames 의 metadata 파트(또는 POST /api/vision/results 본문) */
 export interface VisionFrameMetadata {
   readonly studentId: number;
@@ -215,7 +249,7 @@ export interface VisionFrameMetadata {
   /** 캡처 시각(ISO-8601, 오프셋 포함) */
   readonly capturedAt: string;
   readonly frameStatus?: "OK" | "UNAVAILABLE";
-  readonly categories?: VisionCategories;
+  readonly categories?: VisionCategoryReadings;
   readonly imageRef?: string;
 }
 

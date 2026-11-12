@@ -130,8 +130,9 @@ public class FrameIngestService {
         }
 
         Categories categories = frameStatus == FrameStatus.OK ? req.categories().toCategories() : null;
+        CategoryConfidences confidences = frameStatus == FrameStatus.OK ? req.categories().toConfidences() : null;
         frames.saveAndFlush(new VisionFrame(req.frameId(), student.getId(), req.sessionId(), capturedAt, now,
-                frameStatus, categories, imageRef, FrameOutcome.PENDING));
+                frameStatus, categories, confidences, imageRef, FrameOutcome.PENDING));
         publisher.publishEvent(new MonitoringEvents.FramesAccepted(student.getId()));
         return new IngestResponse(req.frameId(), IngestResponse.Result.ACCEPTED, imageRef, imageRef != null);
     }
@@ -155,9 +156,11 @@ public class FrameIngestService {
             // 다른 학생의 frameId: 그 프레임의 이미지 참조값을 알려 주지 않는다.
             throw ApiException.conflict("FRAME_ID_CONFLICT", "이미 다른 학생에게 사용된 frameId 입니다.");
         }
-        Categories categories = frameStatus == FrameStatus.OK && req.categories() != null
-                ? req.categories().toCategories() : null;
-        boolean same = existing.sameContent(student.getId(), req.sessionId(), capturedAt, frameStatus, categories)
+        boolean withCategories = frameStatus == FrameStatus.OK && req.categories() != null;
+        Categories categories = withCategories ? req.categories().toCategories() : null;
+        CategoryConfidences confidences = withCategories ? req.categories().toConfidences() : null;
+        boolean same = existing.sameContent(student.getId(), req.sessionId(), capturedAt, frameStatus, categories,
+                confidences)
                 && sameImage(existing, req.imageRef(), imageBytes);
         if (!same) {
             log.warn("같은 frameId 에 다른 내용이 들어와 거부했습니다: frameId={}", req.frameId());

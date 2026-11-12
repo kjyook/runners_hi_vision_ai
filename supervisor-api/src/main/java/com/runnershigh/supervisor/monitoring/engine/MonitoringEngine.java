@@ -69,17 +69,32 @@ public final class MonitoringEngine {
             return new EngineResult(before, after, Outcome.APPLIED, closed, gapReset);
         }
 
-        Set<Behavior> detected = FrameClassifier.classify(frame.categories());
+        FrameClassifier.Classification classification = FrameClassifier.classifyDetailed(frame.categories());
+        Set<Behavior> detected = classification.detected();
+        Set<Behavior> undetermined = classification.undetermined();
+
+        // 판단 보류(UNKNOWN)가 이어져 이 행동을 maxFrameGap 넘게 관찰하지 못했으면 기존 구간을 끊는다.
+        // 보류 기간이 지속 시간에 포함되어 비몰입이 쌓이는 것을 막는다. 보류가 없으면 위의 간격 규칙과 같은 결과다.
+        for (Behavior behavior : List.copyOf(episodes.keySet())) {
+            if (undetermined.contains(behavior)) {
+                continue;
+            }
+            EpisodeState ep = episodes.get(behavior);
+            if (Duration.between(ep.lastObservedAt(), frame.capturedAt()).compareTo(config.maxFrameGap()) > 0) {
+                episodes.remove(behavior);
+                closed.add(new ClosedEpisode(ep, ep.lastSeenAt(), EpisodeEndReason.DATA_GAP));
+            }
+        }
 
         for (Behavior behavior : detected) {
             EpisodeState current = episodes.get(behavior);
             episodes.put(behavior, current == null ? EpisodeState.start(behavior, frame) : current.seen(frame));
         }
         for (Behavior behavior : List.copyOf(episodes.keySet())) {
-            if (detected.contains(behavior)) {
-                continue;
+            if (detected.contains(behavior) || undetermined.contains(behavior)) {
+                continue; // 감지됨 또는 판단 보류: 구간을 늘리거나 유지만 한다
             }
-            EpisodeState missed = episodes.get(behavior).missed();
+            EpisodeState missed = episodes.get(behavior).missed(frame.capturedAt());
             if (missed.missStreak() >= config.normalFramesToClose()) {
                 episodes.remove(behavior);
                 closed.add(new ClosedEpisode(missed, frame.capturedAt(), EpisodeEndReason.NORMAL_RETURN));

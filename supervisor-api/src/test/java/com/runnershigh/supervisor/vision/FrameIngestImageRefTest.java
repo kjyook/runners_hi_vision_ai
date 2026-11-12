@@ -75,7 +75,7 @@ class FrameIngestImageRefTest {
 
     private static VisionResultRequest request(long studentId, String imageRef) {
         return new VisionResultRequest(studentId, "s-" + studentId, "f-" + studentId, OffsetDateTime.ofInstant(NOW.minusSeconds(5), ZoneOffset.ofHours(9)),
-                imageRef, null, new VisionResultRequest.CategoriesPayload(true, false, true, false, true));
+                imageRef, null, VisionResultRequest.CategoriesPayload.of(true, false, true, false, true));
     }
 
     private static VisionImage ownedImage(String ref, long studentId) {
@@ -137,7 +137,7 @@ class FrameIngestImageRefTest {
         assertNull(saved.getValue().getImageRef());
         // 빈 문자열도 "없음"으로 본다
         assertNull(service.accept(student101, new VisionResultRequest(101L, "s-101", "f-blank", OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC),
-                " ", null, new VisionResultRequest.CategoriesPayload(true, false, false, false, true)), null).imageRef());
+                " ", null, VisionResultRequest.CategoriesPayload.of(true, false, false, false, true)), null).imageRef());
     }
 
     @Test

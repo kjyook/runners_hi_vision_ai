@@ -54,7 +54,6 @@ public class MonitoringService {
     private final StudentMonitoringStateRepository states;
     private final BehaviorEpisodeRepository episodes;
     private final NonFocusEventRepository nonFocusEvents;
-    private final EventEvidenceImageRepository evidenceImages;
     private final VisionImageRepository visionImages;
     private final AlertService alerts;
     private final MonitoringEngine engine;
@@ -65,7 +64,7 @@ public class MonitoringService {
     public MonitoringService(StudentRepository students, MonitoringSessionRepository sessions,
                              VisionFrameRepository frames, StudentMonitoringStateRepository states,
                              BehaviorEpisodeRepository episodes, NonFocusEventRepository nonFocusEvents,
-                             EventEvidenceImageRepository evidenceImages, VisionImageRepository visionImages,
+                             VisionImageRepository visionImages,
                              AlertService alerts,
                              MonitoringEngine engine, MonitoringProperties properties,
                              ApplicationEventPublisher publisher, Clock clock) {
@@ -75,7 +74,6 @@ public class MonitoringService {
         this.states = states;
         this.episodes = episodes;
         this.nonFocusEvents = nonFocusEvents;
-        this.evidenceImages = evidenceImages;
         this.visionImages = visionImages;
         this.alerts = alerts;
         this.engine = engine;
@@ -322,7 +320,7 @@ public class MonitoringService {
         return byBehavior;
     }
 
-    /** 비몰입 신규 진입: 이벤트 + 근거 이미지(최대 3장) + 알림 1회 */
+    /** 비몰입 신규 진입: 이벤트(= 알림 1건) + 근거 이미지 참조(최대 3장, 이벤트 컬럼) */
     private void openEvent(Student student, String sessionId, StudentMonitoringState state, MonitoringSnapshot after) {
         Behavior reason = after.reason();
         EpisodeState ep = after.episode(reason);
@@ -335,8 +333,7 @@ public class MonitoringService {
                 .map(f -> new FrameRef(f.getFrameId(), f.getCapturedAt(), f.getImageRef()))
                 .toList();
         for (EvidencePick pick : ownedEvidence(student.getId(), EvidenceSelector.select(ep, candidates))) {
-            evidenceImages.save(new EventEvidenceImage(event.getId(), pick.imageRef(), pick.frameId(),
-                    pick.capturedAt(), pick.type()));
+            event.setEvidence(pick.type(), pick.imageRef());
         }
         state.setOpenEventId(event.getId());
         alerts.raise(event);

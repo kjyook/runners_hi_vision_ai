@@ -60,7 +60,7 @@ class FrameFailureHandlingTest {
     private MonitoringService service() {
         return new MonitoringService(mock(StudentRepository.class), mock(MonitoringSessionRepository.class), frames,
                 mock(StudentMonitoringStateRepository.class), mock(BehaviorEpisodeRepository.class),
-                mock(NonFocusEventRepository.class), mock(EventEvidenceImageRepository.class),
+                mock(NonFocusEventRepository.class),
                 mock(VisionImageRepository.class), mock(AlertService.class),
                 new MonitoringEngine(EngineConfig.defaults()),
                 new MonitoringProperties(null, null, null, null, null, null, null, null, null),

@@ -1,5 +1,9 @@
 package com.runnershigh.supervisor.monitoring;
 
+import com.runnershigh.supervisor.monitoring.engine.EvidenceType;
+import java.util.EnumMap;
+import java.util.Map;
+
 import com.runnershigh.supervisor.monitoring.engine.Behavior;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -11,7 +15,10 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
 
-/** 비몰입 구간 1회(진입~해제). 진입 시 알림 1건이 연결된다. */
+/**
+ * 비몰입 구간 1회(진입~해제). 이 행 자체가 감독관 알림 1건이다(SPEC-003 v3: 알림·근거 이미지 테이블을 합침).
+ * 알림 ID = 이벤트 ID. 근거 이미지는 최초 감지·중간·확정 시점의 이미지 참조값 3개 컬럼에 둔다.
+ */
 @Entity
 @Table(name = "non_focus_events")
 public class NonFocusEvent {
@@ -42,8 +49,25 @@ public class NonFocusEvent {
     @Column(name = "ended_at")
     private Instant endedAt;
 
-    @Column(name = "end_status")
+    /** 종료 직후 판정 상태(FOCUSED·SUSPECTED·CHECK_REQUIRED) 또는 SESSION_RESET */
+    @Column(name = "end_status", length = 20)
     private String endStatus;
+
+    @Column(name = "start_image_ref", length = 64)
+    private String startImageRef;
+
+    @Column(name = "middle_image_ref", length = 64)
+    private String middleImageRef;
+
+    @Column(name = "confirm_image_ref", length = 64)
+    private String confirmImageRef;
+
+    /** 감독관 알림 확인 시각·확인한 감독관 ID(미확인이면 null) */
+    @Column(name = "acknowledged_at")
+    private Instant acknowledgedAt;
+
+    @Column(name = "acknowledged_by")
+    private Long acknowledgedBy;
 
     protected NonFocusEvent() {
     }
@@ -63,6 +87,53 @@ public class NonFocusEvent {
             this.endedAt = at;
             this.endStatus = status;
         }
+    }
+
+    /** 근거 이미지 참조값 저장(소유 확인된 서버 저장 이미지만 넘긴다) */
+    public void setEvidence(EvidenceType type, String imageRef) {
+        switch (type) {
+            case START -> this.startImageRef = imageRef;
+            case MIDDLE -> this.middleImageRef = imageRef;
+            case CONFIRMATION -> this.confirmImageRef = imageRef;
+        }
+    }
+
+    public String evidenceRef(EvidenceType type) {
+        return switch (type) {
+            case START -> startImageRef;
+            case MIDDLE -> middleImageRef;
+            case CONFIRMATION -> confirmImageRef;
+        };
+    }
+
+    /** 있는 근거 이미지만 START → MIDDLE → CONFIRMATION 순서로 */
+    public Map<EvidenceType, String> evidenceRefs() {
+        Map<EvidenceType, String> refs = new EnumMap<>(EvidenceType.class);
+        for (EvidenceType t : EvidenceType.values()) {
+            String ref = evidenceRef(t);
+            if (ref != null) {
+                refs.put(t, ref);
+            }
+        }
+        return refs;
+    }
+
+    /** 알림 확인. 이미 확인됐으면 false */
+    public boolean acknowledge(Long supervisorId, Instant at) {
+        if (acknowledgedAt != null) {
+            return false;
+        }
+        this.acknowledgedAt = at;
+        this.acknowledgedBy = supervisorId;
+        return true;
+    }
+
+    public Instant getAcknowledgedAt() {
+        return acknowledgedAt;
+    }
+
+    public Long getAcknowledgedBy() {
+        return acknowledgedBy;
     }
 
     public Long getId() {

@@ -1,10 +1,11 @@
 "use client";
 
-import type { BehaviorProgress, StudentDetailResponse, StudentStatus } from "@runners-high/contracts";
+import { CATEGORY_KEYS } from "@runners-high/contracts";
+import type { BehaviorProgress, LatestObservation, StudentDetailResponse, StudentStatus } from "@runners-high/contracts";
 import { useCallback, useEffect, useState } from "react";
 import type { SupervisorApi } from "../../lib/supervisor/api";
-import { formatDuration, formatKstDateTime, formatKstTime, formatScore } from "../../lib/supervisor/format";
-import { CATEGORY_LABEL, REASON_LABEL, SESSION_LABEL, STATUS_CATEGORY } from "../../lib/supervisor/labels";
+import { formatConfidence, formatDuration, formatKstDateTime, formatKstTime, formatScore } from "../../lib/supervisor/format";
+import { CATEGORY_KEY_LABEL, CATEGORY_LABEL, OBSERVATION_LABEL, REASON_LABEL, SESSION_LABEL, STATUS_CATEGORY } from "../../lib/supervisor/labels";
 import { groupKey } from "../../lib/supervisor/store";
 import { AuthImage, EvidenceImage } from "./evidence-image";
 import styles from "./supervisor.module.css";
@@ -109,6 +110,7 @@ export function StudentDetail({ api, student, revision, onClose }: {
             ) : (
               <p className={styles.muted}>이 학습 세션에서 받은 카메라 이미지가 없습니다.</p>
             )}
+            <ObservationTable observation={detail.latestObservation} />
           </section>
 
           <section className={styles.section}>
@@ -207,5 +209,33 @@ function ProgressRow({ progress: p }: { progress: BehaviorProgress }) {
         {p.inGrace && " · 1장 미검출(구간 유지 중)"}
       </span>
     </li>
+  );
+}
+
+/** 가장 최근 프레임의 AI 분석값과 신뢰값(SPEC-003 v2). 신뢰값은 판정에 쓰지 않고 참고로만 보여 준다. */
+function ObservationTable({ observation }: { observation: LatestObservation | null | undefined }) {
+  if (!observation) return null;
+  if (!observation.categories) {
+    return <p className={styles.muted}>최근 프레임은 분석할 수 없었습니다(카메라·분석 오류).</p>;
+  }
+  const categories = observation.categories;
+  return (
+    <div className={styles.tableWrap}>
+      <table className={cx(styles.table, styles.tableCompact)}>
+        <caption className={styles.muted}>{formatKstTime(observation.capturedAt)} 캡처의 AI 분석값 · 신뢰값은 판정에 쓰지 않습니다</caption>
+        <thead>
+          <tr><th scope="col">항목</th><th scope="col">값</th><th scope="col">신뢰값</th></tr>
+        </thead>
+        <tbody>
+          {CATEGORY_KEYS.map((key) => (
+            <tr key={key}>
+              <td>{CATEGORY_KEY_LABEL[key]}</td>
+              <td>{OBSERVATION_LABEL[categories[key].value]}</td>
+              <td>{formatConfidence(categories[key].confidence)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

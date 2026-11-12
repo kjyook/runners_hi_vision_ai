@@ -2,7 +2,7 @@
 
 이 기능은 학생 기기의 카메라 캡처와 Vision AI 결과를 받아 학생별 상태를 판정합니다. 근거 이미지를 고르고, 기관별 감독관 대시보드에 실시간으로 보냅니다. 2026-11-06 사용자가 업로드한 감독관 기능 개발 명세(CLAUDE.md)와 `project 3` 감독관 데모 화면 구성을 기준으로 작성했습니다. 같은 날 받은 후속 요청(실제 DB 연결 준비, 3분류, 카메라·이미지 송수신, 비동기 처리, 최근 분석 표시 제거)도 반영했습니다.
 
-판정 기준·API 경로·DB 모델은 SPEC-003 v1 로 승인된 값입니다. 정식 요구사항은 [SPEC-003](../spec/003-supervisor-monitoring/spec.md) v1(2026-11-07 사용자 승인)입니다. 승인 범위 밖의 미정 사항은 그 스펙의 Q-07~10 을 따릅니다.
+판정 기준·API 경로·DB 모델은 SPEC-003 로 승인된 값입니다. 정식 요구사항은 [SPEC-003](../spec/003-supervisor-monitoring/spec.md) v3(v1 2026-11-07, v2·v3 2026-11-10 사용자 승인)입니다. 승인 범위 밖의 미정 사항은 그 스펙의 Q-07~10 을 따릅니다.
 
 ## 사용자가 정한 사항
 
@@ -11,7 +11,8 @@
 - 화면 분류는 **비몰입 / 확인 필요 / 몰입** 3개입니다. 확인 필요에는 의심과 카메라·연결 문제가 함께 들어갑니다. 학습 세션이 없거나 휴식 중인 학생은 분류하지 않고 목록 맨 아래에만 표시합니다.
 - 카메라 화면의 5개 카테고리 값은 **분석기 인터페이스**로 분리합니다. 실제 모델이 정해지기 전까지는 수동 입력(체크박스)을 씁니다.
 - 대시보드에서 "최근 분석 n초 전"과 같은 경과 시간 표시는 뺐습니다.
-- 신뢰도는 판정·표시에 사용하지 않습니다. 비몰입도 점수 계산은 다른 팀원 담당이며, 화면은 `nonFocusScore` 를 표시만 합니다(없으면 "집계 전").
+- (v2, 2026-11-10) AI 모델은 카테고리마다 값(true/false/`unknown`)과 신뢰값(0~1)을 함께 보낼 수 있습니다. 신뢰값은 저장하고 감독관 학생 상세에 표시만 하며 판정에는 쓰지 않습니다. `unknown` 은 그 행동의 판단을 보류합니다.
+- 비몰입도 점수 계산은 다른 팀원 담당이며, 화면은 `nonFocusScore` 를 표시만 합니다(없으면 "집계 전").
 
 ## 전체 구조
 
@@ -41,7 +42,7 @@
 
 1. 학생 기기 토큰으로 연결하고 `GET /api/vision/me` 로 학생을 확인합니다.
 2. "학습 시작"을 누르면 카메라 권한을 요청하고, 새 `sessionId` 로 즉시 1장, 이후 20초마다 1장을 캡처합니다(테스트용 5·10초 선택 가능). 긴 변 640px, JPEG 품질 0.7 입니다.
-3. 분석기(`FrameAnalyzer`)가 5개 카테고리를 돌려줍니다. 카메라가 끊기거나 분석할 수 없으면 이미지 없이 `frameStatus=UNAVAILABLE` 로 보냅니다.
+3. 분석기(`FrameAnalyzer`)가 5개 카테고리를 돌려줍니다(각 값은 true/false/`"unknown"` 또는 `{ value, confidence }`). 카메라가 끊기거나 분석할 수 없으면 이미지 없이 `frameStatus=UNAVAILABLE` 로 보냅니다.
 4. 전송 대기열(`UploadQueue`)이 캡처 순서대로 한 장씩 보냅니다. 네트워크·5xx 오류는 남겨 두었다가 같은 `frameId` 로 다시 보내므로 서버가 중복을 걸러 냅니다. 4xx 는 버리고, 대기열이 30장을 넘으면 오래된 것부터 버립니다.
 5. 접수된 프레임은 1.5초 뒤 `GET /api/vision/frames/{frameId}` 로 판정 반영 여부를 확인해 전송 기록에 표시합니다.
 6. 휴식·재개·종료는 `PATCH /api/vision/sessions/{sessionId}` 입니다. 휴식 중에는 캡처하지 않고, 서버도 그 세션 프레임을 판정하지 않습니다.
@@ -100,6 +101,10 @@
 | `lyingDown=true` / `phoneUsage=true` | `LYING_DOWN` / `PHONE_USAGE` (동시 감지 시 둘 다) |
 | 위 행동 없음 + `handVisible=false` | `AMBIGUOUS` (단독 비몰입 불가) |
 | 그 외 | 추적 없음 — 실제 몰입의 확정 증거가 아님 |
+| (v2) 값이 `unknown` | 그 값으로 정해지는 행동은 판단 보류 — 구간을 늘리지도 끝내지도 않고 새로 시작하지도 않음 |
+
+- (v2) `presence=unknown` 이면 자리 비움과 애매를 보류합니다. 애매는 엎드림·휴대폰·손 보임이 모두 false 로 확정될 때만 감지합니다.
+- (v2) 보류가 이어져 그 행동을 마지막으로 판단(`lastObservedAt`)한 뒤 60초를 넘기면 그 구간을 `DATA_GAP` 으로 끊습니다. 보류 기간이 지속 시간에 쌓여 비몰입이 되는 것을 막습니다. 보류가 없으면 v1 과 결과가 같습니다. 이 세부 규칙은 SPEC-003 Q-15 로 사용자 확인 대기입니다.
 
 - 지속 시간은 최초 감지 캡처 시각부터 마지막 감지 캡처 시각까지입니다. 프레임 수 × 20초로 계산하지 않습니다.
 - 1장 미검출이면 구간을 유지하고, 연속 2장이면 끝냅니다. 행동마다 따로 계산하고, 그중 가장 강한 수준이 상태가 됩니다. 수준이 같으면 가장 오래 지속된 행동이 대표 사유입니다.
@@ -128,7 +133,7 @@
 
 ### 6. 비몰입 이벤트·알림·이미지 확인
 
-- `NON_FOCUSED` 로 **새로 들어갈 때만** 이벤트 1건과 알림 1건을 만듭니다. 해제 후 다시 들어가면 새 이벤트입니다.
+- `NON_FOCUSED` 로 **새로 들어갈 때만** 이벤트 1건을 만들고, 그 이벤트가 곧 알림 1건입니다(v3: 알림 ID = 이벤트 ID, 발생 시각 = 비몰입 확정 시각, 문구는 사유로 생성). 해제 후 다시 들어가면 새 이벤트입니다.
 - 근거 이미지는 최초 감지·중간·확정 시점의 최대 3장입니다. 참조가 없거나, 서버가 저장했고 그 학생 소유로 확인되지 않은 참조는 건너뜁니다.
 - 근거 이미지 원본은 이벤트의 기관뿐 아니라 이미지 소유 학생(=이벤트 학생)과 그 학생의 기관(=감독관 기관)이 모두 맞을 때만 돌려줍니다. 하나라도 다르면 404 입니다.
 - 감독관은 학생 상세에서 **현재 카메라 이미지**(현재 세션의 최신 캡처)와 근거 이미지를 봅니다. 원본은 기관 권한을 확인한 API 로만 바이트를 받고(`Cache-Control: no-store, private`), 브라우저에서는 blob URL 로만 표시합니다.
@@ -162,13 +167,13 @@
 | --- | --- | --- |
 | `GET /api/vision/me` | STUDENT, INGEST_SERVICE | 토큰의 학생·기관 확인 |
 | `POST /api/vision/frames` | STUDENT, INGEST_SERVICE | multipart: `metadata`(JSON) + `image`(선택). 202 ACCEPTED / 200 DUPLICATE / 409 FRAME_ID_CONFLICT·FRAME_ID_CONTENT_MISMATCH |
-| `POST /api/vision/results` | STUDENT, INGEST_SERVICE | JSON 만. `imageRef` 는 수집 서비스가 이 서버에 저장된 같은 학생 이미지를 가리킬 때만 허용(학생 토큰은 403). 202 / 200 |
+| `POST /api/vision/results` | STUDENT, INGEST_SERVICE | JSON 만. (v2) `categories` 값은 true/false/`"unknown"` 또는 `{value, confidence}`, 신뢰값 0~1 밖이면 400. `imageRef` 는 수집 서비스가 이 서버에 저장된 같은 학생 이미지를 가리킬 때만 허용(학생 토큰은 403). 202 / 200 |
 | `GET /api/vision/frames/{frameId}` | STUDENT, INGEST_SERVICE | 처리 결과(PENDING → APPLIED 등) |
 | `PATCH /api/vision/sessions/{sessionId}` | STUDENT, INGEST_SERVICE | `ACTIVE`·`PAUSED`·`ENDED`. 200 APPLIED/UNCHANGED · 202 IN_PROGRESS · 503 SESSION_CHANGE_NOT_APPLIED |
 | `GET /api/vision/sessions/{sessionId}` | STUDENT, INGEST_SERVICE | 세션 상태 재조회(권한 없으면 404) |
 | `GET /api/supervisor/me` | SUPERVISOR | 감독관·기관 정보 |
 | `GET /api/supervisor/students` | SUPERVISOR | 기관 학생 목록·상태·`category` |
-| `GET /api/supervisor/students/{id}` | SUPERVISOR | 상세: 최신 카메라 이미지, 행동별 진행, 이벤트·근거 이미지, 기준 |
+| `GET /api/supervisor/students/{id}` | SUPERVISOR | 상세: 최신 카메라 이미지, (v2) 최근 프레임 AI 분석값 `latestObservation`(값·신뢰값), 행동별 진행, 이벤트·근거 이미지, 기준 |
 | `GET /api/supervisor/students/{id}/images/{imageRef}` | SUPERVISOR | 학생 카메라 캡처 원본 |
 | `GET /api/supervisor/students/{id}/events` | SUPERVISOR | 비몰입 이벤트 목록 |
 | `GET /api/supervisor/alerts?status=OPEN\|ACKNOWLEDGED\|ALL` | SUPERVISOR | 알림 목록 |
@@ -184,10 +189,10 @@
 | `institutions`, `students`, `supervisors` | `db/directory` (local·test 전용) | 실제 공동 DB 의 것을 대신하는 로컬 대역 |
 | `api_tokens` | `db/migration` | 임시 인증(토큰 SHA-256 해시) |
 | `monitoring_sessions` | `db/migration` | 학습 세션 경계·상태 |
-| `vision_frames` | `db/migration` | 프레임 결과·처리 상태(PENDING…)·이미지 참조 |
+| `vision_frames` | `db/migration` | 프레임 결과(카테고리 `YES`·`NO`·`UNKNOWN`, (v2) 카테고리별 신뢰값)·처리 상태(PENDING…)·이미지 참조 |
 | `vision_images` | `db/migration` | 업로드 이미지 메타데이터(형식·크기·SHA-256) |
 | `student_monitoring_states`, `behavior_episodes` | `db/migration` | 현재 상태, 행동 구간 |
-| `non_focus_events`, `event_evidence_images`, `supervisor_alerts` | `db/migration` | 비몰입 구간, 근거 이미지, 알림 |
+| `non_focus_events` | `db/migration` | 비몰입 구간 = 감독관 알림 1건(알림 ID = 이벤트 ID). 근거 이미지 참조 3개(`start/middle/confirm_image_ref`)·알림 확인 시각·확인자 포함. (v3) 예전 `event_evidence_images`·`supervisor_alerts` 를 V4 에서 합침 |
 
 ## 감독관 화면 구성 (`/supervisor`)
 
@@ -201,7 +206,8 @@
 
 - 실제 공동 DB 의 접속 정보, 기관·학생·감독관 테이블 구조, 인증 체계.
 - 이미지 원본을 둘 실제 저장소(기존 학생 시스템·객체 저장소), 보관 기간, 개인정보 처리 기준. 지금은 로컬 폴더 구현만 있고 삭제 정책이 없습니다.
-- Vision AI 실제 출력 형식(분석기 구현 교체), 실제 캡처 간격.
+- Vision AI 실제 출력 형식(분석기 구현 교체), 실제 캡처 간격. 수신 형식은 v2 로 값·신뢰값·unknown 을 받도록 준비했습니다.
+- SPEC-003 Q-15: v2 판단 보류 세부 규칙(60초 초과 시 구간 끊기, presence unknown 처리) 사용자 확인.
 - 판정 기준·정상 복귀 기준·간격·타임아웃·대표 사유 방식 승인.
 - 점수 담당 팀원의 데이터 계약(`NonFocusScoreProvider`).
 - 다중 서버로 늘릴 때 레인(현재 서버 내 실행기)을 공용 큐로 바꿀지 여부.

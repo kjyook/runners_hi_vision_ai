@@ -23,6 +23,9 @@ public interface VisionFrameRepository extends JpaRepository<VisionFrame, Long> 
 
     Optional<VisionFrame> findByFrameId(String frameId);
 
+    /** 현재 세션의 가장 최근 프레임(감독관 상세의 AI 분석값 표시용) */
+    Optional<VisionFrame> findFirstByStudentIdAndSessionIdOrderByCapturedAtDesc(Long studentId, String sessionId);
+
     /** 근거 이미지 중간 프레임 후보: 판정에 반영된 프레임만 */
     @Query("""
             select f from VisionFrame f
