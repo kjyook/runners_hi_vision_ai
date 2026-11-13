@@ -241,7 +241,7 @@ node experiments/focus-observation/browser_probe.mjs \
 `postprocessing`(ONNX manifest의 설정)을 넣습니다. `results` 항목에는 원래의 `observationId`와
 `captureId`, `availableAt`(UTC 밀리초), `status`(`ok`, `failed`, `unavailable`)를 넣고,
 `ok`에는 `logits` 3개를 제공합니다. 방향·시선·가시성이 관찰된 경우 각각 `headDirection`,
-`gazeDirection`, `visibility`를 추가할 수 있습니다. 생략하면 해당 관찰을 알 수 없음으로 기록합니다.
+`gazeDirection`, `visibility`를 추가할 수 있습니다. 생략하면 해당 관찰을 알 수 없음으로 기록합니다. 머리 방향은 얼굴, 시선 방향은 눈이 보일 때만 반영합니다.
 같은 관찰 ID와 촬영 ID가 모두 일치하는 경우에만 B를 붙이고, 마감 이후에 도착한 B는 다음 집계까지
 유보합니다. 기존 다섯 판독은 그대로 보존합니다.
 

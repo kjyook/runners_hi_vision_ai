@@ -79,3 +79,17 @@ test('a matching not-run marker from the student pipeline can receive a research
   submission.focus.status = 'failed';
   assert.throws(() => withResearchFocus(stored, { model, results: [b] }), /does not match/);
 });
+
+test('head and gaze require visible face and eyes respectively', () => {
+  const headDirection = { horizontal: 'left', vertical: 'down' };
+  const result = { ...b, headDirection, gazeDirection: 'down' };
+  const { focus: missing } = attach(result);
+  assert.equal(missing.gazeDirection, 'unknown');
+  assert.deepEqual(missing.headDirection, { horizontal: 'unknown', vertical: 'unknown' });
+
+  const { focus: occluded } = attach({ ...result, visibility: { face: 'visible', eyes: 'occluded' } });
+  assert.equal(occluded.gazeDirection, 'unknown');
+  assert.deepEqual(occluded.headDirection, headDirection);
+  assert.deepEqual(occluded.visibility, { face: 'visible', eyes: 'occluded', hands: 'unknown', book: 'unknown' });
+  assert.equal(attach({ ...result, visibility: { eyes: 'visible' } }).focus.gazeDirection, 'down');
+});

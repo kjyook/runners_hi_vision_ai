@@ -8,7 +8,13 @@ function instant(value) {
     && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
 }
 
-const unknownVisibility = Object.freeze({ eyes: 'unknown', face: 'unknown', hands: 'unknown', book: 'unknown' });
+const unknownHeadDirection = Object.freeze({ horizontal: 'unknown', vertical: 'unknown' });
+const visibilityValues = new Set(['visible', 'occluded', 'out_of_frame', 'unknown']);
+const visibilityParts = ['eyes', 'face', 'hands', 'book'];
+
+function direction(value, choices) {
+  return choices.includes(value) ? value : 'unknown';
+}
 
 function focusObservation(result, model) {
   const observation = {
@@ -27,6 +33,16 @@ function focusObservation(result, model) {
   const known = prediction.studyVisualSupport !== 'unknown';
   const [rawNo, rawYes] = prediction.rawProbabilities;
   const [no, yes] = prediction.probabilities;
+  const visibility = Object.fromEntries(visibilityParts.map(part => {
+    const value = result.visibility?.[part];
+    return [part, visibilityValues.has(value) ? value : 'unknown'];
+  }));
+  const headDirection = visibility.face === 'visible' ? {
+    horizontal: direction(result.headDirection?.horizontal, ['left', 'center', 'right']),
+    vertical: direction(result.headDirection?.vertical, ['up', 'level', 'down']),
+  } : unknownHeadDirection;
+  const gazeDirection = visibility.eyes === 'visible'
+    ? direction(result.gazeDirection, ['front', 'down', 'left', 'right', 'up']) : 'unknown';
   const calibrated = model.postprocessing.calibrationMode !== 'identity' && model.calibrationVersion !== null;
   return {
     ...observation, status: 'success', studyVisualSupport: prediction.studyVisualSupport,
@@ -34,8 +50,7 @@ function focusObservation(result, model) {
     rawScore: known && rawNo + rawYes > 0 ? rawYes / (rawNo + rawYes) : null,
     calibratedScore: known && calibrated ? prediction.studyGivenKnown : null,
     knownProbability: Math.min(1, no + yes),
-    headDirection: result.headDirection ?? { horizontal: 'unknown', vertical: 'unknown' },
-    gazeDirection: result.gazeDirection ?? 'unknown', visibility: result.visibility ?? unknownVisibility,
+    headDirection, gazeDirection, visibility,
     reason: known ? null : prediction.reason === 'below_acceptance_threshold' ? 'ambiguous_activity' : 'insufficient_visibility',
   };
 }
