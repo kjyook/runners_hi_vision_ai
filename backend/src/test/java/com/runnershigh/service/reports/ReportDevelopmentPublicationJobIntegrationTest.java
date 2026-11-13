@@ -31,6 +31,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.core.env.Environment;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.scheduling.Trigger;
@@ -229,6 +230,73 @@ class ReportDevelopmentPublicationJobIntegrationTest {
                 .run(ctx -> assertFalse(ctx.containsBean("reportDevelopmentPublicationJob")));
     }
 
+    @Test void focusResearchRequiresItsOwnProfileAndRejectsFieldPolicy() throws Exception {
+        var config = object(json(environment.getRequiredProperty("rhv.report-publication-development.job-json")));
+        try (var fixture = new ReportPublicationEngineTest.Fixture()) {
+            var focusPolicy = object(fixture.input.get("policy"));
+            var enabled = change(config, "aggregationPolicy", focusPolicy);
+            assertThrows(IllegalArgumentException.class, () -> researchJob(enabled, environment));
+
+            var research = new MockEnvironment();
+            research.setActiveProfiles("report-publication-development", "report-focus-research");
+            var field = change(focusPolicy, "mode", "validated", "modelQuality", "field_validated");
+            assertThrows(IllegalArgumentException.class, () -> researchJob(change(config, "aggregationPolicy", field), research));
+        }
+    }
+
+    @Test void scheduledResearchFocusUsesCutoffAndPublishesAnImmutableSupplement() throws Exception {
+        var config = object(json(environment.getRequiredProperty("rhv.report-publication-development.job-json")));
+        var research = new MockEnvironment();
+        research.setActiveProfiles("report-publication-development", "report-focus-research");
+        try (var fixture = new ReportPublicationEngineTest.Fixture()) {
+            var policy = object(fixture.input.get("policy"));
+            var focus = change(object(policy.get("focus")), "minScoreCoverage", 1);
+            var scoredJob = researchJob(change(config, "aggregationPolicy", change(policy, "focus", focus)), research);
+            seedInputs(false, true);
+
+            clock.at = FIRST;
+            assertEquals("published", scoredJob.runDue().get("status"));
+            var teacher = login("teacher");
+            var first = read(teacher, REPORT);
+            var firstFocus = readFocus(first);
+            assertNull(firstFocus.get("value"));
+            assertEquals(4L, countValue(firstFocus.get("seatedEligibleObservations")));
+            assertTrue(selectedObservations(first).contains("observation-4"));
+            assertTrue(((List<?>) firstFocus.get("withheldReasons")).contains("insufficient_coverage"));
+            assertTrue(focusSentence(first).contains("관찰 범위 또는 판독 자료 부족"));
+            var savedFirst = savedReport();
+
+            clock.at = SECOND;
+            assertEquals("published", scoredJob.runDue().get("status"));
+            var supplement = read(teacher, REPORT);
+            var supplementFocus = readFocus(supplement);
+            assertEquals("supplement", supplement.get("publicationKind"));
+            assertEquals(5L, countValue(supplementFocus.get("seatedEligibleObservations")));
+            assertTrue(selectedObservations(supplement).contains("observation-4-with-focus"));
+            assertEquals(80.0, ((Number) supplementFocus.get("value")).doubleValue(), 1e-9);
+            assertTrue(focusSentence(supplement).contains("집중 추정 참고 지수(실험값)는 80점"));
+            assertEquals("duplicate", scoredJob.runDue().get("status"));
+            assertEquals(2, rows("rhv_report_bundle"));
+            assertEquals(savedFirst, savedReport());
+            assertEquals(first, read(teacher, REPORT + "&facilityRevision=1"));
+        }
+    }
+
+    private ReportDevelopmentPublicationJob researchJob(Map<String,Object> config, Environment profiles) {
+        return new ReportDevelopmentPublicationJob(jdbc, transactions, observations, evidenceProvider,
+                auxiliarySource, clock, profiles, encode(config), Duration.ofSeconds(1));
+    }
+
+    private static Map<String,Object> readFocus(Map<String,Object> report) {
+        return object(object(records(report.get("reports")).getFirst().get("facts")).get("focus"));
+    }
+
+    private static String focusSentence(Map<String,Object> report) {
+        var content = object(records(report.get("reports")).getFirst().get("content"));
+        return (String) records(content.get("sentences")).stream().filter(row -> "focus".equals(row.get("kind")))
+                .findFirst().orElseThrow().get("text");
+    }
+
     @Test void firstIsAtomicUnderConcurrentJobsAndUnchangedSupplementAddsNoRevision() throws Exception {
         assertEquals("not_due", job.runDue().get("status"));
         assertEquals(0, rows("rhv_report_bundle"));
@@ -382,7 +450,7 @@ class ReportDevelopmentPublicationJobIntegrationTest {
         var firstRequester = requestRecord(firstRequest).get("requesterScope");
         var config = object(json(environment.getRequiredProperty("rhv.report-publication-development.job-json")));
         var replacement = new ReportDevelopmentPublicationJob(jdbc, transactions, observations, evidenceProvider,
-                auxiliarySource, clock, encode(change(config, "jobId", "replacement-report-job")), Duration.ofSeconds(1));
+                auxiliarySource, clock, environment, encode(change(config, "jobId", "replacement-report-job")), Duration.ofSeconds(1));
         replacement.runScheduled();
         scheduler.retry.run();
         assertEquals(reads, AUXILIARY_READS.get());
@@ -539,7 +607,7 @@ class ReportDevelopmentPublicationJobIntegrationTest {
         assertNull(previous.get("assetId"));
         var config = object(json(environment.getRequiredProperty("rhv.report-publication-development.job-json")));
         var replacement = new ReportDevelopmentPublicationJob(jdbc, transactions, observations, evidenceProvider,
-                auxiliarySource, clock, encode(change(config, "jobId", "replacement-report-job")), Duration.ofSeconds(1));
+                auxiliarySource, clock, environment, encode(change(config, "jobId", "replacement-report-job")), Duration.ofSeconds(1));
         replacement.runScheduled();
         replacement.runScheduled();
         String secondRequest = jdbc.queryForObject(
@@ -645,6 +713,10 @@ class ReportDevelopmentPublicationJobIntegrationTest {
     }
 
     private void seedInputs(boolean late) throws Exception {
+        seedInputs(late, false);
+    }
+
+    private void seedInputs(boolean late, boolean lateFocus) throws Exception {
         try (var fixture = new ReportPublicationEngineTest.Fixture()) {
             var input = adapt(fixture.input);
             var captures = records(input.get("captures"));
@@ -657,7 +729,16 @@ class ReportDevelopmentPublicationJobIntegrationTest {
                     observation = change(observation, "revision", change(object(observation.get("revision")),
                             "receivedAt", "2026-11-03T15:20:00.000Z"));
                 }
-                insertObservation(observation, ++revision);
+                if (lateFocus && "observation-4".equals(submission.get("observationId"))) {
+                    var original = object(observation.get("revision"));
+                    var aOnly = change(original, "submission", change(submission, "focus", null));
+                    insertObservation(change(observation, "revision", aOnly), ++revision);
+                    var enriched = change(submission, "observationId", "observation-4-with-focus", "analysisRevision", 2);
+                    var later = change(original, "submission", enriched, "receivedAt", "2026-11-03T15:20:00.000Z");
+                    insertObservation(change(observation, "revision", later), ++revision);
+                } else {
+                    insertObservation(observation, ++revision);
+                }
             }
             for (var event : records(object(input.get("sessions")).get("events"))) {
                 jdbc.update("""
@@ -704,8 +785,8 @@ class ReportDevelopmentPublicationJobIntegrationTest {
                 INSERT INTO rhv_observation
                 (observation_id,capture_id,analysis_revision,account_id,facility_id,student_id,device_id,
                  received_at_ms,commit_revision,record_json,latest_state_revision,latest_state_order,state_count)
-                VALUES (?,?,1,'student','facility','student-a',?,?,?,?,?,1,1)
-                """, id, sub.get("captureId"), DEVICE, received, revision, encode(observation), revision);
+                VALUES (?,?,?,'student','facility','student-a',?,?,?,?,?,1,1)
+                """, id, sub.get("captureId"), sub.get("analysisRevision"), DEVICE, received, revision, encode(observation), revision);
         jdbc.update("INSERT INTO rhv_observation_state VALUES (?,?,1,?,'linked',?)", id, revision, received,
                 ms(observation.get("captureReceivedAt")));
     }

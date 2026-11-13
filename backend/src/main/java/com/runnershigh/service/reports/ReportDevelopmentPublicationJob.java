@@ -16,6 +16,8 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.context.event.EventListener;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -40,7 +42,7 @@ class ReportDevelopmentPublicationJob {
 
     ReportDevelopmentPublicationJob(JdbcTemplate jdbc, PlatformTransactionManager transactions,
             MysqlObservationRepository observations, DevelopmentReportEvidence evidenceProvider,
-            ObjectProvider<MysqlReportInput.AuxiliarySource> auxiliarySource, Clock clock,
+            ObjectProvider<MysqlReportInput.AuxiliarySource> auxiliarySource, Clock clock, Environment environment,
             @Value("${rhv.report-publication-development.job-json}") String raw,
             @Value("${rhv.report-publication-development.retry-delay}") Duration retryDelay) {
         if (retryDelay.compareTo(Duration.ofSeconds(1)) < 0 || retryDelay.compareTo(Duration.ofMinutes(5)) > 0
@@ -48,7 +50,7 @@ class ReportDevelopmentPublicationJob {
             throw new IllegalArgumentException("invalid_report_publication_development_retry_delay");
         }
         this.clock = clock;
-        var config = configuration(raw);
+        var config = configuration(raw, environment.acceptsProfiles(Profiles.of("report-focus-research")));
         inputConfig = new ReportInputConfiguration(config.get("schedule"), config.get("aggregationPolicy"),
                 config.get("evidencePolicy"));
         facility = (String) inputConfig.period().get("facilityId");
@@ -110,7 +112,7 @@ class ReportDevelopmentPublicationJob {
         }
     }
 
-    private static Map<String,Object> configuration(String raw) {
+    private static Map<String,Object> configuration(String raw, boolean focusResearch) {
         try {
             var config = object(json(raw));
             if (!keys(config, "schedule", "aggregationPolicy", "evidencePolicy", "jobId", "validFrom", "validUntil",
@@ -122,7 +124,7 @@ class ReportDevelopmentPublicationJob {
             var policy = object(config.get("aggregationPolicy"));
             if (!"research".equals(policy.get("mode"))
                     || !member(policy.get("modelQuality"), "unverified", "research_validated")
-                    || policy.get("focus") != null) {
+                    || (policy.get("focus") != null && !focusResearch)) {
                 throw new IllegalArgumentException();
             }
             return config;
