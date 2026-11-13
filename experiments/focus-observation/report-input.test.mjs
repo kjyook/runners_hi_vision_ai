@@ -58,3 +58,24 @@ test('an observation at the cutoff is included and a later B result leaves A in 
   assert.equal(attach({ ...b, availableAt: '2026-11-03T13:00:00.001Z' }).focus, null);
   assert.throws(() => attach({ ...b, availableAt: '2026-02-30T13:00:00.000Z' }), /invalid/i);
 });
+
+test('duplicate A deliveries of the same observation get the same focus result', () => {
+  const original = input.observations[0];
+  const duplicate = structuredClone(original);
+  const joined = withResearchFocus({ ...input, observations: [original, duplicate] }, { model, results: [b] });
+  const [first, second] = joined.observations;
+  assert.deepEqual(first.revision.submission, second.revision.submission);
+  assert.equal(first.revision.submission.focus.studyVisualSupport, 'yes');
+  assert.equal(original.revision.submission.focus, null);
+});
+
+test('a matching not-run marker from the student pipeline can receive a research result', () => {
+  const stored = structuredClone(input);
+  const submission = stored.observations[0].revision.submission;
+  submission.focus = { captureId: 'capture-1', status: 'not_run', reason: 'model_unavailable' };
+  const joined = withResearchFocus(stored, { model, results: [b] });
+  assert.equal(joined.observations[0].revision.submission.focus.studyVisualSupport, 'yes');
+  assert.equal(submission.focus.status, 'not_run');
+  submission.focus.status = 'failed';
+  assert.throws(() => withResearchFocus(stored, { model, results: [b] }), /does not match/);
+});

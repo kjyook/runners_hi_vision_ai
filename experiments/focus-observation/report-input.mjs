@@ -58,21 +58,24 @@ export function withResearchFocus(input, batch) {
     byObservation.set(result.observationId, result);
   }
 
+  const matched = new Set();
   const observations = input.observations.map(row => {
     const { submission } = row.revision;
     const result = byObservation.get(submission.observationId);
     if (!result) return row;
-    if (result.captureId !== submission.captureId || submission.focus != null || submission.inferenceStatus !== 'success') {
+    const priorFocus = submission.focus;
+    if (result.captureId !== submission.captureId || submission.inferenceStatus !== 'success'
+        || (priorFocus != null && (priorFocus.status !== 'not_run' || priorFocus.captureId !== submission.captureId))) {
       throw new Error('Model B result does not match an unscored Model A observation');
     }
-    byObservation.delete(submission.observationId);
+    matched.add(submission.observationId);
     if (result.availableAt > input.dataCutoff) return row;
     return {
       ...row,
       revision: { ...row.revision, submission: { ...submission, focus: focusObservation(result, model) } },
     };
   });
-  if (byObservation.size !== 0) throw new Error('Model B result has no matching Model A observation');
+  if (matched.size !== byObservation.size) throw new Error('Model B result has no matching Model A observation');
   return { ...input, observations };
 }
 
