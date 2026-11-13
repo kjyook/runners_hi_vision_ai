@@ -233,3 +233,53 @@ node experiments/focus-observation/browser_probe.mjs \
 문서를 먼저 전달하고 `.local/focus-observation-v1/calibration1616-v1/run.py`에서 기존 B/결합의 저장 예측만 사용했다. `plan.json`을 고정한 뒤 `run.py test`5개와 `run.py`의392장 보정 비교를 수행했다. final 판정은 그대로 두고 기존360장/identity/factorized392/조건부온도1~6 완화안을 비교했다. 모든 fitting은392장 calibration이고 분리된selection376장을 개발 비교에 사용했다. 시험64/160은 읽지 않으며 모델추론도 없다.
 
 새 재보정은 기존과 같은온도,완화안은identity여서 개선후보없음으로 기록했다. `audit.py`는 결과 문서 갱신 전에73개 그룹제외fold·6464행·12개cohort를 재계산하고A278파일·이전866근거를 확인했다. 이 감사는 당시 소스가 고정됐다는 전제이므로 후속문서 변경 후의 실행과구분한다. 구현/계약은 그대로이며 지난새64장의확률보정실패를 해결한 결과가 아니다. 다음은 경계합성자료/B학습과 새후보 고정후 별도평가다.
+
+## 몰입도 집계와 일일 보고서 로컬 검증
+
+`report-input.mjs`는 Model B 배치를 기존 일일 집계 입력과 연결합니다. 배치의 `model`에는
+`provenance`(`ModelProvenance`), `labelSchemaVersion`, `calibrationVersion`,
+`postprocessing`(ONNX manifest의 설정)을 넣습니다. `results` 항목에는 원래의 `observationId`와
+`captureId`, `availableAt`(UTC 밀리초), `status`(`ok`, `failed`, `unavailable`)를 넣고,
+`ok`에는 `logits` 3개를 제공합니다. 방향·시선·가시성이 관찰된 경우 각각 `headDirection`,
+`gazeDirection`, `visibility`를 추가할 수 있습니다. 생략하면 해당 관찰을 알 수 없음으로 기록합니다. 머리 방향은 얼굴, 시선 방향은 눈이 보일 때만 반영합니다.
+같은 관찰 ID와 촬영 ID가 모두 일치하는 경우에만 B를 붙이고, 마감 이후에 도착한 B는 다음 집계까지
+유보합니다. 기존 다섯 판독은 그대로 보존합니다.
+
+집계 입력은 일일 범위와 `mode: research`인 명시적인 `focus` 정책을 제공해야 합니다. 촬영 계획,
+관찰 수신 시각, 모델 식별자와 보정 버전은 서버 집계가 검사합니다. 검증되지 않은 실험 후보에는
+`modelQuality: unverified`를 사용합니다. `research_validated` 테스트 fixture는 계산 경계를
+재현하는 용도이며 실제 학생이나 모델 품질을 증명하지 않습니다.
+
+```sh
+node experiments/focus-observation/report-input.mjs /path/to/aggregation-input.json /path/to/model-b-batch.json > /tmp/focus-input.json
+cd backend
+./gradlew focusResearchReport --args="/tmp/focus-input.json /tmp/focus-report.json"
+```
+
+Java 명령은 서비스 집계기와 보고서 렌더러를 사용해 연구 보고서 JSON을 씁니다. 산식은 재석 사진의
+보정 점수 합을 유효한 재석 사진 수와 유예 초과 빈자리 사진 수의 합으로 나눈 뒤 100을 곱합니다.
+같은 이석 구간에서 정확히 15분까지 유예합니다. 품질이나 관찰이 부족하면 참고 지수 값은
+`null`이고 본문에는 보류 사유가 표시됩니다.
+
+### 22시·02시 개발 발행
+
+일일 발행을 검증할 때는 `report-publication-development`와 `report-focus-research` 프로필을
+함께 켜고, 기존 개발 job 설정의 `aggregationPolicy`에 위 연구용 `focus` 정책을 넣습니다.
+`rhv.report-publication-development.enabled`와 기존 학습관·운영일·발행 범위는 명시해야 합니다.
+이 job은 MySQL에 저장된 관찰 revision에서 같은 사진의 보정 결과를 읽습니다. 22시 마감 이후 수신한
+결과는 02시 보완에서만 반영됩니다. 발행된 22시 보고는 그대로 조회할 수 있습니다.
+
+점수가 실제로 계산되려면 해당 운영일의 촬영 일정과 세션 경계를 읽는
+`MysqlReportInput.AuxiliarySource`가 필요합니다. 현재 서비스에는 기본 구현이 없으며, 프로필만 켜면
+수치가 보류됩니다. 통합 시험에서는 격리 MySQL에 가상 관찰을 저장하고 시험용 일정 공급자를 연결합니다.
+일정과 판독 품질이 없으면 보고서의 점수는 보류됩니다. 일반 개발 발행 설정에는 이 정책을 사용할 수
+없습니다.
+
+### 새 합성 사진 검증
+
+새 합성 사진 12장에 고정된 A v15, TinyCLIP B 및 별도 결합 ONNX를 CPU로 실행했습니다.
+판독 기준은 추론 전에 사진을 검토해 고정했습니다. 결합 경로는 재석 10장 중 3장에
+학습 단서 판정을 반환했고 세 판정은 기준과 일치했습니다. 가시성이 부족한 4장은 모두 보류했습니다.
+손·팔만 보이는 필기는 결합 경로에서 판독했지만 정면 필기, 다른 독서, 휴대전화 사례는
+보류했습니다. A는 빈자리 2장과 재석 10장을 일치시켰습니다.
+한 생성 보드의 작은 검증이며, 점수 품질을 승인하는 데 쓰지 않습니다.

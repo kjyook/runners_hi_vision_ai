@@ -86,3 +86,10 @@ tasks.named('test') {
     maxParallelForks = 1
     testLogging { events 'passed', 'skipped', 'failed'; exceptionFormat 'full' }
 }
+
+tasks.register('focusResearchReport', JavaExec) {
+    group = 'verification'
+    description = 'Renders a local research report using the service aggregation and report renderer.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.runnershigh.service.reports.FocusResearchReport'
+}

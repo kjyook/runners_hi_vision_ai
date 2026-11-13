@@ -22,6 +22,7 @@ SPEC-001의 승인 대상은 버전 1의 목적·범위·관찰/평가 계약·A
 | [SPEC-008](008-observation-delivery-and-evidence/spec.md) | v4 approved·라벨/촬영 실행 ACK·선택 근거·양쪽 7일과 실제 전달 통합 |
 | [SPEC-009](009-teacher-review-records/spec.md) | v2 approved·WI-01/02 일일 보고 revision 기본 확인. WI-03 메모/이력/episode는 별도 승인 대기 |
 | [SPEC-010](010-service-operations-and-pilot/spec.md) | v4 approved·WI-01/02 한 학습관 개발 정책·실제 E2E. WI-03 현장 평가/운영은 별도 승인 대기 |
+| [SPEC-011](011-focus-report-research/spec.md) | 격리 개발 환경에서 일일 몰입도 계산과 예약 발행을 검증 |
 
 승인 내용은 각 스펙의 사람 승인 기록, 현재 우선순위·배정·단계는 [TODO](todo.md), 수행 근거는 각 WI와 [보고서](../reports/README.md)를 확인합니다. 이 안내는 별도 승인·상태 원본이 아닙니다.
 
