@@ -8,7 +8,7 @@ import {
   captureJsonSnapshot, captureReceiptMatches, analysisReceiptMatches, type CaptureApiTransport,
 } from "./transport.ts";
 import type {
-  DeliveryStore, DeliveryGrant, DeliveryOwner, DeliveryTimer, DeliveryEntry,
+  CaptureAcknowledgement, DeliveryStore, DeliveryGrant, DeliveryOwner, DeliveryTimer, DeliveryEntry,
   DeliveryCompletion, DeliveryReason, DeliveryDispatcherSnapshot,
 } from "./delivery-types.ts";
 
@@ -19,6 +19,7 @@ export interface DeliveryDispatcherOptions {
   readonly nextLeaseToken: () => string;
   readonly timer: DeliveryTimer;
   readonly pollMs: number;
+  readonly onCaptureAcknowledged?: (event: CaptureAcknowledgement) => void;
 }
 interface Attempt { readonly grant: DeliveryGrant; readonly generation: number; readonly abort: AbortController }
 const ownerFields = ["accountId", "facilityId", "studentId", "deviceId"] as const;
@@ -198,10 +199,13 @@ export class DeliveryDispatcher {
     if (!pending.length) return;
     const now = this.options.timer.now();
     if (!Number.isSafeInteger(now)) throw Object.assign(new Error("clock_invalid"), { code: "clock_invalid" });
-    const due = pending.reduce((minimum, row) => Math.min(minimum, row.expiresAt,
-      row.state === "sending" ? row.leaseUntil ?? now : row.nextAttemptAt), Infinity);
-    if (!Number.isFinite(due)) throw badStore();
-    const delay = due > now ? Math.min(this.options.pollMs, Math.max(1, due - now)) : this.options.pollMs;
+    let delay = this.options.pollMs;
+    for (const row of pending) {
+      // A ready analysis may still be waiting for its capture. Keep the capture's earlier wake-up.
+      const due = row.state === "sending" ? row.leaseUntil ?? now : row.nextAttemptAt;
+      if (due > now) delay = Math.min(delay, due - now);
+      if (row.expiresAt > now) delay = Math.min(delay, row.expiresAt - now);
+    }
     this.clearTimer();
     this.timer = this.options.timer.set(() => { this.timer = null; if (!this.stopped) void this.flush(); }, delay);
   }
@@ -247,6 +251,13 @@ export class DeliveryDispatcher {
       // grant after await must never expose that ACK or start another old-owner operation.
       const settled = await this.options.store.settle(entry.key, entry.revision, token, outcome.completion);
       if (!this.current(attempt)) return;
+      if (settled && entry.kind === "capture" && outcome.completion.kind === "acknowledged" && this.options.onCaptureAcknowledged) {
+        const checked = validateCaptureIntakeResult(outcome.completion.receipt);
+        if (checked.ok && (checked.value.status === "accepted" || checked.value.status === "duplicate")) {
+          try { this.options.onCaptureAcknowledged(Object.freeze({ kind: "capture", grant: attempt.grant, receipt: checked.value.record })); }
+          catch { /* Consumers cannot change the committed metadata ACK. */ }
+        }
+      }
       if (outcome.block !== null) this.blocked.set(grantKey(attempt.grant), outcome.block);
       const rows = await this.rows(attempt); if (rows === null) return;
       if (outcome.block !== null) { this.publish({ phase: "blocked", issue: outcome.block, ...this.counts(rows) }); return; }

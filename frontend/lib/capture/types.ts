@@ -110,10 +110,10 @@ export interface LocalPhotoStorePorts {
 export interface LocalPhotoStore {
   save(input: SaveLocalPhoto, signal?: AbortSignal): Promise<SaveLocalPhotoResult>;
   cleanup(signal?: AbortSignal): Promise<readonly CleanupPhotoResult[]>;
-  /** Exact bytes are available only inside a bounded lease; no arbitrary local-path reads. */
+  /** Exact bytes are available only inside a bounded lease; beforeRead runs after taking it. */
   read(request: EvidenceFetchRequest,
     consume: (bytes: Uint8Array, signal: AbortSignal) => Promise<void>,
-    signal?: AbortSignal): Promise<ReadLocalPhotoResult>;
+    signal?: AbortSignal, beforeRead?: (leaseSignal: AbortSignal) => Promise<boolean>): Promise<ReadLocalPhotoResult>;
 }
 export type CameraFailure = "unsupported" | "permission_denied" | "device_missing"
   | "device_busy" | "interrupted" | "not_ready" | "cancelled" | "invalid_input" | "capture_failed";

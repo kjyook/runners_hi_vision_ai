@@ -93,6 +93,85 @@ test("retry due time is persisted and duplicate cannot extend TTL or reset attem
   const duplicate=await h.store.enqueue("capture",owner,capture());assert.deepEqual(duplicate.entry,retry);assert.equal(duplicate.entry.expiresAt,base+1000);
 });
 
+test("calibrated first send uses relative time and holds only its own analysis through the live lease",async t=>{
+  const h=await setup(t);
+  const corrected={...capture(),capturedAt:at(120_000),clockSyncId:"clock",clockUncertaintyMs:68};
+  const {entry}=await h.store.enqueue("capture",owner,corrected);
+  assert.equal(entry.nextAttemptAt,base+138);
+  await h.store.enqueue("analysis",owner,analysis());
+  const independent=analysis("independent");independent.submission.captureId="other-capture";
+  await h.store.enqueue("analysis",owner,independent);
+  h.store.close();
+  const resumed=await h.open(),other=await h.open();
+  h.set(137);
+  assert.deepEqual((await resumed.claim(owner,"independent")).body,independent);
+  assert.equal(await other.claim(owner,"early"),null);
+  assert.deepEqual((await other.enqueue("capture",owner,corrected)).entry,entry);
+  h.set(138);
+  const first=await resumed.claim(owner,"capture-first");
+  assert.equal(first.attempts,1);
+  assert.deepEqual(first.body,corrected);
+  assert.equal(await other.claim(owner,"during-first-lease"),null);
+  assert.equal(await resumed.settle(first.key,first.revision,"capture-first",{kind:"retry",reason:"timeout"}),true);
+  assert.equal((await other.claim(owner,"analysis-after-first")).kind,"analysis");
+  h.set(237);assert.equal(await other.claim(owner,"retry-too-early"),null);
+  h.set(238);
+  const retry=await other.claim(owner,"normal-retry");
+  assert.equal(retry.attempts,2);
+  assert.deepEqual(retry.body,corrected);
+  assert.equal(retry.expiresAt,entry.expiresAt);
+});
+
+test("legacy unattempted capture adopts its original relative deadline on reopen",async t=>{
+  const h=await setup(t);
+  const body={...capture(),capturedAt:at(-120_000),clockSyncId:"clock",clockUncertaintyMs:40};
+  const {entry}=await h.store.enqueue("capture",owner,body);
+  h.f.corrupt(entry.key,{...clone(entry),nextAttemptAt:entry.createdAt});
+  await h.store.enqueue("analysis",owner,analysis());
+  h.store.close();
+  const reopened=await h.open();
+  h.set(81);
+  assert.equal(await reopened.claim(owner,"legacy-early"),null);
+  const repaired=(await reopened.list(owner)).find(row=>row.kind==="capture");
+  assert.equal(repaired.nextAttemptAt,base+82);
+  assert.equal(repaired.attempts,0);
+  assert.equal(repaired.expiresAt,entry.expiresAt);
+  h.set(82);
+  const first=await reopened.claim(owner,"legacy-first");
+  assert.equal(first.kind,"capture");
+  assert.deepEqual(first.body,body);
+});
+
+test("an existing pending-capture analysis retry retains its own deadline",async t=>{
+  const h=await setup(t);
+  await h.store.enqueue("analysis",owner,analysis());
+  const first=await h.store.claim(owner,"analysis-first");
+  await h.store.settle(first.key,first.revision,"analysis-first",{kind:"retry",reason:"timeout"});
+  const corrected={...capture(),clockSyncId:"clock",clockUncertaintyMs:30};
+  await h.store.enqueue("capture",owner,corrected);
+  h.set(62);
+  assert.equal((await h.store.claim(owner,"capture")).kind,"capture");
+  h.set(99);assert.equal(await h.store.claim(owner,"early-analysis-retry"),null);
+  h.set(100);
+  const retry=await h.store.claim(owner,"analysis-retry");
+  assert.equal(retry.kind,"analysis");
+  assert.equal(retry.attempts,2);
+  assert.deepEqual(retry.body,first.body);
+});
+
+test("an out-of-budget first-send wait preserves immediate delivery and the original TTL",async t=>{
+  const h=await setup(t,{entryTtlMs:100});
+  const corrected={...capture(),clockSyncId:"clock",clockUncertaintyMs:49};
+  for(const body of [corrected,
+    {...corrected,captureId:"large",clockUncertaintyMs:Number.MAX_SAFE_INTEGER},
+    {...corrected,captureId:"outside",clockUncertaintyMs:12,sessionId:null}]) {
+    const {entry}=await h.store.enqueue("capture",owner,body);
+    assert.equal(entry.nextAttemptAt,base);
+    assert.equal(entry.expiresAt,base+100);
+    assert.deepEqual((await h.store.claim(owner,body.captureId)).body,body);
+  }
+});
+
 test("attempt exhaustion is a visible permanent row and no automatic new ID delivery",async t=>{
   const h=await setup(t,{maxAttempts:1});await h.store.enqueue("capture",owner,capture());const claimed=await h.store.claim(owner,"one");
   await h.store.settle(claimed.key,claimed.revision,"one",{kind:"retry",reason:"network_error"});h.set(100);

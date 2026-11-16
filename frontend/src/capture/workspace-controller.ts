@@ -14,7 +14,7 @@ import { CaptureProtocolController, type CaptureProtocolSnapshot } from "./proto
 import { createCaptureCookieTransport, type CaptureApiTransport } from "./transport.ts";
 import { openDeliveryStore } from "./delivery-store.ts";
 import { DeliveryDispatcher, type DeliveryDispatcherOptions } from "./delivery-dispatcher.ts";
-import type { DeliveryOwner, DeliveryGrant, DeliveryStore, DeliveryTimer, DeliveryDispatcherSnapshot } from "./delivery-types.ts";
+import type { CaptureAcknowledgement, DeliveryOwner, DeliveryGrant, DeliveryStore, DeliveryTimer, DeliveryDispatcherSnapshot } from "./delivery-types.ts";
 import { createBrowserBehaviorModelRunner } from "./behavior-v15.ts";
 import { StudentAnalysisPipeline, type StudentAnalysisSnapshot } from "./analysis-pipeline.ts";
 import type { BehaviorModelRunner } from "./model-types.ts";
@@ -23,6 +23,8 @@ import { createStudentCaptureSettingsTransport, type StudentCaptureSettingsTrans
 import { CapturePlanPolicyController, type CapturePlanPolicyControllerOptions, type CapturePlanPolicySnapshot } from "./plan-policy-controller.ts";
 import { createCapturePlanPolicyTransport, type CapturePlanPolicyTransport } from "./plan-policy-transport.ts";
 import { openCapturePlanJournal, type CapturePlanJournal, type CapturePlanStart } from "./plan-journal.ts";
+import { createStudentEvidenceTransport, type StudentEvidenceTransport } from "./evidence-transport.ts";
+import { StudentEvidenceWorkspace } from "./student-evidence-workspace.ts";
 
 interface Source<T> { getSnapshot(): T; subscribe(listener: () => void): () => void }
 type AuthSource = Pick<AuthController, "getSnapshot" | "subscribe">;
@@ -43,6 +45,8 @@ export interface CaptureWorkspaceRuntime {
   readonly openPlans: (name: string) => Promise<CapturePlanJournal>;
   readonly createTransport: () => CaptureApiTransport;
   readonly createPlanPolicyTransport?: () => CapturePlanPolicyTransport;
+  readonly createEvidenceTransport?: () => StudentEvidenceTransport;
+  readonly evidenceStorage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   readonly createTime: typeof createCaptureTimeSource;
   readonly createProtocol: (options: ProtocolOptions) => Protocol;
   readonly createCamera: typeof createBrowserCamera;
@@ -55,6 +59,11 @@ export interface CaptureWorkspaceRuntime {
   readonly chooseFolder: () => Promise<PhotoDirectoryHandle>;
 }
 const browserTimer: DeliveryTimer = { now: () => Date.now(), set: (cb, ms) => setTimeout(cb, ms), clear: h => clearTimeout(h as ReturnType<typeof setTimeout>) };
+const evidenceRegistrationsPerRefresh = 8;
+const evidenceIdlePollMs = 15_000;
+const evidenceReceiptRetryMs = 2_000;
+const evidenceMetadataScanMs = 60_000;
+const evidenceTriggeredScanMinMs = 5_000;
 function browserRuntime(): CaptureWorkspaceRuntime {
   return {
     settings: createStudentCaptureSettingsTransport(), timer: browserTimer,
@@ -72,6 +81,12 @@ function browserRuntime(): CaptureWorkspaceRuntime {
     }, clock: { now: () => browserTimer.now() } }),
     openPlans: openCapturePlanJournal,
     createTransport: () => createCaptureCookieTransport(), createPlanPolicyTransport: createCapturePlanPolicyTransport, createTime: createCaptureTimeSource,
+    createEvidenceTransport: createStudentEvidenceTransport,
+    evidenceStorage: {
+      getItem: key => globalThis.sessionStorage.getItem(key),
+      setItem: (key, value) => globalThis.sessionStorage.setItem(key, value),
+      removeItem: key => globalThis.sessionStorage.removeItem(key),
+    },
     createProtocol: options => new CaptureProtocolController(options), createCamera: createBrowserCamera,
     createStore: createLocalPhotoStore, createLocks: createBrowserCaptureLocks,
     createProducer: ports => new StudyCaptureProducer(ports), createBehaviorModel: () => createBrowserBehaviorModelRunner(), createDispatcher: options => new DeliveryDispatcher(options), maintenance: startPhotoMaintenance,
@@ -128,10 +143,21 @@ interface Resources {
   readonly dispatcher: Dispatcher;
   readonly analysis: StudentAnalysisPipeline;
   readonly maintenance: PhotoMaintenance;
+  readonly evidence: StudentEvidenceWorkspace | null;
+  readonly store: LocalPhotoStore;
   readonly disposeSubscriptions: readonly (() => void)[];
+  grantAbort: AbortController;
+  evidencePass: { readonly scope: CaptureDeliveryScope; readonly folder: LocalFolderRecord | null } | null;
+  nextEvidencePoll: number;
+  lastEvidenceScan: number;
+  evidenceScanRequested: boolean;
   folder: LocalFolderRecord | null;
   pendingFolder: LocalFolderRecord | null;
   offlineRetention: OfflinePhotoRetention | null;
+}
+export interface CaptureDeliveryScope {
+  readonly currentGrant: () => DeliveryGrant | null;
+  readonly signal: AbortSignal;
 }
 interface Options {
   readonly auth: AuthSource;
@@ -140,6 +166,8 @@ interface Options {
   readonly runtime?: CaptureWorkspaceRuntime;
   readonly available?: boolean;
   readonly requirePlanPolicy?: boolean;
+  readonly deliverEvidence?: boolean;
+  readonly onCaptureAcknowledged?: (event: CaptureAcknowledgement, scope: CaptureDeliveryScope) => void;
 }
 const sameDeliveryOwner = (a: DeliveryOwner | null, b: DeliveryOwner | null) => a === null || b === null ? a === b
   : ["accountId", "facilityId", "studentId", "deviceId"].every(key => a[key as keyof DeliveryOwner] === b[key as keyof DeliveryOwner]);
@@ -170,6 +198,7 @@ export class CaptureWorkspaceController {
   private epoch = 0;
   private operation = 0;
   private setup: Promise<boolean> | null = null;
+  private prepareCaptureAfterRestore = false;
   private abort: AbortController | null = null;
   private resources: Resources | null = null;
   private connectionKey: string | null = null;
@@ -212,12 +241,38 @@ export class CaptureWorkspaceController {
     return !this.disposed && this.owner && this.identity && auth.phase === "signed_in" && auth.session?.accountId === this.owner.accountId
       && this.connectionAvailable() ? { owner: this.owner, epoch: String(this.epoch) } : null;
   }
+  captureDeliveryScope(): CaptureDeliveryScope | null {
+    const r = this.resources;
+    const grant = this.grant();
+    if (!r || !grant || !this.resourceCurrent(r) || !this.currentPhotoOwner(grant.owner)) return null;
+    const signal = r.grantAbort.signal;
+    return Object.freeze({ signal, currentGrant: () => {
+      if (signal.aborted || !this.resourceCurrent(r)) return null;
+      const current = this.grant();
+      return current?.epoch === grant.epoch && sameDeliveryOwner(current.owner, grant.owner)
+        && this.currentPhotoOwner(current.owner) ? current : null;
+    } });
+  }
   private binding(): CaptureSessionBinding | null {
     if (!this.grant()) return null;
     const binding = this.options.study.captureBinding();
     return binding && this.owner && sameOwner(this.owner, binding) ? binding : null;
   }
   private resourceCurrent(r: Resources): boolean { return !this.disposed && this.resources === r && sameDeliveryOwner(this.owner, r.owner); }
+  private authenticatedPhotoOwner(owner: DeliveryOwner) {
+    const auth = this.options.auth.getSnapshot(), host = this.options.study.getSnapshot(), session = auth.session;
+    const member = host.memberships.find(m => m.membershipId === host.selectedMembershipId && m.role === "student"
+      && m.facilityId === owner.facilityId && m.studentId === owner.studentId);
+    const identity = member && session ? JSON.stringify([session.accountId, session.authenticatedAt, member.membershipId, member.facilityId, member.studentId]) : null;
+    return sameDeliveryOwner(this.owner, owner) && auth.phase === "signed_in" && session?.accountId === owner.accountId
+      && Date.parse(session.expiresAt) > this.runtime.timer.now() && identity === this.identity
+      && session.memberships.some(m => m.membershipId === member?.membershipId && m.role === "student" && m.facilityId === owner.facilityId && m.studentId === owner.studentId)
+      ? { facilityId: owner.facilityId, studentId: owner.studentId, deviceId: owner.deviceId } : null;
+  }
+  private currentPhotoOwner(owner: DeliveryOwner) {
+    const connection = this.options.study.getSnapshot().connection;
+    return connection && sameOwner(connection, owner) ? this.authenticatedPhotoOwner(owner) : null;
+  }
   private offlineRetention(r: Resources): OfflinePhotoRetention | null {
     const proof = r.offlineRetention, host = this.options.study.getSnapshot();
     return browserOffline() && this.resourceCurrent(r) && proof && r.folder === proof.folder
@@ -255,10 +310,13 @@ export class CaptureWorkspaceController {
         producer: r.producer.getSnapshot(), camera: camera.status, delivery: r.dispatcher.getSnapshot(), analysis: r.analysis.getSnapshot(), canCapture });
     } finally { this.updatingResources = false; }
   }
-  private clearResources(): void {
+  private clearResources(resetEvidence = false): void {
     const r = this.resources; this.resources = null;
     if (this.refreshTimer !== null) this.runtime.timer.clear(this.refreshTimer); this.refreshTimer = null;
     if (!r) return;
+    r.grantAbort.abort();
+    if (resetEvidence) r.evidence?.reset();
+    else r.evidence?.interrupt();
     for (const remove of r.disposeSubscriptions) remove();
     r.producer.stop("workspace_changed"); r.analysis.destroy(); r.camera.stop(); r.planPolicy?.destroy(); r.protocol.destroy(); r.dispatcher.stop(); r.transport.cancelPending();
     // STOP belongs to these resources even if another student has already opened the workspace.
@@ -268,10 +326,11 @@ export class CaptureWorkspaceController {
   private invalidateSetup(): void {
     this.startAttempt = null;
     this.operation++; this.abort?.abort(); this.abort = null; this.setup = null; this.runtime.settings.cancelPending(); this.folderOperation++;
+    this.prepareCaptureAfterRestore = false;
     if (!this.resources && this.state.phase === "preparing") this.publish({ phase: "idle" });
     if (this.state.folder === "choosing") this.publish({ folder: this.resources?.folder ? "permission_required" : "missing", canCapture: false });
   }
-  private synchronize(): void {
+  private synchronize(restoreEvidence = true): void {
     if (this.disposed || this.syncing) return;
     this.syncing = true;
     try {
@@ -279,8 +338,12 @@ export class CaptureWorkspaceController {
       const membership = auth.phase === "signed_in" && auth.session ? host.memberships.find(m => m.membershipId === host.selectedMembershipId
         && m.role === "student" && m.studentId !== null && auth.session!.memberships.some(a => a.membershipId === m.membershipId
           && a.role === "student" && a.facilityId === m.facilityId && a.studentId === m.studentId)) : null;
-      const identity = membership && auth.session ? JSON.stringify([auth.session.accountId, auth.session.authenticatedAt, membership.membershipId, membership.facilityId, membership.studentId]) : null;
-      let nextOwner: DeliveryOwner | null = null;
+      // Revalidation suspends the grant while keeping the receipt journal available for the same login.
+      const revalidating = auth.phase === "checking" && !!this.resources?.evidence;
+      if (revalidating && this.resources) this.resources.offlineRetention = null;
+      const identity = revalidating ? this.identity
+        : membership && auth.session ? JSON.stringify([auth.session.accountId, auth.session.authenticatedAt, membership.membershipId, membership.facilityId, membership.studentId]) : null;
+      let nextOwner = revalidating ? this.owner : null;
       if (identity && membership && auth.session) {
         const conn = host.connection;
         if (conn && conn.facilityId === membership.facilityId && conn.studentId === membership.studentId)
@@ -290,7 +353,7 @@ export class CaptureWorkspaceController {
       const changed = identity !== this.identity || !sameDeliveryOwner(nextOwner, this.owner);
       if (changed) {
         this.identity = identity; this.owner = nextOwner; this.epoch++; this.authorityKey = null;
-        this.invalidateSetup(); this.clearResources();
+        this.invalidateSetup(); this.clearResources(true);
         this.publish({ phase: nextOwner ? "idle" : "unavailable", issue: null, folder: "missing", camera: "idle", protocol: emptyProtocol, planPolicy: null,
           producer: emptyProducer, delivery: emptyDelivery, analysis: emptyAnalysis, canCapture: false, localSaved: 0, skipped: 0, lastPhoto: "none" });
       }
@@ -304,21 +367,35 @@ export class CaptureWorkspaceController {
       const binding = this.binding();
       const authorityKey = this.grant() ? JSON.stringify([connectionKey, binding]) : null;
       if (authorityKey !== this.authorityKey) {
+        const resumed = this.authorityKey === null && authorityKey !== null;
         this.authorityKey = authorityKey; this.epoch++; this.invalidateSetup();
         const r = this.resources;
-        if (r) { r.producer.stop("authority_changed"); r.analysis.stop(); if (!this.grant()) r.camera.stop(); r.protocol.refresh(); r.dispatcher.refresh(); }
+        if (r) {
+          r.grantAbort.abort(); r.grantAbort = new AbortController();
+          r.producer.stop("authority_changed"); r.analysis.stop(); if (!this.grant()) r.camera.stop();
+          r.protocol.refresh(); r.dispatcher.refresh();
+          if (resumed) this.wakeEvidence(r);
+        }
       }
       this.publish({ visible: !!membership, phase: this.resources ? "ready" : this.setup ? "preparing" : this.state.phase });
       if (this.resources) this.updateResources(this.resources);
+      else if (restoreEvidence && this.options.deliverEvidence && this.grant() && !this.setup) void this.prepareWorkspace(false);
     } finally { this.syncing = false; }
   }
   setAvailable(available: boolean): void { if (this.disposed || this.available === available) return; this.available = available; this.synchronize(); }
   /** Explicit preparation, no camera or folder prompt. */
   prepare(): Promise<boolean> {
-    this.synchronize();
+    this.synchronize(false);
+    return this.prepareWorkspace(true);
+  }
+  private prepareWorkspace(prepareCapture: boolean): Promise<boolean> {
     if (this.disposed || !this.grant() || !this.owner) return Promise.resolve(false);
-    if (this.setup) return this.setup;
-    if (this.resources) return this.prepareProtocol(this.resources);
+    if (this.setup) {
+      this.prepareCaptureAfterRestore ||= prepareCapture;
+      return this.setup;
+    }
+    if (this.resources) return prepareCapture ? this.prepareProtocol(this.resources) : Promise.resolve(true);
+    this.prepareCaptureAfterRestore = prepareCapture;
     const owner = this.owner, operation = ++this.operation, epoch = this.epoch, abort = new AbortController(); this.abort = abort;
     const current = () => !this.disposed && operation === this.operation && epoch === this.epoch && !!this.grant() && sameDeliveryOwner(owner, this.owner);
     const task = Promise.resolve().then(async () => {
@@ -341,13 +418,20 @@ export class CaptureWorkspaceController {
         this.install(owner, settings, photos, delivery, plans); photos = null; delivery = null; plans = null;
         const r = this.resources!;
         await this.restoreFolder(r); if (!current() || !this.resourceCurrent(r)) return false;
+        void this.refreshEvidence(r);
+        if (!this.prepareCaptureAfterRestore) return true;
         await r.dispatcher.flush(); if (!current() || !this.resourceCurrent(r)) return false;
         return await this.prepareProtocol(r);
       } catch (error) {
         photos?.close(); delivery?.close(); plans?.close();
         if (current()) { this.clearResources(); this.publish({ phase: "error", issue: issueCode(error), canCapture: false, camera: "idle", folder: "missing", protocol: emptyProtocol, planPolicy: null, producer: emptyProducer, delivery: emptyDelivery, analysis: emptyAnalysis }); }
         return false;
-      } finally { if (this.setup === task) { this.setup = null; this.abort = null; if (this.resources) this.publish({ phase: "ready" }); } }
+      } finally {
+        if (this.setup === task) {
+          this.setup = null; this.abort = null; this.prepareCaptureAfterRestore = false;
+          if (this.resources) this.publish({ phase: "ready" });
+        }
+      }
     });
     this.setup = task; this.publish({ phase: "preparing", issue: null }); return task;
   }
@@ -373,22 +457,28 @@ export class CaptureWorkspaceController {
       const ownedPolicy = planPolicy;
       rollback.push(() => ownedPolicy.destroy());
     }
-    const photoOwner = { facilityId: owner.facilityId, studentId: owner.studentId, deviceId: owner.deviceId };
-    const currentPhotoOwner = (offline: OfflinePhotoRetention | null = null) => {
-      const auth = this.options.auth.getSnapshot(), host = this.options.study.getSnapshot(), session = auth.session;
-      const member = host.memberships.find(m => m.membershipId === host.selectedMembershipId && m.role === "student"
-        && m.facilityId === owner.facilityId && m.studentId === owner.studentId);
-      const identity = member && session ? JSON.stringify([session.accountId, session.authenticatedAt, member.membershipId, member.facilityId, member.studentId]) : null;
-      const confirmed = offline ? this.offlineRetention(r) === offline : host.connection && sameOwner(host.connection, owner);
-      const current = sameDeliveryOwner(this.owner, owner) && auth.phase === "signed_in" && session?.accountId === owner.accountId
-        && Date.parse(session.expiresAt) > runtime.timer.now() && identity === this.identity
-        && session.memberships.some(m => m.membershipId === member?.membershipId && m.role === "student" && m.facilityId === owner.facilityId && m.studentId === owner.studentId);
-      if (offline && !current) r.offlineRetention = null;
-      return current && confirmed ? photoOwner : null;
-    };
+    const evidence = this.options.deliverEvidence && runtime.createEvidenceTransport && runtime.evidenceStorage
+      ? new StudentEvidenceWorkspace({
+        delivery, photos, transport: runtime.createEvidenceTransport(), pendingStorage: runtime.evidenceStorage,
+        currentGrant: () => {
+          const pass = r.evidencePass;
+          if (!pass || (pass.folder && (r.folder !== pass.folder || this.state.folder !== "ready"))) return null;
+          return pass.scope.currentGrant();
+        },
+        sessionScope: () => this.resourceCurrent(r) ? this.identity : null,
+        online: () => this.connectionAvailable(), now: () => runtime.timer.now(),
+        registrationLimit: evidenceRegistrationsPerRefresh,
+      }) : null;
+    if (evidence) rollback.push(() => evidence.interrupt());
     const photoPorts: LocalPhotoStorePorts = { index: photos, locks, clock: runtime.timer,
-      currentOwner: () => currentPhotoOwner(), authorizeRequest: async () => false, freeBytes: async () => null };
-    const store = runtime.createStore(photoPorts);
+      currentOwner: () => this.currentPhotoOwner(owner), authorizeRequest: async () => false, freeBytes: async () => null };
+    const store = runtime.createStore({ ...photoPorts,
+      authorizeRequest: async request => {
+        const pass = r.evidencePass, folder = pass?.folder;
+        if (!evidence || !pass || !folder || this.state.folder !== "ready" || r.folder !== folder
+            || !pass.scope.currentGrant() || !await hasFolderWritePermission(folder)) return false;
+        return r.evidencePass === pass && evidence.authorizeRequest(request);
+      } });
     const camera = runtime.createCamera({ video: this.options.video, mimeType: settings.capture.mimeType, ...settings.camera, timeReader: time });
     rollback.push(() => camera.stop());
     const behavior = runtime.createBehaviorModel();
@@ -433,6 +523,16 @@ export class CaptureWorkspaceController {
     rollback.push(() => producer.stop("setup_failed"));
     const dispatcher = runtime.createDispatcher({ store: delivery, transport,
       currentGrant: () => this.resourceCurrent(r) ? this.grant() : null,
+      onCaptureAcknowledged: event => {
+        const scope = this.captureDeliveryScope(), current = scope?.currentGrant();
+        if (scope && current && current.epoch === event.grant.epoch && sameDeliveryOwner(current.owner, event.grant.owner)) {
+          if (event.receipt.associationStatus === "matched" && event.receipt.submission.imageRef) {
+            r.evidenceScanRequested = true;
+            void this.refreshEvidence(r, scope);
+          }
+          this.options.onCaptureAcknowledged?.(event, scope);
+        }
+      },
       nextLeaseToken: () => this.nextId(), timer: runtime.timer, pollMs: settings.delivery.pollMs });
     rollback.push(() => dispatcher.stop());
     const maintenance = runtime.maintenance({ cleanup: async signal => {
@@ -442,7 +542,11 @@ export class CaptureWorkspaceController {
       // The offline proof authorizes only deletion from the folder verified in this live page.
       const eligible = (row: LocalPhotoRecord | null) => row !== null && row.folderId === proof.folder.folderId
         && row.storedAt !== null && Date.parse(row.storedAt) <= proof.checkedAt;
-      const cleanupStore = runtime.createStore({ ...photoPorts, currentOwner: () => currentPhotoOwner(proof), index: {
+      const cleanupStore = runtime.createStore({ ...photoPorts, currentOwner: () => {
+        const photoOwner = this.authenticatedPhotoOwner(owner);
+        if (!photoOwner) r.offlineRetention = null;
+        return photoOwner && this.offlineRetention(r) === proof ? photoOwner : null;
+      }, index: {
         ...photos,
         list: async () => (await photos.list()).filter(eligible),
         get: async id => { const row = await photos.get(id); return eligible(row) ? row : null; },
@@ -458,7 +562,7 @@ export class CaptureWorkspaceController {
       if (this.resourceCurrent(r)) this.publish({ issue: "cleanup_failed" });
     }, settings.maintenanceIntervalMs);
     rollback.push(() => maintenance.stop());
-    const r: Resources = { owner, settings, photos, delivery, plans, time, transport, protocol, planPolicy, camera, producer, dispatcher, analysis, maintenance, folder: null, pendingFolder: null, offlineRetention: null, disposeSubscriptions: [] };
+    const r: Resources = { owner, settings, photos, delivery, plans, time, transport, protocol, planPolicy, camera, producer, dispatcher, analysis, maintenance, evidence, store, folder: null, pendingFolder: null, offlineRetention: null, disposeSubscriptions: [], grantAbort: new AbortController(), evidencePass: null, nextEvidencePoll: -Infinity, lastEvidenceScan: -Infinity, evidenceScanRequested: true };
     installed = r; this.resources = r;
     const subscriptions = r.disposeSubscriptions as (() => void)[];
     for (const source of [camera, protocol, producer, dispatcher, analysis, ...(planPolicy ? [planPolicy] : [])] as Source<unknown>[]) {
@@ -481,8 +585,58 @@ export class CaptureWorkspaceController {
     if (!this.resourceCurrent(r)) return;
     this.refreshTimer = this.runtime.timer.set(() => {
       this.refreshTimer = null; if (!this.resourceCurrent(r)) return;
-      this.synchronize(); r.protocol.refresh(); r.dispatcher.refresh(); this.updateResources(r); this.scheduleRefresh(r);
+      this.synchronize(); r.protocol.refresh(); r.dispatcher.refresh();
+      void this.refreshEvidence(r);
+      this.updateResources(r); this.scheduleRefresh(r);
     }, Math.min(r.settings.delivery.pollMs, 1000));
+  }
+  private wakeEvidence(r: Resources): void {
+    r.nextEvidencePoll = -Infinity;
+    r.evidenceScanRequested = true;
+    void this.refreshEvidence(r);
+  }
+  private async refreshEvidence(r: Resources, scope = this.captureDeliveryScope()): Promise<void> {
+    const { evidence } = r;
+    if (!evidence || !scope || !this.resourceCurrent(r) || r.evidencePass || !scope.currentGrant()) return;
+    const folder = this.state.folder === "ready" ? r.folder : null;
+    const now = this.runtime.monotonicNow();
+    const sinceScan = now - r.lastEvidenceScan;
+    const scanReferences = folder !== null && (sinceScan >= evidenceMetadataScanMs
+      || (r.evidenceScanRequested && sinceScan >= evidenceTriggeredScanMinMs));
+    const pollDue = now >= r.nextEvidencePoll;
+    if (!scanReferences && !(pollDue && (folder || evidence.hasPendingReceipt()))) return;
+    r.evidencePass = { scope, folder };
+    const interrupt = () => evidence.interrupt();
+    scope.signal.addEventListener("abort", interrupt, { once: true });
+    try {
+      if (folder) {
+        const permitted = await hasFolderWritePermission(folder);
+        if (!scope.currentGrant() || r.folder !== folder || this.state.folder !== "ready") return;
+        if (!permitted) {
+          r.evidencePass = { scope, folder: null };
+          this.publish({ folder: "permission_required", canCapture: false });
+          this.updateResources(r);
+        }
+      }
+      const canAccessFolder = r.evidencePass.folder !== null;
+      if (!canAccessFolder && !(pollDue && evidence.hasPendingReceipt())) return;
+      if (canAccessFolder && scanReferences) {
+        r.lastEvidenceScan = this.runtime.monotonicNow();
+        r.evidenceScanRequested = false;
+      }
+      const result = await evidence.tick(r.store, {
+        scanReferences: canAccessFolder && scanReferences,
+        pollRequests: canAccessFolder && pollDue,
+        recoverReceipt: pollDue,
+      });
+      if (result.outcomes.some(outcome => outcome.status === "local_unavailable")) r.evidenceScanRequested = true;
+    } catch { /* Evidence is retried separately from capture, labels and plan delivery. */ }
+    finally {
+      scope.signal.removeEventListener("abort", interrupt);
+      r.evidencePass = null;
+      if (pollDue && !scope.signal.aborted) r.nextEvidencePoll = this.runtime.monotonicNow()
+        + (evidence.hasPendingReceipt() ? evidenceReceiptRetryMs : evidenceIdlePollMs);
+    }
   }
   private event(r: Resources, event: CaptureProducerEvent): void {
     if (!this.resourceCurrent(r)) return;
@@ -495,8 +649,8 @@ export class CaptureWorkspaceController {
     for (const id of ids) {
       const folder = await r.photos.getFolder(id); if (!this.resourceCurrent(r)) return;
       if (!folder || !sameOwner(folder.owner, r.owner)) continue;
-      const permission = await folder.handle.queryPermission({ mode: "readwrite" }); if (!this.resourceCurrent(r)) return;
-      r.folder = folder; this.publish({ folder: permission === "granted" ? "ready" : "permission_required" }); return;
+      const permitted = await hasFolderWritePermission(folder); if (!this.resourceCurrent(r)) return;
+      r.folder = folder; this.publish({ folder: permitted ? "ready" : "permission_required" }); return;
     }
   }
   async chooseFolder(): Promise<boolean> {
@@ -504,6 +658,7 @@ export class CaptureWorkspaceController {
     const operation = ++this.folderOperation, epoch = this.epoch;
     const current = () => this.resourceCurrent(r) && epoch === this.epoch && operation === this.folderOperation && !!this.grant();
     this.startAttempt = null;
+    r.evidence?.interrupt();
     this.publish({ folder: "choosing", canCapture: false }); r.producer.stop("folder_changed");
     try {
       // Invoke the native chooser synchronously from the user gesture before the first await.
@@ -512,7 +667,8 @@ export class CaptureWorkspaceController {
       const folder = { folderId: this.nextId(), owner: { facilityId: r.owner.facilityId, studentId: r.owner.studentId, deviceId: r.owner.deviceId }, handle };
       if (permission !== "granted") { r.pendingFolder = folder; this.publish({ folder: "permission_required", issue: "permission_required" }); return false; }
       await r.photos.rememberFolder(folder); if (!current()) return false;
-      r.folder = folder; r.pendingFolder = null; this.publish({ folder: "ready", issue: null }); this.updateResources(r); return true;
+      r.folder = folder; r.pendingFolder = null; this.publish({ folder: "ready", issue: null }); this.updateResources(r);
+      this.wakeEvidence(r); return true;
     } catch (error) { if (current()) this.publish({ folder: r.folder ? "permission_required" : "missing", issue: issueCode(error) }); return false; }
   }
   async grantFolderPermission(): Promise<boolean> {
@@ -527,6 +683,7 @@ export class CaptureWorkspaceController {
         r.folder = folder; r.pendingFolder = null;
       }
       this.publish({ folder: permission === "granted" ? "ready" : "permission_required", issue: permission === "granted" ? null : "permission_required" }); this.updateResources(r);
+      if (permission === "granted") this.wakeEvidence(r);
       return permission === "granted";
     } catch { if (this.resourceCurrent(r) && epoch === this.epoch) this.publish({ issue: "permission_required", folder: "permission_required" }); return false; }
   }

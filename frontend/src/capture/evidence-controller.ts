@@ -135,19 +135,39 @@ export class StudentEvidenceController {
           break;
         }
         flight.selected = request;
-        const attempt: { started: boolean; ack?: EvidenceStorageAck; error?: unknown } = { started: false };
+        const attempt: { started: boolean; ack?: EvidenceStorageAck; error?: unknown;
+          receipt?: EvidenceStorageAck | "unavailable"; receiptError?: { cause: unknown } } = { started: false };
         const local = await store.read(request,async (bytes,leaseSignal) => {
           if (!this.current(flight) || leaseSignal.aborted) throw new CookieJsonError("aborted");
           attempt.started = true;
           this.pending = { grant, request };
           try { attempt.ack = await this.options.transport.upload(request,bytes,leaseSignal); }
           catch (error) { attempt.error = error; throw error; }
-        },signal);
+        },signal,async leaseSignal => {
+          // The earlier receipt can be stale by the time this tab acquires the photo lease.
+          if (!this.current(flight) || leaseSignal.aborted) return false;
+          try {
+            const receipt = await this.recover(request,leaseSignal);
+            if (!this.current(flight) || leaseSignal.aborted) return false;
+            if (receipt) attempt.receipt = receipt;
+            return receipt === null;
+          } catch (cause) {
+            if (this.current(flight) && !leaseSignal.aborted) attempt.receiptError = { cause };
+            return false;
+          }
+        });
         flight.selected = null;
         if (!this.current(flight)) return [];
-        if (attempt.ack) {
+        if (attempt.receiptError) throw attempt.receiptError.cause;
+        if (attempt.receipt === "unavailable") {
+          if (pending) this.pending = null;
+          results.push({ requestId, status: "unavailable" });
+          continue;
+        }
+        const confirmed = attempt.ack ?? attempt.receipt;
+        if (confirmed) {
           this.pending = null;
-          results.push({ requestId, status: "stored", ack: attempt.ack });
+          results.push({ requestId, status: "stored", ack: confirmed });
           break;
         } else if (attempt.started && (!attempt.error || retryable(attempt.error))) {
           // The lease can end before the upload promise settles. Recover this receipt before another file.

@@ -50,7 +50,7 @@ function fixture(overrides={}, options={}){
   createTransport:()=>({issue:async()=>{},probe:async()=>{},commit:async()=>{},capture:async()=>{},analysis:async()=>{},cancelPending(){calls.transportCancelled++;}}),
   createTime:createCaptureTimeSource,createProtocol:opts=>{calls.protocolOptions=opts;return protocol;},createCamera:()=>camera,
   createStore:ports=>{calls.storePorts=ports;return{save:async()=>{},cleanup:async()=>[],read:async()=>{}};},createLocks:()=>({tryAcquire:async()=>null}),
-  createProducer:ports=>{calls.producerPorts=ports;return producer;},createBehaviorModel:()=>behavior,createDispatcher:opts=>{dispatcherOptions=opts;return dispatch;},
+  createProducer:ports=>{calls.producerPorts=ports;return producer;},createBehaviorModel:()=>behavior,createDispatcher:opts=>{dispatcherOptions=opts;calls.dispatcherOptions=opts;return dispatch;},
   maintenance:()=>({run:async()=>{},stop(){calls.maintenanceStop++;}}),chooseFolder:async()=>{calls.choose++;return folder;},...overrides,
  };
  const controller=new CaptureWorkspaceController({auth,study:host,video:{},runtime,available:true,...options});
@@ -613,4 +613,201 @@ test("offline cleanup requires the remembered folder and its current readwrite p
   f.controller.destroy();
   if(original)Object.defineProperty(globalThis,"navigator",original);else delete globalThis.navigator;
  }
+});
+
+test("evidence ACK and periodic work share one live scope while label delivery remains independent", async () => {
+ const signals=[], storage=new Map();
+ const pendingKey="rhv.student-evidence.pending.v1";
+ const f=fixture({
+  createEvidenceTransport:()=>({
+   poll:async(_owner,signal)=>{
+    signals.push(signal);
+    return new Promise(resolve=>signal.addEventListener("abort",()=>resolve([]),{once:true}));
+   },
+   register:async()=>{throw Error("unexpected_reference");}, receipt:async()=>null,
+   upload:async()=>{throw Error("unexpected_upload");}, cancelPending(){},
+  }),
+  evidenceStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},
+ },{deliverEvidence:true});
+ try {
+  assert.equal(await f.controller.prepare(),true);
+  assert.equal(f.controller.getSnapshot().protocol.phase,"ready");
+  assert.equal(f.calls.camera,0);
+  assert.equal(f.calls.choose,0);
+  assert.equal(await f.controller.chooseFolder(),true);
+  await turn();
+  assert.equal(signals.length,1);
+  const scope=f.controller.captureDeliveryScope(), grant=scope.currentGrant();
+  const receipt={associationStatus:"matched",submission:{imageRef:{evidenceId:"evidence"}}};
+  f.calls.dispatcherOptions.onCaptureAcknowledged({kind:"capture",grant,receipt});
+  f.advance(settings.delivery.pollMs);
+  await turn();
+  assert.equal(signals.length,1);
+  const prior=f.calls.flush.length;
+  await f.controller.flush();
+  assert.equal(f.calls.flush.length,prior+1);
+  f.setBinding(null);
+  assert.equal(scope.signal.aborted,true);
+  assert.equal(signals[0].aborted,true);
+  await turn();
+  f.controller.stop();
+  const next=f.controller.captureDeliveryScope().currentGrant();
+  f.calls.dispatcherOptions.onCaptureAcknowledged({kind:"capture",grant:next,receipt});
+  await turn();
+  assert.equal(signals.length,2);
+  storage.set(pendingKey,"pending-test-record");
+  f.controller.setAvailable(false);
+  assert.equal(signals[1].aborted,true);
+  assert.equal(storage.has(pendingKey),true);
+  f.advance(settings.delivery.pollMs);
+  await turn();
+  assert.equal(signals.length,2);
+  f.auth.set({...f.auth.state,phase:"signed_out",session:null});
+  assert.equal(storage.has(pendingKey),false);
+ } finally { f.controller.destroy(); }
+});
+
+test("evidence refresh checks folder permission and session expiry without asking for access", async () => {
+ let polls=0, prompts=0;
+ const f=fixture({
+  createEvidenceTransport:()=>({
+   poll:async()=>{polls++;return [];}, register:async()=>{throw Error("unexpected_reference");},
+   receipt:async()=>null,upload:async()=>{throw Error("unexpected_upload");},cancelPending(){},
+  }),
+  evidenceStorage:{getItem:()=>null,setItem(){},removeItem(){}},
+ },{deliverEvidence:true});
+ f.folder.requestPermission=async()=>{prompts++;return "granted";};
+ try {
+  await f.controller.prepare();
+  await f.controller.chooseFolder();
+  await turn();
+  assert.equal(polls,1);
+  f.controller.stop();
+  f.advance(15_000);
+  await turn();
+  assert.equal(polls,2);
+  assert.equal(await f.calls.storePorts.authorizeRequest({}),false);
+  f.setPermission("denied");
+  f.advance(15_000);
+  await turn();
+  assert.equal(polls,2);
+  assert.equal(f.controller.getSnapshot().folder,"permission_required");
+  assert.equal(prompts,0);
+  f.setPermission("granted");
+  await f.controller.grantFolderPermission();
+  await turn();
+  assert.equal(prompts,1);
+  assert.equal(polls,3);
+  f.auth.state={...f.auth.state,session:{...f.auth.state.session,expiresAt:new Date(now).toISOString()}};
+  f.advance(15_000);
+  await turn();
+  assert.equal(polls,3);
+ } finally { f.controller.destroy(); }
+});
+
+test("idle evidence polls and whole-index scans have separate limits and reconnect wakes promptly", async () => {
+ let polls=0, scans=0, outboxLists=0;
+ const f=fixture({
+  createEvidenceTransport:()=>({
+   poll:async()=>{polls++;return [];}, register:async()=>{throw Error("unexpected_reference");},
+   receipt:async()=>null,upload:async()=>{throw Error("unexpected_upload");},cancelPending(){},
+  }),
+  evidenceStorage:{getItem:()=>null,setItem(){},removeItem(){}},
+ },{deliverEvidence:true});
+ f.photoIndex.list=async()=>{scans++;return [];};
+ f.delivery.list=async()=>{outboxLists++;return [];};
+ try {
+  await f.controller.prepare();
+  await f.controller.chooseFolder();
+  await turn();
+  f.controller.stop();
+  const before=[scans,outboxLists];
+  for(let second=0;second<14;second++){ f.advance(1000); await turn(); }
+  assert.equal(polls,1);
+  assert.deepEqual([scans,outboxLists],before);
+  f.advance(1000);
+  await turn();
+  assert.equal(polls,2);
+  assert.deepEqual([scans,outboxLists],before);
+  f.advance(45_000);
+  await turn();
+  assert.equal(polls,3);
+  assert.deepEqual([scans,outboxLists],before.map(n=>n+1));
+  f.controller.setAvailable(false);
+  f.advance(1000);
+  await turn();
+  assert.equal(polls,3);
+  f.controller.setAvailable(true);
+  await turn();
+  assert.equal(polls,4);
+  assert.deepEqual([scans,outboxLists],before.map(n=>n+1));
+  const grant=f.controller.captureDeliveryScope().currentGrant();
+  const receipt={associationStatus:"matched",submission:{imageRef:{evidenceId:"evidence"}}};
+  f.calls.dispatcherOptions.onCaptureAcknowledged({kind:"capture",grant,receipt});
+  await turn();
+  assert.deepEqual([scans,outboxLists],before.map(n=>n+1));
+  f.advance(4000);
+  await turn();
+  assert.equal(polls,4);
+  assert.deepEqual([scans,outboxLists],before.map(n=>n+2));
+ } finally { f.controller.destroy(); }
+});
+
+test("same login and device recover only a pending receipt after auth revalidation with folder access denied", async () => {
+ const { local: { ref } } = await producedFixture();
+ const pendingKey = "rhv.student-evidence.pending.v1";
+ const storage = new Map(), calls = [];
+ const request = {
+  schemaVersion: 1, facilityId: ref.facilityId, studentId: ref.studentId, deviceId: ref.deviceId,
+  captureId: ref.captureId, evidenceId: ref.evidenceId, expectedHash: ref.contentHash, capturedAt: ref.capturedAt,
+  captureTimeTrust: ref.captureTimeTrust, mimeType: ref.mimeType, byteSize: ref.byteSize,
+  requestId: "request", requesterScope: { kind: "service_job", facilityId: ref.facilityId, studentId: ref.studentId, jobId: "selection" },
+  purpose: "report_evidence", targetRef: { kind: "report", reportId: "report", revision: 1 },
+  requestedAt: ref.capturedAt, expiresAt: new Date(now + 60_000).toISOString(), status: "waiting_device", assetId: null,
+ };
+ const f = fixture({
+  createEvidenceTransport: () => ({
+   register: async () => { calls.push("register"); },
+   poll: async () => { calls.push("poll"); return []; },
+   upload: async () => { calls.push("upload"); },
+   receipt: async selected => {
+    calls.push("receipt");
+    assert.deepEqual(selected, request);
+    return { requestId: selected.requestId, assetId: "asset", contentHash: ref.contentHash,
+      storedAt: ref.capturedAt, serverExpiresAt: ref.localExpiresAt };
+   },
+   cancelPending() {},
+  }),
+  evidenceStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value),
+   removeItem: key => storage.delete(key) },
+ }, { deliverEvidence: true });
+ try {
+  assert.equal(await f.controller.prepare(), true);
+  assert.equal(await f.controller.chooseFolder(), true);
+  await turn();
+  calls.length = 0;
+  const auth = f.auth.state, host = f.host.state;
+  const scope = f.controller.captureDeliveryScope();
+  const sessionScope = JSON.stringify([owner.accountId, auth.session.authenticatedAt, member.membershipId, owner.facilityId, owner.studentId]);
+  storage.set(pendingKey, JSON.stringify({ scope: sessionScope, accountId: owner.accountId, request }));
+  f.controller.setAvailable(false);
+  f.host.set({ ...host, phase: "disconnected", connection: null });
+  f.setPermission("denied");
+  f.auth.set({ ...auth, phase: "checking", session: null });
+  f.controller.setAvailable(true);
+  await turn();
+  assert.equal(scope.signal.aborted, true);
+  assert.equal(f.controller.captureDeliveryScope(), null);
+  assert.equal(storage.has(pendingKey), true);
+  assert.deepEqual(calls, []);
+  f.auth.set(auth);
+  await turn();
+  assert.equal(f.controller.captureDeliveryScope(), null);
+  assert.deepEqual(calls, []);
+  f.host.set({ ...host, connection: { ...connection, connectionRevision: 2 } });
+  await turn();
+  assert.equal(f.controller.getSnapshot().folder, "permission_required");
+  assert.deepEqual(calls, ["receipt"]);
+  assert.equal(storage.has(pendingKey), false);
+ } finally { f.controller.destroy(); }
 });

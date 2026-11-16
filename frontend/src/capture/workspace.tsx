@@ -83,7 +83,8 @@ export function StudentCaptureWorkspace({ auth, study }: {auth: AuthController; 
     if (!video.current) return;
     const cleanup = new PhotoRetentionController({ auth, study }); setRetention(cleanup);
     const owned = new CaptureWorkspaceController({ auth, study, video: video.current,
-      requirePlanPolicy: import.meta.env?.VITE_CAPTURE_PLAN_POLICY_REQUIRED === "true" });
+      requirePlanPolicy: import.meta.env?.VITE_CAPTURE_PLAN_POLICY_REQUIRED === "true",
+      deliverEvidence: import.meta.env?.VITE_STUDENT_EVIDENCE_DELIVERY === "true" });
     setController(owned);
     return () => { owned.destroy(); cleanup.destroy(); };
   }, [auth, study]);

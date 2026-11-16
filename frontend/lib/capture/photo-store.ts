@@ -421,7 +421,8 @@ export function createLocalPhotoStore(ports: LocalPhotoStorePorts): LocalPhotoSt
   }
 
   async function read(raw: EvidenceFetchRequest,
-    consume: (bytes: Uint8Array, signal: AbortSignal) => Promise<void>, signal?: AbortSignal): Promise<ReadLocalPhotoResult> {
+    consume: (bytes: Uint8Array, signal: AbortSignal) => Promise<void>,
+    signal?: AbortSignal, beforeRead?: (leaseSignal: AbortSignal) => Promise<boolean>): Promise<ReadLocalPhotoResult> {
     let request: EvidenceFetchRequest;
     try {
       const checked = validateEvidenceFetchRequest(raw);
@@ -488,6 +489,8 @@ export function createLocalPhotoStore(ports: LocalPhotoStorePorts): LocalPhotoSt
           Date.parse(row.ref.localExpiresAt) + row.policy.maxTransferGraceMs - admittedAt);
         deadline = Math.min(deadline, admittedAt + duration);
         arm(duration);
+        check();
+        if (beforeRead && !await beforeRead(controller.signal)) fail("unauthorized");
         check();
         const directory = await folder(row.folderId, row.ref);
         check();

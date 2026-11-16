@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { DeliveryDispatcher } from "./delivery-dispatcher.ts";
+import { openDeliveryStore } from "./delivery-store.ts";
 import { CookieJsonError } from "../shared/cookie-json.ts";
+import { createDeliveryIdbFixture } from "./test-support/delivery-idb-fixture.mjs";
 
 const { structuredClone, TextEncoder, Object, Promise, JSON } = globalThis;
 const base=Date.parse("2026-11-04T03:00:00.000Z");
@@ -61,7 +63,7 @@ function harness(t,initial=[entry()],options={}){
   };
   Object.assign(store,options.store);Object.assign(transport,options.transport);
   const timer={now:()=>now,set(callback,delay){const id=++timerId;timers.set(id,{callback,delay,due:now+delay});return id;},clear(id){timers.delete(id);}};
-  const dispatcher=new DeliveryDispatcher({store,transport,currentGrant:()=>{reads++;return grant;},nextLeaseToken:()=>`lease-${++sequence}`,timer,pollMs:options.pollMs??10});
+  const dispatcher=new DeliveryDispatcher({store,transport,currentGrant:()=>{reads++;return grant;},nextLeaseToken:()=>`lease-${++sequence}`,timer,pollMs:options.pollMs??10,onCaptureAcknowledged:options.onCaptureAcknowledged});
   t.after(()=>dispatcher.stop());
   return {dispatcher,store,transport,rows,calls,sends,settlements,timers,timer,get closed(){return closed;},get cancelled(){return cancelled;},get reads(){return reads;},
     setGrant(value){grant=value;},getGrant:()=>grant,
@@ -91,6 +93,28 @@ test("unknown timeout waits persisted due time and retries the exact original pa
   assert.equal(h.rows[0].expiresAt,original.expiresAt);assert.equal(h.rows[0].createdAt,original.createdAt);assert.equal(h.dispatcher.getSnapshot().queued,1);
   await h.advance(50);assert.equal(h.sends.length,1);await h.advance(50);assert.equal(h.sends.length,2);
   assert.deepEqual(h.sends[0].body,h.sends[1].body);assert.equal(h.rows[0].state,"acknowledged");assert.equal(h.rows[0].attempts,2);
+});
+test("an analysis ready now does not hide its capture's earlier dispatcher wake-up",async t=>{
+  let store;
+  const h=harness(t,[],{pollMs:1000,store:{
+    claim:(...args)=>store.claim(...args),settle:(...args)=>store.settle(...args),list:(...args)=>store.list(...args),
+  }});
+  store=await openDeliveryStore({name:"first-capture",factory:createDeliveryIdbFixture().factory,clock:{now:h.timer.now},
+    policy:{maxRecords:5,maxPayloadBytes:10000,maxAttempts:3,retryDelayMs:100,entryTtlMs:10000,ackRetentionMs:100,leaseMs:200}});
+  t.after(()=>store.close());
+  const corrected={...capture(),clockSyncId:"clock",clockUncertaintyMs:68};
+  await store.enqueue("capture",owner,corrected);
+  await store.enqueue("analysis",owner,analysis());
+  await h.dispatcher.flush();
+  assert.equal(h.sends.length,0);
+  assert.deepEqual([...h.timers.values()].map(timer=>timer.delay),[138]);
+  await h.advance(137);
+  assert.equal(h.sends.length,0);
+  await h.advance(1);
+  await h.dispatcher.flush();
+  assert.deepEqual(h.sends.map(send=>send.kind),["capture","analysis"]);
+  assert.deepEqual(h.sends[0].body,corrected);
+  assert.equal(h.dispatcher.getSnapshot().acknowledged,2);
 });
 test("dependency results and opaque errors remain retryable without raw error disclosure",async t=>{
   for(const value of [{status:"retryable_error",reason:"dependency_failure"},Error("PRIVATE/local/path")]){
@@ -194,4 +218,19 @@ test("expiry wakes before a later persisted retry even when the polling budget i
   const original=h.store.claim;h.store.claim=async(...args)=>{const result=await original(...args);if(result){const stored=h.rows[0];stored.leaseUntil=Math.min(stored.leaseUntil,stored.expiresAt);return clone(stored);}return result;};
   await h.dispatcher.flush();assert.equal([...h.timers.values()][0].delay,50);await h.advance(50);
   assert.equal(h.rows[0].state,"expired");assert.equal(h.sends.length,1);assert.equal(h.dispatcher.getSnapshot().expired,1);assert.equal(h.timers.size,0);
+});
+
+test("capture ACK hook runs only after committing its current-grant capture row", async t => {
+ const calls=[];
+ const h=harness(t,[entry("photo"),entry("analysis",owner,"analysis")],{
+  onCaptureAcknowledged(event){assert.equal(h.rows[0].state,"acknowledged");calls.push(event);},
+ });
+ await h.dispatcher.flush();
+ assert.deepEqual(calls,[{kind:"capture",grant:h.getGrant(),receipt:h.rows[0].receipt.record}]);
+ const late=harness(t,[entry("late")],{onCaptureAcknowledged:event=>calls.push(event)});
+ const settle=late.store.settle;
+ late.store.settle=async(...args)=>{const done=await settle(...args);late.setGrant({owner:other,epoch:"other-epoch"});return done;};
+ await late.dispatcher.flush();
+ assert.equal(late.rows[0].state,"acknowledged");
+ assert.equal(calls.length,1);
 });
