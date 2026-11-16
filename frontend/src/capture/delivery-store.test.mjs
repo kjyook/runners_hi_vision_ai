@@ -11,6 +11,10 @@ const clone=value=>structuredClone(value);
 const capture=(id="capture")=>({schemaVersion:1,captureId:id,captureSequence:0,facilityId:"facility",studentId:"student",deviceId:"device",sessionId:"session",
   capturedAt:at(0),captureStreamId:"stream",capturePurpose:"study_analysis",samplingPolicyVersion:"capture-v1",analysisScheduleVersion:null,analysisSlotId:null,
   analysisEligibility:"eligible",clockSyncId:null,clockUncertaintyMs:null,targetScope:"assigned_study_place",imageRef:null});
+const planStart=()=>({schemaVersion:1,kind:"start",planId:"plan",facilityId:"facility",studentId:"student",deviceId:"device",sessionId:"session",
+  sessionRevision:1,clientInstanceId:"client",captureStreamId:"stream",bindingRevision:"binding",settingsVersion:"settings-v1",
+  policyReceiptId:"policy",policyHash:"a".repeat(64),samplingPolicyVersion:"capture-v1",analysisScheduleVersion:"schedule-v1",cadenceMs:20000,
+  reading:{capturedAt:at(120000),generation:"clock-generation",observedMonotonicMs:301.25,clockSyncId:"clock",clockUncertaintyMs:40}});
 const analysis=(id="analysis")=>({scope:{facilityId:"facility",studentId:"student",deviceId:"device"},submission:{schemaVersion:1,observationId:id,captureId:"capture",
   analysisRevision:1,analyzedAt:at(0),inferenceStatus:"success",factors:{person_visible:"yes",phone_interaction:"no",head_down:"no",reading_or_writing:"yes",desk_resting:"no"},
   failureReason:null,model:{modelId:"model-v1",modelArtifactSha256:"a".repeat(64),preprocessVersion:"preprocess-v1",decisionPolicyHash:"b".repeat(64)},focus:null}});
@@ -140,6 +144,44 @@ test("legacy unattempted capture adopts its original relative deadline on reopen
   const first=await reopened.claim(owner,"legacy-first");
   assert.equal(first.kind,"capture");
   assert.deepEqual(first.body,body);
+});
+
+test("START and STOP wait for the first causal receipt without changing the event or actual retry deadline",async t=>{
+  const h=await setup(t);
+  const start=planStart(), stop={...start,kind:"stop",reason:"student_stop",captureEnabled:true};
+  const a=(await h.store.enqueue("plan",owner,start)).entry;
+  assert.equal(a.nextAttemptAt,base+82);
+  h.set(10);
+  const b=(await h.store.enqueue("plan",owner,stop)).entry;
+  assert.equal(b.nextAttemptAt,base+92);
+  h.f.corrupt(b.key,{...clone(b),nextAttemptAt:b.createdAt});
+  h.store.close();
+  const reopened=await h.open();
+  h.set(81); assert.equal(await reopened.claim(owner,"before-start"),null);
+  assert.equal((await reopened.list(owner)).find(row=>row.key===b.key).nextAttemptAt,base+92);
+  h.set(82);
+  const first=await reopened.claim(owner,"start");
+  assert.deepEqual(first.body,start);
+  assert.equal(await reopened.claim(owner,"before-stop"),null);
+  await reopened.settle(first.key,first.revision,"start",{kind:"retry",reason:"timeout"});
+  h.set(92); assert.deepEqual((await reopened.claim(owner,"stop")).body,stop);
+  h.set(182);
+  const retry=await reopened.claim(owner,"retry");
+  assert.equal(retry.attempts,2);
+  assert.equal(retry.expiresAt,a.expiresAt);
+  assert.deepEqual(retry.body,start);
+});
+
+test("NO clock proof or insufficient TTL does not delay plan events",async t=>{
+  const h=await setup(t,{entryTtlMs:40});
+  const start=planStart();
+  for(const body of [start,{...start,planId:"no-policy",policyReceiptId:null,policyHash:null},
+    {...start,planId:"no-clock",reading:{...start.reading,clockSyncId:null,clockUncertaintyMs:null}},
+    {...start,planId:"cancelled",kind:"stop",reading:null,reason:"permission_required",captureEnabled:false}]) {
+    const {entry}=await h.store.enqueue("plan",owner,body);
+    assert.equal(entry.nextAttemptAt,base);
+    assert.equal(entry.expiresAt,base+40);
+  }
 });
 
 test("an existing pending-capture analysis retry retains its own deadline",async t=>{

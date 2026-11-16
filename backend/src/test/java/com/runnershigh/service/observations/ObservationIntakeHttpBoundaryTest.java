@@ -55,7 +55,7 @@ class ObservationIntakeHttpBoundaryTest {
     }
     @Test void exceptionMappingIsScopedAndDoesNotLeakInternalDetails() {
         var errors=new ObservationIntakeErrors();var scope=ObservationIntakeErrors.class.getAnnotation(org.springframework.web.bind.annotation.RestControllerAdvice.class);
-        assertArrayEquals(new Class<?>[]{ObservationIntakeController.class,StudentCaptureSettingsController.class},scope.assignableTypes());
+        assertArrayEquals(new Class<?>[]{ObservationIntakeController.class,StudentCaptureSettingsController.class,CapturePlanEventController.class},scope.assignableTypes());
         assertEquals(Map.of("code","unauthenticated"),errors.authentication(new BadCredentialsException("private account fixture")).getBody());
         assertEquals(401,errors.authentication(new BadCredentialsException("private")).getStatusCode().value());
         assertEquals(ObservationIntakeErrors.failure("invalid_payload"),errors.invalid(new ObservationFailure("bad","private")).getBody());

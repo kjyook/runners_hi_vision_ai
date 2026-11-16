@@ -4,11 +4,13 @@ import {
   validateCaptureClockCommitRequest, validateCaptureClockCommitResult,
   validateCaptureSubmission, validateCaptureIntakeResult,
   validateObservationEnvelope, validateObservationIntakeResult,
+  validateCapturePlanEventSubmission, validateCapturePlanEventResult,
   type CaptureStreamIssueRequest, type CaptureStreamIssueResult,
   type CaptureClockProbeRequest, type CaptureClockProbeResult,
   type CaptureClockCommitRequest, type CaptureClockCommitResult,
   type CaptureSubmission, type CaptureIntakeResult,
   type ObservationEnvelope, type ObservationIntakeResult, type ServiceValidation,
+  type CapturePlanEventSubmission, type CapturePlanEventResult,
 } from "@runners-high/contracts";
 import {
   CookieJsonError, createCookieJsonClient, securityCode,
@@ -21,6 +23,7 @@ export interface CaptureApiTransport {
   commit(request: CaptureClockCommitRequest, signal: AbortSignal): Promise<CaptureClockCommitResult>;
   capture(request: CaptureSubmission, signal: AbortSignal): Promise<CaptureIntakeResult>;
   analysis(request: ObservationEnvelope, signal: AbortSignal): Promise<ObservationIntakeResult>;
+  plan?(request: CapturePlanEventSubmission, signal: AbortSignal): Promise<CapturePlanEventResult>;
   cancelPending(): void;
 }
 type CommonFailure = { readonly status: "rejected"; readonly reason: "invalid_payload" | "unauthorized" }
@@ -81,6 +84,13 @@ export function analysisReceiptMatches(request: ObservationEnvelope, result: Obs
   return (result.status === "accepted" || result.status === "duplicate") && equal(request.scope, result.record.scope)
     && equal(withoutObservationId(request.submission), withoutObservationId(result.record.revision.submission))
     && (result.status === "duplicate" || request.submission.observationId === result.record.revision.submission.observationId);
+}
+export function planReceiptMatches(request: CapturePlanEventSubmission, result: CapturePlanEventResult): boolean {
+  if (result.status !== "accepted" && result.status !== "duplicate") return false;
+  const receipt = result.receipt;
+  return receipt.planId === request.planId && receipt.kind === request.kind
+    && (receipt.verification === "unverified" || (!!request.policyReceiptId && !!request.reading?.clockSyncId
+      && receipt.occurredAt === request.reading.capturedAt));
 }
 function security(response: CookieJsonResponse): CommonFailure | null {
   const code = securityCode(response);
@@ -157,6 +167,9 @@ export function createCaptureCookieTransport(options: CookieJsonOptions = {}): C
         if (result.status !== "accepted" && result.status !== "duplicate") return true;
         return analysisReceiptMatches(request, result);
       }, true),
+    plan: (input, signal) => send("/api/observations/capture-plan-events", input, signal,
+      validateCapturePlanEventSubmission, validateCapturePlanEventResult, (request, result) =>
+        result.status !== "accepted" && result.status !== "duplicate" || planReceiptMatches(request, result), true),
     cancelPending() { generation++; client.cancelPending(); },
   };
 }
