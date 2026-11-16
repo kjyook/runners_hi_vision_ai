@@ -67,6 +67,29 @@ class ReportTimelineSlotPolicyTest {
         }
     }
 
+    @Test void pausedInstantsDoNotConsumeScheduleBudgetOrResetSlotOrdinals() throws Exception {
+        try (var fixture = new ReportPublicationEngineTest.Fixture()) {
+            var sessions = object(fixture.input.get("sessions"));
+            var events = records(sessions.get("events"));
+            var pause = change(events.getFirst(), "eventId", "pause", "kind", "pause", "sequence", 2L,
+                    "occurredAt", at("00:01:00"), "receivedAt", at("00:01:00"));
+            var resume = change(events.getFirst(), "eventId", "resume", "kind", "resume", "sequence", 3L,
+                    "occurredAt", at("00:09:15"), "receivedAt", at("00:09:15"));
+            var end = change(events.getLast(), "sequence", 4L, "occurredAt", at("00:12:00"),
+                    "receivedAt", at("00:12:00"));
+            var base = oneSlotInput(fixture.input);
+            var input = validated(change(base,
+                    "sessions", change(sessions, "events", List.of(events.getFirst(), pause, resume, end)),
+                    "plans", List.of(change(records(base.get("plans")).getFirst(), "end", at("00:11:00"),
+                            "receivedAt", at("00:11:00"))),
+                    "policy", change(object(base.get("policy")), "maxExpectedSlots", 2L)));
+
+            assertEquals(List.of(PLAN + ":0", PLAN + ":10"), aggregateMissingSlots(input));
+            var timeline = ReportTimeline.project(input, STUDENT, executions(input));
+            assertEquals(List.of(SLOT, PLAN + "_10"), timelineMissingSlots(timeline));
+        }
+    }
+
     private static Map<String, Object> oneSlotInput(Map<String, Object> input) {
         var plan = change(records(input.get("plans")).getFirst(), "slotIdPrefix", PLAN, "end", STOP,
                 "receivedAt", STOP);
@@ -76,9 +99,10 @@ class ReportTimelineSlotPolicyTest {
     private static CapturePlanEventRead.Snapshot executions(Map<String, Object> input) {
         var plan = records(input.get("plans")).getFirst();
         var start = execution(plan, Kind.START, START, null);
-        var stop = execution(plan, Kind.STOP, STOP, true);
+        String until = (String) plan.get("end");
+        var stop = execution(plan, Kind.STOP, until, true);
         return new CapturePlanEventRead.Snapshot(List.of(start, stop),
-                List.of(new ScheduledRange(start, stop, START, STOP)), Set.of(PLAN));
+                List.of(new ScheduledRange(start, stop, START, until)), Set.of(PLAN));
     }
 
     private static VerifiedEvent execution(Map<String, Object> plan, Kind kind, String occurredAt, Boolean enabled) {

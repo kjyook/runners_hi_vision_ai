@@ -191,19 +191,23 @@ final class ReportTimeline {
             long cadence = start.cadenceMs();
             long from = Math.max(ms(range.fromInclusive()),ms(day.get("start")));
             long until = Math.min(ms(range.untilExclusive()),ms(day.get("end")));
-            long ordinal = Math.ceilDiv(from - anchor,cadence);
-            for (long scheduled = anchor + ordinal * cadence; scheduled < until; scheduled += cadence,ordinal++) {
-                if (++evaluated > limit) throw new IllegalStateException("timeline_schedule_limit");
-                String at = iso(scheduled);
-                var interval = activeInterval(session,at);
-                if (interval == null || authorizedBreak(contexts,start.sessionId(),at)) continue;
-                String slot = start.planId() + "_" + ordinal;
-                long end = interval.get("end") == null ? until : Math.min(until,ms(interval.get("end")));
-                String upper = iso(Math.min(end,scheduled + cadence));
-                if (capturedSlots.getOrDefault(slot,List.of()).stream().anyMatch(capture ->
-                        sameCaptureSource(start,capture) && between(capture.get("capturedAt"),at,upper))) continue;
-                entries.add(map("kind","scheduled_capture_missing","at",at,"sessionId",start.sessionId(),
-                        "planId",start.planId(),"slotId",slot));
+            for (var interval : records(session.get("intervals"))) {
+                if (!"active".equals(interval.get("state"))) continue;
+                long activeFrom = Math.max(from,ms(interval.get("start")));
+                long activeUntil = interval.get("end") == null ? until : Math.min(until,ms(interval.get("end")));
+                // Skip paused spans without losing the original capture-plan ordinal after a resume.
+                long ordinal = Math.ceilDiv(activeFrom - anchor,cadence);
+                for (long scheduled = anchor + ordinal * cadence; scheduled < activeUntil; scheduled += cadence,ordinal++) {
+                    if (++evaluated > limit) throw new IllegalStateException("timeline_schedule_limit");
+                    String at = iso(scheduled);
+                    if (authorizedBreak(contexts,start.sessionId(),at)) continue;
+                    String slot = start.planId() + "_" + ordinal;
+                    String upper = iso(Math.min(activeUntil,scheduled + cadence));
+                    if (capturedSlots.getOrDefault(slot,List.of()).stream().anyMatch(capture ->
+                            sameCaptureSource(start,capture) && between(capture.get("capturedAt"),at,upper))) continue;
+                    entries.add(map("kind","scheduled_capture_missing","at",at,"sessionId",start.sessionId(),
+                            "planId",start.planId(),"slotId",slot));
+                }
             }
         }
     }
