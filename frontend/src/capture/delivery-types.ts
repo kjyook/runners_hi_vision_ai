@@ -1,4 +1,4 @@
-import type { CaptureSubmission, ObservationEnvelope, CaptureIntakeResult, ObservationIntakeResult, StoredCapture } from "@runners-high/contracts";
+import type { CaptureSubmission, ObservationEnvelope, CaptureIntakeResult, ObservationIntakeResult, CapturePlanEventSubmission, CapturePlanEventResult, StoredCapture } from "@runners-high/contracts";
 
 export interface DeliveryOwner {
   readonly accountId: string;
@@ -7,12 +7,14 @@ export interface DeliveryOwner {
   readonly deviceId: string;
 }
 export interface DeliveryGrant { readonly owner: DeliveryOwner; readonly epoch: string }
+export type DeliveryKind = "capture" | "analysis" | "plan";
+export type DeliveryBody = CaptureSubmission | ObservationEnvelope | CapturePlanEventSubmission;
+export type DeliveryReceipt = CaptureIntakeResult | ObservationIntakeResult | CapturePlanEventResult;
 export interface CaptureAcknowledgement {
   readonly kind: "capture";
   readonly grant: DeliveryGrant;
   readonly receipt: StoredCapture;
 }
-export type DeliveryKind = "capture" | "analysis";
 export type DeliveryState = "queued" | "sending" | "acknowledged" | "failed" | "expired";
 /** Required settings; raw-photo retention is not a delivery TTL or retry budget. */
 export interface DeliveryStorePolicy {
@@ -26,7 +28,7 @@ export interface DeliveryStorePolicy {
 }
 export type DeliveryReason = "network_error" | "timeout" | "dependency_failure" | "invalid_response" | "aborted"
   | "unauthorized" | "device_denied" | "csrf_rejected" | "invalid_payload" | "identity_conflict" | "content_conflict"
-  | "sequence_conflict" | "device_unverified" | "device_scope_mismatch" | "forbidden" | "invalid_input"
+  | "sequence_conflict" | "idempotency_conflict" | "device_unverified" | "device_scope_mismatch" | "forbidden" | "invalid_input"
   | "session_expired" | "temporarily_unavailable" | "attempts_exhausted" | "delivery_expired" | "untrusted_context"
   | "invalid_request" | "stale_context" | "unauthenticated" | "session_not_started" | "session_revoked"
   | "account_disabled" | "facility_unavailable" | "student_inactive";
@@ -34,7 +36,7 @@ export interface DeliveryEntry {
   readonly key: string;
   readonly kind: DeliveryKind;
   readonly owner: DeliveryOwner;
-  readonly body: CaptureSubmission | ObservationEnvelope;
+  readonly body: DeliveryBody;
   readonly revision: number;
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -47,7 +49,7 @@ export interface DeliveryEntry {
   readonly leaseUntil: number | null;
   readonly lastError: DeliveryReason | null;
   readonly acknowledgedAt: number | null;
-  readonly receipt: CaptureIntakeResult | ObservationIntakeResult | null;
+  readonly receipt: DeliveryReceipt | null;
 }
 export type DeliveryCompletion = { readonly kind: "acknowledged"; readonly receipt: unknown }
   | { readonly kind: "retry" | "failed"; readonly reason: DeliveryReason };

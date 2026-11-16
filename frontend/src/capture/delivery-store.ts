@@ -1,10 +1,10 @@
 import {
   isServiceId, isServiceInstant, validateCaptureSubmission, validateObservationEnvelope,
-  validateCaptureIntakeResult, validateObservationIntakeResult,
-  type CaptureSubmission, type ObservationEnvelope,
+  validateCaptureIntakeResult, validateObservationIntakeResult, validateCapturePlanEventSubmission, validateCapturePlanEventResult,
+  type CaptureSubmission, type ObservationEnvelope, type CapturePlanEventSubmission,
 } from "@runners-high/contracts";
-import { captureJsonSnapshot, captureReceiptMatches, analysisReceiptMatches } from "./transport.ts";
-import type { DeliveryEntry, DeliveryKind, DeliveryOwner, DeliveryReason, DeliveryStore, DeliveryStorePolicy } from "./delivery-types.ts";
+import { captureJsonSnapshot, captureReceiptMatches, analysisReceiptMatches, planReceiptMatches } from "./transport.ts";
+import type { DeliveryBody, DeliveryEntry, DeliveryKind, DeliveryOwner, DeliveryReason, DeliveryStore, DeliveryStorePolicy } from "./delivery-types.ts";
 
 export type DeliveryStoreErrorCode = "invalid_input" | "content_conflict" | "capacity_exceeded" | "store_unavailable"
   | "store_blocked" | "store_closed" | "store_corrupt" | "schema_mismatch" | "invalid_receipt" | "clock_invalid";
@@ -15,7 +15,7 @@ const fail=(code:DeliveryStoreErrorCode)=>new DeliveryStoreError(code);
 const VERSION=1, TABLE="entries", MAX=Number.MAX_SAFE_INTEGER;
 const fields=["key","kind","owner","body","revision","createdAt","updatedAt","expiresAt","payloadBytes","attempts","nextAttemptAt","state","leaseToken","leaseUntil","lastError","acknowledgedAt","receipt"];
 const reasons:readonly DeliveryReason[]=["network_error","timeout","dependency_failure","invalid_response","aborted","unauthorized","device_denied","csrf_rejected",
-  "invalid_payload","identity_conflict","content_conflict","sequence_conflict","device_unverified","device_scope_mismatch","forbidden","invalid_input","session_expired",
+  "invalid_payload","identity_conflict","content_conflict","sequence_conflict","idempotency_conflict","device_unverified","device_scope_mismatch","forbidden","invalid_input","session_expired",
   "temporarily_unavailable","attempts_exhausted","delivery_expired","untrusted_context","invalid_request","stale_context","unauthenticated","session_not_started",
   "session_revoked","account_disabled","facility_unavailable","student_inactive"];
 function exact(value:unknown,keys:readonly string[]):value is Record<string,unknown> {
@@ -42,38 +42,61 @@ function stable(value:unknown):string {
   if(value!==null&&typeof value==="object")return `{${Object.keys(value).sort().map(key=>`${JSON.stringify(key)}:${stable((value as Record<string,unknown>)[key])}`).join(",")}}`;
   return JSON.stringify(value);
 }
-function bodyFor(kind:DeliveryKind,owner:DeliveryOwner,input:unknown):CaptureSubmission|ObservationEnvelope {
+function bodyFor(kind:DeliveryKind,owner:DeliveryOwner,input:unknown):DeliveryBody {
   const snap=captureJsonSnapshot(input);
   if(kind==="capture") {
     const result=validateCaptureSubmission(snap);if(!result.ok)throw fail("invalid_input");
     if(!["facilityId","studentId","deviceId"].every(key=>result.value[key as keyof CaptureSubmission]===owner[key as keyof DeliveryOwner]))throw fail("invalid_input");
     return captureJsonSnapshot(result.value) as CaptureSubmission;
   }
+  if(kind==="plan") {
+    const result=validateCapturePlanEventSubmission(snap);if(!result.ok)throw fail("invalid_input");
+    if(!(["facilityId","studentId","deviceId"] as const).every(key=>result.value[key]===owner[key]))throw fail("invalid_input");
+    return result.value;
+  }
   if(kind!=="analysis")throw fail("invalid_input");
   const result=validateObservationEnvelope(snap);if(!result.ok)throw fail("invalid_input");
   if(!["facilityId","studentId","deviceId"].every(key=>result.value.scope[key as keyof typeof result.value.scope]===owner[key as keyof DeliveryOwner]))throw fail("invalid_input");
   return captureJsonSnapshot(result.value) as ObservationEnvelope;
 }
-function keyFor(kind:DeliveryKind,owner:DeliveryOwner,body:CaptureSubmission|ObservationEnvelope):string {
+export function keyFor(kind:DeliveryKind,owner:DeliveryOwner,body:DeliveryBody):string {
+  if(kind==="plan") {
+    const event=body as CapturePlanEventSubmission;
+    return JSON.stringify([owner.accountId,owner.facilityId,owner.studentId,owner.deviceId,kind,event.planId,event.kind]);
+  }
   const id=kind==="capture"?(body as CaptureSubmission).captureId:(body as ObservationEnvelope).submission.observationId;
   return JSON.stringify([owner.accountId,owner.facilityId,owner.studentId,owner.deviceId,kind,id]);
 }
 function firstCaptureDue(capture:CaptureSubmission,createdAt:number,expiresAt:number):number {
-  if(capture.sessionId===null||capture.clockUncertaintyMs===null)return createdAt;
-  // The camera's server-time estimate can already be ahead by one uncertainty interval.
+  return causalFirstDue(capture.sessionId===null?null:capture.clockUncertaintyMs,createdAt,expiresAt);
+}
+function firstDeliveryDue(kind:DeliveryKind,body:DeliveryBody,createdAt:number,expiresAt:number):number {
+  if(kind==="capture")return firstCaptureDue(body as CaptureSubmission,createdAt,expiresAt);
+  if(kind!=="plan")return createdAt;
+  const plan=body as CapturePlanEventSubmission;
+  return causalFirstDue(plan.policyReceiptId===null?null:plan.reading?.clockUncertaintyMs??null,createdAt,expiresAt);
+}
+function causalFirstDue(uncertaintyMs:number|null,createdAt:number,expiresAt:number):number {
+  if(uncertaintyMs===null)return createdAt;
+  // A sample's server-time estimate can already be ahead by one uncertainty interval.
   // Wait from local enqueue time for both intervals and allow for millisecond rounding.
-  const delay=Math.ceil(2*capture.clockUncertaintyMs)+2;
+  const delay=Math.ceil(2*uncertaintyMs)+2;
   // If the wait cannot fit, keep the original delivery opportunity and let intake assess it.
   return delay<expiresAt-createdAt?createdAt+delay:createdAt;
 }
 function bytes(body:unknown):number{return new TextEncoder().encode(stable(body)).byteLength;}
-function receiptFor(kind:DeliveryKind,body:CaptureSubmission|ObservationEnvelope,input:unknown):DeliveryEntry["receipt"] {
+function receiptFor(kind:DeliveryKind,body:DeliveryBody,input:unknown):DeliveryEntry["receipt"] {
   try {
     const snap=captureJsonSnapshot(input);
     if(kind==="capture") {
       const result=validateCaptureIntakeResult(snap);
       if(!result.ok||!captureReceiptMatches(body as CaptureSubmission,result.value))throw fail("invalid_receipt");
       return captureJsonSnapshot(result.value) as DeliveryEntry["receipt"];
+    }
+    if(kind==="plan") {
+      const result=validateCapturePlanEventResult(snap);
+      if(!result.ok||!planReceiptMatches(body as CapturePlanEventSubmission,result.value))throw fail("invalid_receipt");
+      return result.value;
     }
     const result=validateObservationIntakeResult(snap);
     if(!result.ok||!analysisReceiptMatches(body as ObservationEnvelope,result.value))throw fail("invalid_receipt");
@@ -83,7 +106,7 @@ function receiptFor(kind:DeliveryKind,body:CaptureSubmission|ObservationEnvelope
 function row(input:unknown):DeliveryEntry {
   try {
     const v=captureJsonSnapshot(input);
-    if(!exact(v,fields)||!(v.kind==="capture"||v.kind==="analysis"))throw fail("store_corrupt");
+    if(!exact(v,fields)||!(v.kind==="capture"||v.kind==="analysis"||v.kind==="plan"))throw fail("store_corrupt");
     const owner=canonicalOwner(v.owner),body=bodyFor(v.kind,owner,v.body);
     if(v.key!==keyFor(v.kind,owner,body)||!integer(v.revision,1)||!integer(v.attempts)||v.attempts>=v.revision
       ||!epoch(v.createdAt)||!epoch(v.updatedAt)||!epoch(v.expiresAt)||!epoch(v.nextAttemptAt)
@@ -193,7 +216,7 @@ function createStore(db:IDBDatabase,policy:DeliveryStorePolicy,now:()=>number):D
   return {
     close,
     async enqueue(kind,ownerInput,input) {
-      let owner:DeliveryOwner,body:CaptureSubmission|ObservationEnvelope;
+      let owner:DeliveryOwner,body:DeliveryBody;
       try{owner=checkedOwner(ownerInput);body=bodyFor(kind,owner,input);}catch{throw fail("invalid_input");}
       const key=keyFor(kind,owner,body),payloadBytes=bytes(body);
       return transaction("readwrite",(entries,table,at)=>{
@@ -207,7 +230,7 @@ function createStore(db:IDBDatabase,policy:DeliveryStorePolicy,now:()=>number):D
         }
         if(retained>=policy.maxRecords||total>BigInt(policy.maxPayloadBytes))throw fail("capacity_exceeded");
         const expiresAt=at+policy.entryTtlMs;if(!epoch(expiresAt)||expiresAt<=at)throw fail("clock_invalid");
-        const nextAttemptAt=kind==="capture"?firstCaptureDue(body as CaptureSubmission,at,expiresAt):at;
+        const nextAttemptAt=firstDeliveryDue(kind,body,at,expiresAt);
         const entry=row({key,kind,owner,body,revision:1,createdAt:at,updatedAt:at,expiresAt,payloadBytes,attempts:0,nextAttemptAt,
           state:"queued",leaseToken:null,leaseUntil:null,lastError:null,acknowledgedAt:null,receipt:null});
         table.add(entry);return {status:"enqueued" as const,entry};
@@ -231,8 +254,8 @@ function createStore(db:IDBDatabase,policy:DeliveryStorePolicy,now:()=>number):D
           if(at>=entry.expiresAt){table.put(bump(entry,{state:"expired",updatedAt:at,leaseToken:null,leaseUntil:null,lastError:"delivery_expired"}));continue;}
           if(entry.attempts>=policy.maxAttempts){table.put(bump(entry,{state:"failed",updatedAt:at,leaseToken:null,leaseUntil:null,lastError:"attempts_exhausted"}));continue;}
           // Adopt the first-send due time for untouched entries written before this rule.
-          if(entry.kind==="capture"&&entry.attempts===0&&entry.nextAttemptAt===entry.createdAt) {
-            const due=firstCaptureDue(entry.body as CaptureSubmission,entry.createdAt,entry.expiresAt);
+          if(entry.attempts===0&&entry.nextAttemptAt===entry.createdAt) {
+            const due=firstDeliveryDue(entry.kind,entry.body,entry.createdAt,entry.expiresAt);
             if(due>at){table.put(bump(entry,{nextAttemptAt:due,updatedAt:at}));continue;}
           }
           if(entry.nextAttemptAt>at)continue;

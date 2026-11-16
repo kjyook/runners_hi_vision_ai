@@ -151,6 +151,8 @@ interface Resources {
   nextEvidencePoll: number;
   lastEvidenceScan: number;
   evidenceScanRequested: boolean;
+  planDirty: boolean;
+  planDrain: Promise<void> | null;
   folder: LocalFolderRecord | null;
   pendingFolder: LocalFolderRecord | null;
   offlineRetention: OfflinePhotoRetention | null;
@@ -167,6 +169,7 @@ interface Options {
   readonly available?: boolean;
   readonly requirePlanPolicy?: boolean;
   readonly deliverEvidence?: boolean;
+  readonly deliverPlanEvents?: boolean;
   readonly onCaptureAcknowledged?: (event: CaptureAcknowledgement, scope: CaptureDeliveryScope) => void;
 }
 const sameDeliveryOwner = (a: DeliveryOwner | null, b: DeliveryOwner | null) => a === null || b === null ? a === b
@@ -330,7 +333,7 @@ export class CaptureWorkspaceController {
     if (!this.resources && this.state.phase === "preparing") this.publish({ phase: "idle" });
     if (this.state.folder === "choosing") this.publish({ folder: this.resources?.folder ? "permission_required" : "missing", canCapture: false });
   }
-  private synchronize(restoreEvidence = true): void {
+  private synchronize(restoreDelivery = true): void {
     if (this.disposed || this.syncing) return;
     this.syncing = true;
     try {
@@ -375,11 +378,13 @@ export class CaptureWorkspaceController {
           r.producer.stop("authority_changed"); r.analysis.stop(); if (!this.grant()) r.camera.stop();
           r.protocol.refresh(); r.dispatcher.refresh();
           if (resumed) this.wakeEvidence(r);
+          void this.reconcilePlans(r);
         }
       }
       this.publish({ visible: !!membership, phase: this.resources ? "ready" : this.setup ? "preparing" : this.state.phase });
       if (this.resources) this.updateResources(this.resources);
-      else if (restoreEvidence && this.options.deliverEvidence && this.grant() && !this.setup) void this.prepareWorkspace(false);
+      else if (restoreDelivery && (this.options.deliverEvidence || this.options.deliverPlanEvents) && this.grant() && !this.setup)
+        void this.prepareWorkspace(false);
     } finally { this.syncing = false; }
   }
   setAvailable(available: boolean): void { if (this.disposed || this.available === available) return; this.available = available; this.synchronize(); }
@@ -419,6 +424,7 @@ export class CaptureWorkspaceController {
         const r = this.resources!;
         await this.restoreFolder(r); if (!current() || !this.resourceCurrent(r)) return false;
         void this.refreshEvidence(r);
+        await this.reconcilePlans(r); if (!current() || !this.resourceCurrent(r)) return false;
         if (!this.prepareCaptureAfterRestore) return true;
         await r.dispatcher.flush(); if (!current() || !this.resourceCurrent(r)) return false;
         return await this.prepareProtocol(r);
@@ -521,6 +527,7 @@ export class CaptureWorkspaceController {
       }, onEvent: event => this.event(r, event),
     });
     rollback.push(() => producer.stop("setup_failed"));
+    if (this.options.deliverPlanEvents && typeof transport.plan !== "function") throw new Error("plan_delivery_unavailable");
     const dispatcher = runtime.createDispatcher({ store: delivery, transport,
       currentGrant: () => this.resourceCurrent(r) ? this.grant() : null,
       onCaptureAcknowledged: event => {
@@ -562,7 +569,7 @@ export class CaptureWorkspaceController {
       if (this.resourceCurrent(r)) this.publish({ issue: "cleanup_failed" });
     }, settings.maintenanceIntervalMs);
     rollback.push(() => maintenance.stop());
-    const r: Resources = { owner, settings, photos, delivery, plans, time, transport, protocol, planPolicy, camera, producer, dispatcher, analysis, maintenance, evidence, store, folder: null, pendingFolder: null, offlineRetention: null, disposeSubscriptions: [], grantAbort: new AbortController(), evidencePass: null, nextEvidencePoll: -Infinity, lastEvidenceScan: -Infinity, evidenceScanRequested: true };
+    const r: Resources = { owner, settings, photos, delivery, plans, time, transport, protocol, planPolicy, camera, producer, dispatcher, analysis, maintenance, evidence, store, folder: null, pendingFolder: null, offlineRetention: null, disposeSubscriptions: [], grantAbort: new AbortController(), evidencePass: null, nextEvidencePoll: -Infinity, lastEvidenceScan: -Infinity, evidenceScanRequested: true, planDirty: true, planDrain: null };
     installed = r; this.resources = r;
     const subscriptions = r.disposeSubscriptions as (() => void)[];
     for (const source of [camera, protocol, producer, dispatcher, analysis, ...(planPolicy ? [planPolicy] : [])] as Source<unknown>[]) {
@@ -587,6 +594,7 @@ export class CaptureWorkspaceController {
       this.refreshTimer = null; if (!this.resourceCurrent(r)) return;
       this.synchronize(); r.protocol.refresh(); r.dispatcher.refresh();
       void this.refreshEvidence(r);
+      void this.reconcilePlans(r);
       this.updateResources(r); this.scheduleRefresh(r);
     }, Math.min(r.settings.delivery.pollMs, 1000));
   }
@@ -637,6 +645,35 @@ export class CaptureWorkspaceController {
       if (pollDue && !scope.signal.aborted) r.nextEvidencePoll = this.runtime.monotonicNow()
         + (evidence.hasPendingReceipt() ? evidenceReceiptRetryMs : evidenceIdlePollMs);
     }
+  }
+  private reconcilePlans(r: Resources): Promise<void> {
+    if (!this.options.deliverPlanEvents || !r.planDirty || !this.resourceCurrent(r)) return Promise.resolve();
+    if (r.planDrain) return r.planDrain;
+    const scope = this.captureDeliveryScope();
+    if (!scope?.currentGrant()) return Promise.resolve();
+    r.planDirty = false;
+    const run = async () => {
+      let wrote = false;
+      try {
+        const pending = await r.plans.pending(r.owner, r.settings.delivery.maxRecords);
+        if (pending.length === r.settings.delivery.maxRecords) r.planDirty = true;
+        for (const event of pending) {
+          if (!scope.currentGrant()) { r.planDirty = true; return; }
+          await r.delivery.enqueue("plan", r.owner, event);
+          // Even if the grant changed while enqueue committed, only the old owner can use this row.
+          await r.plans.markQueued(r.owner, event);
+          wrote = true;
+        }
+      } catch (error) {
+        r.planDirty = true;
+        if (scope.currentGrant()) this.publish({ issue: issueCode(error) });
+      } finally {
+        r.planDrain = null;
+        if (wrote && scope.currentGrant()) void r.dispatcher.flush();
+      }
+    };
+    r.planDrain = Promise.resolve().then(run);
+    return r.planDrain;
   }
   private event(r: Resources, event: CaptureProducerEvent): void {
     if (!this.resourceCurrent(r)) return;
@@ -753,9 +790,10 @@ export class CaptureWorkspaceController {
           && (!r.planPolicy || this.usablePolicy(r, active)?.policyReceiptId === planIdentity.policyReceiptId);
       },
       readTime: () => r.time.read(),
-      recordStart: reading => {
+      recordStart: async reading => {
         planStart = { ...planIdentity, reading };
-        return r.plans.start(planStart);
+        await r.plans.start(planStart);
+        r.planDirty = true; void this.reconcilePlans(r);
       },
       beforeFirstFrame: async () => {
         // Folder permission can change while the START transaction is committing.
@@ -768,6 +806,7 @@ export class CaptureWorkspaceController {
       recordStop: async (reading, reason, captureEnabled) => {
         if (!planStart) throw new Error("plan_start_missing");
         await r.plans.stop(planStart, { reading, reason, captureEnabled });
+        r.planDirty = true; void this.reconcilePlans(r);
       },
     });
     if (!currentAttempt()) return false;
@@ -778,7 +817,7 @@ export class CaptureWorkspaceController {
     const r = this.resources; if (!r) return;
     r.producer.stop("user_stopped"); r.analysis.stop(); r.camera.stop(); this.updateResources(r);
   }
-  async flush(): Promise<void> { const r = this.resources; if (r && this.resourceCurrent(r) && this.grant()) { await r.dispatcher.flush(); if (this.resourceCurrent(r)) this.updateResources(r); } }
+  async flush(): Promise<void> { const r = this.resources; if (r && this.resourceCurrent(r) && this.grant()) { await this.reconcilePlans(r); await r.dispatcher.flush(); if (this.resourceCurrent(r)) this.updateResources(r); } }
   destroy(): void {
     if (this.disposed) return;
     this.invalidateSetup(); this.owner = null; this.epoch++; this.clearResources();

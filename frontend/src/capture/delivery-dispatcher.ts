@@ -1,11 +1,12 @@
 import {
   isServiceId, validateCaptureSubmission, validateObservationEnvelope,
-  validateCaptureIntakeResult, validateObservationIntakeResult,
-  type CaptureSubmission, type ObservationEnvelope,
+  validateCaptureIntakeResult, validateObservationIntakeResult, validateCapturePlanEventSubmission, validateCapturePlanEventResult,
+  type CaptureSubmission, type ObservationEnvelope, type CapturePlanEventSubmission,
 } from "@runners-high/contracts";
+import { keyFor } from "./delivery-store.ts";
 import { CookieJsonError } from "../shared/cookie-json.ts";
 import {
-  captureJsonSnapshot, captureReceiptMatches, analysisReceiptMatches, type CaptureApiTransport,
+  captureJsonSnapshot, captureReceiptMatches, analysisReceiptMatches, planReceiptMatches, type CaptureApiTransport,
 } from "./transport.ts";
 import type {
   CaptureAcknowledgement, DeliveryStore, DeliveryGrant, DeliveryOwner, DeliveryTimer, DeliveryEntry,
@@ -147,7 +148,7 @@ export class DeliveryDispatcher {
   private checkedRow(raw: unknown, expectedOwner: DeliveryOwner): DeliveryEntry {
     const value = captureJsonSnapshot(raw);
     if (!record(value) || !exact(value, rowFields) || !owner(value.owner) || !sameOwner(value.owner, expectedOwner) || !states.includes(value.state as string)
-      || !Number.isSafeInteger(value.revision) || (value.revision as number) < 1 || !["capture", "analysis"].includes(value.kind as string)) throw badStore();
+      || !Number.isSafeInteger(value.revision) || (value.revision as number) < 1 || !["capture", "analysis", "plan"].includes(value.kind as string)) throw badStore();
     if (["createdAt", "updatedAt", "expiresAt", "nextAttemptAt", "payloadBytes", "attempts"].some(key => !Number.isSafeInteger(value[key]))
       || (value.payloadBytes as number) < 1 || (value.attempts as number) < 0 || (value.updatedAt as number) < (value.createdAt as number)
       || (value.expiresAt as number) <= (value.createdAt as number)
@@ -156,12 +157,12 @@ export class DeliveryDispatcher {
       || (value.leaseUntil as number) <= (value.updatedAt as number) || (value.leaseUntil as number) > (value.expiresAt as number)
       : value.leaseToken !== null || value.leaseUntil !== null) throw badStore();
     if (value.state === "acknowledged" ? !Number.isSafeInteger(value.acknowledgedAt) : value.acknowledgedAt !== null || value.receipt !== null) throw badStore();
-    const checked = value.kind === "capture" ? validateCaptureSubmission(value.body) : validateObservationEnvelope(value.body);
+    const checked = value.kind === "capture" ? validateCaptureSubmission(value.body)
+      : value.kind === "analysis" ? validateObservationEnvelope(value.body) : validateCapturePlanEventSubmission(value.body);
     if (!checked.ok) throw badStore();
-    const scope = value.kind === "capture" ? checked.value as CaptureSubmission : (checked.value as ObservationEnvelope).scope;
+    const scope = value.kind === "analysis" ? (checked.value as ObservationEnvelope).scope : checked.value as CaptureSubmission | CapturePlanEventSubmission;
     if (["facilityId", "studentId", "deviceId"].some(key => scope[key as keyof typeof scope] !== expectedOwner[key as keyof DeliveryOwner])) throw badStore();
-    const id = value.kind === "capture" ? (checked.value as CaptureSubmission).captureId : (checked.value as ObservationEnvelope).submission.observationId;
-    if (value.key !== JSON.stringify([...ownerFields.map(key => expectedOwner[key]), value.kind, id])) throw badStore();
+    if (value.key !== keyFor(value.kind as DeliveryEntry["kind"], expectedOwner, checked.value)) throw badStore();
     if (value.state === "acknowledged") {
       try { this.checkedReceipt(value as unknown as DeliveryEntry, value.receipt); } catch { throw badStore(); }
     }
@@ -173,6 +174,9 @@ export class DeliveryDispatcher {
       if (entry.kind === "capture") {
         const checked = validateCaptureIntakeResult(value);
         if (checked.ok && captureReceiptMatches(entry.body as CaptureSubmission, checked.value)) return checked.value;
+      } else if (entry.kind === "plan") {
+        const checked = validateCapturePlanEventResult(value);
+        if (checked.ok && planReceiptMatches(entry.body as CapturePlanEventSubmission, checked.value)) return checked.value;
       } else {
         const checked = validateObservationIntakeResult(value);
         if (checked.ok && analysisReceiptMatches(entry.body as ObservationEnvelope, checked.value)) return checked.value;
@@ -218,10 +222,12 @@ export class DeliveryDispatcher {
     try {
       if (!this.current(attempt)) return null;
       const raw = entry.kind === "capture" ? await this.options.transport.capture(entry.body as CaptureSubmission, attempt.abort.signal)
-        : await this.options.transport.analysis(entry.body as ObservationEnvelope, attempt.abort.signal);
+        : entry.kind === "analysis" ? await this.options.transport.analysis(entry.body as ObservationEnvelope, attempt.abort.signal)
+        : await this.options.transport.plan?.(entry.body as CapturePlanEventSubmission, attempt.abort.signal);
       if (!this.current(attempt)) return null;
       const value = captureJsonSnapshot(raw);
-      const checked = entry.kind === "capture" ? validateCaptureIntakeResult(value) : validateObservationIntakeResult(value);
+      const checked = entry.kind === "capture" ? validateCaptureIntakeResult(value)
+        : entry.kind === "analysis" ? validateObservationIntakeResult(value) : validateCapturePlanEventResult(value);
       if (!checked.ok) throw new CookieJsonError("invalid_response");
       const result = checked.value;
       if (result.status === "accepted" || result.status === "duplicate") return { completion: { kind: "acknowledged", receipt: this.checkedReceipt(entry, result) }, block: null };

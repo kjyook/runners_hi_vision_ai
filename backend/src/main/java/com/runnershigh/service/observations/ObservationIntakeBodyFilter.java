@@ -17,7 +17,7 @@ import org.springframework.core.Ordered;
 
 /** Bounded nonblocking body admission after authentication/CSRF, before metadata intake. */
 public final class ObservationIntakeBodyFilter implements Filter {
-    private static final java.util.Set<String> ROUTES=java.util.Set.of("/api/observations/captures","/api/observations/analyses","/api/observations/capture-settings");
+    private static final java.util.Set<String> ROUTES=java.util.Set.of("/api/observations/captures","/api/observations/analyses","/api/observations/capture-settings",CapturePlanEventController.ROUTE);
     private static final String BODY=ObservationIntakeBodyFilter.class.getName()+".body";
     private static final String DEADLINE=ObservationIntakeBodyFilter.class.getName()+".deadline";
     private final ObservationIntakeHttpPolicy policy;

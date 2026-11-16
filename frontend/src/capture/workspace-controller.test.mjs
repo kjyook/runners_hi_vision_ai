@@ -25,7 +25,7 @@ function fixture(overrides={}, options={}){
  const folder={kind:"directory",queryPermission:async()=>permission,requestPermission:async()=>{permission="granted";return permission;},getFileHandle:async()=>{throw Error();},removeEntry:async()=>{}};
  const photoIndex={get:async()=>null,put:async()=>true,list:async()=>[],rememberFolder:async f=>{calls.remember.push(f);},getFolder:async()=>null,close(){calls.closedPhotos++;}};
  const queuedEntries=new Map();
- const delivery={enqueue:async(kind,own,body)=>{calls.enqueues.push({kind,owner:own,body});const identity=kind==="capture"?body.captureId:body.submission.observationId;const key=`${kind}:${identity}`;const entry={key,kind,owner:structuredClone(own),body:structuredClone(body),revision:1,createdAt:now,updatedAt:now,expiresAt:now+86400000,payloadBytes:Buffer.byteLength(JSON.stringify(body)),attempts:0,nextAttemptAt:now,state:"queued",leaseToken:null,leaseUntil:null,lastError:null,acknowledgedAt:null,receipt:null};queuedEntries.set(key,entry);return{status:"enqueued",entry};},claim:async()=>null,settle:async()=>false,list:async()=>[...queuedEntries.values()],pruneAcknowledged:async()=>0,close(){calls.closedDelivery++;}};
+ const delivery={enqueue:async(kind,own,body)=>{calls.enqueues.push({kind,owner:own,body});const identity=kind==="capture"?body.captureId:kind==="analysis"?body.submission.observationId:body.planId+"-"+body.kind;const key=`${kind}:${identity}`;const entry={key,kind,owner:structuredClone(own),body:structuredClone(body),revision:1,createdAt:now,updatedAt:now,expiresAt:now+86400000,payloadBytes:Buffer.byteLength(JSON.stringify(body)),attempts:0,nextAttemptAt:now,state:"queued",leaseToken:null,leaseUntil:null,lastError:null,acknowledgedAt:null,receipt:null};queuedEntries.set(key,entry);return{status:"enqueued",entry};},claim:async()=>null,settle:async()=>false,list:async()=>[...queuedEntries.values()],pruneAcknowledged:async()=>0,close(){calls.closedDelivery++;}};
  let cameraState={status:"idle",failure:null};const cameraObs=observable(cameraState);
  const camera={getState:()=>cameraState,subscribe:cameraObs.subscribe,async start(){calls.camera++;cameraState={status:"ready",failure:null};cameraObs.set(cameraState);},stop(){calls.cameraStops++;cameraState={status:"idle",failure:null};cameraObs.set(cameraState);},capture:async()=>{throw Error();}};
  const producer=observable({phase:"idle",streamId:null,issue:null,inFlight:false});
@@ -810,4 +810,58 @@ test("same login and device recover only a pending receipt after auth revalidati
   assert.deepEqual(calls, ["receipt"]);
   assert.equal(storage.has(pendingKey), false);
  } finally { f.controller.destroy(); }
+});
+
+test("plan-only remount restores a prior STOP on confirmed reconnect without preparing a camera", async () => {
+ const submitted={schemaVersion:1,kind:"stop",planId:"prior-plan",...binding,captureStreamId:"prior-stream",
+  bindingRevision:"prior-binding",settingsVersion:"settings",policyReceiptId:null,policyHash:null,
+  samplingPolicyVersion:"sampling",analysisScheduleVersion:"schedule",cadenceMs:20000,reading:null,reason:"user_stopped",captureEnabled:false};
+ const marked=[];
+ const journal={start:async()=>{},stop:async()=>{},close(){},pending:async()=>marked.length?[]:[submitted],
+  markQueued:async(own,event)=>marked.push({own,event})};
+ const f=fixture({openPlans:async()=>journal,createTransport:()=>({plan:async()=>{},cancelPending(){}})},
+  {available:false,deliverPlanEvents:true,deliverEvidence:false});
+ try {
+  f.setBinding(null);
+  await turn();
+  assert.equal(f.calls.settings,0);
+  assert.deepEqual(f.calls.enqueues,[]);
+  f.controller.setAvailable(true);
+  await turn();
+  assert.equal(f.calls.settings,1);
+  assert.deepEqual(f.calls.enqueues,[{kind:"plan",owner,body:submitted}]);
+  assert.deepEqual(marked,[{own:owner,event:submitted}]);
+  assert.equal(f.calls.flush.at(-1).owner.accountId,owner.accountId);
+  assert.equal(f.calls.choose,0);
+  assert.equal(f.calls.camera,0);
+  assert.equal(f.controller.getSnapshot().protocol.phase,"idle");
+ } finally { f.controller.destroy(); }
+});
+
+test("prepared workspace recovers original plan events and hands off only a live grant generation", async () => {
+ const submitted={schemaVersion:1,kind:"stop",planId:"prior-plan",...binding,captureStreamId:"prior-stream",
+  bindingRevision:"prior-binding",settingsVersion:"settings",policyReceiptId:null,policyHash:null,
+  samplingPolicyVersion:"sampling",analysisScheduleVersion:"schedule",cadenceMs:20000,reading:null,reason:"user_stopped",captureEnabled:false};
+ const enqueued=[],seen=[];
+ const journal={start:async()=>{},stop:async()=>{},close(){},
+  pending:async own=>{assert.deepEqual(own,owner);return enqueued.length?[]:[submitted];},
+  markQueued:async(own,event)=>{assert.deepEqual(own,owner);assert.deepEqual(event,submitted);enqueued.push(event);}};
+ const f=fixture({openPlans:async()=>journal,createTransport:()=>({plan:async()=>{},cancelPending(){}})},
+  {deliverPlanEvents:true,onCaptureAcknowledged:(event,scope)=>seen.push({event,scope})});
+ assert.equal(await f.controller.prepare(),true);
+ assert.deepEqual(f.calls.enqueues,[{kind:"plan",owner,body:submitted}]);
+ assert.deepEqual(enqueued,[submitted]);
+ const scope=f.controller.captureDeliveryScope(),grant=scope.currentGrant();
+ assert.deepEqual(grant.owner,owner);
+ f.calls.dispatcherOptions.onCaptureAcknowledged({kind:"capture",grant,receipt:{fixture:true}});
+ assert.equal(seen.length,1);
+ f.setBinding(null);
+ assert.equal(scope.signal.aborted,true);
+ assert.equal(scope.currentGrant(),null);
+ f.calls.dispatcherOptions.onCaptureAcknowledged({kind:"capture",grant,receipt:{fixture:true}});
+ assert.equal(seen.length,1);
+ const next=f.controller.captureDeliveryScope();
+ assert.notEqual(next.currentGrant().epoch,grant.epoch);
+ f.controller.destroy();
+ assert.equal(next.signal.aborted,true);
 });

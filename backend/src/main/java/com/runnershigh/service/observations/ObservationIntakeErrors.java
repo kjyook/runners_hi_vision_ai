@@ -9,7 +9,7 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.annotation.*;
 
 /** Scoped to this endpoint; existing services keep their own boundaries. */
-@RestControllerAdvice(assignableTypes={ObservationIntakeController.class,StudentCaptureSettingsController.class})
+@RestControllerAdvice(assignableTypes={ObservationIntakeController.class,StudentCaptureSettingsController.class,CapturePlanEventController.class})
 public final class ObservationIntakeErrors {
     @ExceptionHandler(ObservationFailure.class) public ResponseEntity<?> invalid(ObservationFailure failure) {return error(400,"invalid_payload");}
     @ExceptionHandler(DeviceFailure.class) public ResponseEntity<?> device(DeviceFailure failure) {return error(failure.status()==403?403:503,failure.status()==403?"device_denied":"dependency_failure");}

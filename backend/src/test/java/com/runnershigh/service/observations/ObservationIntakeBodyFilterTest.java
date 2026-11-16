@@ -86,7 +86,7 @@ class ObservationIntakeBodyFilterTest {
         }
         var request=request("{}");request.setMethod("GET");var called=new AtomicInteger();filter(4).doFilter(request,new MockHttpServletResponse(),(a,b)->called.incrementAndGet());assertEquals(1,called.get());assertNull(request.stream.listener);
         var registration=new ObservationIntakeBodyFilter.Registration().observationIntakeBodyBoundary(policy(128));
-        assertEquals(java.util.Set.of("/api/observations/captures","/api/observations/analyses","/api/observations/capture-settings"),java.util.Set.copyOf(registration.getUrlPatterns()));
+        assertEquals(java.util.Set.of("/api/observations/captures","/api/observations/analyses","/api/observations/capture-settings","/api/observations/capture-plan-events"),java.util.Set.copyOf(registration.getUrlPatterns()));
         assertEquals(Ordered.LOWEST_PRECEDENCE-100,registration.getOrder());
     }
 }
