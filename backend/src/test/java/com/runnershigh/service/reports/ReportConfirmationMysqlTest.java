@@ -72,20 +72,7 @@ class ReportConfirmationMysqlTest {
             jdbc.update("INSERT INTO rhv_account VALUES (?, ?, 'fixture-hash', 'active', 1, ?)",
                     account, account, Timestamp.from(FIRST_TIME.minusSeconds(86400)));
         }
-        var policyHash = object(reports.first().bundle().get("metadata")).get("policyHash");
-        var registry = new ReportJobRegistry("confirmation-test", List.of(map(
-                "jobId", "confirmation-test", "facilityId", facility, "serviceDate", day, "policyHash", policyHash,
-                "validFrom", "2026-11-03T00:00:00.000Z", "validUntil", "2026-11-05T00:00:00.000Z")));
-        var jobs = new ReportJobTransactions(jdbc, manager, Clock.fixed(FIRST_TIME, ZoneOffset.UTC), () -> registry);
-        var reportStore = new MysqlReportPublicationRepository(jdbc, jobs);
-        for (var sample : List.of(reports.first(), reports.next())) {
-            reportStore.transaction(facility, day, write -> {
-                write.putBundle(sample.bundle(), sample.intents());
-                if (sample.selection() != null) write.putEvidenceSelection(sample.selection());
-                write.putSlot(sample.slot());
-                return null;
-            });
-        }
+        seedV14ReportRows(facility, day, List.of(reports.first(), reports.next()));
         first = target(reports.first(), facility, "student-a");
         supplement = target(reports.next(), facility, first.studentId());
         assertEquals(first.reportId(), supplement.reportId());
@@ -214,6 +201,37 @@ class ReportConfirmationMysqlTest {
         var ended = tx.execute(ignored -> context("report.read", TEACHER, first, FIRST_TIME));
         assertThrows(IllegalStateException.class, () -> store.read(ended, first));
         assertEquals(0, confirmationCount());
+    }
+
+    private static void seedV14ReportRows(String facility, String day, List<ReportLedgerTest.Sample> samples) {
+        // The fixture represents reports that were already present when V15 was installed.
+        long latestRevision = countValue(object(samples.getLast().bundle().get("facility")).get("revision"));
+        tx.executeWithoutResult(ignored -> {
+            jdbc.update("INSERT INTO rhv_report_day (facility_id, service_date, latest_revision) VALUES (?, ?, ?)",
+                    facility, day, latestRevision);
+            for (var sample : samples) {
+                var bundle = sample.bundle();
+                var reportDay = object(bundle.get("facility"));
+                var metadata = object(bundle.get("metadata"));
+                var revision = reportDay.get("revision");
+                jdbc.update("""
+                        INSERT INTO rhv_report_bundle
+                            (facility_id, service_date, revision, facility_report_id, policy_hash, semantic_hash,
+                             data_cutoff_ms, published_at_ms, record_json)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, facility, day, revision, reportDay.get("facilityReportId"), metadata.get("policyHash"),
+                        metadata.get("inputSemanticHash"), ReportLedger.epoch(reportDay.get("dataCutoff")),
+                        ReportLedger.epoch(reportDay.get("publishedAt")), encode(bundle));
+                for (var report : records(bundle.get("reports"))) {
+                    jdbc.update("""
+                            INSERT INTO rhv_report_student
+                                (report_id, revision, facility_id, service_date, facility_revision, student_id, record_json)
+                            VALUES (?, ?, ?, ?, ?, ?, ?)
+                            """, report.get("reportId"), report.get("revision"), facility, day, revision,
+                            object(report.get("facts")).get("studentId"), encode(report));
+                }
+            }
+        });
     }
 
     private static Target target(ReportLedgerTest.Sample sample, String facility, String student) {
