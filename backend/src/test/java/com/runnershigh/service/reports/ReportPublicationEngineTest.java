@@ -29,6 +29,8 @@ class ReportPublicationEngineTest {
         ScriptRepository(Script script,String facility,String date){this.script=script;this.facility=facility;this.date=date;}
         public Map<String,Object> getLatest(String f,String d){Object result=script.call("getLatest",f,d);return result==null?null:object(result);}
         public Map<String,Object> getRevision(String f,String d,long revision){Object result=script.call("getRevision",f,d,revision);return result==null?null:object(result);}
+        // Original TypeScript traces predate durable day-state metadata.
+        public void recordRosterUnavailable(String f,String d,String policyHash){assertEquals(facility,f);assertEquals(date,d);assertTrue(hash(policyHash));}
         public List<Map<String,Object>> listPendingEvidence(String f,String d){return records(script.call("listPendingEvidence",f,d));}
         public List<Map<String,Object>> listPendingEvidenceSelections(String f,String d){return records(script.call("listPendingEvidenceSelections",f,d));}
         public void recordEvidenceDispatch(String f,String d,List<Map<String,Object>> records){assertEquals(facility,f);assertEquals(date,d);script.call("recordEvidenceDispatch",records);}
@@ -66,6 +68,7 @@ class ReportPublicationEngineTest {
             };
             try{T result=op.apply(tx);if(failCommit)throw new IllegalStateException("fixture_commit_failure");bundles=b;slots=s;intents=i;work=w;return result;}finally{inside=false;}
         }
+        public synchronized void recordRosterUnavailable(String f,String d,String policyHash){}
         public synchronized List<Map<String,Object>> listPendingEvidence(String f,String d){return intents.values().stream().filter(entry->Objects.equals(entry.get("status"),"pending")).map(entry->object(entry.get("intent"))).filter(intent->Objects.equals(intent.get("facilityId"),f)&&Objects.equals(intent.get("serviceDate"),d)).toList();}
         public synchronized List<Map<String,Object>> listPendingEvidenceSelections(String f,String d){return work.values().stream().filter(state->{var wrk=object(state.get("work"));return Objects.equals(wrk.get("facilityId"),f)&&Objects.equals(wrk.get("serviceDate"),d)&&records(state.get("resolutions")).stream().anyMatch(res->res.get("status").equals("pending_metadata"));}).toList();}
         public synchronized void recordEvidenceDispatch(String f,String d,List<Map<String,Object>> records){if(failDispatch)throw new IllegalStateException("fixture_dispatch_record_failure");for(var record:records){var old=intents.get(record.get("intentId"));assertNotNull(old);var intent=object(old.get("intent"));assertEquals(f,intent.get("facilityId"));assertEquals(d,intent.get("serviceDate"));if(!Objects.equals(old.get("status"),"pending"))continue;intents.put((String)record.get("intentId"),map("intent",intent,"status",record.get("status"),"requestId",record.get("requestId"),"attempts",countValue(old.get("attempts"))+1,"lastAttemptAt",record.get("attemptedAt")));}}

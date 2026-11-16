@@ -58,6 +58,12 @@ public final class MysqlReportPublicationRepository implements ReportPublication
     @Override public Map<String,Object> getLatest(String facility,String date){return transaction(facility,date,Transaction::getLatest);}
     @Override public Map<String,Object> getRevision(String facility,String date,long revision){return transaction(facility,date,tx->tx.getRevision(revision));}
     @Override public <T>T transaction(String facility,String date,Function<Transaction,T> operation){identifier(facility,date);Objects.requireNonNull(operation);return jobs.execute(facility,date,context->{try(var bound=new ReportJdbcBoundary(jdbc)){var tx=new Tx(context,bound);try{tx.lock();T result=operation.apply(tx);tx.validateWrites();tx.alive();return result;}finally{tx.active=false;}}});}
+    @Override public void recordRosterUnavailable(String facility,String date,String policyHash) {
+        transaction(facility,date,tx->{
+            ((Tx)tx).recordRosterUnavailable(policyHash);
+            return null;
+        });
+    }
     @Override public List<Map<String,Object>> listPendingEvidence(String facility,String date){return transaction(facility,date,tx->((Tx)tx).pendingIntents());}
     @Override public List<Map<String,Object>> listPendingEvidenceSelections(String facility,String date){return transaction(facility,date,tx->((Tx)tx).pendingSelections());}
     @Override public void recordEvidenceDispatch(String facility,String date,List<Map<String,Object>> records){transaction(facility,date,tx->{for(var record:Objects.requireNonNull(records))((Tx)tx).dispatch(ReportRecords.dispatch(record));return null;});}
@@ -69,6 +75,16 @@ public final class MysqlReportPublicationRepository implements ReportPublication
         List<Map<String,Object>> query(String sql,Object...args){alive();var result=rows(bound,sql,args);alive();return result;}
         int write(String sql,Object...args){alive();int changed=update(bound,sql,args);alive();return changed;}
         void lock(){var intake=query("SELECT singleton,revision FROM rhv_intake_revision WHERE singleton=1");require(intake.size()==1&&integer(intake.getFirst(),"singleton")==1);integer(intake.getFirst(),"revision");int changed=write("INSERT INTO rhv_report_day (facility_id,service_date,latest_revision) VALUES (?,?,0) ON DUPLICATE KEY UPDATE latest_revision=latest_revision",facility,date);require(changed>=0&&changed<=2);var row=one(query("SELECT facility_id,service_date,latest_revision FROM rhv_report_day WHERE facility_id=? AND service_date=?",facility,date));require(row!=null&&Objects.equals(row.get("facility_id"),facility)&&Objects.equals(row.get("service_date"),date));latest=integer(row,"latest_revision");}
+        void recordRosterUnavailable(String attemptPolicyHash) {
+            alive();
+            require(Objects.equals(policyHash,attemptPolicyHash));
+            if (latest != 0) return;
+            int changed=write("""
+                    UPDATE rhv_report_day SET roster_unavailable=TRUE
+                    WHERE facility_id=? AND service_date=? AND latest_revision=0 AND roster_unavailable=FALSE
+                    """,facility,date);
+            require(changed == 0 || changed == 1);
+        }
         @Override public Map<String,Object> getLatest(){alive();if(latest==0)return null;var bundle=getRevision(latest);require(bundle!=null);return bundle;}
         @Override public Map<String,Object> getRevision(long revision){alive();require(revision>0&&revision<=MAX);var result=storedBundle(bound,facility,date,revision);alive();return result;}
         @Override public Map<String,Object> getSlot(String name){
@@ -83,7 +99,7 @@ public final class MysqlReportPublicationRepository implements ReportPublication
             if(previous==null)require(metadata.get("supersedes")==null&&revision==1);else{var prior=object(previous.get("facility"));require(Objects.equals(prior.get("facilityReportId"),f.get("facilityReportId"))&&Objects.equals(metadata.get("supersedes"),map("facilityReportId",prior.get("facilityReportId"),"revision",prior.get("revision")))&&compare(f.get("publishedAt"),prior.get("publishedAt"))>=0);}
             require(write("INSERT INTO rhv_report_bundle (facility_id,service_date,revision,facility_report_id,policy_hash,semantic_hash,data_cutoff_ms,published_at_ms,record_json) VALUES (?,?,?,?,?,?,?,?,?)",facility,date,revision,f.get("facilityReportId"),metadata.get("policyHash"),metadata.get("inputSemanticHash"),epoch(f.get("dataCutoff")),epoch(f.get("publishedAt")),encode(bundle))==1);
             for(var doc:records(bundle.get("reports"))){require(one(query("SELECT report_id,revision FROM rhv_report_student WHERE report_id=? AND revision=?",doc.get("reportId"),doc.get("revision")))==null);require(write("INSERT INTO rhv_report_student (report_id,revision,facility_id,service_date,facility_revision,student_id,record_json) VALUES (?,?,?,?,?,?,?)",doc.get("reportId"),doc.get("revision"),facility,date,revision,object(doc.get("facts")).get("studentId"),encode(doc))==1);}
-            require(write("UPDATE rhv_report_day SET latest_revision=? WHERE facility_id=? AND service_date=? AND latest_revision=?",revision,facility,date,latest)==1);latest=revision;newBundles.add(revision);
+            require(write("UPDATE rhv_report_day SET latest_revision=?, roster_unavailable=FALSE WHERE facility_id=? AND service_date=? AND latest_revision=?",revision,facility,date,latest)==1);latest=revision;newBundles.add(revision);
             for(var intent:Objects.requireNonNull(intents))putEvidenceIntent(intent);
         }
         @Override public void putSlot(Map<String,Object> raw){alive();var value=ReportRecords.slot(raw);require(Objects.equals(value.get("policyHash"),policyHash));var bundle=getRevision(integer(value,"facilityRevision"));require(bundle!=null&&Objects.equals(value.get("policyHash"),object(bundle.get("metadata")).get("policyHash"))&&Objects.equals(value.get("inputSemanticHash"),object(bundle.get("metadata")).get("inputSemanticHash")));require(getSlot(text(value,"slot"))==null);require(write("INSERT INTO rhv_report_slot (facility_id,service_date,slot,facility_revision,record_json) VALUES (?,?,?,?,?)",facility,date,value.get("slot"),value.get("facilityRevision"),encode(value))==1);}
@@ -108,6 +124,20 @@ public final class MysqlReportPublicationRepository implements ReportPublication
     private void interactive(SessionBoundTransactions.Context context,String facility){Objects.requireNonNull(context);require(Objects.equals(context.action(),"report.read"));currentScope(context,facility,null);context.requireJdbc(jdbc);}
     private static void currentScope(SessionBoundTransactions.Context context,String facility,String student){context.now();var grant=context.authorization().scope();require(grant instanceof AccessDecision.FacilityScope f&&Objects.equals(f.facilityId(),facility)||grant instanceof AccessDecision.StudentsScope s&&Objects.equals(s.facilityId(),facility)&&(student==null||s.studentIds().contains(student)));}
     public Map<String,Object> readLatest(SessionBoundTransactions.Context context,String facility,String date){identifier(facility,date);interactive(context,facility);try(var bound=new ReportJdbcBoundary(jdbc)){var value=storedLatest(bound,facility,date);context.now();return value;}}
+    boolean readRosterUnavailable(SessionBoundTransactions.Context context,String facility,String date) {
+        identifier(facility,date);
+        interactive(context,facility);
+        try (var bound=new ReportJdbcBoundary(jdbc)) {
+            var marker=one(rows(bound,"""
+                    SELECT facility_id,service_date FROM rhv_report_day
+                    WHERE facility_id=? AND service_date=? AND latest_revision=0 AND roster_unavailable=TRUE
+                    """,facility,date));
+            context.now();
+            if (marker == null) return false;
+            require(Objects.equals(marker.get("facility_id"),facility)&&Objects.equals(marker.get("service_date"),date));
+            return true;
+        }
+    }
     public Map<String,Object> readRevision(SessionBoundTransactions.Context context,String facility,String date,long revision){identifier(facility,date);require(revision>0&&revision<=MAX);interactive(context,facility);try(var bound=new ReportJdbcBoundary(jdbc)){var value=storedBundle(bound,facility,date,revision);context.now();return value;}}
     public Map<String,Object> readStudentRevision(SessionBoundTransactions.Context context,String facility,String date,
             String student,String reportId,long revision){

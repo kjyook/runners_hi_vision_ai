@@ -9,6 +9,8 @@ public interface ReportPublicationRepository {
     Map<String,Object> getLatest(String facilityId,String serviceDate);
     Map<String,Object> getRevision(String facilityId,String serviceDate,long revision);
     <T>T transaction(String facilityId,String serviceDate,Function<Transaction,T> operation);
+    /** Records an attempted publication without creating or changing a published revision. */
+    void recordRosterUnavailable(String facilityId,String serviceDate,String policyHash);
     List<Map<String,Object>> listPendingEvidence(String facilityId,String serviceDate);
     List<Map<String,Object>> listPendingEvidenceSelections(String facilityId,String serviceDate);
     void recordEvidenceDispatch(String facilityId,String serviceDate,List<Map<String,Object>> records);

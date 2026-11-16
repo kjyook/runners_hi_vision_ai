@@ -1,0 +1,103 @@
+.teacher-report {
+  color: #14242a;
+  background: #f4f7f7;
+  border-radius: 0.75rem;
+  padding: clamp(1rem, 3vw, 2rem);
+  line-height: 1.55;
+}
+
+.teacher-report form,
+.teacher-report-counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem 1rem;
+}
+
+.teacher-report form label {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.teacher-report button,
+.teacher-report input,
+.teacher-report select {
+  padding: 0.45rem 0.7rem;
+  color: inherit;
+  background: white;
+  border: 1px solid #607b80;
+  border-radius: 0.3rem;
+  font: inherit;
+}
+
+.teacher-report button:enabled {
+  cursor: pointer;
+}
+
+.teacher-report button:disabled {
+  opacity: 0.6;
+}
+
+.teacher-report button[aria-pressed="true"] {
+  color: white;
+  background: #24545d;
+}
+
+.teacher-report :focus-visible {
+  outline: 0.15rem solid #176d85;
+  outline-offset: 0.2rem;
+}
+
+.teacher-report-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 1rem;
+  margin-top: 1rem;
+  align-items: start;
+}
+
+.teacher-report-layout > section {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 1rem;
+  background: white;
+  border: 1px solid #bacbce;
+  border-radius: 0.65rem;
+}
+
+.teacher-report li + li {
+  margin-top: 0.35rem;
+}
+
+.teacher-report-layout button {
+  margin: 0.2rem 0.35rem 0.2rem 0;
+}
+
+.teacher-report-counts > div {
+  flex: 1 1 5.5rem;
+  padding: 0.45rem 0.75rem;
+  background: #eaf2f3;
+  border-radius: 0.3rem;
+}
+
+.teacher-report-counts dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.teacher-report [role="alert"] {
+  color: #812b1b;
+}
+
+@media (max-width: 52rem) {
+  .teacher-report-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.teacher-report-evidence-image {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  object-fit: contain;
+}
