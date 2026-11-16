@@ -191,7 +191,7 @@ public class MysqlObservationRepository {
             try {
                 String id=text(row,"observation_id");var key=key(id);require(key!=null&&Objects.equals(key.get("key_kind"),"canonical")&&Objects.equals(key.get("capture_id"),row.get("capture_id")));
                 require(one(rows("SELECT alias_id FROM rhv_observation_alias WHERE alias_id=?",id))==null);
-                var original=ObservationWire.scopedObservation(json(text(row,"record_json")));var input=observationSubmission(original);var scope=object(original.get("scope"));
+                var original=ObservationWire.scopedObservation(ObservationStoredNumbers.focusRevision(object(json(text(row,"record_json"))),false));var input=observationSubmission(original);var scope=object(original.get("scope"));
                 require(Objects.equals(id,input.get("observationId"))&&Objects.equals(row.get("payload_observation_id"),id)&&Objects.equals(row.get("capture_id"),input.get("captureId"))&&Objects.equals(row.get("payload_capture_id"),input.get("captureId"))
                         &&number(row,"analysis_revision")==countValue(input.get("analysisRevision"))&&number(row,"received_at_ms")==epoch(object(original.get("revision")).get("receivedAt")));
                 for(String field:List.of("facilityId","studentId","deviceId"))require(Objects.equals(scope.get(field),row.get(snake(field))));
@@ -337,7 +337,7 @@ public class MysqlObservationRepository {
                 var owner=object(record.get("scope"));scope(owner);require(Objects.equals(object(record.get("revision")).get("receivedAt"),now));
                 require(getObservationRevision(text(s,"captureId"),countValue(s.get("analysisRevision")))==null);long rev=change();
                 update("INSERT INTO rhv_observation_key(observation_id,capture_id,key_kind) VALUES (?,?,'canonical')",id,s.get("captureId"));checkpoint.accept("observation_key");
-                update("INSERT INTO rhv_observation(observation_id,capture_id,analysis_revision,account_id,facility_id,student_id,device_id,received_at_ms,commit_revision,record_json,latest_state_revision,latest_state_order,state_count) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0)",id,s.get("captureId"),s.get("analysisRevision"),account,owner.get("facilityId"),owner.get("studentId"),owner.get("deviceId"),received,rev,encode(record),rev,order+1);checkpoint.accept("observation");
+                update("INSERT INTO rhv_observation(observation_id,capture_id,analysis_revision,account_id,facility_id,student_id,device_id,received_at_ms,commit_revision,record_json,latest_state_revision,latest_state_order,state_count) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0)",id,s.get("captureId"),s.get("analysisRevision"),account,owner.get("facilityId"),owner.get("studentId"),owner.get("deviceId"),received,rev,encode(ObservationStoredNumbers.focusRevision(record,true)),rev,order+1);checkpoint.accept("observation");
             } else {
                 require(Objects.equals(observationSubmission(old).get("observationId"),id)&&Objects.equals(old.get("scope"),record.get("scope"))&&Objects.equals(old.get("revision"),record.get("revision")));
                 if(old.equals(record))return;
