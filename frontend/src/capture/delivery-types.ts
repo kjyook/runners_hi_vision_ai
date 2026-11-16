@@ -1,4 +1,4 @@
-import type { CaptureSubmission, ObservationEnvelope, CaptureIntakeResult, ObservationIntakeResult } from "@runners-high/contracts";
+import type { CaptureSubmission, ObservationEnvelope, CaptureIntakeResult, ObservationIntakeResult, StoredCapture } from "@runners-high/contracts";
 
 export interface DeliveryOwner {
   readonly accountId: string;
@@ -7,6 +7,11 @@ export interface DeliveryOwner {
   readonly deviceId: string;
 }
 export interface DeliveryGrant { readonly owner: DeliveryOwner; readonly epoch: string }
+export interface CaptureAcknowledgement {
+  readonly kind: "capture";
+  readonly grant: DeliveryGrant;
+  readonly receipt: StoredCapture;
+}
 export type DeliveryKind = "capture" | "analysis";
 export type DeliveryState = "queued" | "sending" | "acknowledged" | "failed" | "expired";
 /** Required settings; raw-photo retention is not a delivery TTL or retry budget. */

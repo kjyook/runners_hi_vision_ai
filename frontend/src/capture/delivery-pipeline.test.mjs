@@ -75,6 +75,10 @@ test("production IDB outbox and dispatcher replay original metadata after reopen
   const timer={now:server.now,set(callback,delay){const id=++timerId;timers.set(id,{callback,delay});return id;},clear(id){timers.delete(id);}};
   let transport=server.transport();let dispatcher=new DeliveryDispatcher({store,transport,currentGrant:()=>grant,nextLeaseToken:()=>`lease-${++leaseId}`,timer,pollMs:20});
   t.after(()=>{dispatcher.stop();store.close();});await dispatcher.flush();
+  assert.equal(server.captures.size,0);
+  server.advance(created.entry.nextAttemptAt-server.now()-1);await dispatcher.flush();
+  assert.equal(server.captures.size,0);
+  server.advance(1);await dispatcher.flush();
   const pending=(await store.list(owner))[0];assert.equal(pending.state,"queued");assert.equal(pending.attempts,1);
   assert.equal(server.captures.size,1);dispatcher.stop();store.close();server.advance(100);
   store=await openDeliveryStore({name:"delivery-fixture",policy:{...policy,entryTtlMs:7200000},clock:{now:server.now},factory:fixture.factory});

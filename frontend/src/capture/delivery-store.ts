@@ -58,6 +58,14 @@ function keyFor(kind:DeliveryKind,owner:DeliveryOwner,body:CaptureSubmission|Obs
   const id=kind==="capture"?(body as CaptureSubmission).captureId:(body as ObservationEnvelope).submission.observationId;
   return JSON.stringify([owner.accountId,owner.facilityId,owner.studentId,owner.deviceId,kind,id]);
 }
+function firstCaptureDue(capture:CaptureSubmission,createdAt:number,expiresAt:number):number {
+  if(capture.sessionId===null||capture.clockUncertaintyMs===null)return createdAt;
+  // The camera's server-time estimate can already be ahead by one uncertainty interval.
+  // Wait from local enqueue time for both intervals and allow for millisecond rounding.
+  const delay=Math.ceil(2*capture.clockUncertaintyMs)+2;
+  // If the wait cannot fit, keep the original delivery opportunity and let intake assess it.
+  return delay<expiresAt-createdAt?createdAt+delay:createdAt;
+}
 function bytes(body:unknown):number{return new TextEncoder().encode(stable(body)).byteLength;}
 function receiptFor(kind:DeliveryKind,body:CaptureSubmission|ObservationEnvelope,input:unknown):DeliveryEntry["receipt"] {
   try {
@@ -199,7 +207,8 @@ function createStore(db:IDBDatabase,policy:DeliveryStorePolicy,now:()=>number):D
         }
         if(retained>=policy.maxRecords||total>BigInt(policy.maxPayloadBytes))throw fail("capacity_exceeded");
         const expiresAt=at+policy.entryTtlMs;if(!epoch(expiresAt)||expiresAt<=at)throw fail("clock_invalid");
-        const entry=row({key,kind,owner,body,revision:1,createdAt:at,updatedAt:at,expiresAt,payloadBytes,attempts:0,nextAttemptAt:at,
+        const nextAttemptAt=kind==="capture"?firstCaptureDue(body as CaptureSubmission,at,expiresAt):at;
+        const entry=row({key,kind,owner,body,revision:1,createdAt:at,updatedAt:at,expiresAt,payloadBytes,attempts:0,nextAttemptAt,
           state:"queued",leaseToken:null,leaseUntil:null,lastError:null,acknowledgedAt:null,receipt:null});
         table.add(entry);return {status:"enqueued" as const,entry};
       });
@@ -208,12 +217,27 @@ function createStore(db:IDBDatabase,policy:DeliveryStorePolicy,now:()=>number):D
       const owner=checkedOwner(ownerInput);if(!isServiceId(token))throw fail("invalid_input");
       return transaction("readwrite",(entries,table,at)=>{
         const owned=entries.filter(v=>sameOwner(v.owner,owner)).sort((a,b)=>a.createdAt-b.createdAt||(a.key<b.key?-1:a.key>b.key?1:0));
+        const capturesAheadOfAnalysis=new Set<string>();
+        for(const entry of owned) {
+          if(entry.kind!=="capture"||at>=entry.expiresAt)continue;
+          const capture=entry.body as CaptureSubmission;
+          if((entry.state==="sending"||entry.state==="queued"&&entry.attempts===0)
+            &&firstCaptureDue(capture,entry.createdAt,entry.expiresAt)>entry.createdAt)
+            capturesAheadOfAnalysis.add(capture.captureId);
+        }
         for(const entry of owned) {
           if(entry.state!=="queued"&&entry.state!=="sending")continue;
           if(entry.state==="sending"&&entry.leaseUntil!>at)continue;
           if(at>=entry.expiresAt){table.put(bump(entry,{state:"expired",updatedAt:at,leaseToken:null,leaseUntil:null,lastError:"delivery_expired"}));continue;}
           if(entry.attempts>=policy.maxAttempts){table.put(bump(entry,{state:"failed",updatedAt:at,leaseToken:null,leaseUntil:null,lastError:"attempts_exhausted"}));continue;}
+          // Adopt the first-send due time for untouched entries written before this rule.
+          if(entry.kind==="capture"&&entry.attempts===0&&entry.nextAttemptAt===entry.createdAt) {
+            const due=firstCaptureDue(entry.body as CaptureSubmission,entry.createdAt,entry.expiresAt);
+            if(due>at){table.put(bump(entry,{nextAttemptAt:due,updatedAt:at}));continue;}
+          }
           if(entry.nextAttemptAt>at)continue;
+          if(entry.kind==="analysis"&&entry.attempts===0
+            &&capturesAheadOfAnalysis.has((entry.body as ObservationEnvelope).submission.captureId))continue;
           const leaseUntil=at+Math.min(policy.leaseMs,entry.expiresAt-at);
           const claimed=bump(entry,{state:"sending",updatedAt:at,attempts:entry.attempts+1,leaseToken:token,leaseUntil});
           table.put(claimed);return claimed;
