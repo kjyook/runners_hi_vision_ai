@@ -36,13 +36,14 @@ final class ReportTimeline {
         var day = object(input.get("period"));
         var prepared = AggregationPreparation.prepare(input,student);
         var sessions = sessions(input,student);
+        var contexts = AggregationPreparation.visibleContextRevisions(input,student,context -> overlapsActive(context,sessions));
         var entries = new ArrayList<Map<String,Object>>();
         addSessions(entries,sessions,day);
         addExecutionEntries(entries,executions,day,sessions);
 
         var rows = records(prepared.get("rows"));
-        addObservations(entries,rows,sessions,day,student);
-        addMissing(entries,input,rows,executions.scheduledRanges(),sessions);
+        addObservations(entries,rows,sessions,contexts,day,student);
+        addMissing(entries,input,rows,executions.scheduledRanges(),sessions,contexts);
         entries.sort(ORDER);
         String state = switch (text(prepared,"sessionState")) {
             case "not_started" -> "no_study_start_record";
@@ -130,22 +131,15 @@ final class ReportTimeline {
     }
 
     private static void addObservations(List<Map<String,Object>> entries,List<Map<String,Object>> rows,
-            Map<String,Map<String,Object>> sessions,Map<String,Object> day,String student) {
+            Map<String,Map<String,Object>> sessions,List<Map<String,Object>> contexts,Map<String,Object> day,String student) {
         var seen = new HashSet<List<Object>>();
         for (var row : rows) {
             if (row.get("capture") == null || !inDay(row.get("at"),day)) continue;
             var capture = object(object(row.get("capture")).get("submission"));
             if (!Objects.equals(day.get("facilityId"),capture.get("facilityId"))
                     || !Objects.equals(student,capture.get("studentId")) || !id(capture.get("sessionId"))) continue;
-            boolean eligible = Boolean.TRUE.equals(row.get("targetEligible"));
-            if (!eligible && List.of("outside_verified_active_interval").equals(row.get("exclusionReasons"))) {
-                var session = sessions.get(capture.get("sessionId"));
-                eligible = session != null && Objects.equals(object(session.get("identity")).get("deviceId"),capture.get("deviceId"))
-                        && records(session.get("intervals")).stream().anyMatch(interval ->
-                                "active".equals(interval.get("state")) && interval.get("end") == null
-                                        && compare(interval.get("start"),row.get("at")) <= 0);
-            }
-            if (!eligible || !seen.add(List.of(student,capture.get("sessionId"),capture.get("captureId")))) continue;
+            if (!eligibleCapture(row,capture,sessions,contexts)
+                    || !seen.add(List.of(student,capture.get("sessionId"),capture.get("captureId")))) continue;
             boolean wrongScope = strings(row.get("exclusionReasons")).contains("observation_scope_or_receipt_mismatch");
             var selected = row.get("revision") == null || wrongScope ? null : object(row.get("revision"));
             var observation = selected == null ? Map.<String,Object>of() : object(selected.get("submission"));
@@ -176,15 +170,13 @@ final class ReportTimeline {
 
     private static void addMissing(List<Map<String,Object>> entries,Map<String,Object> input,
             List<Map<String,Object>> rows,List<CapturePlanEventRead.ScheduledRange> ranges,
-            Map<String,Map<String,Object>> sessions) {
+            Map<String,Map<String,Object>> sessions,List<Map<String,Object>> contexts) {
         if (ranges.isEmpty()) return;
         var capturedSlots = new HashMap<Object,List<Map<String,Object>>>();
         for (var row : rows) {
             if (row.get("capture") == null) continue;
-            var stored = object(row.get("capture"));
-            var capture = object(stored.get("submission"));
-            if (capture.get("analysisSlotId") != null && "matched".equals(stored.get("associationStatus"))
-                    && "verified".equals(stored.get("timeTrust")) && "study_analysis".equals(capture.get("capturePurpose"))) {
+            var capture = object(object(row.get("capture")).get("submission"));
+            if (capture.get("analysisSlotId") != null && eligibleCapture(row,capture,sessions,contexts)) {
                 capturedSlots.computeIfAbsent(capture.get("analysisSlotId"),ignored -> new ArrayList<>()).add(capture);
             }
         }
@@ -203,9 +195,11 @@ final class ReportTimeline {
             for (long scheduled = anchor + ordinal * cadence; scheduled < until; scheduled += cadence,ordinal++) {
                 if (++evaluated > limit) throw new IllegalStateException("timeline_schedule_limit");
                 String at = iso(scheduled);
-                if (!active(session,at) || authorizedBreak(input,start,at)) continue;
+                var interval = activeInterval(session,at);
+                if (interval == null || authorizedBreak(contexts,start.sessionId(),at)) continue;
                 String slot = start.planId() + "_" + ordinal;
-                String upper = iso(Math.min(until,scheduled + cadence));
+                long end = interval.get("end") == null ? until : Math.min(until,ms(interval.get("end")));
+                String upper = iso(Math.min(end,scheduled + cadence));
                 if (capturedSlots.getOrDefault(slot,List.of()).stream().anyMatch(capture ->
                         sameCaptureSource(start,capture) && between(capture.get("capturedAt"),at,upper))) continue;
                 entries.add(map("kind","scheduled_capture_missing","at",at,"sessionId",start.sessionId(),
@@ -214,17 +208,37 @@ final class ReportTimeline {
         }
     }
 
-    private static boolean active(Map<String,Object> session,String at) {
-        return records(session.get("intervals")).stream().anyMatch(interval ->
+    private static Map<String,Object> activeInterval(Map<String,Object> session,Object at) {
+        if (session == null) return null;
+        return records(session.get("intervals")).stream().filter(interval ->
                 "active".equals(interval.get("state")) && compare(interval.get("start"),at) <= 0
-                        && (interval.get("end") == null || compare(at,interval.get("end")) < 0));
+                        && (interval.get("end") == null || compare(at,interval.get("end")) < 0)).findFirst().orElse(null);
     }
 
-    private static boolean authorizedBreak(Map<String,Object> input,VerifiedEvent start,String at) {
-        return records(input.get("context")).stream().anyMatch(context ->
-                "authorized_break".equals(context.get("reason")) && start.sessionId().equals(context.get("sessionId"))
-                        && between(at,context.get("start"),context.get("end"))
-                        && compare(context.get("receivedAt"),input.get("dataCutoff")) <= 0);
+    private static boolean overlapsActive(Map<String,Object> context,Map<String,Map<String,Object>> sessions) {
+        var session = sessions.get(context.get("sessionId"));
+        return session != null && records(session.get("intervals")).stream().anyMatch(interval ->
+                "active".equals(interval.get("state")) && compare(context.get("end"),interval.get("start")) > 0
+                        && (interval.get("end") == null || compare(context.get("start"),interval.get("end")) < 0));
+    }
+
+    private static boolean eligibleCapture(Map<String,Object> row,Map<String,Object> capture,
+            Map<String,Map<String,Object>> sessions,List<Map<String,Object>> contexts) {
+        Object sessionId = capture.get("sessionId"), at = row.get("at");
+        if (authorizedBreak(contexts,sessionId,at)) return false;
+        if (Boolean.TRUE.equals(row.get("targetEligible"))) return true;
+        // Keep valid observed frames in a known open interval without treating the study end as verified.
+        if (!List.of("outside_verified_active_interval").equals(row.get("exclusionReasons"))) return false;
+        var session = sessions.get(sessionId);
+        var interval = activeInterval(session,at);
+        return interval != null && interval.get("end") == null
+                && Objects.equals(object(session.get("identity")).get("deviceId"),capture.get("deviceId"))
+                && sessions.values().stream().filter(other -> activeInterval(other,at) != null).count() == 1;
+    }
+
+    private static boolean authorizedBreak(List<Map<String,Object>> contexts,Object sessionId,Object at) {
+        return contexts.stream().anyMatch(context -> "authorized_break".equals(context.get("reason"))
+                && Objects.equals(sessionId,context.get("sessionId")) && between(at,context.get("start"),context.get("end")));
     }
 
     private static boolean sameCaptureSource(VerifiedEvent start,Map<String,Object> capture) {
