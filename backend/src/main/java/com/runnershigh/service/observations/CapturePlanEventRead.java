@@ -3,9 +3,11 @@ package com.runnershigh.service.observations;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import com.runnershigh.service.reports.ReportInputConfiguration;
 import com.runnershigh.service.reports.ReportJobTransactions;
 import static com.runnershigh.service.observations.ObservationValues.*;
@@ -14,8 +16,13 @@ import static com.runnershigh.service.observations.ObservationValues.*;
 public interface CapturePlanEventRead {
     Snapshot read(ReportJobTransactions.Context context, ReportInputConfiguration configuration, String studentId, String cutoff);
 
-    record Snapshot(List<VerifiedEvent> events, List<ScheduledRange> scheduledRanges) {
-        public Snapshot { events = List.copyOf(events); scheduledRanges = List.copyOf(scheduledRanges); }
+    /** Closed plans include verified STOPs outside the displayed day after the corresponding START. */
+    record Snapshot(List<VerifiedEvent> events, List<ScheduledRange> scheduledRanges, Set<String> closedPlanIds) {
+        public Snapshot {
+            events = List.copyOf(events);
+            scheduledRanges = List.copyOf(scheduledRanges);
+            closedPlanIds = Set.copyOf(closedPlanIds);
+        }
     }
 
     /** A verified enabled pair, clipped to the requested operating day; never a claim of received frames. */
@@ -77,6 +84,7 @@ final class CapturePlanEventCutoff {
             throw new IllegalStateException("capture_plan_receipt_mismatch");
         var visible = new ArrayList<CapturePlanEventRead.VerifiedEvent>();
         var scheduled = new ArrayList<CapturePlanEventRead.ScheduledRange>();
+        var closed = new HashSet<String>();
         for (var start : starts.values()) {
             if (start.occurredAt().compareTo(query.occurredUntil()) >= 0) continue;
             var stop = stops.get(start.planId());
@@ -85,7 +93,10 @@ final class CapturePlanEventCutoff {
                     && stop.occurredAt().compareTo(query.occurredFrom()) <= 0) continue;
             var projectedStart = project(start);
             visible.add(projectedStart);
-            if (paired && stop.occurredAt().compareTo(query.occurredUntil()) < 0) visible.add(project(stop));
+            if (paired) {
+                closed.add(start.planId());
+                if (stop.occurredAt().compareTo(query.occurredUntil()) < 0) visible.add(project(stop));
+            }
             if (paired && Boolean.TRUE.equals(stop.submission().get("captureEnabled"))) {
                 String from = start.occurredAt().compareTo(query.occurredFrom()) < 0 ? query.occurredFrom() : start.occurredAt();
                 String until = stop.occurredAt().compareTo(query.occurredUntil()) > 0 ? query.occurredUntil() : stop.occurredAt();
@@ -96,7 +107,7 @@ final class CapturePlanEventCutoff {
                 .thenComparing(CapturePlanEventRead.VerifiedEvent::planId).thenComparing(CapturePlanEventRead.VerifiedEvent::kind));
         scheduled.sort(Comparator.comparing(CapturePlanEventRead.ScheduledRange::fromInclusive)
                 .thenComparing(range -> range.start().planId()));
-        return new CapturePlanEventRead.Snapshot(visible, scheduled);
+        return new CapturePlanEventRead.Snapshot(visible, scheduled, closed);
     }
 
     private static boolean canUseStop(Committed start, Committed stop) {

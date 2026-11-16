@@ -10,7 +10,17 @@ import static com.runnershigh.service.observations.ObservationValues.*;
 /** Internal publication orchestration, not an HTTP endpoint or an automatically enabled scheduler.
  * Authoritative snapshot reads, job authorization and durable repository adapters remain explicit ports. */
 public final class ReportPublicationEngine {
-    @FunctionalInterface public interface Input {Object read(Map<String,Object> request);}
+    @FunctionalInterface public interface Input {
+        Object read(Map<String,Object> request);
+        default InputSnapshot readSnapshot(Map<String,Object> request) {
+            return new InputSnapshot(read(request),Map.of());
+        }
+    }
+    public record InputSnapshot(Object aggregation,Map<String,Map<String,Object>> timelines) {
+        public InputSnapshot {
+            timelines = Map.copyOf(timelines);
+        }
+    }
     public interface Evidence {
         Object resolveMetadata(List<Map<String,Object>> candidates,ReportEvidenceCalls.Cancellation cancellation);
         Object dispatch(List<Map<String,Object>> intents,ReportEvidenceCalls.Cancellation cancellation);
@@ -38,7 +48,8 @@ public final class ReportPublicationEngine {
             &&Arrays.stream(new String[]{"maxPerStudent","maxPerReport","maxBytesPerReport","maxBytesPerImage"}).allMatch(k->count(p.get(k),0))
             &&Arrays.stream(new String[]{"metadataTimeoutMs","dispatchTimeoutMs"}).allMatch(k->count(p.get(k),1)&&countValue(p.get(k))<=2147483647L);
     }
-    private record Prepared(Map<String,Object> input,Map<String,Object> aggregate,String semantic,String policy,Map<String,Map<String,Object>> rendered){}
+    private record Prepared(Map<String,Object> input,Map<String,Object> aggregate,String semantic,String policy,Map<String,Map<String,Object>> rendered,
+            Map<String,Map<String,Object>> timelines){}
     private record PreparedEvidence(List<Map<String,Object>> requested,List<Map<String,Object>> selected,List<Map<String,Object>> issues){}
     private String semanticHash(Map<String,Object> input,Map<String,Object> aggregate){
         var targetIds=new HashSet<Object>();for(var c:maps(input.get("captures"))){var sub=object(c.get("submission"));if(Objects.equals(sub.get("capturePurpose"),"study_analysis")&&Objects.equals(sub.get("analysisEligibility"),"eligible"))targetIds.add(sub.get("captureId"));}
@@ -59,14 +70,27 @@ public final class ReportPublicationEngine {
         return manifestHash(map("period",input.get("period"),"roster",Objects.equals(roster.get("status"),"ready")?map("rosterVersion",roster.get("rosterVersion"),"students",ordered.stream().map(student->update(student,"teacherAccountIds",unique(strings(student.get("teacherAccountIds"))))).toList()):null,"students",projected));
     }
     private Object prepare(Map<String,Object> schedule,String slot,Map<String,Object> policy,String triggeredAt){
-        var plan=ReportSchedule.plan(schedule,slot,triggeredAt);if(!Objects.equals(plan.get("status"),"due"))return plan;final Object raw;
-        try{raw=ports.input().read(map("period",plan.get("period"),"dataCutoff",plan.get("dataCutoff")));}catch(RuntimeException failed){return map("status","retryable_error","reason","read_failed");}
-        var checked=AggregationInput.validate(raw);if(!Objects.equals(checked.get("ok"),true))return map("status","invalid_input","issues",checked.get("issues"));var input=object(checked.get("value"));var period=object(plan.get("period"));var window=object(input.get("window"));
+        var plan=ReportSchedule.plan(schedule,slot,triggeredAt);if(!Objects.equals(plan.get("status"),"due"))return plan;final InputSnapshot snapshot;
+        try{snapshot=ports.input().readSnapshot(map("period",plan.get("period"),"dataCutoff",plan.get("dataCutoff")));}catch(RuntimeException failed){return map("status","retryable_error","reason","read_failed");}
+        var checked=AggregationInput.validate(snapshot.aggregation());if(!Objects.equals(checked.get("ok"),true))return map("status","invalid_input","issues",checked.get("issues"));var input=object(checked.get("value"));var period=object(plan.get("period"));var window=object(input.get("window"));
         if(!Objects.equals(input.get("dataCutoff"),plan.get("dataCutoff"))||!canonical(input.get("period")).equals(canonical(period))||!Objects.equals(object(input.get("policy")).get("scope"),"day")||!Objects.equals(window.get("start"),period.get("start"))||!Objects.equals(window.get("end"),period.get("end")))return map("status","invalid_input","issues",List.of("publication_snapshot_scope"));
         var aggregate=StudyAggregator.aggregate(input);if(Objects.equals(aggregate.get("status"),"invalid_input"))return aggregate;
         if(Objects.equals(aggregate.get("status"),"roster_unavailable")){var roster=object(aggregate.get("roster"));return map("status","roster_unavailable","reason",Objects.equals(roster.get("status"),"unavailable")?roster.get("reason"):"not_loaded");}
         var rendered=new LinkedHashMap<String,Map<String,Object>>();try{for(var student:maps(aggregate.get("students")))if(Objects.equals(student.get("status"),"available"))rendered.put(s(student,"studentId"),ReportRenderer.render(object(student.get("aggregate")),map("periodMinutes",object(input.get("policy")).get("periodMinutes"))));}catch(RuntimeException invalid){return map("status","invalid_input","issues",List.of("report_render_context"));}
-        return new Prepared(input,aggregate,semanticHash(input,aggregate),policyHash(schedule,input.get("policy"),policy),rendered);
+        var timelines = new TreeMap<String,Map<String,Object>>();
+        try {
+            for (String student : rendered.keySet()) {
+                if (!snapshot.timelines().containsKey(student)) continue;
+                var timeline = copy(snapshot.timelines().get(student));
+                ReportTimeline.validate(timeline,period);
+                timelines.put(student,timeline);
+            }
+        } catch (RuntimeException invalid) {
+            return map("status","invalid_input","issues",List.of("publication_timeline_scope"));
+        }
+        String semantic = semanticHash(input,aggregate);
+        if (!timelines.isEmpty()) semantic = manifestHash(map("report",semantic,"timelines",timelines));
+        return new Prepared(input,aggregate,semantic,policyHash(schedule,input.get("policy"),policy),rendered,timelines);
     }
     private static boolean matches(Map<String,Object> value,Map<String,Object> ref){return Objects.equals(value.get("evidenceId"),ref.get("evidenceId"))&&Objects.equals(value.get("contentHash"),ref.get("contentHash"));}
     private PreparedEvidence candidates(Prepared prepared){
@@ -137,7 +161,9 @@ public final class ReportPublicationEngine {
             if(slot.equals("supplement_02")&&latest!=null&&Objects.equals(object(latest.get("metadata")).get("inputSemanticHash"),prepared.semantic())){tx.putSlot(map("slot",slot,"outcome","unchanged","inputSemanticHash",prepared.semantic(),"policyHash",prepared.policy(),"facilityRevision",object(latest.get("facility")).get("revision"),"evaluatedAt",publishedAt,"dataCutoff",plan.get("dataCutoff")));return map("status","unchanged","bundle",latest);}
             long revision=latest==null?1:n(object(latest.get("facility")),"revision")+1;String facilityReportId=reportId(facility,date,null);var reports=new ArrayList<Map<String,Object>>();
             for(var student:maps(prepared.aggregate().get("students"))){if(!Objects.equals(student.get("status"),"available"))continue;String studentId=s(student,"studentId");var previous=latest==null?null:maps(latest.get("reports")).stream().filter(r->Objects.equals(object(r.get("facts")).get("studentId"),studentId)).findFirst().orElse(null);var content=prepared.rendered().get(studentId);var attention=object(prepared.input().get("policy")).get("attention");
-                reports.add(map("reportId",reportId(facility,date,studentId),"revision",previous==null?1:n(previous,"revision")+1,"facts",object(student.get("aggregate")).get("facts"),"generatedAt",publishedAt,"publishedAt",publishedAt,"ruleVersion",attention==null?null:object(attention).get("version"),"templateVersion",content.get("templateVersion"),"supersedes",previous==null?null:pick(previous,"reportId","revision"),"findings",content.get("findings"),"summary",content.get("summary"),"evidenceRefs",content.get("evidenceRefs"),"content",content));}
+                var report = map("reportId",reportId(facility,date,studentId),"revision",previous==null?1:n(previous,"revision")+1,"facts",object(student.get("aggregate")).get("facts"),"generatedAt",publishedAt,"publishedAt",publishedAt,"ruleVersion",attention==null?null:object(attention).get("version"),"templateVersion",content.get("templateVersion"),"supersedes",previous==null?null:pick(previous,"reportId","revision"),"findings",content.get("findings"),"summary",content.get("summary"),"evidenceRefs",content.get("evidenceRefs"),"content",content);
+                var timeline = prepared.timelines().get(studentId);
+                reports.add(timeline == null ? report : update(report,"timeline",timeline));}
             Map<String,Object> work=null;if(policy!=null){var saved=new ArrayList<Map<String,Object>>();for(var candidate:evidence.requested()){var report=reports.stream().filter(r->Objects.equals(object(r.get("facts")).get("studentId"),candidate.get("studentId"))).findFirst().orElseThrow();saved.add(update(candidate,"reportId",report.get("reportId"),"reportRevision",report.get("revision")));}work=map("workId","report-selection-"+manifestHash(Arrays.asList(facilityReportId,revision,policy.get("version"))),"facilityId",facility,"serviceDate",date,"facilityReportId",facilityReportId,"facilityRevision",revision,"selectedAt",publishedAt,"policy",policy,"candidates",saved);}
             var intents=new ArrayList<Map<String,Object>>();if(work!=null)for(var chosen:evidence.selected()){var candidate=object(chosen.get("candidate"));var saved=maps(work.get("candidates")).stream().filter(c->evidenceKey(c).equals(evidenceKey(candidate))).findFirst().orElseThrow();intents.add(intent(saved,object(chosen.get("metadata")),work));}
             Map<String,Object> state=null;if(work!=null){var resolutions=new ArrayList<Map<String,Object>>();for(var candidate:maps(work.get("candidates"))){var chosen=evidence.selected().stream().filter(entry->evidenceKey(object(entry.get("candidate"))).equals(evidenceKey(candidate))).findFirst().orElse(null);var selectedIntent=intents.stream().filter(i->evidenceKey(i).equals(evidenceKey(candidate))).findFirst().orElse(null);var issue=evidence.issues().stream().filter(i->evidenceKey(i).equals(evidenceKey(candidate))).findFirst().orElse(null);resolutions.add(map("candidateKey",evidenceKey(candidate),"status",chosen!=null?"selected":issue!=null&&Objects.equals(issue.get("reason"),"selection_limit")?"selection_limit":"pending_metadata","metadata",chosen==null?null:chosen.get("metadata"),"intentId",selectedIntent==null?null:selectedIntent.get("intentId")));}state=map("work",work,"resolutions",resolutions);}
