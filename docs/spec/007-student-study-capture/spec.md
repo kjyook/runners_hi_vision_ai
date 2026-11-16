@@ -116,10 +116,10 @@ SPEC-007-WI-02는 로컬 저장·인덱스·허용된 evidenceId 읽기 adapter�
 
 ## 기능 전체 완료 기록
 
-- 마지막 통합 workitem과 검증·리뷰 결과 링크: [WI-04](workitem/wi-04.md), 미실행.
-- 모든 workitem 완료 확인: WI-01 source-v2 로컬 구현·자체/독립 검증·리뷰 PASS. WI-02는 implementing이며 [촬영/로컬 원본 결과](../../reports/student-study-capture-results.md)에 검증 범위와 남은 조건을 기록했다. WI-03/04 pending; 전체 미완료.
-- 기능 AC별 최종 충족 여부·남은 제한: AC-01 로컬 명령/UI 구현·자체 검증, 실제 인증 통합 미완료. AC-02는 로컬 구현/Chrome 일부 검증과 독립 지적 수정 중이며 실제 하드웨어/Vite 연결이 남는다. AC-03~05는 후속. 외부 환경·운영 정책 미확정은 위 질문 표 참조.
-- 부모 세션의 완료 판단·일시·공유 위치: 2026-11-03 WI-01 로컬 검증/리뷰 PASS, [결과](../../reports/student-study-session-results.md)와 `.local/student-study-session-2026-11-03/` 근거. 실제 인증 통합/나머지 WI/기능 전체 완료는 아님.
+- 마지막 통합 workitem과 검증·리뷰 결과 링크: [WI-04](workitem/wi-04.md#검증-결과) 및 [#73](https://github.com/kjyook/runners_hi_vision_ai/pull/73). 같은 커밋의 GitHub CI와 자동 리뷰를 통과했다.
+- 모든 workitem 완료 확인: WI-01의 실제 학습 세션, WI-02의 촬영/로컬 원본, WI-03의 기존 A 실행, WI-04의 연결 검증 결과가 실제 `develop`에 있다. [전체 TODO](../todo.md)와 각 WI의 실제 병합을 참조한다.
+- 기능 AC별 최종 충족 여부·남은 제한: AC-01~06의 승인된 PC Chrome 개발 검증을 완료했다. 합성 사진·실제 인증/MySQL/A, 하드웨어와 폴더의 별도 시험을 구분한다. 실제 학생 정확도, 태블릿·물리 잠금, 운영 적용은 별도 검증이다.
+- 부모 세션의 완료 판단·일시·공유 위치: 2026-11-16 23:53 KST, [WI-04 PR 기록](workitem/wi-04.md#pr-기록)과 실제 병합 `064ad17ab44a692ce0e61a3a615221ed8ee27f45`. 현장 적용을 의미하지 않는다.
 
 ## 변경 영향과 승인
 
