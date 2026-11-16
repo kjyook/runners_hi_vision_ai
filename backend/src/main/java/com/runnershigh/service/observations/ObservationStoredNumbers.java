@@ -16,6 +16,19 @@ final class ObservationStoredNumbers {
         return transform(record, container, false, fields);
     }
 
+    static Map<String,Object> focusRevision(Map<String,Object> record, boolean writing) {
+        var revision = object(record.get("revision"));
+        var submission = object(revision.get("submission"));
+        var fields = new String[]{"rawScore", "calibratedScore", "knownProbability"};
+        var transformed = writing ? encode(submission, "focus", fields)
+                : decode(submission, "focus", fields);
+        if (transformed == submission) return record;
+        var storedRevision = new LinkedHashMap<>(revision);
+        storedRevision.put("submission", transformed);
+        var storedRecord = new LinkedHashMap<>(record);
+        storedRecord.put("revision", storedRevision);
+        return storedRecord;
+    }
     private static Map<String,Object> transform(Map<String,Object> record, String container, boolean writing, String[] fields) {
         if (record.get(container) == null) return record;
         var nested = new LinkedHashMap<>(object(record.get(container)));

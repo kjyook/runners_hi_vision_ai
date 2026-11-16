@@ -78,6 +78,28 @@ class ObservationIntakeHttpIntegrationTest {
         assertEquals(1,count("rhv_capture"));assertEquals(1,count("rhv_observation"));assertEquals(1,count("rhv_observation_alias"));assertEquals(1,count("rhv_observation_assessment_audit"));
         assertEquals(original,audit("rhv_observation_assessment_audit"));assertFalse(first.body().contains("authSessionKeyHash"));assertFalse(analysed.body().contains("modelRegistryVersion"));
     }
+    @Test void modelBProbabilitySurvivesMysqlAuditAndIdenticalReplay() throws Exception {
+        var active = fixture.active();
+        assertEquals(201,fixture.post(active.client(),CAPTURES,capture(active,"focus-capture")).statusCode());
+        var input = object(json(encode(analysis(active,"focus-observation","focus-capture"))));
+        var submission = object(input.get("submission"));
+        double score = 0.9997239186394784;
+        var focus = map("schemaVersion",1,"captureId","focus-capture","status","success","model",submission.get("model"),
+                "labelSchemaVersion","focus-labels-v1","calibrationVersion","focus-calibration-v1","studyVisualSupport","yes",
+                "rawScore",score,"calibratedScore",score,"knownProbability",0.9985716917330005,
+                "headDirection",map("horizontal","unknown","vertical","unknown"),"gazeDirection","unknown",
+                "visibility",map("eyes","unknown","face","unknown","hands","unknown","book","unknown"),"reason",null);
+        submission.put("focus",focus);
+        var first = fixture.post(active.client(),ANALYSES,input);
+        assertEquals(201,first.statusCode(),first.body());
+        var replay = fixture.post(active.client(),ANALYSES,input);
+        assertEquals(200,replay.statusCode(),replay.body());
+        var firstRecord = object(checked(first,true).get("record"));
+        assertEquals(firstRecord,checked(replay,true).get("record"));
+        assertEquals(focus,object(object(firstRecord.get("revision")).get("submission")).get("focus"));
+        assertEquals(1,count("rhv_observation_assessment_audit"));
+    }
+
     @Test void analysisBeforeCaptureRetainsFirstAuditAndLaterReplayShowsLink()throws Exception {
         var active=fixture.active();var raw=analysis(active,"pending","late-capture");var first=fixture.post(active.client(),ANALYSES,raw);
         assertEquals(201,first.statusCode());assertEquals("pending_capture",object(checked(first,true).get("record")).get("captureLink"));String original=audit("rhv_observation_assessment_audit");

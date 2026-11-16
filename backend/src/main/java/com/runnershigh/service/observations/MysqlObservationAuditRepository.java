@@ -75,7 +75,7 @@ public class MysqlObservationAuditRepository {
             var limits=boundary();var row=capture?captureRow(id):observationRow(id);
             if(row==null){require(auditRow(capture,id)==null);throw failure();}
             try {
-                var original=capture?ObservationWire.storedCapture(json(text(row,"record_json"))):ObservationWire.scopedObservation(json(text(row,"record_json")));
+                var original=capture?ObservationWire.storedCapture(json(text(row,"record_json"))):ObservationWire.scopedObservation(ObservationStoredNumbers.focusRevision(object(json(text(row,"record_json"))),false));
                 var revision=capture?original:object(original.get("revision"));var s=submission(revision);String key=capture?"captureId":"observationId",column=capture?"capture_id":"observation_id";
                 var owner=capture?copy(pick(s,"facilityId","studentId","deviceId")):ObservationWire.scope(original.get("scope"));scope(owner);
                 require(Objects.equals(s.get(key),id)&&Objects.equals(row.get(column),id)&&Objects.equals(row.get(capture?"payload_capture_id":"payload_observation_id"),id)
@@ -93,7 +93,7 @@ public class MysqlObservationAuditRepository {
         }
         private Map<String,Object> checked(boolean capture,Map<String,Object> row,Source source){
             try {
-                var audit=capture?ObservationAuditRecords.capture(json(text(row,"record_json"))):ObservationAuditRecords.observation(json(text(row,"record_json")));
+                var audit=capture?ObservationAuditRecords.capture(json(text(row,"record_json"))):ObservationAuditRecords.observation(ObservationStoredNumbers.focusRevision(object(json(text(row,"record_json"))),false));
                 var original=capture?object(audit.get("capture")):map("scope",audit.get("scope"),"revision",audit.get("revision"));
                 var originalRevision=capture?original:object(original.get("revision"));var s=submission(originalRevision);String id=text(s,capture?"captureId":"observationId");
                 require(original.equals(source.original())&&Objects.equals(audit.get("accountId"),source.row().get("account_id"))&&Objects.equals(audit.get("accountId"),row.get("account_id"))
@@ -141,7 +141,7 @@ public class MysqlObservationAuditRepository {
             var capacity=rows("SELECT COUNT(*) amount FROM "+table);require(capacity.size()==1&&integer(capacity.getFirst(),"amount",0)<maximum);
             var owner=source.scope();
             if(capture)require(update("INSERT INTO rhv_capture_assessment_audit(capture_id,account_id,facility_id,student_id,device_id,assessed_at_ms,assessment_policy_version,known_capture_stream_id,known_clock_sync_id,record_json) VALUES (?,?,?,?,?,?,?,?,?,?)",id,account,owner.get("facilityId"),owner.get("studentId"),owner.get("deviceId"),epoch(assessed),audit.get("assessmentPolicyVersion"),audit.get("knownCaptureStreamId"),audit.get("knownClockSyncId"),encode(audit))==1);
-            else require(update("INSERT INTO rhv_observation_assessment_audit(observation_id,account_id,facility_id,student_id,device_id,assessed_at_ms,assessment_policy_version,model_registry_version,record_json) VALUES (?,?,?,?,?,?,?,?,?)",id,account,owner.get("facilityId"),owner.get("studentId"),owner.get("deviceId"),epoch(assessed),audit.get("assessmentPolicyVersion"),audit.get("modelRegistryVersion"),encode(audit))==1);
+            else require(update("INSERT INTO rhv_observation_assessment_audit(observation_id,account_id,facility_id,student_id,device_id,assessed_at_ms,assessment_policy_version,model_registry_version,record_json) VALUES (?,?,?,?,?,?,?,?,?)",id,account,owner.get("facilityId"),owner.get("studentId"),owner.get("deviceId"),epoch(assessed),audit.get("assessmentPolicyVersion"),audit.get("modelRegistryVersion"),encode(ObservationStoredNumbers.focusRevision(audit,true)))==1);
             checkpoint.accept(capture?"capture_audit":"observation_audit");require(audit.equals(read(capture,id)));
         }
     }
