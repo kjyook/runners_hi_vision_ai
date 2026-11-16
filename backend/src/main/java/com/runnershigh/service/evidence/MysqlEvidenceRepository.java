@@ -24,6 +24,28 @@ public class MysqlEvidenceRepository {
             try{tx.lock();T result=operation.apply(tx);tx.alive();return result;}finally{tx.active=false;}
         }
     }
+    /** Resolves the exact report intent's physical binding; the read kernel rechecks selection and current access. */
+    StoredAsset findReportAsset(SessionBoundTransactions.Context context,String facilityId,String serviceDate,
+            String studentId,String reportId,long revision,String evidenceId,String contentHash){
+        context.requireJdbc(jdbc);
+        require(context.action().equals("evidence.read")&&id(reportId)&&count(revision,1)&&id(evidenceId)&&hash(contentHash));
+        try(var bound=new EvidenceJdbcBoundary(jdbc)){
+            var tx=new Tx(context,bound);
+            try{
+                tx.scope(map("facilityId",facilityId,"studentId",studentId));
+                tx.lock();
+                return tx.checkedAsset(tx.one(tx.rows("""
+                        SELECT a.* FROM rhv_report_evidence_intent i
+                        JOIN rhv_evidence_asset a ON a.facility_id=i.facility_id AND a.student_id=i.student_id
+                            AND a.device_id=i.device_id AND a.capture_id=i.capture_id
+                            AND a.evidence_id=i.evidence_id AND a.content_hash=i.content_hash
+                        WHERE i.facility_id=? AND i.service_date=? AND i.student_id=? AND i.report_id=?
+                            AND i.report_revision=? AND i.evidence_id=? AND i.content_hash=?
+                        LIMIT 2
+                        """,facilityId,serviceDate,studentId,reportId,revision,evidenceId,contentHash)));
+            }finally{tx.active=false;}
+        }
+    }
     /** Internal server job only. A public job id or a context from another datasource grants nothing. */
     public <T>T accessJob(ReportJobTransactions.Context context,Function<Transaction,T> operation){
         return accessJob(context,null,operation);
