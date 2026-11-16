@@ -51,6 +51,7 @@ public final class ReportPublicationEngine {
     private record Prepared(Map<String,Object> input,Map<String,Object> aggregate,String semantic,String policy,Map<String,Map<String,Object>> rendered,
             Map<String,Map<String,Object>> timelines){}
     private record PreparedEvidence(List<Map<String,Object>> requested,List<Map<String,Object>> selected,List<Map<String,Object>> issues){}
+    private record RosterUnavailable(Map<String,Object> outcome,String policyHash){}
     private String semanticHash(Map<String,Object> input,Map<String,Object> aggregate){
         var targetIds=new HashSet<Object>();for(var c:maps(input.get("captures"))){var sub=object(c.get("submission"));if(Objects.equals(sub.get("capturePurpose"),"study_analysis")&&Objects.equals(sub.get("analysisEligibility"),"eligible"))targetIds.add(sub.get("captureId"));}
         var selected=update(input,"captures",maps(input.get("captures")).stream().filter(c->targetIds.contains(object(c.get("submission")).get("captureId"))).toList(),"observations",maps(input.get("observations")).stream().filter(o->targetIds.contains(object(object(o.get("revision")).get("submission")).get("captureId"))).toList());
@@ -75,7 +76,12 @@ public final class ReportPublicationEngine {
         var checked=AggregationInput.validate(snapshot.aggregation());if(!Objects.equals(checked.get("ok"),true))return map("status","invalid_input","issues",checked.get("issues"));var input=object(checked.get("value"));var period=object(plan.get("period"));var window=object(input.get("window"));
         if(!Objects.equals(input.get("dataCutoff"),plan.get("dataCutoff"))||!canonical(input.get("period")).equals(canonical(period))||!Objects.equals(object(input.get("policy")).get("scope"),"day")||!Objects.equals(window.get("start"),period.get("start"))||!Objects.equals(window.get("end"),period.get("end")))return map("status","invalid_input","issues",List.of("publication_snapshot_scope"));
         var aggregate=StudyAggregator.aggregate(input);if(Objects.equals(aggregate.get("status"),"invalid_input"))return aggregate;
-        if(Objects.equals(aggregate.get("status"),"roster_unavailable")){var roster=object(aggregate.get("roster"));return map("status","roster_unavailable","reason",Objects.equals(roster.get("status"),"unavailable")?roster.get("reason"):"not_loaded");}
+        if (Objects.equals(aggregate.get("status"),"roster_unavailable")) {
+            var roster=object(aggregate.get("roster"));
+            var reason=Objects.equals(roster.get("status"),"unavailable")?roster.get("reason"):"not_loaded";
+            return new RosterUnavailable(map("status","roster_unavailable","reason",reason),
+                    policyHash(schedule,input.get("policy"),policy));
+        }
         var rendered=new LinkedHashMap<String,Map<String,Object>>();try{for(var student:maps(aggregate.get("students")))if(Objects.equals(student.get("status"),"available"))rendered.put(s(student,"studentId"),ReportRenderer.render(object(student.get("aggregate")),map("periodMinutes",object(input.get("policy")).get("periodMinutes"))));}catch(RuntimeException invalid){return map("status","invalid_input","issues",List.of("report_render_context"));}
         var timelines = new TreeMap<String,Map<String,Object>>();
         try {
@@ -152,8 +158,20 @@ public final class ReportPublicationEngine {
         try{ports.repository().recordEvidenceDispatch(facility,date,dispatches);}catch(RuntimeException failed){return map("status","pending","attempted",intents.size());}return map("status","attempted","attempted",intents.size());
     }
     private Map<String,Object> publish(Map<String,Object> schedule,String slot,Map<String,Object> policy,String triggeredAt){
-        var plan=ReportSchedule.plan(schedule,slot,triggeredAt);if(!Objects.equals(plan.get("status"),"due"))return plan;Object preparation=prepare(schedule,slot,policy,triggeredAt);if(!(preparation instanceof Prepared prepared))return object(preparation);var evidence=prepareEvidence(prepared,policy);final Map<String,Object> result;
+        var plan=ReportSchedule.plan(schedule,slot,triggeredAt);
+        if(!Objects.equals(plan.get("status"),"due"))return plan;
         var period=object(plan.get("period"));String facility=s(period,"facilityId"),date=s(period,"serviceDate");
+        Object preparation=prepare(schedule,slot,policy,triggeredAt);
+        if (preparation instanceof RosterUnavailable unavailable) {
+            try {
+                ports.repository().recordRosterUnavailable(facility,date,unavailable.policyHash());
+                return unavailable.outcome();
+            } catch (RuntimeException failed) {
+                return map("status","retryable_error","reason","repository_failed");
+            }
+        }
+        if(!(preparation instanceof Prepared prepared))return object(preparation);
+        var evidence=prepareEvidence(prepared,policy);final Map<String,Object> result;
         try{result=ports.repository().transaction(facility,date,tx->{var latest=tx.getLatest();var completed=tx.getSlot(slot);
             if(latest!=null&&!Objects.equals(object(latest.get("metadata")).get("policyHash"),prepared.policy()))return map("status","policy_change_requires_command");
             if(completed!=null){var bundle=tx.getRevision(n(completed,"facilityRevision"));if(bundle==null)throw new IllegalStateException("missing_committed_revision");String status=Objects.equals(completed.get("inputSemanticHash"),prepared.semantic())?Objects.equals(completed.get("outcome"),"unchanged")?"unchanged":"duplicate":"slot_locked";return map("status",status,"bundle",bundle);}

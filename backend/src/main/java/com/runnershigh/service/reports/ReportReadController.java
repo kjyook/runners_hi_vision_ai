@@ -55,7 +55,7 @@ public final class ReportReadController {
 
     private static ResponseEntity<?> response(Map<String,Object> result) {
         int status = switch ((String) result.get("status")) {
-            case "available" -> 200;
+            case "available", "roster_unavailable" -> 200;
             case "invalid_request" -> 400;
             case "forbidden" -> "unauthenticated".equals(result.get("reason")) ? 401 : 403;
             case "not_found" -> 404;

@@ -366,6 +366,72 @@ class ReportDevelopmentPublicationJobIntegrationTest {
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM rhv_report_day WHERE facility_id='foreign'", Integer.class));
     }
 
+    @Test void latestDayReadDistinguishesRosterFailureUntilARealRetryPublishes() throws Exception {
+        String dayReport="/api/reports/" + FACILITY + "/" + DAY;
+        var teacher=login("teacher");
+        assertEquals(404,get(teacher,dayReport).statusCode());
+        jdbc.update("INSERT INTO rhv_report_day (facility_id,service_date) VALUES (?,?)",FACILITY,"2026-11-04");
+        jdbc.update("DELETE FROM rhv_report_roster_history");
+
+        clock.at=FIRST;
+        assertEquals("roster_unavailable",job.runDue().get("status"));
+        assertEquals("roster_unavailable",job.runDue().get("status"));
+        var unavailable=get(teacher,dayReport);
+        assertEquals(200,unavailable.statusCode());
+        assertEquals(map("status","roster_unavailable"),body(unavailable));
+        assertEquals("private, no-store",unavailable.headers().firstValue("Cache-Control").orElseThrow());
+        assertEquals(1,jdbc.queryForObject("""
+                SELECT COUNT(*) FROM rhv_report_day WHERE facility_id=? AND service_date=?
+                AND latest_revision=0 AND roster_unavailable=TRUE
+                """,Integer.class,FACILITY,DAY));
+        for (String table : List.of("rhv_report_bundle","rhv_report_student","rhv_report_slot",
+                "rhv_report_evidence_selection","rhv_report_evidence_intent","rhv_evidence_request")) {
+            assertEquals(0,rows(table),table);
+        }
+        for (String path : List.of(dayReport + "?facilityRevision=1", REPORT,
+                dayReport + "/students/" + STUDENT + "/not-published/revisions/1",
+                "/api/reports/" + FACILITY + "/2026-11-04",
+                "/api/reports/" + FACILITY + "/2026-11-05")) {
+            var missing=get(teacher,path);
+            assertEquals(404,missing.statusCode(),path);
+            assertEquals(map("status","not_found"),body(missing),path);
+        }
+        assertEquals(403,get(teacher,"/api/reports/foreign/" + DAY).statusCode());
+        assertEquals(403,get(login("student"),dayReport).statusCode());
+        assertEquals(401,get(HttpClient.newHttpClient(),dayReport).statusCode());
+        jdbc.update("UPDATE rhv_teacher_assignment SET valid_until=? WHERE assignment_id='assignment-a'",
+                Timestamp.from(FIRST));
+        assertEquals(403,get(teacher,REPORT).statusCode());
+        // The existing role policy still permits the facility-level list with no assigned students.
+        assertEquals(map("status","roster_unavailable"),body(get(teacher,dayReport)));
+        jdbc.update("UPDATE rhv_teacher_assignment SET valid_until=NULL WHERE assignment_id='assignment-a'");
+        jdbc.update("UPDATE rhv_membership SET valid_until=? WHERE membership_id='teacher-membership'",
+                Timestamp.from(FIRST));
+        assertEquals(403,get(teacher,dayReport).statusCode());
+        jdbc.update("UPDATE rhv_membership SET valid_until=NULL WHERE membership_id='teacher-membership'");
+
+        // Restore a real roster at the first cutoff, so the same slot can retry without a fake revision.
+        new TransactionTemplate(transactions).executeWithoutResult(status ->
+                new MysqlRosterHistoryRepository(jdbc).beforeMutation(1,clock.instant()));
+        clock.at=FIRST.plusSeconds(1);
+        assertEquals("published",job.runDue().get("status"));
+        var first=read(teacher,dayReport);
+        assertEquals(1L,countValue(first.get("revision")));
+        assertEquals(1,rows("rhv_report_bundle"));
+        assertEquals(1,rows("rhv_report_slot"));
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_report_day WHERE roster_unavailable=TRUE",
+                Integer.class));
+
+        // Later missing roster input cannot replace an existing genuine report or complete the supplement.
+        jdbc.update("DELETE FROM rhv_report_roster_history");
+        clock.at=SECOND;
+        assertEquals("roster_unavailable",job.runDue().get("status"));
+        assertEquals(first,read(teacher,dayReport));
+        assertEquals(1,rows("rhv_report_slot"));
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_report_day WHERE roster_unavailable=TRUE",
+                Integer.class));
+    }
+
     @Test void registeredRetryRecoversFirstBeforeTwoWithoutRestart() throws Exception {
         seedInputs(true);
         assertEquals(Duration.ofSeconds(1), scheduler.delay);

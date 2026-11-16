@@ -17,6 +17,7 @@ public final class SessionReportReadService {
         AccessDecision.Allowed authorization();
         Map<String,Object> latest(String date);
         Map<String,Object> revision(String date,long revision);
+        default boolean rosterUnavailable(String date) { return false; }
         default List<Map<String,Object>> evidenceAvailability(String date,Map<String,Object> bundle,
                 List<Map<String,Object>> visibleReports) {
             return List.of();
@@ -31,6 +32,7 @@ public final class SessionReportReadService {
                 public AccessDecision.Allowed authorization(){return ctx.authorization();}
                 public Map<String,Object> latest(String date){return repository.readLatest(ctx,facility,date);}
                 public Map<String,Object> revision(String date,long revision){return repository.readRevision(ctx,facility,date,revision);}
+                public boolean rosterUnavailable(String date){return repository.readRosterUnavailable(ctx,facility,date);}
                 public List<Map<String,Object>> evidenceAvailability(String date,Map<String,Object> bundle,
                         List<Map<String,Object>> visibleReports) {
                     return repository.readEvidenceAvailability(ctx,facility,date,bundle,visibleReports);
@@ -49,20 +51,22 @@ public final class SessionReportReadService {
         var query=copy(raw);
         return read(actor,session,query,access->query.get("revision")==null
                 ?access.latest((String)query.get("serviceDate"))
-                :access.revision((String)query.get("serviceDate"),countValue(query.get("revision"))));
+                :access.revision((String)query.get("serviceDate"),countValue(query.get("revision"))),
+                query.get("studentId")==null && query.get("revision")==null);
     }
     public Map<String,Object> readStudentRevision(AccountPrincipal actor,HttpSession session,
             String facility,String date,String student,String reportId,Long revision){
         var query=map("facilityId",facility,"serviceDate",date,"studentId",student,"revision",null);
         if(!validRequest(query)||!id(student)||!id(reportId)||!count(revision,1))return map("status","invalid_request");
-        return read(actor,session,query,access->access.studentRevision(date,reportId,revision));
+        return read(actor,session,query,access->access.studentRevision(date,reportId,revision),false);
     }
     private Map<String,Object> read(AccountPrincipal actor,HttpSession session,Map<String,Object> query,
-            Function<Access,Map<String,Object>> lookup){
+            Function<Access,Map<String,Object>> lookup,boolean latestFacility){
         if(actor==null||session==null)return map("status","forbidden","reason","unauthenticated");
         try{return boundary.execute(actor,session,(String)query.get("facilityId"),(String)query.get("studentId"),access->{
             var grant=access.authorization();requireScope(grant.scope(),query);var result=lookup.apply(access);
-            if(result==null)return map("status","not_found");
+            if (result==null) return map("status",latestFacility && access.rosterUnavailable((String)query.get("serviceDate"))
+                    ? "roster_unavailable" : "not_found");
             var projected = project(result,grant,query);
             if (!"available".equals(projected.get("status")) || object(result.get("metadata")).get("evidencePolicy") == null) {
                 return projected;

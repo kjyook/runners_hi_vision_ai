@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react
 import { AuthController, type AuthSnapshot } from "./auth/controller";
 import { createAuthTransport } from "./auth/transport";
 import { RosterWorkspace } from "./roster/workspace";
+import { TeacherReportWorkspace } from "./teacher-report/workspace";
 import { StudyWorkspaceController } from "./study/controller";
 import { StudentStudyWorkspace } from "./study/workspace";
 import { StudentCaptureWorkspace } from "./capture/workspace";
@@ -104,6 +105,7 @@ export function App() {
         </>}
       </section>
       {auth.phase === "signed_in" && auth.session && <RosterWorkspace key={auth.session.accountId} session={auth.session} onRelogin={() => void controller?.logout()} />}
+      {auth.phase === "signed_in" && auth.session && <TeacherReportWorkspace session={auth.session} />}
       {study && <StudentStudyWorkspace controller={study} />}
       {controller && study && <StudentCaptureWorkspace auth={controller} study={study} />}
     </main>
