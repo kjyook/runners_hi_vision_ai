@@ -58,7 +58,7 @@ async function fixture(t, { ackRetentionMs = 100_000, registrationLimit = 2 } = 
   };
   t.after(() => connections.forEach(store => store.close()));
   state.delivery = await openDelivery();
-  const open = () => {
+  const open = ({ journal = state.storage, locks = { tryAcquire: async () => ({ release() {} }) }, onReceipt } = {}) => {
     const folder = { kind: "directory", queryPermission: async () => "granted",
       async getFileHandle() {
         if (state.filePath) {
@@ -125,16 +125,18 @@ async function fixture(t, { ackRetentionMs = 100_000, registrationLimit = 2 } = 
       assert.ok(path.endsWith("/receipt"));
       state.calls.push(["receipt",body.requestId]);
       assert.equal(body.requestId,request.requestId);
-      return state.committed ? ok(ack) : response({ status: "unavailable", reason: "receipt_pending" },409);
+      const reply = state.committed ? ok(ack) : response({ status: "unavailable", reason: "receipt_pending" },409);
+      await onReceipt?.();
+      return reply;
     } });
     const workspace = new StudentEvidenceWorkspace({ delivery: state.delivery, photos: index, transport,
       currentGrant: () => state.grant, sessionScope: () => state.sessionScope, online: () => state.online,
       now: clock.now, registrationLimit, pendingStorage: {
-        getItem: key => state.storage.get(key) ?? null,
-        setItem: (key, value) => state.storage.set(key,value),
-        removeItem: key => state.storage.delete(key),
+        getItem: key => journal.get(key) ?? null,
+        setItem: (key, value) => journal.set(key,value),
+        removeItem: key => journal.delete(key),
       } });
-    const local = createLocalPhotoStore({ index, locks: { tryAcquire: async () => ({ release() {} }) }, clock,
+    const local = createLocalPhotoStore({ index, locks, clock,
       currentOwner: () => state.grant ? evidenceOwner(state.grant.owner) : null, authorizeRequest: workspace.authorizeRequest,
       freeBytes: async () => 1_000_000 });
     return { workspace, local, tick: () => workspace.tick(local) };
@@ -184,6 +186,42 @@ test("the capture ACK path ignores label ACKs and a selected poll is the sole by
   assert.equal(f.storage.size,0);
   assert.deepEqual(f.calls.filter(([kind]) => kind === "upload"),[["upload",request.requestId,hash]]);
   assert.equal((await f.delivery.list(deliveryOwner)).filter(row => row.state === "acknowledged").length,2);
+});
+
+test("a stale pending receipt from another tab cannot trigger a second photo read or upload", async t => {
+  const f = await fixture(t);
+  const held = new Set();
+  const locks = {
+    async tryAcquire(key) {
+      if (held.has(key)) return null;
+      held.add(key);
+      return { release: () => held.delete(key) };
+    },
+  };
+  let reportPending;
+  const pendingReceived = new Promise(resolve => { reportPending = resolve; });
+  let releasePending;
+  const staleResponse = new Promise(resolve => { releasePending = resolve; });
+  const tabOne = f.open({ locks, journal: new Map() });
+  const tabTwo = f.open({ locks, journal: new Map(), onReceipt: () => {
+    if (f.committed) return;
+    reportPending();
+    return staleResponse;
+  } });
+  await f.captureAck();
+  f.selected = true;
+
+  const delayed = tabTwo.tick();
+  await pendingReceived;
+  try {
+    assert.deepEqual((await tabOne.tick()).outcomes,[{ status: "stored", requestId: request.requestId, ack }]);
+    assert.equal(held.size,0);
+  } finally {
+    releasePending();
+  }
+  assert.deepEqual((await delayed).outcomes,[{ status: "stored", requestId: request.requestId, ack }]);
+  assert.equal(f.fileReads,1);
+  assert.deepEqual(f.calls.filter(([kind]) => kind === "upload"),[["upload",request.requestId,hash]]);
 });
 
 test("unmatched capture and expired grants cannot register or access local bytes", async t => {
