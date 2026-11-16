@@ -53,6 +53,23 @@ class ReportApplicationTest {
         var b=new ReadBoundary();b.bundle=published(f,f.evidencePolicy);var service=new SessionReportReadService(b);var result=service.read(ACTOR,SESSION,QUERY);assertEquals("available",result.get("status"));var view=object(result.get("report"));assertEquals("assigned_students",view.get("scope"));assertEquals(1L,object(view.get("counts")).get("rosterStudents"));assertEquals(List.of("student-a"),records(view.get("students")).stream().map(s->s.get("studentId")).toList());assertFalse(encode(result).contains("student-b"));assertFalse(encode(result).contains("teacherAccountIds"));assertFalse(view.containsKey("metadata"));assertFalse(view.containsKey("roster"));
         b.grant=(AccessDecision.Allowed)AccessDecision.facility("admin","directory-v1","facility-a");var admin=service.read(ACTOR,SESSION,QUERY);assertEquals(2L,object(object(admin.get("report")).get("counts")).get("rosterStudents"));
     }}
+    @Test void visibleFailedStudentKeepsTheNameFromThePublishedRoster() throws Exception {
+        var boundary=new ReadBoundary();
+        boundary.bundle=records(golden().get("cases")).stream()
+                .map(test -> object(test.get("expected")).get("bundle"))
+                .filter(Objects::nonNull)
+                .map(com.runnershigh.service.observations.ObservationValues::object)
+                .filter(bundle -> records(object(bundle.get("facility")).get("students")).stream().anyMatch(student ->
+                        "student-a".equals(student.get("studentId")) && "failed".equals(student.get("status"))))
+                .findFirst().orElseThrow();
+        var response=new SessionReportReadService(boundary).read(ACTOR,SESSION,QUERY);
+        assertEquals("available",response.get("status"));
+        var report=object(response.get("report"));
+        assertEquals(List.of(map("status","failed","studentId","student-a","reason","processing_failed")),report.get("students"));
+        assertEquals(map("student-a","가상 학생 A"),report.get("studentLabels"));
+        assertEquals(List.of(),report.get("reports"));
+    }
+
     @Test void currentAssignmentOrSessionRevokedAfterReadNeverReturnsReport()throws Exception {for(boolean scope:new boolean[]{true,false})try(var f=new Fixture()){
         var b=new ReadBoundary();b.bundle=published(f,null);b.afterRead=()->{if(scope)b.grant=(AccessDecision.Allowed)AccessDecision.students("teacher","directory-v2","facility-a",List.of("student-b"));else b.authorized=false;};var result=new SessionReportReadService(b).read(ACTOR,SESSION,QUERY);assertEquals("forbidden",result.get("status"));assertFalse(result.containsKey("report"));assertEquals(1,b.reads);
     }}

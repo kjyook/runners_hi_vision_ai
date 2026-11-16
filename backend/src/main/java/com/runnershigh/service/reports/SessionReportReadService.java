@@ -87,11 +87,23 @@ public final class SessionReportReadService {
     static Map<String,Object> project(Object rawBundle,AccessDecision.Allowed grant,Map<String,Object> query){
         final Map<String,Object> bundle;
         try{bundle=ReportRecords.bundle(rawBundle);}catch(RuntimeException invalid){return map("status","retryable_error","reason","invalid_stored_report");}
-        var facility=object(bundle.get("facility"));var period=object(object(facility.get("roster")).get("period"));
+        var facility=object(bundle.get("facility"));
+        var roster=object(facility.get("roster"));
+        var period=object(roster.get("period"));
         if(!Objects.equals(period.get("facilityId"),query.get("facilityId"))||!Objects.equals(period.get("serviceDate"),query.get("serviceDate"))||query.get("revision")!=null&&!Objects.equals(query.get("revision"),facility.get("revision")))return map("status","retryable_error","reason","invalid_stored_report");
         Set<String> allowed=grant.scope() instanceof AccessDecision.StudentsScope scope?new HashSet<>(scope.studentIds()):null;
         java.util.function.Predicate<Object> visible=id->(allowed==null||allowed.contains(id))&&(query.get("studentId")==null||Objects.equals(query.get("studentId"),id));
-        var students=records(facility.get("students")).stream().filter(s->visible.test(s.get("studentId"))).toList();if(query.get("studentId")!=null&&students.isEmpty())return map("status","not_found");
+        var students=records(facility.get("students")).stream().filter(s->visible.test(s.get("studentId"))).toList();
+        if (query.get("studentId")!=null && students.isEmpty()) return map("status","not_found");
+        var visibleStudentIds=new HashSet<String>();
+        for (var student : students) visibleStudentIds.add((String) student.get("studentId"));
+        var studentLabels=new LinkedHashMap<String,String>();
+        for (var student : records(roster.get("students"))) {
+            var studentId=(String) student.get("studentId");
+            if (visibleStudentIds.contains(studentId) && student.get("displayName") instanceof String name && !name.isBlank()) {
+                studentLabels.put(studentId,name);
+            }
+        }
         var reports=records(bundle.get("reports")).stream().filter(r->visible.test(object(r.get("facts")).get("studentId"))).toList();var byReason=new LinkedHashMap<String,Object>();for(String reason:new String[]{"absence_observed","phone_interaction_observed","desk_resting_observed"})byReason.put(reason,0L);
         long management=0,limited=0;
         for(var report:reports){var facts=object(report.get("facts"));if(!Objects.equals(facts.get("quality"),"sufficient"))limited++;var reasons=new HashSet<String>();
@@ -121,6 +133,7 @@ public final class SessionReportReadService {
                 "publicationKind", metadata.get("publicationKind"), "publishedAt", facility.get("publishedAt"),
                 "dataCutoff", facility.get("dataCutoff"),
                 "scope", query.get("studentId") != null ? "student" : wholeFacility ? "facility" : "assigned_students",
-                "counts", counts, "students", students, "reports", documents, "evidenceSelections", selections));
+                "counts", counts, "students", students, "studentLabels", studentLabels,
+                "reports", documents, "evidenceSelections", selections));
     }
 }

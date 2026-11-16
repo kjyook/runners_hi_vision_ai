@@ -14,7 +14,6 @@ type Props = {
   initialServiceDate: string;
   access: { generation: string | number; canRead: boolean };
   createAssignmentCheck: (facilityId: string) => ConfirmationAssignment;
-  studentLabels?: Readonly<Record<string, string>>;
   revalidateAccess?: boolean;
   renderEvidence?: (target: StudentTarget, evidence: EvidenceAvailability) => ReactNode;
 };
@@ -61,6 +60,12 @@ const time = new Intl.DateTimeFormat("ko-KR", {
 
 function Timestamp({ value, full = false }: { value: string; full?: boolean }) {
   return <time dateTime={value}>{(full ? dateTime : time).format(new Date(value))}</time>;
+}
+
+function studentLabel(report: DayReport, studentId: string) {
+  const labels = report.studentLabels;
+  const name = labels && Object.hasOwn(labels, studentId) ? labels[studentId] : undefined;
+  return typeof name === "string" && name.trim() !== "" ? name : studentId;
 }
 
 function DaySummary({ report }: { report: DayReport }) {
@@ -184,7 +189,7 @@ export function TeacherDailyReport(props: Props) {
     {...props} facilityId={facilityId} onFacilityChange={setSelected} />;
 }
 
-function ReportScope({ source, facilities, facilityId, onFacilityChange, initialServiceDate, studentLabels,
+function ReportScope({ source, facilities, facilityId, onFacilityChange, initialServiceDate,
   renderEvidence, revalidateAccess, createAssignmentCheck }: Props & {
   facilityId: string;
   onFacilityChange: (id: string) => void;
@@ -234,7 +239,7 @@ function ReportScope({ source, facilities, facilityId, onFacilityChange, initial
         <h4>학생 목록</h4>
         {day.value.students.length === 0 ? <p>표시할 학생이 없습니다.</p> :
           <ul>{day.value.students.map((student) => {
-            const label = studentLabels?.[student.studentId] ?? student.studentId;
+            const label = studentLabel(day.value, student.studentId);
             return <li key={student.studentId}>{student.status === "available" ?
               <button type="button" aria-pressed={detail.status === "ready" && detail.value.target.studentId === student.studentId}
                 onClick={() => void controller.openStudent(student)}>{label} · 발행본 {student.revision}</button>
@@ -246,7 +251,7 @@ function ReportScope({ source, facilities, facilityId, onFacilityChange, initial
         {detail.status === "loading" && <p role="status">학생 보고를 불러오는 중입니다.</p>}
         {detail.status !== "idle" && detail.status !== "loading" && detail.status !== "ready" && <p role="alert">{failureText[detail.status]}</p>}
         {detail.status === "ready" && <>
-          <h3>{studentLabels?.[detail.value.target.studentId] ?? detail.value.target.studentId} · 발행본 {detail.value.target.revision}</h3>
+          <h3>{studentLabel(day.value, detail.value.target.studentId)} · 발행본 {detail.value.target.revision}</h3>
           <p>발행 <Timestamp value={detail.value.document.publishedAt} full /></p>
           <StudentObservations {...detail.value} renderEvidence={renderEvidence}
             readEvidence={source.readEvidence} deny={controller.denyStudent} />

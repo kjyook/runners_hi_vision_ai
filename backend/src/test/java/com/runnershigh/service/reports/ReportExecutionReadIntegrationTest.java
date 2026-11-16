@@ -262,19 +262,45 @@ class ReportExecutionReadIntegrationTest {
 
     @Test
     void afterCutoffRosterChangePublishesAnActualSupplementAndPreservesTheFirstRevision() throws Exception {
+        var beforeFirst=FIRST.minusSeconds(60);
+        mutateRoster(1, beforeFirst, () -> {
+            String passwordHash = passwords.encode(PASSWORD);
+            for (String account : List.of("other-teacher", "admin")) {
+                jdbc.update("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)",
+                        account, account, passwordHash, Timestamp.from(beforeFirst));
+            }
+            jdbc.update("INSERT INTO rhv_membership VALUES ('other-teacher-membership','other-teacher','facility-a','teacher',NULL,?,NULL)",
+                    Timestamp.from(beforeFirst));
+            jdbc.update("INSERT INTO rhv_membership VALUES ('admin-membership','admin','facility-a','facility_admin',NULL,?,NULL)",
+                    Timestamp.from(beforeFirst));
+            jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('assignment-b','other-teacher','facility-a','student-b',?,NULL)",
+                    Timestamp.from(beforeFirst));
+            jdbc.update("INSERT INTO rhv_student VALUES ('foreign-student','facility-b','다른 학습관 학생','active')");
+        });
         try (var fixture = new ReportPublicationEngineTest.Fixture()) {
             String config = developmentConfig(fixture);
             var command = new ReportDevelopmentCommand(jdbc, transactions, observations, fixture.clock, environment);
             fixture.clock.at = FIRST;
             assertEquals("published", command.execute("first_22", config).get("status"));
             var teacher = login("teacher");
+            var otherTeacher = login("other-teacher");
+            var admin = login("admin");
             var firstResponse = get(teacher, PATH);
             assertEquals(200, firstResponse.statusCode(), firstResponse.body());
             var first = object(body(firstResponse).get("report"));
             var oldDocument = records(first.get("reports")).getFirst();
+            assertEquals(map("student-a", "학생 가"), first.get("studentLabels"));
+            assertEquals(map("student-b", "학생 나"), labels(otherTeacher, PATH));
+            assertEquals(map("student-a", "학생 가", "student-b", "학생 나"), labels(admin, PATH));
 
             fixture.clock.at = FIRST.plusSeconds(60);
-            recordNewRosterStudent(fixture.clock.instant());
+            var afterFirst = fixture.clock.instant();
+            mutateRoster(2, afterFirst, () -> {
+                jdbc.update("UPDATE rhv_student SET display_name=? WHERE student_id='student-a'", "이름 변경 학생");
+                jdbc.update("INSERT INTO rhv_student VALUES ('student-c','facility-a','학생 다','active')");
+                jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('assignment-c','teacher','facility-a','student-c',?,NULL)",
+                        Timestamp.from(afterFirst));
+            });
             fixture.clock.at = SECOND;
             assertEquals("published", command.execute("supplement_02", config).get("status"));
             assertEquals("duplicate", command.execute("supplement_02", config).get("status"));
@@ -290,11 +316,23 @@ class ReportExecutionReadIntegrationTest {
             assertEquals(fixture.schedule.get("supplementDataCutoff"), latest.get("dataCutoff"));
             assertEquals(List.of("student-a", "student-c"), records(latest.get("students")).stream()
                     .map(student -> student.get("studentId")).toList());
+            assertEquals(map("student-a", "이름 변경 학생", "student-c", "학생 다"), latest.get("studentLabels"));
+            assertEquals(map("student-b", "학생 나"), labels(otherTeacher, PATH));
+            assertEquals(map("student-a", "이름 변경 학생", "student-b", "학생 나", "student-c", "학생 다"), labels(admin, PATH));
             assertEquals(first, object(body(get(teacher, PATH + "?facilityRevision=1")).get("report")));
-            var path = PATH + "/students/student-a/" + oldDocument.get("reportId") + "/revisions/" + oldDocument.get("revision");
-            var response = get(teacher, path);
+            assertEquals(map("student-b", "학생 나"), labels(otherTeacher, PATH + "?facilityRevision=1"));
+            assertEquals(map("student-a", "학생 가", "student-b", "학생 나"), labels(admin, PATH + "?facilityRevision=1"));
+            var path = PATH + "/students/student-a/" + oldDocument.get("reportId") + "/revisions/";
+            var response = get(teacher, path + oldDocument.get("revision"));
             assertEquals(200, response.statusCode(), response.body());
-            assertEquals(oldDocument, records(object(body(response).get("report")).get("reports")).getFirst());
+            var historicalDetail = object(body(response).get("report"));
+            assertEquals(oldDocument, records(historicalDetail.get("reports")).getFirst());
+            assertEquals(map("student-a", "학생 가"), historicalDetail.get("studentLabels"));
+            assertEquals(map("student-a", "학생 가"), labels(admin, path + oldDocument.get("revision")));
+            assertEquals(map("student-a", "이름 변경 학생"), labels(teacher, path + "2"));
+            assertEquals(403, get(otherTeacher, path + "1").statusCode());
+            assertEquals(403, get(otherTeacher, PATH + "?studentId=student-a").statusCode());
+            assertEquals(403, get(admin, PATH.replace("facility-a", "facility-b")).statusCode());
         }
     }
 
@@ -433,16 +471,20 @@ class ReportExecutionReadIntegrationTest {
         return Instant.parse((String) value).toEpochMilli();
     }
 
-    private void recordNewRosterStudent(Instant at) {
+    private void mutateRoster(long revision, Instant at, Runnable mutation) {
         var history = new MysqlRosterHistoryRepository(jdbc);
         new TransactionTemplate(transactions).executeWithoutResult(status -> {
-            history.beforeMutation(1, at);
-            jdbc.update("INSERT INTO rhv_student VALUES ('student-c','facility-a','학생 다','active')");
-            jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('assignment-c','teacher','facility-a','student-c',?,NULL)",
-                    Timestamp.from(at));
-            jdbc.update("UPDATE rhv_directory_version SET revision=2 WHERE singleton=1");
-            history.afterMutation(2, at);
+            history.beforeMutation(revision, at);
+            mutation.run();
+            jdbc.update("UPDATE rhv_directory_version SET revision=? WHERE singleton=1", revision + 1);
+            history.afterMutation(revision + 1, at);
         });
+    }
+
+    private Map<String,Object> labels(HttpClient reader, String path) throws Exception {
+        var response = get(reader, path);
+        assertEquals(200, response.statusCode(), response.body());
+        return object(object(body(response).get("report")).get("studentLabels"));
     }
 
     private String developmentConfig(ReportPublicationEngineTest.Fixture fixture) {

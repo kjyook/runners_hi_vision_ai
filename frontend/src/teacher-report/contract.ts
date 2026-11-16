@@ -26,6 +26,7 @@ export type DayReport = DayTarget & FacilityRevision & Pick<FacilityReportRevisi
     byReason: Readonly<Record<ManagementReason, number>>;
   };
   reports: readonly TeacherStudentReport[];
+  studentLabels?: Readonly<Record<string, string>>;
   evidenceAvailability?: readonly EvidenceAvailability[];
 };
 
