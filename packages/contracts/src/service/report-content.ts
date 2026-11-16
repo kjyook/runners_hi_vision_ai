@@ -48,4 +48,55 @@ export interface RenderedStudentReport {
 /** Immutable content. Asset availability and teacher confirmations are queried separately. */
 export interface StudentReportDocument extends ReportRevision {
   readonly content: RenderedStudentReport;
+  readonly timeline?: StudentReportTimeline;
 }
+
+export type StudentTimelineEntry =
+  | Readonly<{
+      kind: "study_start" | "study_pause" | "study_resume" | "study_end";
+      at: string;
+      sessionId: string;
+      eventId: string;
+      eventRevision: number;
+    }>
+  | Readonly<{
+      kind: "capture_start" | "capture_stop" | "capture_cancelled" | "capture_end_unknown";
+      at: string;
+      sessionId: string;
+      planId: string;
+    }>
+  | Readonly<{
+      kind: "scheduled_capture_missing";
+      at: string;
+      sessionId: string;
+      planId: string;
+      slotId: string;
+    }>
+  | Readonly<{
+      kind: "observation" | "empty_seat";
+      at: string;
+      sessionId: string;
+      captureId: string;
+      observationId: string;
+      analysisRevision: number;
+      factors: Readonly<Record<"person_visible" | "phone_interaction" | "head_down"
+        | "reading_or_writing" | "desk_resting", "yes" | "no" | "unknown">>;
+    }>
+  | Readonly<{
+      kind: "analysis_failed" | "analysis_withheld" | "analysis_not_received";
+      at: string;
+      sessionId: string;
+      captureId: string;
+      observationId: string | null;
+      analysisRevision: number | null;
+      factors: null;
+    }>;
+
+export type StudentReportTimeline =
+  | Readonly<{ schemaVersion: 1; status: "not_stored" }>
+  | Readonly<{
+      schemaVersion: 1;
+      status: "available";
+      sessionStatus: "no_study_start_record" | "session_record_unavailable" | "session_end_unknown" | "recorded";
+      entries: readonly StudentTimelineEntry[];
+    }>;

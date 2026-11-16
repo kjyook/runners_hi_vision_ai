@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.springframework.jdbc.core.JdbcTemplate;
 import static com.runnershigh.service.observations.CapturePlanEventAssessment.epoch;
 import static com.runnershigh.service.observations.ObservationValues.*;
@@ -110,7 +111,7 @@ public final class MysqlCapturePlanEventRepository implements CapturePlanEventRe
             // The job and intake hold the same directory lock. The session ledger and immutable receipts
             // are read on this exact connection, with the same original receipt cutoff.
             var sessions = sessions(query, bound);
-            if (sessions.isEmpty()) return new Snapshot(List.of(), List.of());
+            if (sessions.isEmpty()) return new Snapshot(List.of(), List.of(), Set.of());
             long received = epoch(cutoff), from = epoch(query.occurredFrom()), until = epoch(query.occurredUntil());
             var events = jdbc.queryForList(SESSIONS + """
                     SELECT p.*, b.account_id stream_account, b.facility_id stream_facility, b.student_id stream_student,

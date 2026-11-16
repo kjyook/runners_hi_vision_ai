@@ -2,6 +2,7 @@ package com.runnershigh.service.aggregation;
 
 import com.runnershigh.service.observations.ObservationSelector;
 import java.util.*;
+import java.util.function.Predicate;
 import static com.runnershigh.service.observations.ObservationValues.*;
 import static com.runnershigh.service.aggregation.AggregationSupport.*;
 
@@ -25,6 +26,26 @@ public final class AggregationPreparation {
         return groups.values().stream().sorted((a,b)->localeCompare(text(a,"planId"),text(b,"planId"))).toList();
     }
     private static boolean context(List<Map<String,Object>> values,Object sessionId,Object at,String reason){return values.stream().anyMatch(c->Objects.equals(c.get("sessionId"),sessionId)&&Objects.equals(c.get("reason"),reason)&&between(at,c.get("start"),c.get("end")));}
+    /** Resolve revisions before testing relevance, so moved exclusions never survive from an older revision. */
+    public static List<Map<String,Object>> visibleContextRevisions(Map<String,Object> input,String studentId,
+            Predicate<Map<String,Object>> relevant) {
+        var period=object(input.get("period"));String cutoff=text(input,"dataCutoff");
+        var groups=new LinkedHashMap<String,List<Map<String,Object>>>();
+        for(var c:records(input.get("context")))if(compare(c.get("receivedAt"),cutoff)<=0&&sameScope(c,period,studentId))
+            groups.computeIfAbsent(text(c,"exclusionId"),k->new ArrayList<>()).add(c);
+        var contexts=new ArrayList<Map<String,Object>>();
+        for(var group:groups.values()){
+            long revision=group.stream().mapToLong(c->countValue(c.get("revision"))).max().orElse(0);
+            var latest=group.stream().filter(c->countValue(c.get("revision"))==revision)
+                    .sorted((a,b)->localeCompare(text(a,"receivedAt"),text(b,"receivedAt"))).toList();
+            if(latest.stream().noneMatch(relevant))continue;
+            if(latest.stream().map(c->canonical(withoutReceipt(c))).distinct().count()>1)
+                throw new IllegalArgumentException("conflicting_context_revision");
+            contexts.add(latest.getFirst());
+        }
+        contexts.sort((a,b)->localeCompare(text(a,"exclusionId"),text(b,"exclusionId")));
+        return List.copyOf(contexts);
+    }
     private static boolean relevantCapture(Map<String,Object> capture,Map<String,Object> period,String student,Map<String,Object> window,List<Active> active){
         var c=sub(capture);return sameScope(c,period,student)&&(between(c.get("capturedAt"),window.get("start"),window.get("end"))||active.stream().anyMatch(i->Objects.equals(i.sessionId,c.get("sessionId"))&&Objects.equals(i.deviceId,c.get("deviceId"))&&between(c.get("capturedAt"),i.start,i.end)));
     }
@@ -76,16 +97,8 @@ public final class AggregationPreparation {
         }
         var relevantPlanIds=new HashSet<String>();for(var p:visiblePlans)if(active.stream().anyMatch(i->Objects.equals(i.sessionId,p.get("sessionId"))&&Objects.equals(i.deviceId,p.get("deviceId"))&&intersects(p.get("start"),p.get("end"),i.start,i.end)))relevantPlanIds.add(text(p,"planId"));
         var plans=uniquePlans(visiblePlans.stream().filter(p->relevantPlanIds.contains(p.get("planId"))).toList());
-        var contextGroups=new LinkedHashMap<String,List<Map<String,Object>>>();
-        for(var c:records(input.get("context")))if(compare(c.get("receivedAt"),cutoff)<=0&&sameScope(c,period,studentId))contextGroups.computeIfAbsent(text(c,"exclusionId"),k->new ArrayList<>()).add(c);
-        var contexts=new ArrayList<Map<String,Object>>();
-        for(var group:contextGroups.values()){
-            long revision=group.stream().mapToLong(c->countValue(c.get("revision"))).max().orElse(0);
-            var latest=group.stream().filter(c->countValue(c.get("revision"))==revision).sorted((a,b)->localeCompare(text(a,"receivedAt"),text(b,"receivedAt"))).toList();
-            if(latest.stream().noneMatch(c->active.stream().anyMatch(i->Objects.equals(c.get("sessionId"),i.sessionId)&&intersects(c.get("start"),c.get("end"),i.start,i.end))))continue;
-            if(latest.stream().map(c->canonical(withoutReceipt(c))).distinct().count()>1)throw new IllegalArgumentException("conflicting_context_revision");contexts.add(latest.getFirst());
-        }
-        contexts.sort((a,b)->localeCompare(text(a,"exclusionId"),text(b,"exclusionId")));
+        var contexts=visibleContextRevisions(input,studentId,c->active.stream().anyMatch(i->
+                Objects.equals(c.get("sessionId"),i.sessionId)&&intersects(c.get("start"),c.get("end"),i.start,i.end)));
         for(int i=0;i<active.size();i++)for(int j=i+1;j<active.size();j++)if(intersects(active.get(i).start,active.get(i).end,active.get(j).start,active.get(j).end))limitations.add("overlapping_sessions");
         var relevantPlans=plans.stream().filter(p->active.stream().anyMatch(i->Objects.equals(i.sessionId,p.get("sessionId"))&&Objects.equals(i.deviceId,p.get("deviceId"))
             &&Math.max(ms(p.get("start")),Math.max(ms(i.start),ms(window.get("start"))))<Math.min(ms(p.get("end")),Math.min(ms(i.end),ms(window.get("end")))))).toList();

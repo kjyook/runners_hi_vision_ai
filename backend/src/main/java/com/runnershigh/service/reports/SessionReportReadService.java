@@ -103,6 +103,12 @@ public final class SessionReportReadService {
         var metadata = object(bundle.get("metadata"));
         var selections = records(bundle.get("evidenceSelections")).stream()
                 .filter(s -> visible.test(s.get("studentId"))).toList();
+        var documents = reports.stream().map(report -> {
+            if (report.containsKey("timeline")) return report;
+            var legacy = new LinkedHashMap<>(report);
+            legacy.put("timeline",map("schemaVersion",1,"status","not_stored"));
+            return copy(legacy);
+        }).toList();
         return map("status", "available", "report", map(
                 "facilityId", query.get("facilityId"), "serviceDate", query.get("serviceDate"),
                 "facilityReportId", facility.get("facilityReportId"), "revision", facility.get("revision"),
@@ -111,6 +117,6 @@ public final class SessionReportReadService {
                 "publicationKind", metadata.get("publicationKind"), "publishedAt", facility.get("publishedAt"),
                 "dataCutoff", facility.get("dataCutoff"),
                 "scope", query.get("studentId") != null ? "student" : wholeFacility ? "facility" : "assigned_students",
-                "counts", counts, "students", students, "reports", reports, "evidenceSelections", selections));
+                "counts", counts, "students", students, "reports", documents, "evidenceSelections", selections));
     }
 }
