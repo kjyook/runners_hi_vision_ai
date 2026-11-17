@@ -105,7 +105,9 @@ public final class MysqlStudyIntervalRepository {
     public void initializeFacility(String facilityId){require(id(facilityId));jdbc.update("INSERT IGNORE INTO rhv_study_interval_facility_gate(facility_id) VALUES(?)",facilityId);}
     private void gate(String facility,boolean exclusive){var found=jdbc.queryForList("SELECT facility_id FROM rhv_study_interval_facility_gate WHERE facility_id=? "+(exclusive?"FOR UPDATE":"FOR SHARE"),facility);require(found.size()==1&&Objects.equals(found.getFirst().get("facility_id"),facility));}
     private Map<String,Object> day(Map<String,Object> period,String student){
-        jdbc.update("INSERT IGNORE INTO rhv_study_interval_student_day(facility_id,student_id,service_date) VALUES(?,?,?)",period.get("facilityId"),student,date(period));
+        // A duplicate INSERT IGNORE retains a shared lock which competing writers cannot
+        // both upgrade below. Acquire the student/day exclusive lock in the first write.
+        jdbc.update("INSERT INTO rhv_study_interval_student_day(facility_id,student_id,service_date) VALUES(?,?,?) ON DUPLICATE KEY UPDATE student_id=student_id",period.get("facilityId"),student,date(period));
         var rows=jdbc.queryForList("SELECT * FROM rhv_study_interval_student_day WHERE facility_id=? AND student_id=? AND service_date=? FOR UPDATE",period.get("facilityId"),student,date(period));require(rows.size()==1);var row=rows.getFirst();
         for(String key:List.of("interval_count","revision_count","stored_bytes","recent_receipt_count"))n(row,key);return row;
     }

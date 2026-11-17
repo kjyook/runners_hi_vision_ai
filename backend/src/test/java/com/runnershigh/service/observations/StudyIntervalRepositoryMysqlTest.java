@@ -10,6 +10,7 @@ import java.sql.Timestamp;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.*;
@@ -118,6 +119,57 @@ class StudyIntervalRepositoryMysqlTest {
     @Test void oldFirstRecentProjectionIsStaleWhenLaterBaseAlreadyExists(){var a=batch(1,0);var b=batch(1,1);accept(a);accept(b);var old=recent("old-first",List.of(a));var accepted=call(c->store.acceptRecent(c,old));assertEquals("accepted",accepted.get("status"));assertTrue(call(c->store.readRecent(c,period(a),"s1")).stale());assertEquals(accepted.get("receipt"),call(c->store.retryRecent(c,old)).get("receipt"));call(c->store.acceptRecent(c,recent("latest",List.of(a,b))));var current=call(c->store.readRecent(c,period(a),"s1"));assertFalse(current.stale());assertEquals("latest",current.snapshot().get("snapshotId"));}
     @Test void baseAndOldFirstCacheRaceAlwaysLeavesStaleProjection()throws Exception{var a=batch(1,0);var b=batch(1,1);accept(a);secondLogin();try(var pool=Executors.newFixedThreadPool(2)){var start=new CountDownLatch(1);var one=pool.submit(()->{start.await();return accept(b);});var two=pool.submit(()->{start.await();return secondCall(c->store.acceptRecent(c,recent("old-first",List.of(a))));});start.countDown();assertEquals("accepted",one.get(10,TimeUnit.SECONDS).get("status"));assertEquals("accepted",two.get(10,TimeUnit.SECONDS).get("status"));}assertTrue(call(c->store.readRecent(c,period(a),"s1")).stale());}
     @Test void concurrentOldAndCurrentCacheReceiptsNeverRegressCurrentProjection()throws Exception{var a=batch(1,0);var b=batch(1,1);accept(a);accept(b);secondLogin();try(var pool=Executors.newFixedThreadPool(2)){var start=new CountDownLatch(1);var one=pool.submit(()->{start.await();return call(c->store.acceptRecent(c,recent("old",List.of(a))));});var two=pool.submit(()->{start.await();return secondCall(c->store.acceptRecent(c,recent("current",List.of(a,b))));});start.countDown();assertEquals("accepted",one.get(10,TimeUnit.SECONDS).get("status"));assertEquals("accepted",two.get(10,TimeUnit.SECONDS).get("status"));}var current=call(c->store.readRecent(c,period(a),"s1"));assertEquals("current",current.snapshot().get("snapshotId"));assertFalse(current.stale());assertEquals(2,rows("rhv_study_recent_receipt"));assertEquals(1,rows("rhv_study_recent_projection"));}
+
+    @Test void existingStudentDaySerializesBeforeCounterReads()throws Exception {
+        assertStudentDaySerialization(true);
+    }
+
+    @Test void newStudentDayCreationSerializesWithoutLosingCounters()throws Exception {
+        assertStudentDaySerialization(false);
+    }
+
+    private void assertStudentDaySerialization(boolean existing)throws Exception {
+        var a=batch(1,0);var b=batch(1,1);
+        if(existing){accept(a);accept(b);}
+        secondLogin();
+        var firstDayWritten=new CountDownLatch(1);var releaseFirst=new CountDownLatch(1);
+        var secondDayEntered=new CountDownLatch(1);var secondDayWritten=new CountDownLatch(1);
+        var ordinal=new AtomicInteger();
+        // Only schedule the real JDBC calls. Both threads retain their actual independent
+        // authenticated transactions, datasource capabilities and normal repository writes.
+        var scheduledJdbc=new JdbcTemplate(ds){
+            @Override public int update(String sql,Object...args){
+                boolean dayInsert=sql.startsWith("INSERT ")&&sql.contains("INTO rhv_study_interval_student_day(");
+                int order=dayInsert?ordinal.incrementAndGet():0;
+                if(order==2)secondDayEntered.countDown();
+                int updated=super.update(sql,args);
+                if(order==1){
+                    firstDayWritten.countDown();
+                    try{assertTrue(releaseFirst.await(10,TimeUnit.SECONDS));}
+                    catch(InterruptedException stopped){Thread.currentThread().interrupt();throw new IllegalStateException(stopped);}
+                }else if(order==2)secondDayWritten.countDown();
+                return updated;
+            }
+        };
+        var scheduledStore=new MysqlStudyIntervalRepository(scheduledJdbc,LIMITS);
+        try(var pool=Executors.newFixedThreadPool(2)){
+            var one=pool.submit(()->call(c->existing?scheduledStore.acceptRecent(c,recent("old",List.of(a))):scheduledStore.accept(c,a,PROVENANCE)));
+            assertTrue(firstDayWritten.await(10,TimeUnit.SECONDS));
+            var two=pool.submit(()->secondCall(c->existing?scheduledStore.acceptRecent(c,recent("current",List.of(a,b))):scheduledStore.accept(c,b,PROVENANCE)));
+            try{
+                assertTrue(secondDayEntered.await(10,TimeUnit.SECONDS));
+                assertFalse(secondDayWritten.await(500,TimeUnit.MILLISECONDS),"same student/day must serialize before either counter read");
+            }finally{releaseFirst.countDown();}
+            assertEquals("accepted",one.get(10,TimeUnit.SECONDS).get("status"));
+            assertEquals("accepted",two.get(10,TimeUnit.SECONDS).get("status"));
+        }finally{releaseFirst.countDown();}
+        assertEquals(2,rows("rhv_study_interval_revision"));
+        assertEquals(2L,jdbc.queryForObject("SELECT interval_count FROM rhv_study_interval_student_day",Long.class));
+        assertEquals(2L,jdbc.queryForObject("SELECT revision_count FROM rhv_study_interval_student_day",Long.class));
+        assertEquals(existing?2:0,rows("rhv_study_recent_receipt"));
+        if(existing){var current=call(c->store.readRecent(c,period(a),"s1"));assertEquals("current",current.snapshot().get("snapshotId"));assertFalse(current.stale());}
+        for(String table:List.of("rhv_capture","rhv_observation","rhv_capture_assessment_audit","rhv_observation_assessment_audit"))assertEquals(0,rows(table));
+    }
 
     @Test void nearestSourceIndexSkipsNonanalysisRootsAndReturnsAtMostOneNeighborPerDirection(){
         var a=tiny("a",0,150,100,0);accept(a);for(int i=0;i<32;i++)assertEquals("accepted",accept(nonanalysis("general"+i,300+i*100,350+i*100,325+i*100)).get("status"));var b=tiny("b",20050,20250,20100,1);accept(b);
