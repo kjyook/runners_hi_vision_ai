@@ -79,7 +79,18 @@ public final class StudyIntervalService {
             if(sources.isEmpty())return recentError("deferred","sources_unavailable");
             var actualRefs=sources.stream().map(v->map("intervalId",v.body().get("intervalId"),"revision",v.body().get("revision"),
                     "batchId",v.body().get("batchId"),"contentHash",v.contentHash())).toList();
-            if(!canonical(actualRefs).equals(canonical(snapshot.get("sourceRefs"))))return recentError("rejected","source_conflict");
+            var claimedRefs=new HashMap<String,Map<String,Object>>();
+            for(var ref:records(snapshot.get("sourceRefs")))claimedRefs.put(s(ref,"intervalId"),ref);
+            boolean unavailable=actualRefs.size()<claimedRefs.size();
+            for(var actual:actualRefs){
+                var claimed=claimedRefs.get(s(actual,"intervalId"));
+                if(claimed==null)return recentError("rejected","source_conflict");
+                // An earlier packet or revision may still be in the device outbox. Never make
+                // that recoverable dependency a permanent cache rejection after committing the base.
+                if(countValue(actual.get("revision"))<countValue(claimed.get("revision"))){unavailable=true;continue;}
+                if(!canonical(actual).equals(canonical(claimed)))return recentError("rejected","source_conflict");
+            }
+            if(unavailable)return recentError("deferred","sources_unavailable");
             var inputs=sources.stream().map(v->map("batch",v.body(),"contentHash",v.contentHash())).toList();
             if(!StudyIntervalSyncWire.claimMatches(snapshot,inputs,policy.get("recentAnalysisPolicy"),expected))return recentError("rejected","claim_mismatch");
             return store.acceptRecent(ctx,snapshot);

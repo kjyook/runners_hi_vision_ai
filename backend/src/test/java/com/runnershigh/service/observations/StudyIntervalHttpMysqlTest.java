@@ -218,6 +218,56 @@ class StudyIntervalHttpMysqlTest {
         var latest=records(prepare(r,MODEL).get("sources"));assertEquals(2,latest.size());assertTrue(latest.stream().anyMatch(x->Objects.equals(object(x.get("batch")).get("batchId"),b.get("batchId"))));assertEquals(2,rows("rhv_study_interval_revision"));rawZero();
     }
 
+    @Test void missingEarlierSourceAndPendingRevisionCanRecoverTheSameFrozenRecentEnvelope()throws Exception {
+        var r=run();var prepared=prepare(r,MODEL);
+        long left=ms(period().get("start"))+((r.anchor-ms(period().get("start")))/900000+1)*900000;
+        var a=batch(r,"dependency-a",left,left+900000);
+        var b=batch(r,"dependency-b",left+900000,left+1800000);
+        clock.advanceTo(left+1800000+100);
+        var sent=envelope(r,b,List.of(a,b),prepared,"recent-dependency");
+
+        var first=sync(r,sent,201);
+        var original=object(first.get("batch")).get("receipt");
+        assertEquals("accepted",object(first.get("batch")).get("status"));
+        assertEquals(map("status","deferred","reason","sources_unavailable"),first.get("recentState"));
+        var waiting=sync(r,sent,200);
+        assertEquals(original,object(waiting.get("batch")).get("receipt"));
+        assertEquals(first.get("recentState"),waiting.get("recentState"));
+        assertEquals(1,rows("rhv_study_interval_revision"));assertEquals(0,rows("rhv_study_recent_receipt"));
+
+        // A missing source must not hide a contradictory reference to an already committed source.
+        var forged=mutable(sent);var forgedSnapshot=object(forged.get("recentState"));
+        forgedSnapshot.put("snapshotId","recent-dependency-forged");
+        records(forgedSnapshot.get("sourceRefs")).stream().filter(v->Objects.equals(v.get("intervalId"),b.get("intervalId"))).findFirst().orElseThrow().put("contentHash","c".repeat(64));
+        var rejected=sync(r,forged,200);
+        assertEquals(map("status","rejected","reason","source_conflict"),rejected.get("recentState"));
+        assertEquals(original,object(rejected.get("batch")).get("receipt"));
+        assertEquals(0,rows("rhv_study_recent_receipt"));
+
+        assertEquals(201,post(r,BASE,a).statusCode());
+        var recovered=sync(r,sent,200);
+        assertEquals("accepted",object(recovered.get("recentState")).get("status"));
+        assertEquals(original,object(recovered.get("batch")).get("receipt"));
+        var replay=sync(r,sent,200);
+        assertEquals("duplicate",object(replay.get("recentState")).get("status"));
+        assertEquals(object(recovered.get("recentState")).get("receipt"),object(replay.get("recentState")).get("receipt"));
+
+        var next=mutable(a);next.put("batchId","batch-dependency-a-r2");next.put("revision",2);
+        next.put("previousRevisionHash",StudyIntervalWire.contentHash(a));next=StudyIntervalWire.batch(next);
+        var revisionEnvelope=envelope(r,b,List.of(next,b),prepared,"recent-dependency-revision");
+        var pending=sync(r,revisionEnvelope,200);
+        assertEquals(map("status","deferred","reason","sources_unavailable"),pending.get("recentState"));
+        assertEquals(original,object(pending.get("batch")).get("receipt"));
+        assertEquals(201,post(r,BASE,next).statusCode());
+        var revised=sync(r,revisionEnvelope,200);
+        assertEquals("accepted",object(revised.get("recentState")).get("status"));
+        assertEquals(original,object(revised.get("batch")).get("receipt"));
+
+        var omitted=sync(r,envelope(r,b,List.of(b),prepared,"recent-dependency-omitted"),200);
+        assertEquals(map("status","rejected","reason","source_conflict"),omitted.get("recentState"));
+        assertEquals(3,rows("rhv_study_interval_revision"));assertEquals(2,rows("rhv_study_recent_receipt"));rawZero();
+    }
+
     @Test void originalStartSlotProofIsAcceptedButForgedFirstOrdinalNeverStoresAContribution()throws Exception {
         var r=run();var prepared=prepare(r,MODEL);var b=mutable(batch(r,"proof-ok",r.anchor,r.anchor+1000));object(b.get("coverage")).put("expectedFirstSlotOrdinal",0);b=StudyIntervalWire.batch(b);clock.advanceTo(r.anchor+2500);
         var first=sync(r,envelope(r,b,List.of(b),prepared,"recent-proof-ok"),201);assertEquals("accepted",object(first.get("batch")).get("status"));assertEquals("accepted",object(first.get("recentState")).get("status"));
