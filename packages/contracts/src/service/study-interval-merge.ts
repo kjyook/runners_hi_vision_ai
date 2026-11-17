@@ -95,7 +95,7 @@ function checkedPolicy(p: StudyIntervalAnalysisPolicy | undefined): StudyInterva
 }
 /** Stable source key, not a credential. Photo candidates may use the same key. */
 export function studyIntervalEpisodeKey(scope: StudyIntervalScope, reason: ManagementReason, originSlotOrdinal: number): string {
-  return [scope.facilityId, scope.studentId, scope.sessionId, scope.captureStreamId, reason, originSlotOrdinal].join("/");
+  return [scope.facilityId, scope.studentId, scope.sessionId, scope.captureStreamId, scope.planId, reason, originSlotOrdinal].join("/");
 }
 function compatibleContinuity(a: StudyIntervalBatch, b: StudyIntervalBatch): boolean {
   return a.scope.facilityId === b.scope.facilityId && a.scope.studentId === b.scope.studentId
@@ -133,20 +133,24 @@ function analyze(batches: readonly StudyIntervalBatch[], policy: StudyIntervalAn
   const absence = { grace: 0, charged: 0, unknown: 0 };
   let state: "unknown" | "ready" | "absent" = "unknown";
   let origin: string | null = null, returnFirst: string | null = null, returnCount = 0;
-  let previous: Point | null = null, firstPoint = true;
+  let previous: Point | null = null, firstPoint = true, previousWindow: StudyIntervalBatch | null = null;
   for (const batch of batches) {
-    if (batch.runs.length === 0) { previous = null; active.clear(); state = "unknown"; origin = null; returnFirst = null; returnCount = 0; }
+    // A nonanalysis-only partial block carries no analysis ordinal, but still proves an unbroken window chain.
+    if (previousWindow && (previousWindow.window.end !== batch.window.start || !compatibleContinuity(previousWindow, batch))) {
+      previous = null; active.clear(); state = "unknown"; origin = null; returnFirst = null; returnCount = 0;
+    }
+    previousWindow = batch;
+    if (!batch.runs.some(run => run.firstSlotOrdinal !== null)
+      && (batch.coverage.expectedObservations !== 0 || batch.sessionState !== "observed")) { previous = null; active.clear(); state = "unknown"; origin = null; returnFirst = null; returnCount = 0; }
     for (const run of batch.runs) {
       // General/nonanalysis captures affect raw metrics but are absent from the behavior sequence.
       if (run.captured && run.exclusionReasons.includes("not_analysis_target")) continue;
       const factors = run.code === null ? null : decodeStudyFactorState(run.code);
       for (let i = 0; i < run.count; i++) {
-        const at = instant(ms(run.firstAt) + i * run.stepMs), ordinal = run.firstSlotOrdinal + i;
-        const sameBatch = previous?.batch.batchId === batch.batchId;
+        const at = instant(ms(run.firstAt) + i * run.stepMs), ordinal = run.firstSlotOrdinal! + i;
         const claimed = i > 0 || run.contiguousToPrevious;
         const adjacent = previous !== null && claimed && compatibleContinuity(previous.batch, batch)
-          && at > previous.at && ordinal > previous.ordinal
-          && (sameBatch || previous.batch.window.end === batch.window.start);
+          && at > previous.at && ordinal === previous.ordinal + 1;
         if (firstPoint && run.historyOriginKnown) state = "ready";
         if (previous && !adjacent) { state = "unknown"; origin = null; returnFirst = null; returnCount = 0; }
         const person = valid(run) ? factors!.person_visible : "unknown";
@@ -235,12 +239,13 @@ export function mergeStudyIntervals(raw: readonly unknown[], policyInput?: Study
       requireValue(previous.window.end <= batch.window.start, "overlapping_interval");
       if (previous.window.end < batch.window.start) hasIntervalGap = true;
     }
-    const streamKey = canonicalStudyInterval([batch.scope.deviceId, batch.scope.sessionId, batch.scope.captureStreamId]);
-    if (batch.runs.length > 0) {
-      const begin = batch.runs[0]!.firstSlotOrdinal, last = batch.runs[batch.runs.length - 1]!;
+    const streamKey = canonicalStudyInterval([batch.scope.deviceId, batch.scope.sessionId, batch.scope.captureStreamId, batch.scope.planId]);
+    const analysisRuns = batch.runs.filter(run => run.firstSlotOrdinal !== null);
+    if (analysisRuns.length > 0) {
+      const begin = analysisRuns[0]!.firstSlotOrdinal!, last = analysisRuns[analysisRuns.length - 1]!;
       const priorOrdinal = ordinalRanges.get(streamKey);
       requireValue(priorOrdinal === undefined || begin > priorOrdinal, "overlapping_source_ordinal");
-      ordinalRanges.set(streamKey, last.firstSlotOrdinal + last.count - 1);
+      ordinalRanges.set(streamKey, last.firstSlotOrdinal! + last.count - 1);
     }
     total += batch.runs.reduce((n, run) => n + run.count, 0);
     requireValue(total <= STUDY_INTERVAL_LIMITS.maxMergeSamples, "interval_merge_capacity_exceeded");
@@ -263,6 +268,8 @@ export function mergeStudyIntervals(raw: readonly unknown[], policyInput?: Study
     : batches.some(b => b.sessionState === "observed") ? "observed" : "not_started";
   const limitations = new Set(batches.flatMap(b => b.limitations));
   if (hasIntervalGap) limitations.add("interval_gap");
+  if (batches.some(batch => !batch.runs.some(run => run.firstSlotOrdinal !== null)
+    && batch.coverage.expectedObservations !== null && batch.coverage.expectedObservations > 0)) limitations.add("missing_interval_analysis");
   const analysis = analyze(batches, policy);
   if (!policy?.attention) limitations.add("attention_policy_unconfigured");
   else if (!policy.qualityApproved) limitations.add("attention_quality_unverified");

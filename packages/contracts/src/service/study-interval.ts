@@ -44,8 +44,8 @@ export interface StudyIntervalClock {
 /** Normalized local calculation input; not an HTTP DTO or an authority claim. */
 export interface StudyIntervalSample {
   readonly at: string;
-  /** Analysis schedule ordinal in the stream, NOT captureSequence. */
-  readonly slotOrdinal: number;
+  /** Actual analysis schedule ordinal, NOT captureSequence. Null only for explicitly excluded nonanalysis captures. */
+  readonly slotOrdinal: number | null;
   readonly status: IntervalRowStatus;
   readonly factors: FiveFactorObservation | null;
   readonly captured: boolean; readonly received: boolean;
@@ -58,7 +58,8 @@ export interface StudyIntervalSample {
 /** Exact arithmetic time progression. Jitter or missing slots split runs, never interpolate them. */
 export interface StudyIntervalRun {
   readonly firstAt: string; readonly stepMs: number;
-  readonly firstSlotOrdinal: number; readonly count: number;
+  /** Null only for excluded not_analysis_target rows; these do not occupy analysis slots. */
+  readonly firstSlotOrdinal: number | null; readonly count: number;
   readonly status: IntervalRowStatus;
   /** Base-3 five-factor joint state; yes=0, no=1, unknown=2, in studyFactorKeys order. */
   readonly code: number | null;
@@ -209,6 +210,10 @@ export function encodeStudyFactorState(factors: FiveFactorObservation): number {
   }
   return code;
 }
+/** After validating factor values, producers normalize this combination to status=inconsistent. */
+export function hasInconsistentStudyFactors(factors: FiveFactorObservation): boolean {
+  return factors.person_visible === "no" && keys.some(key => key !== "person_visible" && factors[key] === "yes");
+}
 export function decodeStudyFactorState(code: number): FiveFactorObservation {
   requireValue(integer(code, 0, 242));
   const out = {} as Record<keyof FiveFactorObservation, "yes" | "no" | "unknown">;
@@ -227,19 +232,27 @@ function periodOrdinal(header: Pick<StudyIntervalHeader, "period" | "policy">, a
 }
 function validRun(v: unknown, header: StudyIntervalHeader): v is StudyIntervalRun {
   if (!exact(v, runKeys) || !isServiceInstant(v.firstAt)
-    || !integer(v.stepMs, 0, STUDY_INTERVAL_MS) || !integer(v.firstSlotOrdinal)
+    || !integer(v.stepMs, 0, STUDY_INTERVAL_MS) || !(v.firstSlotOrdinal === null || integer(v.firstSlotOrdinal))
     || !integer(v.count, 1, STUDY_INTERVAL_LIMITS.maxSamples)
     || v.count > 1 && v.stepMs === 0 || v.count === 1 && v.stepMs !== 0
-    || !integer(v.firstSlotOrdinal + v.count - 1)
+    || v.firstSlotOrdinal !== null && !integer(v.firstSlotOrdinal + v.count - 1)
     || !statusNames.includes(v.status as string) || !booleanKeys.every(k => bool(v[k]))
     || !(v.code === null || integer(v.code, 0, 242))
     || !Array.isArray(v.exclusionReasons) || v.exclusionReasons.length > STUDY_INTERVAL_LIMITS.maxExclusionReasons
     || !v.exclusionReasons.every(version) || new Set(v.exclusionReasons).size !== v.exclusionReasons.length
     || [...v.exclusionReasons].sort().some((value, i) => value !== (v.exclusionReasons as unknown[])[i])) return false;
   const run = v as unknown as StudyIntervalRun, last = studyIntervalRunLastAt(run);
+  const nonanalysis = run.captured && run.exclusionReasons.includes("not_analysis_target");
+  if (nonanalysis ? run.firstSlotOrdinal !== null || run.targetEligible || run.status !== "excluded"
+    || run.contiguousToPrevious || run.historyOriginKnown : run.firstSlotOrdinal === null) return false;
   if (run.firstAt < header.window.start || last >= header.window.end
     || periodOrdinal(header, run.firstAt) !== periodOrdinal(header, last)) return false;
   if (header.policy.model === null && (run.code !== null || run.compatible)) return false;
+  // Match preparation.ts: an empty seat cannot simultaneously exhibit a positive behavior.
+  if (run.status === "eligible" && run.code !== null) {
+    const factors = decodeStudyFactorState(run.code);
+    if (hasInconsistentStudyFactors(factors)) return false;
+  }
   if (run.received && !run.captured || run.status === "missing" && (run.captured || run.received || run.code !== null)
     || run.status !== "missing" && !run.captured
     || run.status === "eligible" && (!run.received || !run.compatible || !run.targetEligible || run.code === null)
@@ -404,12 +417,15 @@ export function validateStudyIntervalBatch(input: unknown): ServiceValidation<St
       || !Array.isArray(v.runs) || v.runs.length > STUDY_INTERVAL_LIMITS.maxRuns) return bad("studyInterval");
     if (utf8Bytes(JSON.stringify(v)) > STUDY_INTERVAL_LIMITS.maxBatchBytes) return bad("studyInterval");
     const runs: StudyIntervalRun[] = [];
-    let total = 0;
+    let total = 0, lastAnalysisOrdinal: number | null = null;
     for (const value of v.runs) {
       if (!validRun(value, v)) return bad("studyInterval.runs");
       const prior = runs[runs.length - 1];
-      if (prior && (value.firstAt <= studyIntervalRunLastAt(prior)
-        || value.firstSlotOrdinal <= prior.firstSlotOrdinal + prior.count - 1)) return bad("studyInterval.runs");
+      if (prior && value.firstAt <= studyIntervalRunLastAt(prior)) return bad("studyInterval.runs");
+      if (value.firstSlotOrdinal !== null) {
+        if (lastAnalysisOrdinal !== null && value.firstSlotOrdinal <= lastAnalysisOrdinal) return bad("studyInterval.runs");
+        lastAnalysisOrdinal = value.firstSlotOrdinal + value.count - 1;
+      }
       total += value.count;
       if (total > STUDY_INTERVAL_LIMITS.maxSamples) return bad("studyInterval.runs");
       runs.push(value);
@@ -435,17 +451,21 @@ export function summarizeStudyInterval(headerInput: StudyIntervalHeader, sampleI
   requireValue(Array.isArray(sampleInput) && sampleInput.length <= STUDY_INTERVAL_LIMITS.maxSamples);
   const input = snapshot(sampleInput) as readonly StudyIntervalSample[];
   const sampleKeys = ["at", "slotOrdinal", "status", "factors", ...booleanKeys, "exclusionReasons"];
-  const samples = input.slice().sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : a.slotOrdinal - b.slotOrdinal);
+  const samples = input.slice().sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : (a.slotOrdinal ?? 0) - (b.slotOrdinal ?? 0));
   const runs: StudyIntervalRun[] = [];
-  let previous: StudyIntervalSample | undefined;
+  let previous: StudyIntervalSample | undefined, lastAnalysisOrdinal: number | null = null;
   for (const sample of samples) {
-    requireValue(exact(sample, sampleKeys) && isServiceInstant(sample.at) && integer(sample.slotOrdinal)
+    requireValue(exact(sample, sampleKeys) && isServiceInstant(sample.at) && (sample.slotOrdinal === null || integer(sample.slotOrdinal))
       && sample.at >= h.window.start && sample.at < h.window.end
       && statusNames.includes(sample.status) && booleanKeys.every(k => bool((sample as unknown as Record<string, unknown>)[k]))
       && Array.isArray(sample.exclusionReasons) && sample.exclusionReasons.every(version)
       && new Set(sample.exclusionReasons).size === sample.exclusionReasons.length
       && (sample.factors === null || exact(sample.factors, keys)));
-    if (previous) requireValue(sample.at > previous.at && sample.slotOrdinal > previous.slotOrdinal);
+    if (previous) requireValue(sample.at > previous.at);
+    if (sample.slotOrdinal !== null) {
+      requireValue(lastAnalysisOrdinal === null || sample.slotOrdinal > lastAnalysisOrdinal);
+      lastAnalysisOrdinal = sample.slotOrdinal;
+    }
     const next: StudyIntervalRun = { firstAt: sample.at, stepMs: 0, firstSlotOrdinal: sample.slotOrdinal, count: 1, ...stateFor(sample) };
     requireValue(validRun(next, h));
     const tail = runs[runs.length - 1];
@@ -454,6 +474,7 @@ export function summarizeStudyInterval(headerInput: StudyIntervalHeader, sampleI
       contiguousToPrevious: false, historyOriginKnown: false }) === canonicalStudyInterval({ ...next, firstAt: "", stepMs: 0,
       firstSlotOrdinal: 0, count: 0, contiguousToPrevious: false, historyOriginKnown: false });
     if (tail && previous && sample.contiguousToPrevious && !sample.historyOriginKnown
+      && sample.slotOrdinal !== null && previous.slotOrdinal !== null
       && sample.slotOrdinal === previous.slotOrdinal + 1 && sameState
       && periodOrdinal(h, tail.firstAt) === periodOrdinal(h, sample.at)
       && (tail.count === 1 || tail.stepMs === interval)) {

@@ -20,7 +20,7 @@ class StudyIntervalWireTest {
         case "canonical"->canonical(c.get("input"));
         default->throw new IllegalArgumentException("unsupported_golden_kind");};}
     @Test void allCommonContractAndActualAOracleGoldenCasesAgree() throws Exception {
-        var cases=records(corpus().get("cases"));assertEquals(61,cases.size());var failures=new ArrayList<String>();
+        var cases=records(corpus().get("cases"));assertEquals(86,cases.size());var failures=new ArrayList<String>();
         for(var c:cases){
             try {var actual=invoke(c);
                 if(Boolean.TRUE.equals(c.get("invalid"))||c.containsKey("error")){failures.add(c.get("name")+" should reject");continue;}
@@ -48,4 +48,24 @@ class StudyIntervalWireTest {
         var numeric=records(corpus().get("cases")).stream().filter(c->Objects.equals(c.get("name"),"canonical-1")).findFirst().orElseThrow();
         var bytes=canonical(numeric.get("input")).getBytes(StandardCharsets.UTF_8);String digest=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));assertEquals(numeric.get("contentHash"),digest);
     }
+    @Test void missingOrdinalsBreakEpisodesAndAbsenceEvenWhenContinuityIsClaimed() throws Exception {
+        var cases=records(corpus().get("cases"));
+        for(String behavior:List.of("phone","absence")){
+            var c=cases.stream().filter(v->Objects.equals(v.get("name"),"sparse-claims:raw-two-"+behavior+"-observations-have-43-missing-slots")).findFirst().orElseThrow();
+            var actual=StudyIntervalAggregation.merge(c.get("input"),c.get("policy"));var episodes=records(actual.get("episodes"));
+            assertEquals(2,episodes.size());for(var episode:episodes){assertEquals(1,countValue(episode.get("observationCount")));assertEquals(0,countValue(episode.get("maxObservedGapMs")));assertEquals("limited",episode.get("status"));}
+            if(behavior.equals("absence")){var absence=object(actual.get("absence"));assertEquals(1,countValue(absence.get("grace")));assertEquals(0,countValue(absence.get("charged")));assertEquals(1,countValue(absence.get("unknown")));}
+        }
+    }
+    @Test void inconsistentEligibleClaimsAreRejectedAndGeneralPhotosDoNotConsumeAnalysisOrdinals() throws Exception {
+        var cases=records(corpus().get("cases"));
+        for(var c:cases){String name=(String)c.get("name");
+            if(name.startsWith("eligible-contradiction:"))assertThrows(RuntimeException.class,()->StudyIntervalWire.batch(c.get("input")));
+            if(name.startsWith("explicit-inconsistent:")){var counts=object(object(StudyIntervalWire.batch(c.get("input")).get("summary")).get("counts"));assertEquals(1,countValue(counts.get("inconsistent")));assertEquals(0,countValue(counts.get("presenceKnown")));}
+        }
+        var c=cases.stream().filter(v->Objects.equals(v.get("name"),"merge:nonanalysis-null-ordinal")).findFirst().orElseThrow();
+        var actual=StudyIntervalAggregation.merge(c.get("input"),c.get("policy"));var counts=object(object(actual.get("summary")).get("counts"));
+        assertEquals(3,countValue(counts.get("capturesReceived")));assertEquals(1,countValue(counts.get("excluded")));var episodes=records(actual.get("episodes"));assertEquals(1,episodes.size());assertEquals(2,countValue(episodes.getFirst().get("observationCount")));
+    }
+
 }

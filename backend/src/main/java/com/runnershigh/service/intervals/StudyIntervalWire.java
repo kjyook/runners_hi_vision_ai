@@ -64,11 +64,11 @@ public final class StudyIntervalWire {
             require(canonical(value).getBytes(StandardCharsets.UTF_8).length<=MAX_BYTES);
             require(value.get("runs") instanceof List<?>);
             var runs=records(value.get("runs"));require(runs.size()<=MAX_RUNS);
-            Map<String,Object> previous=null;long total=0;
+            Map<String,Object> previous=null;long total=0;Long lastAnalysisOrdinal=null;
             for(var run:runs){
                 run(run,value);
-                if(previous!=null)require(compare(run.get("firstAt"),lastAt(previous))>0
-                        &&n(run,"firstSlotOrdinal")>n(previous,"firstSlotOrdinal")+n(previous,"count")-1);
+                if(previous!=null)require(compare(run.get("firstAt"),lastAt(previous))>0);
+                if(run.get("firstSlotOrdinal")!=null){require(lastAnalysisOrdinal==null||n(run,"firstSlotOrdinal")>lastAnalysisOrdinal);lastAnalysisOrdinal=n(run,"firstSlotOrdinal")+n(run,"count")-1;}
                 total+=n(run,"count");require(total<=MAX_SAMPLES);previous=run;
             }
             require(canonical(value.get("summary")).equals(canonical(summarize(value,runs))));
@@ -129,9 +129,9 @@ public final class StudyIntervalWire {
     }
     private static void run(Map<String,Object> run,Map<String,Object> header){
         require(keys(run,RUN)&&instant(run.get("firstAt"))&&integer(run.get("stepMs"),0,INTERVAL_MS)
-                &&count(run.get("firstSlotOrdinal"),0)&&integer(run.get("count"),1,MAX_SAMPLES)
+                &&(run.get("firstSlotOrdinal")==null||count(run.get("firstSlotOrdinal"),0))&&integer(run.get("count"),1,MAX_SAMPLES)
                 &&(n(run,"count")>1?n(run,"stepMs")>0:n(run,"stepMs")==0)
-                &&n(run,"firstSlotOrdinal")<=MAX-n(run,"count")+1
+                &&(run.get("firstSlotOrdinal")==null||n(run,"firstSlotOrdinal")<=MAX-n(run,"count")+1)
                 &&member(run.get("status"),"eligible","unknown","inconsistent","failed","skipped","pending","excluded","missing")
                 &&Arrays.stream(BOOLEANS).allMatch(k->run.get(k) instanceof Boolean)
                 &&(run.get("code")==null||integer(run.get("code"),0,242))
@@ -139,10 +139,18 @@ public final class StudyIntervalWire {
         var exclusions=strings(run.get("exclusionReasons"));require(exclusions.size()<=32&&new HashSet<>(exclusions).size()==exclusions.size()
                 &&exclusions.stream().allMatch(com.runnershigh.service.observations.ObservationValues::version)
                 &&exclusions.equals(exclusions.stream().sorted().toList()));
+        boolean nonanalysis=flag(run,"captured")&&exclusions.contains("not_analysis_target");
+        require(nonanalysis?run.get("firstSlotOrdinal")==null&&!flag(run,"targetEligible")&&Objects.equals(run.get("status"),"excluded")
+                &&!flag(run,"contiguousToPrevious")&&!flag(run,"historyOriginKnown"):run.get("firstSlotOrdinal")!=null);
         var window=object(header.get("window"));long last=ms(run.get("firstAt"))+n(run,"stepMs")*(n(run,"count")-1);
         require(ms(run.get("firstAt"))>=ms(window.get("start"))&&last<ms(window.get("end"))
                 &&periodOrdinal(header,run.get("firstAt"))==periodOrdinal(header,iso(last)));
         require(object(header.get("policy")).get("model")!=null||run.get("code")==null&&!flag(run,"compatible"));
+        // Same inconsistency boundary as the preserved preparation.ts, before counting presence/absence.
+        if(Objects.equals(run.get("status"),"eligible")&&run.get("code")!=null){
+            var decoded=factors(n(run,"code"));
+            require(!Objects.equals(decoded.get("person_visible"),"no")||Arrays.stream(FACTORS).skip(1).noneMatch(k->Objects.equals(decoded.get(k),"yes")));
+        }
         require(!(flag(run,"received")&&!flag(run,"captured")));
         require(!Objects.equals(run.get("status"),"missing")||!flag(run,"captured")&&!flag(run,"received")&&run.get("code")==null);
         require(Objects.equals(run.get("status"),"missing")||flag(run,"captured"));

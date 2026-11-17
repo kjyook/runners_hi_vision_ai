@@ -23,7 +23,7 @@ public final class StudyIntervalAggregation {
         return StudyIntervalWire.summarize(header,batches.stream().flatMap(b->runs(b).stream()).toList());
     }
     private static String periodKey(Map<String,Object> b,String at){var period=object(b.get("period"));return period.get("serviceDate")+":period:"+((ms(at)-ms(period.get("start")))/(n(object(b.get("policy")),"qualityPeriodMinutes")*60_000));}
-    public static String episodeKey(Map<String,Object> scope,String reason,long ordinal){return String.join("/",s(scope,"facilityId"),s(scope,"studentId"),s(scope,"sessionId"),s(scope,"captureStreamId"),reason,Long.toString(ordinal));}
+    public static String episodeKey(Map<String,Object> scope,String reason,long ordinal){return String.join("/",s(scope,"facilityId"),s(scope,"studentId"),s(scope,"sessionId"),s(scope,"captureStreamId"),s(scope,"planId"),reason,Long.toString(ordinal));}
     private static boolean continuity(Map<String,Object> a,Map<String,Object> b){
         var x=object(a.get("scope"));var y=object(b.get("scope"));
         return List.of("facilityId","studentId","deviceId","sessionId","captureStreamId","planId").stream().allMatch(k->Objects.equals(x.get(k),y.get(k)))&&canonical(a.get("policy")).equals(canonical(b.get("policy")));
@@ -53,17 +53,19 @@ public final class StudyIntervalAggregation {
     private record Analysis(List<Map<String,Object>> episodes,List<Map<String,Object>> findings,Map<String,Object> absence){}
     private static Analysis analyze(List<Map<String,Object>> batches,Map<String,Object> policy){
         var episodes=new ArrayList<Episode>();var active=new HashMap<String,Episode>();long grace=0,charged=0,unknown=0;
-        String state="unknown",origin=null,returnFirst=null;long returnCount=0;Map<String,Object> previousBatch=null;String previousAt=null;long previousOrdinal=-1;boolean firstPoint=true;
+        String state="unknown",origin=null,returnFirst=null;long returnCount=0;Map<String,Object> previousBatch=null,previousWindow=null;String previousAt=null;long previousOrdinal=-1;boolean firstPoint=true;
         var absence=policy==null||policy.get("absence")==null?null:object(policy.get("absence"));
         for(var b:batches){
-            if(runs(b).isEmpty()){previousBatch=null;previousAt=null;active.clear();state="unknown";origin=null;returnFirst=null;returnCount=0;}
+            // Nonanalysis-only partial blocks must not consume or interrupt the analysis sequence.
+            if(previousWindow!=null&&(!Objects.equals(object(previousWindow.get("window")).get("end"),object(b.get("window")).get("start"))||!continuity(previousWindow,b))){previousBatch=null;previousAt=null;active.clear();state="unknown";origin=null;returnFirst=null;returnCount=0;}
+            previousWindow=b;
+            if(runs(b).stream().noneMatch(r->r.get("firstSlotOrdinal")!=null)&&(object(b.get("coverage")).get("expectedObservations")==null||n(object(b.get("coverage")),"expectedObservations")!=0||!Objects.equals(b.get("sessionState"),"observed"))){previousBatch=null;previousAt=null;active.clear();state="unknown";origin=null;returnFirst=null;returnCount=0;}
             for(var r:runs(b)){
                 if(flag(r,"captured")&&strings(r.get("exclusionReasons")).contains("not_analysis_target"))continue;
                 var factors=r.get("code")==null?null:StudyIntervalWire.factors(n(r,"code"));
                 for(long i=0;i<n(r,"count");i++){
                     String at=iso(ms(r.get("firstAt"))+i*n(r,"stepMs"));long ordinal=n(r,"firstSlotOrdinal")+i;
-                    boolean same=previousBatch!=null&&Objects.equals(previousBatch.get("batchId"),b.get("batchId"));
-                    boolean adjacent=previousBatch!=null&&(i>0||flag(r,"contiguousToPrevious"))&&continuity(previousBatch,b)&&at.compareTo(previousAt)>0&&ordinal>previousOrdinal&&(same||Objects.equals(object(previousBatch.get("window")).get("end"),object(b.get("window")).get("start")));
+                    boolean adjacent=previousBatch!=null&&(i>0||flag(r,"contiguousToPrevious"))&&continuity(previousBatch,b)&&at.compareTo(previousAt)>0&&ordinal==previousOrdinal+1;
                     if(firstPoint&&flag(r,"historyOriginKnown"))state="ready";
                     if(previousBatch!=null&&!adjacent){state="unknown";origin=null;returnFirst=null;returnCount=0;}
                     Object person=valid(r)?factors.get("person_visible"):"unknown";
@@ -111,7 +113,7 @@ public final class StudyIntervalAggregation {
             require(Objects.equals(scope.get("facilityId"),initial.get("facilityId"))&&Objects.equals(scope.get("studentId"),initial.get("studentId"))&&canonical(b.get("period")).equals(canonical(first.get("period"))),"interval_scope_mismatch");
             require(n(object(b.get("policy")),"qualityPeriodMinutes")==n(object(first.get("policy")),"qualityPeriodMinutes"),"interval_quality_period_mismatch");
             if(i>0){String end=s(object(batches.get(i-1).get("window")),"end"),start=s(object(b.get("window")),"start");require(end.compareTo(start)<=0,"overlapping_interval");gap|=end.compareTo(start)<0;}
-            String stream=canonical(List.of(scope.get("deviceId"),scope.get("sessionId"),scope.get("captureStreamId")));var rs=runs(b);
+            String stream=canonical(List.of(scope.get("deviceId"),scope.get("sessionId"),scope.get("captureStreamId"),scope.get("planId")));var rs=runs(b).stream().filter(r->r.get("firstSlotOrdinal")!=null).toList();
             if(!rs.isEmpty()){var end=rs.getLast();Long previous=ordinals.get(stream);require(previous==null||n(rs.getFirst(),"firstSlotOrdinal")>previous,"overlapping_source_ordinal");ordinals.put(stream,n(end,"firstSlotOrdinal")+n(end,"count")-1);}
             for(var r:rs)total+=n(r,"count");require(total<=200000,"interval_merge_capacity_exceeded");
         }
@@ -120,6 +122,7 @@ public final class StudyIntervalAggregation {
         var versions=batches.stream().map(b->s(object(b.get("policy")),"samplingPolicyVersion")).distinct().sorted().toList();
         String state=batches.stream().anyMatch(b->Objects.equals(b.get("sessionState"),"unresolved"))?"unresolved":batches.stream().anyMatch(b->Objects.equals(b.get("sessionState"),"end_unknown"))?"end_unknown":batches.stream().anyMatch(b->Objects.equals(b.get("sessionState"),"observed"))?"observed":"not_started";
         var limitations=new TreeSet<String>();for(var b:batches)limitations.addAll(strings(b.get("limitations")));if(gap)limitations.add("interval_gap");
+        if(batches.stream().anyMatch(b->runs(b).stream().noneMatch(r->r.get("firstSlotOrdinal")!=null)&&object(b.get("coverage")).get("expectedObservations")!=null&&n(object(b.get("coverage")),"expectedObservations")>0))limitations.add("missing_interval_analysis");
         var analysis=analyze(batches,policy);Map<String,Object> attention=policy==null||policy.get("attention")==null?null:object(policy.get("attention"));
         if(attention==null)limitations.add("attention_policy_unconfigured");else if(!flag(policy,"qualityApproved"))limitations.add("attention_quality_unverified");
         if(n(analysis.absence,"unknown")>0)limitations.add(policy!=null&&policy.get("absence")!=null?"absence_continuity_unknown":"absence_policy_unconfigured");

@@ -3,9 +3,9 @@ import {createHash} from "node:crypto";
 import {readFile,writeFile} from "node:fs/promises";
 import {fileURLToPath,URL} from "node:url";
 import {Buffer} from "node:buffer";
-import {canonicalStudyInterval,validateStudyIntervalBatch,validateStudyIntervalResult,summarizeStudyInterval,mergeStudyIntervals,createObservationInputFixtures} from "@runners-high/contracts";
+import {canonicalStudyInterval,validateStudyIntervalBatch,validateStudyIntervalResult,summarizeStudyInterval,mergeStudyIntervals,createObservationInputFixtures,summarizeStudyIntervalRuns,encodeStudyFactorState} from "@runners-high/contracts";
 import {interval,header,sample,at,analysisPolicy,wireCases,factors} from "../../../packages/contracts/test/study-interval-fixtures.mjs";
-import {preparedCases,compareToPreservedSource} from "./study-interval-oracle.mjs";
+import {preparedCases,compareToPreservedSource,compareSparseClaimsToSource} from "./study-interval-oracle.mjs";
 const {structuredClone}=globalThis;
 const hash=v=>createHash("sha256").update(canonicalStudyInterval(v)).digest("hex");
 const cases=wireCases().map(({name,input})=>{const result=validateStudyIntervalBatch(input);return {name,kind:"batch",input,...(result.ok?{expected:result.value,contentHash:hash(result.value)}:{invalid:true})};});
@@ -18,6 +18,36 @@ for(const status of ["accepted","duplicate"]){const input={status,receipt:{schem
 for(const [status,reasons] of Object.entries({conflict:["identity_conflict","content_conflict","revision_conflict","overlapping_interval","input_mode_conflict"],rejected:["invalid_payload","unauthorized","device_denied","unverified_time","unsupported_policy","outside_session"],retryable_error:["dependency_failure","capacity_exceeded"]}))for(const reason of reasons){const input={status,reason};cases.push({name:status+":"+reason,kind:"result",input,expected:validateStudyIntervalResult(input).value});}
 cases.push({name:"receipt-invalid-hash",kind:"result",input:{status:"accepted",receipt:{schemaVersion:1,batchId:unicode.batchId,intervalId:unicode.intervalId,revision:1,contentHash:"bad",receivedAt:at(901)}},invalid:true});
 for(const item of preparedCases()){const {batches,policy,merged}=compareToPreservedSource(item);cases.push({name:"legacy:"+item.name,kind:"merge",input:batches,policy,expected:merged});}
+for(const item of preparedCases().filter(v=>v.name.startsWith("raw-two-"))){const {batch,policy,merged}=compareSparseClaimsToSource(item);cases.push({name:"sparse-claims:"+item.name,kind:"merge",input:[batch],policy,expected:merged});}
+const noBehavior=Object.fromEntries(Object.keys(factors).map(k=>[k,"no"]));
+for(const key of ["phone_interaction","head_down","reading_or_writing","desk_resting"]){
+ const observed={...noBehavior,[key]:"yes"},h=header(0,900,1);
+ const safe=summarizeStudyInterval(h,[sample(0,0,{factors:noBehavior})]);
+ const runs=safe.runs.map(r=>({...r,code:encodeStudyFactorState(observed)}));
+ const forged={...safe,runs,summary:summarizeStudyIntervalRuns(h,runs)};
+ if(validateStudyIntervalBatch(forged).ok)throw Error("eligible_contradiction_accepted");
+ cases.push({name:"eligible-contradiction:"+key,kind:"batch",input:forged,invalid:true});
+ const inconsistent=summarizeStudyInterval(h,[sample(0,0,{factors:observed,status:"inconsistent",exclusionReasons:["inconsistent_observation"]})]);
+ cases.push({name:"explicit-inconsistent:"+key,kind:"batch",input:inconsistent,expected:inconsistent,contentHash:hash(inconsistent)});
+}
+const generalHeader=header(0,900,2),generalSamples=[sample(0,0,{factors:{...factors,phone_interaction:"yes"}}),sample(10,null,{status:"excluded",targetEligible:false,contiguousToPrevious:false,historyOriginKnown:false,exclusionReasons:["not_analysis_target"]}),sample(20,1,{factors:{...factors,phone_interaction:"yes"}})];
+const general=summarizeStudyInterval(generalHeader,generalSamples);
+cases.push({name:"nonanalysis-null-ordinal",kind:"batch",input:general,expected:general,contentHash:hash(general)});
+cases.push({name:"merge:nonanalysis-null-ordinal",kind:"merge",input:[general],policy:analysisPolicy(),expected:mergeStudyIntervals([general],analysisPolicy())});
+for(const [name,index,mutation] of [["analysis-null-ordinal",0,{firstSlotOrdinal:null}],["general-fake-ordinal",1,{firstSlotOrdinal:1}],["general-claimed-continuity",1,{contiguousToPrevious:true}],["general-target-eligible",1,{targetEligible:true}]]){
+ const runs=general.runs.map((r,i)=>i===index?{...r,...mutation}:r),input={...general,runs,summary:summarizeStudyIntervalRuns(general,runs)};
+ if(validateStudyIntervalBatch(input).ok)throw Error("invalid_null_ordinal_accepted");cases.push({name,kind:"batch",input,invalid:true});
+}
+// No analysis point is neutral only when the expected analysis count is known zero and the session is observed.
+const neutralCase=preparedCases().find(v=>v.name==="empty-zero-expected-partial-block-preserves-analysis-continuity");
+const neutral=compareToPreservedSource(neutralCase);
+for(const [label,expectedObservations] of [["missing",1],["unknown",null]]){
+ const middle=neutral.batches[1],coverage={expectedObservations,expectedCapturedObservations:0,coveredPresenceObservations:0};
+ const altered={...middle,coverage,summary:summarizeStudyIntervalRuns({...middle,coverage},middle.runs)};
+ const input=[neutral.batches[0],altered,neutral.batches[2]];
+ const expected=mergeStudyIntervals(input,neutral.policy);if(expected.episodes.length!==2||expected.quality!=="limited")throw Error("nonneutral_empty_block_was_joined");
+ cases.push({name:"merge:nonneutral-empty-"+label,kind:"merge",input,policy:neutral.policy,expected});
+}
 const unavailable=cases.find(c=>c.name==="unavailable-model").input;
 cases.push({name:"merge:unavailable-model",kind:"merge",input:[unavailable],policy:analysisPolicy(),expected:mergeStudyIntervals([unavailable],analysisPolicy())});
 const gaps=[interval(0,15),interval(900,15)];cases.push({name:"merge:explicit-gap",kind:"merge",input:gaps,policy:analysisPolicy(),expected:mergeStudyIntervals(gaps,analysisPolicy())});

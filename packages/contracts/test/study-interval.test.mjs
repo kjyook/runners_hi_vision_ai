@@ -4,7 +4,7 @@ const { structuredClone } = globalThis;
 import {createHash} from "node:crypto";
 import {
  canonicalStudyInterval,decodeStudyFactorState,encodeStudyFactorState,summarizeStudyInterval,validateStudyIntervalBatch,
- validateStudyIntervalResult,studyIntervalReceiptMatches,mergeStudyIntervals,STUDY_INTERVAL_LIMITS,
+ validateStudyIntervalResult,studyIntervalReceiptMatches,mergeStudyIntervals,STUDY_INTERVAL_LIMITS,summarizeStudyIntervalRuns,hasInconsistentStudyFactors,
 } from "../dist/index.js";
 import {at,header,sample,interval,analysisPolicy,factors,wireCases} from "./study-interval-fixtures.mjs";
 
@@ -148,4 +148,82 @@ test("Unicode/canonical numbers and prototype-named exclusion keys retain exact 
  assert.deepEqual(body.summary.exclusionCounts,{constructor:1,toString:1});
  const malformed=structuredClone(body);malformed.candidates=[{evidenceId:"evidence",captureId:"capture",contentHash:"a".repeat(64),mimeType:"image/jpeg",byteSize:10,capturedAt:at(0),reason:"phone_interaction_observed",episodeKey:"\ud800"}];
  assert.equal(validateStudyIntervalBatch(malformed).ok,false);
+});
+
+test("claimed continuity cannot bridge missing analysis ordinals within or across intervals",()=>{
+ const no=Object.fromEntries(Object.keys(factors).map(k=>[k,"no"]));
+ for(const observed of [{...factors,phone_interaction:"yes"},no]){
+  const b=summarizeStudyInterval(header(0,900,45,{coverage:{expectedObservations:45,expectedCapturedObservations:2,coveredPresenceObservations:2}}),
+   [sample(0,0,{factors:observed}),sample(880,44,{factors:observed,contiguousToPrevious:true})]);
+  const merged=mergeStudyIntervals([b],analysisPolicy());assert.equal(merged.episodes.length,2);
+  assert.ok(merged.episodes.every(e=>e.observationCount===1&&e.maxObservedGapMs===0&&e.status==="limited"));
+  assert.equal(merged.findings.filter(f=>f.kind==="single_prolonged"||f.kind==="repeated_across_periods").length,0);
+  if(observed.person_visible==="no")assert.deepEqual(merged.absence,{grace:1,charged:0,unknown:1});
+  const first=summarizeStudyInterval(header(0,900,45,{coverage:{expectedObservations:45,expectedCapturedObservations:1,coveredPresenceObservations:1}}),[sample(0,0,{factors:observed})]);
+  const next=summarizeStudyInterval(header(900,1800,45,{coverage:{expectedObservations:45,expectedCapturedObservations:1,coveredPresenceObservations:1}}),[sample(900,45,{factors:observed,contiguousToPrevious:true})]);
+  const across=mergeStudyIntervals([first,next],analysisPolicy());assert.equal(across.episodes.length,2);
+  if(observed.person_visible==="no")assert.deepEqual(across.absence,{grace:1,charged:0,unknown:1});
+ }
+});
+test("absent positive behavior is rejected even with a self-consistent forged eligible summary",()=>{
+ const absent=Object.fromEntries(Object.keys(factors).map(k=>[k,"no"]));
+ for(const key of ["phone_interaction","head_down","reading_or_writing","desk_resting"]){
+  const observed={...absent,[key]:"yes"},h=header(0,900,1);
+  assert.equal(hasInconsistentStudyFactors(observed),true);
+  assert.throws(()=>summarizeStudyInterval(h,[sample(0,0,{factors:observed})]));
+  const b=summarizeStudyInterval(h,[sample(0,0,{factors:absent})]);
+  const runs=b.runs.map(r=>({...r,code:encodeStudyFactorState(observed)}));
+  const forged={...b,runs,summary:summarizeStudyIntervalRuns(h,runs)};
+  assert.equal(forged.summary.counts.presenceKnown,1);assert.equal(forged.summary.counts.absent,1);
+  assert.equal(validateStudyIntervalBatch(forged).ok,false);
+  const inconsistent=summarizeStudyInterval(h,[sample(0,0,{factors:observed,status:"inconsistent",exclusionReasons:["inconsistent_observation"]})]);
+  assert.equal(inconsistent.summary.counts.inconsistent,1);assert.equal(inconsistent.summary.counts.presenceKnown,0);
+  assert.equal(mergeStudyIntervals([inconsistent],analysisPolicy()).episodes.length,0);
+ }
+ for(const observed of [absent,{...absent,head_down:"unknown",reading_or_writing:"unknown"},{...factors,person_visible:"unknown"}]){
+  assert.equal(hasInconsistentStudyFactors(observed),false);
+  const b=summarizeStudyInterval(header(0,900,1),[sample(0,0,{factors:observed,status:observed.person_visible==="unknown"?"unknown":"eligible"})]);
+  assert.equal(validateStudyIntervalBatch(b).ok,true);
+ }
+});
+test("general captures occupy no analysis ordinal and cannot interrupt consecutive analysis slots",()=>{
+ const phone={...factors,phone_interaction:"yes"};
+ const general=sample(10,null,{status:"excluded",targetEligible:false,contiguousToPrevious:false,historyOriginKnown:false,exclusionReasons:["not_analysis_target"]});
+ const b=summarizeStudyInterval(header(0,900,2),[sample(0,0,{factors:phone}),general,sample(20,1,{factors:phone})]);
+ assert.equal(b.runs[1].firstSlotOrdinal,null);assert.equal(b.summary.counts.capturesReceived,3);assert.equal(b.summary.counts.excluded,1);
+ const merged=mergeStudyIntervals([b],analysisPolicy());assert.equal(merged.episodes.length,1);assert.equal(merged.episodes[0].observationCount,2);
+ for(const mutation of [{firstSlotOrdinal:1},{targetEligible:true},{contiguousToPrevious:true},{historyOriginKnown:true}]){
+  const runs=b.runs.map((r,i)=>i===1?{...r,...mutation}:r);
+  assert.equal(validateStudyIntervalBatch({...b,runs,summary:summarizeStudyIntervalRuns(b,runs)}).ok,false);
+ }
+ const runs=b.runs.map((r,i)=>i===0?{...r,firstSlotOrdinal:null}:r);
+ assert.equal(validateStudyIntervalBatch({...b,runs,summary:summarizeStudyIntervalRuns(b,runs)}).ok,false);
+});
+
+test("only known zero-expected partial blocks are neutral between consecutive analysis slots",()=>{
+ const phone={...factors,phone_interaction:"yes"};
+ const a=summarizeStudyInterval(header(0,5,1),[sample(0,0,{factors:phone})]);
+ const c=summarizeStudyInterval(header(15,90,1),[sample(60,1,{factors:phone})]);
+ for(const includeGeneral of [false,true]){
+  const rows=includeGeneral?[sample(10,null,{status:"excluded",targetEligible:false,contiguousToPrevious:false,historyOriginKnown:false,exclusionReasons:["not_analysis_target"]})]:[];
+  const middle=summarizeStudyInterval(header(5,15,0),rows);
+  assert.equal(mergeStudyIntervals([a,middle,c],analysisPolicy()).episodes.length,1);
+  for(const expectedObservations of [1,null]){
+   const coverage={expectedObservations,expectedCapturedObservations:0,coveredPresenceObservations:0};
+   const gap=summarizeStudyInterval(header(5,15,0,{coverage}),rows);
+   const merged=mergeStudyIntervals([a,gap,c],analysisPolicy());assert.equal(merged.episodes.length,2);assert.equal(merged.quality,"limited");
+  }
+  const unresolved=summarizeStudyInterval(header(5,15,0,{sessionState:"unresolved"}),rows);
+  const merged=mergeStudyIntervals([a,unresolved,c],analysisPolicy());assert.equal(merged.episodes.length,2);assert.equal(merged.quality,"limited");
+ }
+});
+
+test("ordinal ranges and episode identities are local to the actual analysis plan",()=>{
+ const phone={...factors,phone_interaction:"yes"};
+ const a=summarizeStudyInterval(header(),[sample(0,0,{factors:phone})]);
+ const h=header(900,1800,45), b=summarizeStudyInterval({...h,scope:{...h.scope,planId:"plan-next"}},[sample(900,0,{factors:phone,historyOriginKnown:false,contiguousToPrevious:true})]);
+ const merged=mergeStudyIntervals([a,b],analysisPolicy());assert.equal(merged.episodes.length,2);
+ assert.notEqual(merged.episodes[0].episodeKey,merged.episodes[1].episodeKey);
+ const samePlan={...b,scope:{...b.scope,planId:a.scope.planId}};
+ assert.throws(()=>mergeStudyIntervals([a,samePlan],analysisPolicy()),/overlapping_source_ordinal/);
 });
