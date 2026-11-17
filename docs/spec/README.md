@@ -1,5 +1,7 @@
 # 스펙과 workitem 활용법
 
+2026-11-18 [ADR-0008](../adr/0008-device-first-aggregation-and-batched-sync.md)의 단말 중심 15분 동기화·요약 보관 구조와 추천 정책을 사용자가 수용했다. 이 ADR은 후속 SPEC-003/005/007/008/010 변경의 입력이며 아래 기존 요구사항 버전·승인·완료 기록을 덮어쓰지 않는다. 후속 [SPEC-012 v1](012-device-first-study-sync/spec.md)의 새 WI·입력·전환/검증 계획에 연결했으며 제품 구현·운영 공개 완료로 해석하지 않는다.
+
 2026-11-02 후속 변경: [ADR-0006](../adr/0006-evidence-acquisition-and-local-retention.md)에 따라 보고서/관리 사유가 근거를 선정할 때 서버가 사진을 요청해 선택 근거 자산으로 보관한다. 학생 기기 원본은 보관 기간 후 자동 정리하며 1일/7일 설정 중 사용자가 선택한 **7일 보관 후 자동 삭제**를 초기 기본값으로 확정했다. 현재 계획은 SPEC-003 v6·005 v5·007/008/010 v3다. 상세 구현/실제 삭제는 미실행이다.
 
 2026-11-02 현재 설계는 [ADR-0005](../adr/0005-local-evidence-and-direct-observations.md)를 따른다. 대표 시간 칸을 제거하고 대상 촬영별 결과를 모두 집계한다. 원본은 각 학생 촬영 기기 폴더, 서버에는 라벨/메타데이터를 보관하며 필요한 근거 사진만 요청한다. SPEC-003 v5·005 v4·007 v2·008 v2·010 v2와 18개 WI에 반영했고 서비스 구현 상태는 draft/pending을 유지한다.
@@ -23,6 +25,7 @@ SPEC-001의 승인 대상은 버전 1의 목적·범위·관찰/평가 계약·A
 | [SPEC-009](009-teacher-review-records/spec.md) | v2 approved·WI-01/02 일일 보고 revision 기본 확인. WI-03 메모/이력/episode는 별도 승인 대기 |
 | [SPEC-010](010-service-operations-and-pilot/spec.md) | v4 approved·WI-01/02 한 학습관 개발 정책·실제 E2E. WI-03 현장 평가/운영은 별도 승인 대기 |
 | [SPEC-011](011-focus-report-research/spec.md) | 격리 개발 환경에서 일일 몰입도 계산과 예약 발행을 검증 |
+| [SPEC-012](012-device-first-study-sync/spec.md) | v1 approved·ADR-0008 후속 단말15분 동기화·서버구간/행동 보관·하루보고·최대3장·교사조회·개발 검증, WI-01~07. 2026-11-18 사용자 직접 개발·게시·순차 병합 승인 |
 
 승인 내용은 각 스펙의 사람 승인 기록, 현재 우선순위·배정·단계는 [TODO](todo.md), 수행 근거는 각 WI와 [보고서](../reports/README.md)를 확인합니다. 이 안내는 별도 승인·상태 원본이 아닙니다.
 

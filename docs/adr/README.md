@@ -1,5 +1,7 @@
 # 중요한 결정 이력
 
+최신 저장·집계 방향은 [ADR-0008](0008-device-first-aggregation-and-batched-sync.md)이다. 2026-11-18 사용자 수용에 따라 단말 상세 기록·15분 전송·서버 구간 통계/행동 구간·하루 최대 근거 3장으로 정리했다. 아래 과거 결정의 변경 범위와 현재 구현/미정은 새 ADR에서 구분한다.
+
 여러 기능에 영향을 주거나 바꾸는 비용이 큰 구조 선택의 배경을 기록합니다. 작성 직전에 [ADR 템플릿](template.md)을 읽고 필수 항목을 유지합니다.
 
 ID는 ADR-NNNN, 파일명은 NNNN-kebab-case.md입니다. 상태는 proposed/accepted/superseded입니다. 수용 근거 없이 accepted로 표시하지 않으며 기술 결정 수용은 기능 스펙 승인과 별개입니다. 변경 결정은 이전 ADR을 연결하고 서비스·스펙 영향 리뷰를 수행합니다.
@@ -14,3 +16,4 @@ ID는 ADR-NNNN, 파일명은 NNNN-kebab-case.md입니다. 상태는 proposed/acc
 | [ADR-0006](0006-evidence-acquisition-and-local-retention.md) | 보고/관리 근거 선정 시 서버 요청·선택 자산 보관·기기 사진 자동 정리 | accepted; 2026-11-02 사용자 후속 지시. 로컬 기본 7일 후속 확정. 서버 보관 기간과 운영 한도는 별도 결정 |
 
 - [ADR-0007: 서비스 개발 스택과 학습관 발급 계정](0007-service-stack-and-account-auth.md) — React/Vite·Spring Boot·MySQL과 Spring Security/서버 세션 개발 기준.
+- [ADR-0008: 단말 영속 기록·15분 동기화와 서버 요약 보관](0008-device-first-aggregation-and-batched-sync.md) — accepted; 2026-11-18 사용자 추천안 수용. IndexedDB 상세 7일, 서버 15분 통계·행동 구간, 운영일당 근거 최대 3장. 새 구조 구현·부하 검증과 서버 통계/보고 보관 일수는 별도다.
