@@ -115,7 +115,7 @@ public final class StudyIntervalAggregation {
             if(i>0){String end=s(object(batches.get(i-1).get("window")),"end"),start=s(object(b.get("window")),"start");require(end.compareTo(start)<=0,"overlapping_interval");gap|=end.compareTo(start)<0;}
             String stream=canonical(List.of(scope.get("deviceId"),scope.get("sessionId"),scope.get("captureStreamId"),scope.get("planId")));var rs=runs(b).stream().filter(r->r.get("firstSlotOrdinal")!=null).toList();
             if(!rs.isEmpty()){var end=rs.getLast();Long previous=ordinals.get(stream);require(previous==null||n(rs.getFirst(),"firstSlotOrdinal")>previous,"overlapping_source_ordinal");ordinals.put(stream,n(end,"firstSlotOrdinal")+n(end,"count")-1);}
-            for(var r:rs)total+=n(r,"count");require(total<=200000,"interval_merge_capacity_exceeded");
+            for(var r:runs(b))total+=n(r,"count");require(total<=200000,"interval_merge_capacity_exceeded");
         }
         var summary=summary(batches);var groups=new TreeMap<String,List<Map<String,Object>>>();for(var b:batches)groups.computeIfAbsent(canonical(b.get("policy")),ignored->new ArrayList<>()).add(b);
         var segments=new ArrayList<Map<String,Object>>();for(var values:groups.values()){var p=object(values.getFirst().get("policy"));segments.add(map("samplingPolicyVersion",p.get("samplingPolicyVersion"),"cadenceMs",p.get("cadenceMs"),"aggregationVersion",p.get("aggregationVersion"),"model",p.get("model"),"summary",summary(values)));}
