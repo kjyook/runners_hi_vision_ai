@@ -248,4 +248,3 @@ public final class StudyIntervalWire {
     /** Canonical hash of the detached, validated body; changing request whitespace cannot change identity. */
     public static String contentHash(Object raw){return AggregationSupport.manifestHash(batch(raw));}
 }
-

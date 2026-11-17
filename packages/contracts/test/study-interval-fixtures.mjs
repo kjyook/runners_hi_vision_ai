@@ -49,4 +49,3 @@ export function wireCases() {
  ];
  return [["normal",normal],["missing-pending",missing],["unavailable-model",unavailable],...bads].map(([name,input])=>({name,input}));
 }
-

@@ -494,4 +494,3 @@ export function studyIntervalReceiptMatches(batch: StudyIntervalBatch, result: S
     && result.receipt.batchId === batch.batchId && result.receipt.intervalId === batch.intervalId
     && result.receipt.revision === batch.revision && result.receipt.contentHash === expectedContentHash;
 }
-

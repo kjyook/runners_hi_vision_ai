@@ -302,4 +302,3 @@ export function mergeStudyIntervals(raw: readonly unknown[], policyInput?: Study
     latestObservedAt: latest, focusValue: null,
   });
 }
-
