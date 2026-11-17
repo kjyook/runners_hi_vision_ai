@@ -19,6 +19,11 @@ public final class ObservationIntakeService {
     private final MysqlCaptureClockRepository clocks;
     private final MysqlObservationAuditRepository audits;
     private final ObservationIntakePolicy policy;
+    private StudyInputModeGuard intervalModes;
+    @org.springframework.beans.factory.annotation.Autowired
+    void intervalModes(org.springframework.beans.factory.ObjectProvider<StudyInputModeGuard> provider){
+        intervalModes=provider.getIfAvailable();
+    }
     public ObservationIntakeService(SessionBoundTransactions transactions,DeviceService devices,
             MysqlObservationRepository repository,MysqlCaptureStreamRepository streams,MysqlCaptureClockRepository clocks,
             MysqlObservationAuditRepository audits,ObservationIntakePolicy policy) {
@@ -40,6 +45,9 @@ public final class ObservationIntakeService {
             Map<String,Object> scope,boolean capture) {
         return transactions.execute(actor,session,"observation.write",(String)scope.get("facilityId"),(String)scope.get("studentId"),context->{
             devices.authorizeObservation(context,(String)scope.get("facilityId"),(String)scope.get("studentId"),(String)scope.get("deviceId"),proof);
+            if(intervalModes!=null&&!(capture?intervalModes.rawCaptureAllowed(context,input):
+                    intervalModes.rawAnalysisAllowed(context,scope,(String)object(input.get("submission")).get("captureId"))))
+                return map("status","conflict","reason","identity_conflict");
             var provider=new ObservationAssessmentProvider(context,streams,clocks,policy);
             var kernel=new ObservationIntakeKernel(provider);
             return repository.observations(context,tx->{

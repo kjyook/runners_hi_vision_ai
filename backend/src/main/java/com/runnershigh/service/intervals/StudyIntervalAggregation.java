@@ -13,7 +13,31 @@ public final class StudyIntervalAggregation {
     private static boolean flag(Map<String,Object> map,String key){return Boolean.TRUE.equals(map.get(key));}
     private static boolean valid(Map<String,Object> r){return flag(r,"captured")&&flag(r,"received")&&flag(r,"targetEligible")&&flag(r,"compatible")&&Objects.equals(r.get("status"),"eligible")&&r.get("code")!=null;}
     private static List<Map<String,Object>> runs(Map<String,Object> b){return records(b.get("runs"));}
+    private static String sourceKey(Map<String,Object> b){var s=object(b.get("scope"));return canonical(List.of(s.get("deviceId"),s.get("sessionId"),s.get("captureStreamId"),s.get("planId")));}
+    private record OrdinalRange(long first,long last){}
+    private static long overlapCount(List<OrdinalRange> ranges,long first,long last){
+        int low=0,high=ranges.size();while(low<high){int middle=(low+high)/2;if(ranges.get(middle).last<first)low=middle+1;else high=middle;}
+        long count=0;for(int i=low;i<ranges.size()&&ranges.get(i).first<=last;i++){var r=ranges.get(i);count+=Math.max(0,Math.min(last,r.last)-Math.max(first,r.first)+1);}return count;
+    }
+    private record CoverageProof(Map<String,Object> coverage,Map<String,List<OrdinalRange>> captured){}
+    private static CoverageProof coverageProof(List<Map<String,Object>> batches){
+        if(batches.stream().anyMatch(b->!object(b.get("coverage")).containsKey("expectedFirstSlotOrdinal")))return null;
+        var expected=new HashMap<String,List<OrdinalRange>>();var captured=new HashMap<String,List<OrdinalRange>>();long denominator=0,captureCount=0,presenceCount=0;
+        for(var b:batches){String key=sourceKey(b);var ranges=expected.computeIfAbsent(key,ignored->new ArrayList<>());var c=object(b.get("coverage"));long first=n(c,"expectedFirstSlotOrdinal"),count=n(c,"expectedObservations");if(count>0)ranges.add(new OrdinalRange(first,first+count-1));denominator+=count;}
+        for(var b:batches){String key=sourceKey(b);var ranges=expected.get(key);var actual=captured.computeIfAbsent(key,ignored->new ArrayList<>());
+            for(var r:runs(b))if(r.get("firstSlotOrdinal")!=null&&flag(r,"captured")){
+                long first=n(r,"firstSlotOrdinal"),last=first+n(r,"count")-1;actual.add(new OrdinalRange(first,last));long count=overlapCount(ranges,first,last);captureCount+=count;
+                if(valid(r)&&!Objects.equals(StudyIntervalWire.factors(n(r,"code")).get("person_visible"),"unknown"))presenceCount+=count;
+            }
+        }
+        return new CoverageProof(map("expectedObservations",denominator,"expectedCapturedObservations",captureCount,"coveredPresenceObservations",presenceCount),captured);
+    }
+    private static boolean neutralEmpty(Map<String,Object> b,CoverageProof proof){
+        if(!Objects.equals(b.get("sessionState"),"observed"))return false;var c=object(b.get("coverage"));if(c.get("expectedObservations")==null)return false;long count=n(c,"expectedObservations");if(count==0)return true;
+        if(proof==null||!c.containsKey("expectedFirstSlotOrdinal"))return false;long first=n(c,"expectedFirstSlotOrdinal");return overlapCount(proof.captured.getOrDefault(sourceKey(b),List.of()),first,first+count-1)==count;
+    }
     private static Map<String,Object> coverage(List<Map<String,Object>> batches){
+        var proof=coverageProof(batches);if(proof!=null)return proof.coverage;
         long expected=0,captured=0,presence=0;boolean known=true;
         for(var b:batches){var c=object(b.get("coverage"));if(c.get("expectedObservations")==null)known=false;else expected+=n(c,"expectedObservations");captured+=n(c,"expectedCapturedObservations");presence+=n(c,"coveredPresenceObservations");}
         return map("expectedObservations",known?expected:null,"expectedCapturedObservations",captured,"coveredPresenceObservations",presence);
@@ -51,7 +75,7 @@ public final class StudyIntervalAggregation {
         }
     }
     private record Analysis(List<Map<String,Object>> episodes,List<Map<String,Object>> findings,Map<String,Object> absence){}
-    private static Analysis analyze(List<Map<String,Object>> batches,Map<String,Object> policy){
+    private static Analysis analyze(List<Map<String,Object>> batches,Map<String,Object> policy,CoverageProof proof){
         var episodes=new ArrayList<Episode>();var active=new HashMap<String,Episode>();long grace=0,charged=0,unknown=0;
         String state="unknown",origin=null,returnFirst=null;long returnCount=0;Map<String,Object> previousBatch=null,previousWindow=null;String previousAt=null;long previousOrdinal=-1;boolean firstPoint=true;
         var absence=policy==null||policy.get("absence")==null?null:object(policy.get("absence"));
@@ -59,7 +83,7 @@ public final class StudyIntervalAggregation {
             // Nonanalysis-only partial blocks must not consume or interrupt the analysis sequence.
             if(previousWindow!=null&&(!Objects.equals(object(previousWindow.get("window")).get("end"),object(b.get("window")).get("start"))||!continuity(previousWindow,b))){previousBatch=null;previousAt=null;active.clear();state="unknown";origin=null;returnFirst=null;returnCount=0;}
             previousWindow=b;
-            if(runs(b).stream().noneMatch(r->r.get("firstSlotOrdinal")!=null)&&(object(b.get("coverage")).get("expectedObservations")==null||n(object(b.get("coverage")),"expectedObservations")!=0||!Objects.equals(b.get("sessionState"),"observed"))){previousBatch=null;previousAt=null;active.clear();state="unknown";origin=null;returnFirst=null;returnCount=0;}
+            if(runs(b).stream().noneMatch(r->r.get("firstSlotOrdinal")!=null)&&!neutralEmpty(b,proof)){previousBatch=null;previousAt=null;active.clear();state="unknown";origin=null;returnFirst=null;returnCount=0;}
             for(var r:runs(b)){
                 if(flag(r,"captured")&&strings(r.get("exclusionReasons")).contains("not_analysis_target"))continue;
                 var factors=r.get("code")==null?null:StudyIntervalWire.factors(n(r,"code"));
@@ -108,12 +132,14 @@ public final class StudyIntervalAggregation {
             String key=s(b,"intervalId");var prior=unique.get(key);if(prior!=null){require(n(prior,"revision")==n(b,"revision"),"interval_revision_selection_required");require(canonical(prior).equals(canonical(b)),"interval_content_conflict");continue;}
             String original=identities.get(s(b,"batchId"));require(original==null||original.equals(key),"interval_identity_conflict");identities.put(s(b,"batchId"),key);unique.put(key,b);
         }
-        var batches=new ArrayList<>(unique.values());batches.sort(Comparator.comparing((Map<String,Object> b)->s(object(b.get("window")),"start")).thenComparing(b->s(b,"intervalId")));var first=batches.getFirst();long total=0;boolean gap=false;var ordinals=new HashMap<String,Long>();
+        var batches=new ArrayList<>(unique.values());batches.sort(Comparator.comparing((Map<String,Object> b)->s(object(b.get("window")),"start")).thenComparing(b->s(b,"intervalId")));var first=batches.getFirst();long total=0;boolean gap=false;var ordinals=new HashMap<String,Long>();var expectedOrdinals=new HashMap<String,OrdinalRange>();
         for(int i=0;i<batches.size();i++){var b=batches.get(i);var scope=object(b.get("scope"));var initial=object(first.get("scope"));
             require(Objects.equals(scope.get("facilityId"),initial.get("facilityId"))&&Objects.equals(scope.get("studentId"),initial.get("studentId"))&&canonical(b.get("period")).equals(canonical(first.get("period"))),"interval_scope_mismatch");
             require(n(object(b.get("policy")),"qualityPeriodMinutes")==n(object(first.get("policy")),"qualityPeriodMinutes"),"interval_quality_period_mismatch");
             if(i>0){String end=s(object(batches.get(i-1).get("window")),"end"),start=s(object(b.get("window")),"start");require(end.compareTo(start)<=0,"overlapping_interval");gap|=end.compareTo(start)<0;}
-            String stream=canonical(List.of(scope.get("deviceId"),scope.get("sessionId"),scope.get("captureStreamId"),scope.get("planId")));var rs=runs(b).stream().filter(r->r.get("firstSlotOrdinal")!=null).toList();
+            String stream=sourceKey(b);var coverage=object(b.get("coverage"));
+            if(coverage.containsKey("expectedFirstSlotOrdinal")){long begin=n(coverage,"expectedFirstSlotOrdinal"),count=n(coverage,"expectedObservations");var prior=expectedOrdinals.get(stream);require(prior==null||begin>=prior.first&&(prior.last<0||begin>prior.last),"overlapping_expected_source_ordinal");expectedOrdinals.put(stream,new OrdinalRange(begin,count>0?begin+count-1:prior==null?-1:prior.last));}
+            var rs=runs(b).stream().filter(r->r.get("firstSlotOrdinal")!=null).toList();
             if(!rs.isEmpty()){var end=rs.getLast();Long previous=ordinals.get(stream);require(previous==null||n(rs.getFirst(),"firstSlotOrdinal")>previous,"overlapping_source_ordinal");ordinals.put(stream,n(end,"firstSlotOrdinal")+n(end,"count")-1);}
             for(var r:runs(b))total+=n(r,"count");require(total<=200000,"interval_merge_capacity_exceeded");
         }
@@ -122,8 +148,10 @@ public final class StudyIntervalAggregation {
         var versions=batches.stream().map(b->s(object(b.get("policy")),"samplingPolicyVersion")).distinct().sorted().toList();
         String state=batches.stream().anyMatch(b->Objects.equals(b.get("sessionState"),"unresolved"))?"unresolved":batches.stream().anyMatch(b->Objects.equals(b.get("sessionState"),"end_unknown"))?"end_unknown":batches.stream().anyMatch(b->Objects.equals(b.get("sessionState"),"observed"))?"observed":"not_started";
         var limitations=new TreeSet<String>();for(var b:batches)limitations.addAll(strings(b.get("limitations")));if(gap)limitations.add("interval_gap");
-        if(batches.stream().anyMatch(b->runs(b).stream().noneMatch(r->r.get("firstSlotOrdinal")!=null)&&object(b.get("coverage")).get("expectedObservations")!=null&&n(object(b.get("coverage")),"expectedObservations")>0))limitations.add("missing_interval_analysis");
-        var analysis=analyze(batches,policy);Map<String,Object> attention=policy==null||policy.get("attention")==null?null:object(policy.get("attention"));
+        var proof=coverageProof(batches);
+        if(proof==null&&batches.stream().anyMatch(b->object(b.get("coverage")).containsKey("expectedFirstSlotOrdinal")))limitations.add("mixed_expected_slot_proof");
+        if(batches.stream().anyMatch(b->runs(b).stream().noneMatch(r->r.get("firstSlotOrdinal")!=null)&&object(b.get("coverage")).get("expectedObservations")!=null&&n(object(b.get("coverage")),"expectedObservations")>0&&!neutralEmpty(b,proof)))limitations.add("missing_interval_analysis");
+        var analysis=analyze(batches,policy,proof);Map<String,Object> attention=policy==null||policy.get("attention")==null?null:object(policy.get("attention"));
         if(attention==null)limitations.add("attention_policy_unconfigured");else if(!flag(policy,"qualityApproved"))limitations.add("attention_quality_unverified");
         if(n(analysis.absence,"unknown")>0)limitations.add(policy!=null&&policy.get("absence")!=null?"absence_continuity_unknown":"absence_policy_unconfigured");
         var c=object(summary.get("counts"));if(n(c,"observationsReceived")==0)limitations.add("no_observations");if(n(c,"targetCaptures")==0)limitations.add("no_target_captures");

@@ -34,6 +34,8 @@ export interface StudyIntervalPolicy {
 export interface StudyIntervalCoverage {
   /** Scheduled-slot denominator. It can differ from the count of actual-time captures. */
   readonly expectedObservations: number | null;
+  /** Optional plan-local first scheduled ordinal, including when this actual-time part has no captures. */
+  readonly expectedFirstSlotOrdinal?: number;
   readonly expectedCapturedObservations: number;
   readonly coveredPresenceObservations: number;
 }
@@ -278,12 +280,16 @@ function validHeader(v: unknown): v is StudyIntervalHeader {
     || (v.clock.clockSyncId === null ? v.clock.clockUncertaintyMs !== null
       : !isServiceId(v.clock.clockSyncId) || typeof v.clock.clockUncertaintyMs !== "number"
         || !Number.isFinite(v.clock.clockUncertaintyMs) || v.clock.clockUncertaintyMs < 0 || v.clock.clockUncertaintyMs > STUDY_INTERVAL_MS)
-    || !exact(v.coverage, ["expectedObservations", "expectedCapturedObservations", "coveredPresenceObservations"])
+    || !(exact(v.coverage, ["expectedObservations", "expectedCapturedObservations", "coveredPresenceObservations"])
+      || exact(v.coverage, ["expectedObservations", "expectedCapturedObservations", "coveredPresenceObservations", "expectedFirstSlotOrdinal"]))
     || !(v.coverage.expectedObservations === null || integer(v.coverage.expectedObservations, 0, STUDY_INTERVAL_LIMITS.maxSamples))
     || !integer(v.coverage.expectedCapturedObservations, 0, STUDY_INTERVAL_LIMITS.maxSamples)
     || !integer(v.coverage.coveredPresenceObservations, 0, STUDY_INTERVAL_LIMITS.maxSamples)
     || v.coverage.coveredPresenceObservations > v.coverage.expectedCapturedObservations
     || v.coverage.expectedObservations !== null && v.coverage.expectedCapturedObservations > v.coverage.expectedObservations
+    || "expectedFirstSlotOrdinal" in v.coverage && (v.coverage.expectedObservations === null
+      || !integer(v.coverage.expectedFirstSlotOrdinal)
+      || !integer(v.coverage.expectedFirstSlotOrdinal + Math.max(0, (v.coverage.expectedObservations as number) - 1)))
     || !sessionNames.includes(v.sessionState as string)
     || !Array.isArray(v.limitations) || v.limitations.length > 32 || !v.limitations.every(version)
     || new Set(v.limitations).size !== v.limitations.length

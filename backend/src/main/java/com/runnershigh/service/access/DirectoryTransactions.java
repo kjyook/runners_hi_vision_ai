@@ -42,6 +42,12 @@ public class DirectoryTransactions {
         if (action == null) throw new AccessDeniedException("forbidden");
         return execute(principal, action, facilityId, studentId, null, false, operation);
     }
+    /** Writable domain transactions may share the identity snapshot; identity mutations still take the exclusive lock. */
+    public <T> T concurrentRead(AccountPrincipal principal, String action, String facilityId, String studentId,
+            Function<Context, T> operation) {
+        if (action == null) throw new AccessDeniedException("forbidden");
+        return execute(principal, action, facilityId, studentId, null, false, true, operation);
+    }
     public <T> T write(AccountPrincipal principal, String action, String facilityId, String studentId,
             String expectedVersion, Function<Context, T> operation) {
         if (action == null) throw new AccessDeniedException("forbidden");
@@ -54,11 +60,16 @@ public class DirectoryTransactions {
     }
     private <T> T execute(AccountPrincipal principal, String action, String facilityId, String studentId,
             String expectedVersion, boolean mutation, Function<Context, T> operation) {
+        return execute(principal, action, facilityId, studentId, expectedVersion, mutation, false, operation);
+    }
+    private <T> T execute(AccountPrincipal principal, String action, String facilityId, String studentId,
+            String expectedVersion, boolean mutation, boolean sharedSnapshot, Function<Context, T> operation) {
         // Prevent an outer transaction from occupying another pool connection or providing a stale snapshot.
         if (TransactionSynchronizationManager.isActualTransactionActive())
             throw new IllegalStateException("Directory transaction must be the outermost boundary");
         return transaction.execute(status -> {
-            Long revision = jdbc.queryForObject("SELECT revision FROM rhv_directory_version WHERE singleton=1 FOR UPDATE", Long.class);
+            Long revision = jdbc.queryForObject("SELECT revision FROM rhv_directory_version WHERE singleton=1 "
+                    + (sharedSnapshot ? "FOR SHARE" : "FOR UPDATE"), Long.class);
             Instant now = clock.instant();
             if (principal == null || !accounts.isCurrent(principal)
                     || !now.isBefore(principal.issuedAt().plus(policy.absoluteTimeout())))
@@ -66,7 +77,8 @@ public class DirectoryTransactions {
             if (revision == null || revision < 1) throw new IllegalStateException("Invalid directory revision");
             AccessDecision.Allowed allowed = null;
             if (action != null) {
-                var decision = access.authorizeLocked(principal.accountId(), action, facilityId, studentId, now);
+                var decision = sharedSnapshot ? access.authorizeConcurrentLocked(principal.accountId(), action, facilityId, studentId, now)
+                        : access.authorizeLocked(principal.accountId(), action, facilityId, studentId, now);
                 if (!(decision instanceof AccessDecision.Allowed current)) throw new AccessDeniedException("forbidden");
                 allowed = current;
             }

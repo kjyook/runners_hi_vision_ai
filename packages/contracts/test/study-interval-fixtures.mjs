@@ -49,3 +49,15 @@ export function wireCases() {
  ];
  return [["normal",normal],["missing-pending",missing],["unavailable-model",unavailable],...bads].map(([name,input])=>({name,input}));
 }
+
+/** Test-only late captures split by actual base buckets and five-minute clock profiles. */
+export function proofBoundaryParts(){
+ const anchor=899.9,end=anchor+1200,absent=Object.fromEntries(Object.keys(factors).map(k=>[k,"no"]));
+ const points=Array.from({length:60},(_,i)=>sample(anchor+i*20+0.2,i,{factors:absent}));
+ const cuts=[anchor,900,anchor+300,anchor+600,anchor+900,1800,end].sort((a,b)=>a-b);
+ return cuts.slice(0,-1).map((start,index)=>{
+  const stop=cuts[index+1],first=Math.max(0,Math.ceil((Math.round(start*1000)-Math.round(anchor*1000))/20000)),after=Math.max(first,Math.ceil((Math.round(stop*1000)-Math.round(anchor*1000))/20000));
+  const selected=points.filter(v=>v.at>=at(start)&&v.at<at(stop)),covered=selected.filter(v=>v.slotOrdinal>=first&&v.slotOrdinal<after).length;
+  return summarizeStudyInterval(header(start,stop,after-first,{batchId:"proof-batch-"+index,intervalId:"proof-interval-"+index,clock:{clockSyncId:"profile-"+index,clockUncertaintyMs:0},coverage:{expectedFirstSlotOrdinal:first,expectedObservations:after-first,expectedCapturedObservations:covered,coveredPresenceObservations:covered}}),selected);
+ });
+}

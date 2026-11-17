@@ -30,9 +30,12 @@ import java.util.TimeZone;
 public class AccessService {
     private final JdbcTemplate jdbc;
     private final TransactionTemplate readTransaction;
+    private final ConcurrentObservationAuthorization concurrentObservations;
 
     public AccessService(JdbcTemplate jdbc, PlatformTransactionManager transactions) {
         this.jdbc = jdbc;
+        this.concurrentObservations = new ConcurrentObservationAuthorization(jdbc,
+                new ConcurrentObservationAuthorization.Limits(128,512,129));
         this.readTransaction = new TransactionTemplate(transactions);
         this.readTransaction.setReadOnly(true);
         this.readTransaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
@@ -53,6 +56,13 @@ public class AccessService {
     /** Internal transaction boundary only: caller must already hold the directory revision lock. */
     AccessDecision authorizeLocked(String accountId, String action, String facilityId, String studentId, Instant now) {
         return authorizeLocked(accountId, action, facilityId, studentId, now, false);
+    }
+
+    /** Only the new exact-student observation path uses a bounded historical identity closure. */
+    AccessDecision authorizeConcurrentLocked(String accountId,String action,String facilityId,String studentId,Instant now) {
+        if ("observation.write".equals(action) && studentId != null)
+            return concurrentObservations.authorizeLocked(accountId,facilityId,studentId,now);
+        return authorizeLocked(accountId,action,facilityId,studentId,now);
     }
 
     AccessDecision authorizeLocked(String accountId, String action, String facilityId, String studentId, Instant now,

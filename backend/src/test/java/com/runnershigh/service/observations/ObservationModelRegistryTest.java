@@ -38,6 +38,16 @@ class ObservationModelRegistryTest {
         }
         assertEquals("unverified",new ObservationModelRegistry(registry("empty-v1",List.of())).assess(observation(accepted,null)).compatibility());
     }
+    @Test void compactIntakeUsesTheSameStrictModelTupleWithoutInventingAnObservation() {
+        var accepted=model("behavior-a");
+        var selected=new ObservationModelRegistry(registry("registry-v1",List.of(entry(accepted,"compatible"))));
+        assertEquals(selected.assess(observation(accepted,null)),selected.assessModel(accepted));
+        assertEquals("unverified",selected.assessModel(model("unknown-model")).compatibility());
+        var forged=new LinkedHashMap<>(accepted);forged.put("qualityApproved",true);
+        assertThrows(ObservationFailure.class,()->selected.assessModel(forged));
+        assertThrows(ObservationFailure.class,()->selected.assessModel(null));
+        assertThrows(ObservationFailure.class,()->selected.assess(Map.of("model",accepted)));
+    }
     @Test void focusFailureOrNonRunNeverChangesBehaviorReceiptCompatibility() {
         var model = model("behavior-a");
         var selected = new ObservationModelRegistry(registry("registry-v1",List.of(entry(model,"compatible"))));
