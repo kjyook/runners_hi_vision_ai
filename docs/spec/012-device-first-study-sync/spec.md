@@ -9,7 +9,7 @@
 | 승인 상태 | approved |
 | 계획 담당 | 부모 /root, device_first_plan planner·2026-11-18 |
 | 관련 서비스 문서·ADR | [ADR-0008](../../adr/0008-device-first-aggregation-and-batched-sync.md), [서비스 개요](../../service/overview.md), [전체 계획](../../service/development-plan.md) |
-| 선행 스펙·workitem | SPEC-003-WI-02의 기존 집계 기준, SPEC-006-WI-02/03의 실제 인증·명부, SPEC-007-WI-02/03의 촬영·A, SPEC-008-WI-01/04의 근거·실행 영수증, SPEC-003-WI-03/06·SPEC-009-WI-02의 발행·확인. 각 WI에 필요한 시점과 산출물을 구분한다. |
+| 선행 스펙·workitem | SPEC-003-WI-02의 기존 집계 기준, SPEC-006-WI-02, SPEC-006-WI-03의 실제 인증·명부, SPEC-007-WI-02, SPEC-007-WI-03의 촬영·A, SPEC-008-WI-01, SPEC-008-WI-04의 근거·실행 영수증, SPEC-003-WI-03, SPEC-003-WI-06·SPEC-009-WI-02의 발행·확인. 각 WI에 필요한 시점과 산출물을 구분한다. |
 | 기능 전체 검증 담당 workitem | SPEC-012-WI-07 |
 
 2026-11-18 사용자는 ADR-0008의 추천 구조·정책을 수용한 뒤 “이 내용 기준으로 스펙이랑 해야 할 작업 목록도 업데이트하고 개발 진행해. 작업별로 PR 나눠서 올리고 검증·리뷰 통과하면 순서대로 머지해”라고 지시했다. 이 문서는 그 범위의 신규 입력·보관 경로를 계획한다. 부모 /root는 2026-11-18 아래 v1·WI-01~07·AC-01~15가 사용자의 ADR-0008 기준 개발 지시와 일치함을 대조하고 승인 상태를 기록했다. 기존 완료 스펙의 버전·WI·과거 검증 결과는 보존한다.
