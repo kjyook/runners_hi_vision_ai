@@ -154,7 +154,7 @@ class DeviceFirstStudyRehearsalMysqlTest {
             assertEquals(0,rows("rhv_capture"));assertEquals(0,rows("rhv_observation"));
             if(!full())assertTrue(rows("rhv_study_interval_revision")>0,"smoke must actually commit the default App summary");
             assertTrue(rows("rhv_capture_plan_event")>0,"App must obtain genuine online verified START");
-            write("server-after-stop.json",map("intervalRevisions",rows("rhv_study_interval_revision"),"rawCaptures",rows("rhv_capture"),"rawAnalyses",rows("rhv_observation"),"planEvents",jdbc.queryForList("SELECT record_json FROM rhv_capture_plan_event")));
+            write("server-after-stop.json",map("intervalRevisions",rows("rhv_study_interval_revision"),"rawCaptures",rows("rhv_capture"),"rawAnalyses",rows("rhv_observation"),"planEvents",jdbc.queryForList("SELECT submission_json,receipt_json FROM rhv_capture_plan_event")));
             if(full()){
                 var stopped=object(json(Files.readString(output().resolve("capture-stopped.json"))));storedWitness(object(stopped.get("quarterWitness")));
                 for(var warmup:records(stopped.get("warmupFrozen")))storedWitness(warmup);
