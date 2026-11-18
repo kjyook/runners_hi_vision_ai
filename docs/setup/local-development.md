@@ -137,4 +137,16 @@ test "$(git rev-parse --verify 'FETCH_HEAD^{commit}')" = "$release_develop_sha"
 
 활성화 시 `application.properties`의 `RHV_STUDY_INTERVAL_*` 정책/저장/읽기/HTTP 예산과 `RHV_STUDY_INTERVALS_ENABLED`를 명시 제공한다. HTTP JSON 상한은 최대1MiB, 기본 batch는 최대512KiB인 공통 기술 한도 안에서 선택한다. 학습관 gate는 설정 초기화 때 생성하며 학생별 정상 수신에서는 전역 행을 새로 생성하지 않는다. 통계·보고의 운영 보관 일수는 아직 설정하지 않으며 매일/매주 초기화하거나 사진7일 삭제와 연쇄 삭제하지 않는다.
 
+### 구간 자료로 하루 보고 발행·조회
+
+개발용 발행은 `interval-report-development` profile과 `RHV_INTERVAL_REPORT_PUBLICATION_ENABLED=true`를 함께 명시한다. 기존 `report-development`·`report-publication-development` profile과는 함께 활성화하지 않는다. 구간 수신, 실제 인증·현재 명부·촬영 제어와 MySQL/Flyway V19가 선행하며 운영 배포를 자동 활성화하지 않는다.
+
+`RHV_INTERVAL_REPORT_JOBS_JSON`은 `{schemaVersion:1, version, entries, limits}` 형태다. 각 entry에는 `jobId`, `validFrom`, `validUntil`, `schedule`, `aggregationPolicy`, `evidencePolicy`, `sessionCatalogCompleteFrom`을 제공한다. 앞의 세 정책은 해당 학습관·운영일의 수신 registry와 같은 `ReportInputConfiguration`이어야 하며 policyHash 불일치는 시작 시 거부한다. A 개발 경로는 research·검증 상태 명시·focus=null을 유지한다. 세션 원장이 운영일 처음부터 완전하다는 근거가 없으면 `sessionCatalogCompleteFrom`을 null 또는 실제 확보 시작 시각으로 둔다. 사진이 없다는 이유만으로 `not_started`라고 판정하지 않는다.
+
+limits의 필수 필드는 `pageSize`, `maxMembers`, `payloadBytes`, `maxMemberAttempts`, `maxJobAttempts`, `leaseMs`, `maxPagesPerTurn`, `rosterHistoryRows`, `rosterEntryBytes`, `rosterTotalBytes`, `directoryRows`, `maxCaptureBindings`, `maxSessionIds`, `maxJdbcRows`다. 이는 처리·저장 예산이며 학생 행동 임계값과 별개다. `RHV_INTERVAL_REPORT_POLL_DELAY`에는 1초~5분 범위의 명시 Duration을 제공한다. 고정 지연 재시도와 한국 시간22/02시 trigger는 같은 영속 job/lease를 사용하며 학생별 payload를 나눠 확정한다. 현재 정책이 가리키는 운영일이 지나면 임의로 다음 날짜를 만들지 않는다. 실제 격리 개발 설정과 연결 사례는 [Source/HTTP 통합 검사](../../backend/src/test/java/com/runnershigh/service/observations/IntervalReportSourceHttpMysqlTest.java)에서 확인한다.
+
+교사 화면은 `GET /api/reports/{facilityId}/{serviceDate}/index`를 먼저 조회한다. 새 보고는 schema2 학생 문서와 실제 구간 timeline을 읽고, 기존 보고의 `status=legacy`만 원 조회 화면으로 연결한다. 페이지는 facilityRevision과 afterStudentId를 고정하며, `X-RHV-Directory-Version`·현재 허용 범위가 바뀌면 이전 학생 상세/확인을 폐기하고 다시 읽는다. 확인 기록은 원래의 정확한 reportId/revision에 남는다. 구간 보고를 구형 전체 bundle JSON으로 변환하거나 가짜 사진별 행을 만들지 않는다.
+
+발행은 동결 cutoff·원 수신 시각·source revision을 보존한다. 02시에는 의미 있는 하루 자료가 달라진 경우 새 버전을 만들며, 영수증 재전송이나 사진 후보만의 변화로 기존 보고 수치를 덮어쓰지 않는다. 명부의 과거 JSON 한 행은 명시 byte/row 예산 안에서 해석하므로 그 비용과 1만명 실측은 최종 통합 검증에서 별도로 보고한다. 사진 확보 여부와 통계·보고 보관 일수는 이 발행 설정에서 정하지 않는다.
+
 이 작업의 shell 기본 PATH에는 Node 명령이 없었으며 검증에는 로컬 제공 Node 24.19.0의 bin을 PATH에 추가합니다. 해당 절대경로를 repository 설정이나 CI에 하드코딩하지 않습니다. 다른 환경에서는 위 런타임을 준비합니다. 실제 검증 결과·실행 환경은 bootstrap 보고에 남깁니다.

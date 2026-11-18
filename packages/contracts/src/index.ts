@@ -45,3 +45,4 @@ export * from "./service/report-confirmation.js";
 export * from "./service/study-interval.js";
 export * from "./service/study-interval-merge.js";
 export * from "./service/study-sync.js";
+export * from "./service/bounded-report.js";

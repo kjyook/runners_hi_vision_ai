@@ -101,3 +101,12 @@
   max-height: 60vh;
   object-fit: contain;
 }
+
+.teacher-report-embedded { margin-top: 1rem; }
+.bounded-report-metrics { display: flex; flex-wrap: wrap; gap: .6rem 1rem; }
+.bounded-report-metrics div { flex: 1 1 8rem; }
+.bounded-report-metrics dd { margin: 0; }
+.bounded-interval-timeline { max-height: 32rem; overflow: auto; padding: 0 0 0 1.5rem; }
+.bounded-interval-timeline details { padding: .5rem; background: #f1f6f8; border-left: .25rem solid #7a9aa9; }
+.bounded-quality-limited, .bounded-quality-no_data, .bounded-finding-limited_observation { padding: .5rem; background: #fff6df; }
+.bounded-finding-repeated_across_periods, .bounded-finding-single_prolonged { padding: .5rem; background: #fff0e9; border-left: .2rem solid #a86d4e; }
