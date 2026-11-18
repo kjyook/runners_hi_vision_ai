@@ -45,37 +45,40 @@ public final class ObservationIntakeService {
             Map<String,Object> scope,boolean capture) {
         return transactions.execute(actor,session,"observation.write",(String)scope.get("facilityId"),(String)scope.get("studentId"),context->{
             devices.authorizeObservation(context,(String)scope.get("facilityId"),(String)scope.get("studentId"),(String)scope.get("deviceId"),proof);
-            if(intervalModes!=null&&!(capture?intervalModes.rawCaptureAllowed(context,input):
-                    intervalModes.rawAnalysisAllowed(context,scope,(String)object(input.get("submission")).get("captureId"))))
+            if(capture&&intervalModes!=null)return intervalModes.withRawCaptureAdmission(context,input,()->ingestAuthorized(context,input,true));
+            if(!capture&&intervalModes!=null&&!intervalModes.rawAnalysisAllowed(context,scope,(String)object(input.get("submission")).get("captureId")))
                 return map("status","conflict","reason","identity_conflict");
-            var provider=new ObservationAssessmentProvider(context,streams,clocks,policy);
-            var kernel=new ObservationIntakeKernel(provider);
-            return repository.observations(context,tx->{
-                final Map<String,Object> result;
-                try {result=capture?kernel.ingestCapture(input,tx):kernel.ingestObservation(input,tx);}
-                catch(ObservationCaptureAssessment.IdentityConflict conflict){return map("status","conflict","reason","identity_conflict");}
-                String status=(String)result.get("status");
-                if(!"accepted".equals(status)&&!"duplicate".equals(status))return result;
-                var record=object(result.get("record"));
-                String id=capture?(String)object(record.get("submission")).get("captureId"):
-                        (String)object(object(record.get("revision")).get("submission")).get("observationId");
-                if("accepted".equals(status)) {
-                    var audit=capture?provider.captureAudit(record):provider.observationAudit(record);
-                    audits.access(context,access->{
-                        if(capture)access.insertCapture(audit,policy.maxAuditRecords());else access.insertObservation(audit,policy.maxAuditRecords());
-                        return Boolean.TRUE;
-                    });
-                    context.beforeCommit(()->audits.access(context,access->{
-                        var stored=capture?access.capture(id):access.observation(id);
-                        if(!audit.equals(stored))throw new IllegalStateException("dependency_failure");
-                        return Boolean.TRUE;
-                    }));
-                } else {
-                    // Legacy null is explicit; a new receipt with missing audit must throw in the adapter.
-                    audits.access(context,access->{if(capture)access.capture(id);else access.observation(id);return Boolean.TRUE;});
-                }
-                return result;
-            });
+            return ingestAuthorized(context,input,capture);
+        });
+    }
+    private Map<String,Object> ingestAuthorized(SessionBoundTransactions.Context context,Map<String,Object> input,boolean capture){
+        var provider=new ObservationAssessmentProvider(context,streams,clocks,policy);
+        var kernel=new ObservationIntakeKernel(provider);
+        return repository.observations(context,tx->{
+            final Map<String,Object> result;
+            try {result=capture?kernel.ingestCapture(input,tx):kernel.ingestObservation(input,tx);}
+            catch(ObservationCaptureAssessment.IdentityConflict conflict){return map("status","conflict","reason","identity_conflict");}
+            String status=(String)result.get("status");
+            if(!"accepted".equals(status)&&!"duplicate".equals(status))return result;
+            var record=object(result.get("record"));
+            String id=capture?(String)object(record.get("submission")).get("captureId"):
+                    (String)object(object(record.get("revision")).get("submission")).get("observationId");
+            if("accepted".equals(status)) {
+                var audit=capture?provider.captureAudit(record):provider.observationAudit(record);
+                audits.access(context,access->{
+                    if(capture)access.insertCapture(audit,policy.maxAuditRecords());else access.insertObservation(audit,policy.maxAuditRecords());
+                    return Boolean.TRUE;
+                });
+                context.beforeCommit(()->audits.access(context,access->{
+                    var stored=capture?access.capture(id):access.observation(id);
+                    if(!audit.equals(stored))throw new IllegalStateException("dependency_failure");
+                    return Boolean.TRUE;
+                }));
+            } else {
+                // Legacy null is explicit; a new receipt with missing audit must throw in the adapter.
+                audits.access(context,access->{if(capture)access.capture(id);else access.observation(id);return Boolean.TRUE;});
+            }
+            return result;
         });
     }
     private static Map<String,Object> rejected(ObservationFailure invalid) {

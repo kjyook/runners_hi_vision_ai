@@ -165,9 +165,80 @@ class StudyIntervalHttpMysqlTest {
     @Test void intervalThenRawCannotDoubleContributeInOneStream()throws Exception {
         var r=run();var b=batch(r,"mode",r.anchor,r.anchor+2000);clock.advanceTo(r.anchor+2500);var accepted=post(r,BASE,b);assertEquals(201,accepted.statusCode(),accepted.body());var raw=http.post(r.active.client(),"/api/observations/captures",rawCapture(r,"blocked-raw"));assertEquals(409,raw.statusCode(),raw.body());assertEquals("identity_conflict",http.body(raw).get("reason"));assertEquals(1,rows("rhv_study_interval_revision"));rawZero();
     }
+    @Test void rejectedRawSessionCannotSelectTheInputModeBeforeAValidInterval()throws Exception {
+        var r=run();var b=batch(r,"after-rejected-raw",r.anchor,r.anchor+2000);clock.advanceTo(r.anchor+2500);
+        var wrong=mutable(rawCapture(r,"rejected-raw-session"));wrong.put("sessionId","wrong-session");
+        var denied=http.post(r.active.client(),"/api/observations/captures",wrong);
+        assertEquals(409,denied.statusCode(),denied.body());assertEquals("identity_conflict",http.body(denied).get("reason"));
+        assertEquals(0,rows("rhv_study_input_mode"));rawZero();
+        var accepted=post(r,BASE,b);assertEquals(201,accepted.statusCode(),accepted.body());
+        assertEquals("interval-v1",jdbc.queryForObject("SELECT input_mode FROM rhv_study_input_mode",String.class));
+        assertEquals(1,rows("rhv_study_interval_revision"));rawZero();
+    }
+    @Test void rawContentConflictCannotLeaveANewModeOrChangeTheOriginalCapture()throws Exception {
+        var r=run();clock.advanceTo(r.anchor+2500);
+        var original=mutable(rawCapture(r,"old-unbound-capture"));
+        original.put("sessionId",null);original.put("captureStreamId","unknown-old-stream");
+        original.put("clockSyncId",null);original.put("clockUncertaintyMs",null);
+        var stored=http.post(r.active.client(),"/api/observations/captures",original);
+        assertEquals(201,stored.statusCode(),stored.body());assertEquals(0,rows("rhv_study_input_mode"));
+        var conflict=http.post(r.active.client(),"/api/observations/captures",rawCapture(r,"old-unbound-capture"));
+        assertEquals(409,conflict.statusCode(),conflict.body());assertEquals("content_conflict",http.body(conflict).get("reason"));
+        assertEquals(0,rows("rhv_study_input_mode"));assertEquals(1,rows("rhv_capture"));
+        assertEquals(1,rows("rhv_capture_assessment_audit"));
+        var duplicate=http.post(r.active.client(),"/api/observations/captures",original);
+        assertEquals(200,duplicate.statusCode(),duplicate.body());assertEquals(http.body(stored).get("record"),http.body(duplicate).get("record"));
+        assertEquals(0,rows("rhv_study_input_mode"));
+        var accepted=post(r,BASE,batch(r,"after-raw-content-conflict",r.anchor,r.anchor+2000));
+        assertEquals(201,accepted.statusCode(),accepted.body());
+        assertEquals("interval-v1",jdbc.queryForObject("SELECT input_mode FROM rhv_study_input_mode",String.class));
+        assertEquals(1,rows("rhv_capture"));assertEquals(1,rows("rhv_capture_assessment_audit"));
+    }
+    @Test void auditFailureRollsBackBothTheNewRawModeAndCapture()throws Exception {
+        var r=run();clock.advanceTo(r.anchor+2500);
+        jdbc.execute("CREATE TRIGGER reject_fixture_capture_audit BEFORE INSERT ON rhv_capture_assessment_audit FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture_audit_failure'");
+        try{
+            var failed=http.post(r.active.client(),"/api/observations/captures",rawCapture(r,"failed-raw-audit"));
+            assertEquals(503,failed.statusCode(),failed.body());
+        }finally{jdbc.execute("DROP TRIGGER reject_fixture_capture_audit");}
+        assertEquals(0,rows("rhv_study_input_mode"));rawZero();
+        var accepted=post(r,BASE,batch(r,"after-raw-audit-failure",r.anchor,r.anchor+2000));
+        assertEquals(201,accepted.statusCode(),accepted.body());rawZero();
+    }
+    @Test void rejectedRawCaptureKeepsTheExistingForeignPendingQuarantineTransition()throws Exception {
+        var r=run();clock.advanceTo(r.anchor+2500);var other=http.login("other");
+        var registration=http.post(other,"/api/student-devices/register",map("facilityId","facility","studentId","other","requestId","pending-other-device"));
+        assertEquals(201,registration.statusCode(),registration.body());String device=(String)http.body(registration).get("deviceId");
+        var connected=http.post(other,"/api/student-devices/"+device+"/connect",map("facilityId","facility","studentId","other","requestId","pending-other-connect","expectedRegistrationRevision",1));
+        assertEquals(200,connected.statusCode(),connected.body());
+        var observation=map("scope",map("facilityId","facility","studentId","other","deviceId",device),"submission",map(
+                "schemaVersion",1,"observationId","foreign-pending","captureId","pending-scope-capture","analysisRevision",1,"analyzedAt",iso(clock.instant().toEpochMilli()),
+                "model",MODEL,"inferenceStatus","success","factors",map("person_visible","yes","phone_interaction","no","head_down","yes","reading_or_writing","yes","desk_resting","no"),"failureReason",null,"focus",null));
+        var pending=http.post(other,"/api/observations/analyses",observation);
+        assertEquals(201,pending.statusCode(),pending.body());assertEquals("pending_capture",object(http.body(pending).get("record")).get("captureLink"));
+        long watermark=jdbc.queryForObject("SELECT revision FROM rhv_intake_revision WHERE singleton=1",Long.class);
+        String originalAudit=jdbc.queryForObject("SELECT record_json FROM rhv_observation_assessment_audit WHERE observation_id='foreign-pending'",String.class);
+        var denied=http.post(r.active.client(),"/api/observations/captures",rawCapture(r,"pending-scope-capture"));
+        assertEquals(409,denied.statusCode(),denied.body());assertEquals("identity_conflict",http.body(denied).get("reason"));
+        assertEquals("scope_conflict",jdbc.queryForObject("SELECT capture_link FROM rhv_observation_state WHERE observation_id='foreign-pending' ORDER BY commit_revision DESC,transition_order DESC LIMIT 1",String.class));
+        assertEquals(watermark+1,jdbc.queryForObject("SELECT revision FROM rhv_intake_revision WHERE singleton=1",Long.class));
+        assertEquals(originalAudit,jdbc.queryForObject("SELECT record_json FROM rhv_observation_assessment_audit WHERE observation_id='foreign-pending'",String.class));
+        assertEquals(0,rows("rhv_study_input_mode"));assertEquals(0,rows("rhv_capture"));
+        assertEquals(1,rows("rhv_observation"));assertEquals(1,rows("rhv_observation_assessment_audit"));
+        var accepted=post(r,BASE,batch(r,"after-pending-quarantine",r.anchor,r.anchor+2000));
+        assertEquals(201,accepted.statusCode(),accepted.body());assertEquals(1,rows("rhv_study_interval_revision"));
+    }
     @Test void rawFirstStreamCannotBecomeCompactAndPrepareModelUnavailableStaysExplicit()throws Exception {
         var r=run();var b=batch(r,"raw-first",r.anchor,r.anchor+2000);clock.advanceTo(r.anchor+2500);var missing=prepare(r,null);assertEquals("unverified",object(missing.get("policy")).get("modelCompatibility"));assertNull(object(missing.get("policy")).get("model"));
-        var raw=http.post(r.active.client(),"/api/observations/captures",rawCapture(r,"original-raw"));assertEquals(201,raw.statusCode(),raw.body());var denied=post(r,BASE,b);assertEquals(409,denied.statusCode(),denied.body());assertEquals("input_mode_conflict",http.body(denied).get("reason"));assertEquals(0,rows("rhv_study_interval_revision"));assertEquals(1,rows("rhv_capture"));assertEquals(0,rows("rhv_observation"));
+        var original=rawCapture(r,"original-raw");var raw=http.post(r.active.client(),"/api/observations/captures",original);assertEquals(201,raw.statusCode(),raw.body());
+        long claimedAt=jdbc.queryForObject("SELECT claimed_at_ms FROM rhv_study_input_mode",Long.class);
+        var wrong=mutable(rawCapture(r,"rejected-after-raw"));wrong.put("sessionId","wrong-session");
+        assertEquals(409,http.post(r.active.client(),"/api/observations/captures",wrong).statusCode());
+        var duplicate=http.post(r.active.client(),"/api/observations/captures",original);assertEquals(200,duplicate.statusCode(),duplicate.body());
+        assertEquals(http.body(raw).get("record"),http.body(duplicate).get("record"));
+        assertEquals(claimedAt,jdbc.queryForObject("SELECT claimed_at_ms FROM rhv_study_input_mode",Long.class));
+        assertEquals("raw-observations-v1",jdbc.queryForObject("SELECT input_mode FROM rhv_study_input_mode",String.class));
+        var denied=post(r,BASE,b);assertEquals(409,denied.statusCode(),denied.body());assertEquals("input_mode_conflict",http.body(denied).get("reason"));assertEquals(0,rows("rhv_study_interval_revision"));assertEquals(1,rows("rhv_capture"));assertEquals(0,rows("rhv_observation"));
     }
     @Test void prepareCanResumeConfirmedStudentHistoryOnAnotherAuthorizedDevice()throws Exception {
         var r=run();var b=batch(r,"prior-device",r.anchor,r.anchor+2000);clock.advanceTo(r.anchor+2500);assertEquals(201,post(r,BASE,b).statusCode());

@@ -3,6 +3,7 @@ package com.runnershigh.service.observations;
 import com.runnershigh.service.access.AccessDecision;
 import com.runnershigh.service.access.SessionBoundTransactions;
 import java.util.*;
+import java.util.function.Supplier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.dao.DuplicateKeyException;
 import static com.runnershigh.service.observations.ObservationValues.*;
@@ -58,11 +59,13 @@ public final class StudyInputModeGuard {
                 """,scope.get("facilityId"),scope.get("studentId"),scope.get("deviceId"),context.authorization().accountId(),scope.get("captureStreamId")).isEmpty();
     }
     private void requireNoLostIntervalMode(String stream){require(jdbc.queryForList("SELECT row_id FROM rhv_study_interval_revision WHERE capture_stream_id=? LIMIT 1",stream).isEmpty());}
-    private void insert(SessionBoundTransactions.Context context,Map<String,Object> scope,String selected){
+    private Map<String,Object> insert(SessionBoundTransactions.Context context,Map<String,Object> scope,String selected){
         require(id(scope.get("captureStreamId"))&&id(scope.get("sessionId")));
         long now=context.now().toEpochMilli();require(now>=0);
         require(jdbc.update("INSERT INTO rhv_study_input_mode(capture_stream_id,account_id,facility_id,student_id,device_id,session_id,input_mode,claimed_at_ms) VALUES(?,?,?,?,?,?,?,?)",
                 scope.get("captureStreamId"),context.authorization().accountId(),scope.get("facilityId"),scope.get("studentId"),scope.get("deviceId"),scope.get("sessionId"),selected,now)==1);
+        return map("capture_stream_id",scope.get("captureStreamId"),"account_id",context.authorization().accountId(),"facility_id",scope.get("facilityId"),
+                "student_id",scope.get("studentId"),"device_id",scope.get("deviceId"),"session_id",scope.get("sessionId"),"input_mode",selected,"claimed_at_ms",now);
     }
     /** The caller already validated original device/time/plan authority. A conflict never changes mode. */
     public boolean claimInterval(SessionBoundTransactions.Context context,Map<String,Object> batch){
@@ -79,20 +82,38 @@ public final class StudyInputModeGuard {
     }
     /** Legacy capture admission. Unknown/unbound streams keep legacy assessment behavior. */
     public boolean rawCaptureAllowed(SessionBoundTransactions.Context context,Map<String,Object> capture){
-        scope(context,capture);Object id=capture.get("captureStreamId");if(id==null)return true;require(ObservationValues.id(id));
+        return rawAdmission(context,capture).allowed();
+    }
+    private record RawAdmission(boolean allowed,Map<String,Object> createdClaim){}
+    /** A conflict may commit legacy quarantine metadata. Release only this request's new
+     * mode row; exceptions still escape for rollback of the complete authority transaction. */
+    public Map<String,Object> withRawCaptureAdmission(SessionBoundTransactions.Context context,Map<String,Object> capture,Supplier<Map<String,Object>> action){
+        Objects.requireNonNull(action);var admission=rawAdmission(context,capture);
+        if(!admission.allowed())return map("status","conflict","reason","identity_conflict");
+        var result=Objects.requireNonNull(action.get());
+        if(admission.createdClaim()!=null&&!member(result.get("status"),"accepted","duplicate")){
+            context.requireJdbc(jdbc);var row=admission.createdClaim();
+            require(jdbc.update("DELETE FROM rhv_study_input_mode WHERE capture_stream_id=? AND account_id=? AND facility_id=? AND student_id=? AND device_id=? AND session_id=? AND input_mode=? AND claimed_at_ms=?",
+                    row.get("capture_stream_id"),row.get("account_id"),row.get("facility_id"),row.get("student_id"),row.get("device_id"),row.get("session_id"),row.get("input_mode"),row.get("claimed_at_ms"))==1);
+        }
+        return result;
+    }
+    private RawAdmission rawAdmission(SessionBoundTransactions.Context context,Map<String,Object> capture){
+        scope(context,capture);Object id=capture.get("captureStreamId");if(id==null)return new RawAdmission(true,null);require(ObservationValues.id(id));
         try(var bound=ObservationJdbcBoundary.capture(jdbc)){try{
             var row=mode(context,(String)id);
             if(row!=null){
-                if(!same(row,capture,context.authorization().accountId(),false))return false;
-                return RAW.equals(row.get("input_mode"))||sparse.selected(context,copy(capture));
+                if(!same(row,capture,context.authorization().accountId(),false))return new RawAdmission(false,null);
+                return new RawAdmission(RAW.equals(row.get("input_mode"))||sparse.selected(context,copy(capture)),null);
             }
             requireNoLostIntervalMode((String)id);
-            var known=binding(context,(String)id,capture);if(known==null)return true;
+            var known=binding(context,(String)id,capture);if(known==null)return new RawAdmission(true,null);
             var selected=new LinkedHashMap<>(capture);selected.put("sessionId",known.get("session_id"));
-            try{insert(context,selected,RAW);}
-            catch(DuplicateKeyException race){row=mode(context,(String)id);return row!=null&&same(row,capture,context.authorization().accountId(),false)
-                    &&(RAW.equals(row.get("input_mode"))||sparse.selected(context,copy(capture)));}
-            bound.check();return true;
+            final Map<String,Object> created;
+            try{created=insert(context,selected,RAW);}
+            catch(DuplicateKeyException race){row=mode(context,(String)id);return new RawAdmission(row!=null&&same(row,capture,context.authorization().accountId(),false)
+                    &&(RAW.equals(row.get("input_mode"))||sparse.selected(context,copy(capture))),null);}
+            bound.check();return new RawAdmission(true,created);
         }finally{bound.check();}}
     }
     /** Pending legacy analyses remain pending; known interval captures never gain a second raw contribution. */
