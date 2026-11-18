@@ -82,12 +82,28 @@ class StudyIntervalHttpMysqlTest {
         http.jdbc=jdbc;http.encoder=encoder;http.port=port;http.seed();
     }
     record Run(CaptureClockHttpIntegrationTest.Active active,Map<String,Object> policy,Map<String,Object> clock,long anchor,long uncertainty){}
-    Run run()throws Exception {
+    static final long SHORT_WINDOW_END_MS=22_000;
+    /** Test-only room for the existing short windows; real quarter splits stay explicit at their call sites. */
+    static long shortWindowAnchor(long periodStart,long earliest,long validUntil){return shortWindowAnchor(periodStart,earliest,validUntil,SHORT_WINDOW_END_MS);}
+    static long shortWindowAnchor(long periodStart,long earliest,long validUntil,long requiredWindowMs){
+        assertTrue(requiredWindowMs>0&&requiredWindowMs<900_000,"fixture requested single-bucket span must be explicit and shorter than 15 minutes");
+        assertTrue(earliest>=periodStart,"fixture START must be inside its configured operating day");
+        long phase=Math.floorMod(earliest-periodStart,900_000),anchor=earliest;
+        // A positive phase also keeps the explicit 15-minute test spanning exactly two basic buckets.
+        if(phase==0)anchor++;
+        else if(phase+requiredWindowMs>900_000)anchor+=900_000-phase+1;
+        assertTrue(anchor+requiredWindowMs<=validUntil,"fixture windows must fit the original policy, clock and operating period");
+        return anchor;
+    }
+    Run run()throws Exception {return run(SHORT_WINDOW_END_MS);}
+    Run run(long requiredWindowMs)throws Exception {
         var probe=http.clock();var committed=http.post(probe.active().client(),CaptureClockHttpIntegrationTest.COMMIT,http.commitRequest(probe,"clock-commit"));assertEquals(200,committed.statusCode(),committed.body());
         var measured=object(ObservationCaptureClockWire.commitResult(http.body(committed)).get("measurement"));
         var policyResponse=http.post(probe.active().client(),"/api/observations/capture-plan-policies",map("schemaVersion",1,"requestId","plan-policy","facilityId","facility","studentId","student","deviceId",probe.active().device(),"captureStreamId",probe.stream()));assertEquals(200,policyResponse.statusCode(),policyResponse.body());
         var policy=object(CapturePlanPolicyWire.result(http.body(policyResponse)).get("policy"));long uncertainty=((Number)measured.get("uncertaintyMs")).longValue()+1000;
-        long anchor=Math.max(ms(measured.get("validFrom")),ms(policy.get("issuedAt")))+uncertainty+25;clock.advanceTo(anchor+100);
+        long earliest=Math.max(ms(measured.get("validFrom")),ms(policy.get("issuedAt")))+uncertainty+25;
+        long validUntil=Math.min(ms(period().get("end")),Math.min(ms(measured.get("validUntil")),ms(policy.get("validUntil"))));
+        long anchor=shortWindowAnchor(ms(period().get("start")),earliest,validUntil,requiredWindowMs);clock.advanceTo(anchor+100);
         var reading=map("capturedAt",iso(anchor),"generation",measured.get("clientClockGeneration"),"observedMonotonicMs",((Number)measured.get("clientReceivedMonoMs")).doubleValue()+anchor-ms(measured.get("estimatedServerAtClientReceive")),"clockSyncId",measured.get("clockSyncId"),"clockUncertaintyMs",uncertainty);
         var event=new LinkedHashMap<>(pick(policy,"schemaVersion","facilityId","studentId","deviceId","sessionId","sessionRevision","clientInstanceId","captureStreamId","bindingRevision","settingsVersion","policyReceiptId","policyHash"));var capture=object(policy.get("capture"));
         event.putAll(map("planId","http-plan","kind","start","samplingPolicyVersion",capture.get("version"),"analysisScheduleVersion",capture.get("analysisScheduleVersion"),"cadenceMs",capture.get("cadenceMs"),"reading",reading));
@@ -349,4 +365,54 @@ class StudyIntervalHttpMysqlTest {
         var oldShape=mutable(b);object(oldShape.get("coverage")).remove("expectedFirstSlotOrdinal");assertEquals(409,post(r,BASE,oldShape).statusCode());
         assertEquals(1,rows("rhv_study_interval_revision"));assertEquals(1,rows("rhv_study_recent_receipt"));assertEquals(0L,countValue(object(object(records(prepare(r,MODEL).get("sources")).getFirst().get("batch")).get("coverage")).get("expectedFirstSlotOrdinal")));rawZero();
     }
+}
+
+/** No server or sleep: deterministic requested-window regression against the genuine wire codec. */
+class StudyIntervalFixtureWindowTest {
+    static StudyIntervalHttpMysqlTest.Run run(long anchor){return new StudyIntervalHttpMysqlTest.Run(
+            new CaptureClockHttpIntegrationTest.Active(null,"device","session"),
+            map("captureStreamId","stream","policyReceiptId","policy","capture",map("cadenceMs",20000,"version","sampling-v1","analysisScheduleVersion","schedule-v1")),
+            map("clockSyncId","clock"),anchor,0);}
+    @Test void rawFirstTwoSecondPayloadAtKnownQuarterEndMustBeBuildable(){
+        long start=ms(StudyIntervalHttpMysqlTest.period().get("start")),candidate=start+900000-1000;
+        long anchor=StudyIntervalHttpMysqlTest.shortWindowAnchor(start,candidate,start+7200000);
+        assertDoesNotThrow(()->new StudyIntervalHttpMysqlTest().batch(run(anchor),"raw-first",anchor,anchor+2000));
+    }
+    @Test void shortRequestedWindowsBeforeAtAndAfterQuarterStayWholeInOneBucket(){
+        long start=ms(StudyIntervalHttpMysqlTest.period().get("start")),edge=start+900000;
+        for(long candidate:new long[]{edge-22001,edge-22000,edge-21999,edge-2000,edge-1999,edge-1000,edge-1,edge,edge+1}){
+            long anchor=StudyIntervalHttpMysqlTest.shortWindowAnchor(start,candidate,start+7200000);
+            assertTrue(anchor>=candidate);assertTrue(anchor-candidate<=22001,"must not jump a whole quarter");
+            var fixture=new StudyIntervalHttpMysqlTest();var r=run(anchor);
+            for(long[] offsets:new long[][]{{0,2000},{0,4000},{20000,22000}}){long left=anchor+offsets[0],right=anchor+offsets[1];
+                var body=assertDoesNotThrow(()->fixture.batch(r,"edge-"+(candidate-start)+"-"+offsets[1],left,right),"candidate="+(candidate-start)+",window="+Arrays.toString(offsets));
+                assertEquals(map("start",iso(left),"end",iso(right)),body.get("window"),"requested windows must never be clipped");}
+        }
+    }
+    @Test void safeInteriorAndExactFitDoNotMoveButAnExactEdgeKeepsTwoExplicitFifteenMinuteParts(){
+        long start=ms(StudyIntervalHttpMysqlTest.period().get("start")),edge=start+900000;
+        assertEquals(start+1000,StudyIntervalHttpMysqlTest.shortWindowAnchor(start,start+1000,start+7200000));
+        assertEquals(edge-22000,StudyIntervalHttpMysqlTest.shortWindowAnchor(start,edge-22000,start+7200000));
+        long anchor=StudyIntervalHttpMysqlTest.shortWindowAnchor(start,edge,start+7200000);assertEquals(edge+1,anchor);
+        long next=start+((anchor-start)/900000+1)*900000,end=anchor+900000;assertTrue(next<end);
+        var fixture=new StudyIntervalHttpMysqlTest();var r=run(anchor);
+        var first=fixture.batch(r,"quarter-a",anchor,next);var second=fixture.batch(r,"quarter-b",next,end);
+        assertEquals(map("start",iso(anchor),"end",iso(next)),first.get("window"));assertEquals(map("start",iso(next),"end",iso(end)),second.get("window"));
+        assertEquals(45L,countValue(object(object(first.get("summary")).get("counts")).get("capturesReceived"))+countValue(object(object(second.get("summary")).get("counts")).get("capturesReceived")));
+    }
+    @Test void insufficientPolicyClockOrOperatingPeriodCannotInventAnOutOfValidityStart(){
+        long start=ms(StudyIntervalHttpMysqlTest.period().get("start"));
+        assertThrows(AssertionError.class,()->StudyIntervalHttpMysqlTest.shortWindowAnchor(start,start-1,start+7200000));
+        assertThrows(AssertionError.class,()->StudyIntervalHttpMysqlTest.shortWindowAnchor(start,start+899999,start+900001));
+    }
+    @Test void explicitEightySecondEvidenceWindowsBeforeAtAndAfterQuarterStayWhole(){
+        long start=ms(StudyIntervalHttpMysqlTest.period().get("start")),edge=start+900000;
+        for(long candidate:new long[]{edge-80001,edge-80000,edge-79999,edge-40000,edge-1,edge,edge+1}){
+            long anchor=StudyIntervalHttpMysqlTest.shortWindowAnchor(start,candidate,start+7200000,80000);
+            assertTrue(anchor>=candidate&&anchor-candidate<=80001);var body=new StudyIntervalHttpMysqlTest().batch(run(anchor),"eighty",anchor,anchor+80000);
+            assertEquals(map("start",iso(anchor),"end",iso(anchor+80000)),body.get("window"));assertTrue((anchor-start)/900000==(anchor+80000-1-start)/900000);
+        }
+        for(long span:new long[]{0,-1,900000})assertThrows(AssertionError.class,()->StudyIntervalHttpMysqlTest.shortWindowAnchor(start,start+1000,start+7200000,span));
+    }
+
 }
