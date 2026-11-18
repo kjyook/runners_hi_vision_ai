@@ -15,9 +15,20 @@ import static com.runnershigh.service.observations.ObservationValues.map;
 @RequestMapping("/api/reports/{facilityId}/{serviceDate}")
 public final class ReportReadController {
     private final SessionReportReadService reports;
+    private final SessionBoundedReportReadService bounded;
+    public ReportReadController(SessionReportReadService reports){this(reports,null);}
+    @org.springframework.beans.factory.annotation.Autowired
+    public ReportReadController(SessionReportReadService reports,SessionBoundedReportReadService bounded){this.reports=reports;this.bounded=bounded;}
 
-    public ReportReadController(SessionReportReadService reports) {
-        this.reports = reports;
+    @GetMapping("/index")
+    public ResponseEntity<?> index(@AuthenticationPrincipal AccountPrincipal actor,HttpServletRequest request,
+            @PathVariable("facilityId")String facility,@PathVariable("serviceDate")String date,
+            @RequestParam MultiValueMap<String,String> params){
+        if(bounded==null||!Set.of("facilityRevision","afterStudentId","limit").containsAll(params.keySet())||params.values().stream().anyMatch(v->v.size()!=1))return invalid();
+        String raw=params.getFirst("facilityRevision"),rawLimit=params.getFirst("limit");Long rev=revision(raw);
+        if(raw!=null&&rev==null||rawLimit!=null&&!rawLimit.matches("[1-9][0-9]{0,2}"))return invalid();
+        int limit=rawLimit==null?50:Integer.parseInt(rawLimit);
+        return response(bounded.index(actor,request.getSession(false),facility,date,rev,params.getFirst("afterStudentId"),limit));
     }
 
     @GetMapping
@@ -41,6 +52,7 @@ public final class ReportReadController {
             @PathVariable("studentId") String studentId, @PathVariable("reportId") String reportId, @PathVariable("reportRevision") String reportRevision,
             @RequestParam MultiValueMap<String,String> params) {
         if (!params.isEmpty()) return invalid();
+        if(bounded!=null){var value=bounded.detail(actor,request.getSession(false),facilityId,serviceDate,studentId,reportId,revision(reportRevision));if(!"legacy".equals(value.get("status")))return response(value);}
         return response(reports.readStudentRevision(actor, request.getSession(false), facilityId, serviceDate,
                 studentId, reportId, revision(reportRevision)));
     }
@@ -55,12 +67,15 @@ public final class ReportReadController {
 
     private static ResponseEntity<?> response(Map<String,Object> result) {
         int status = switch ((String) result.get("status")) {
-            case "available", "roster_unavailable" -> 200;
+            case "available", "roster_unavailable", "legacy" -> 200;
             case "invalid_request" -> 400;
             case "forbidden" -> "unauthenticated".equals(result.get("reason")) ? 401 : 403;
             case "not_found" -> 404;
             default -> 503;
         };
-        return ResponseEntity.status(status).header("Cache-Control", "private, no-store").body(result);
+        var body=new java.util.LinkedHashMap<>(result);Object version=body.remove("_directoryVersion");
+        var response=ResponseEntity.status(status).header("Cache-Control","private, no-store");
+        if(version instanceof String v&&v.matches("directory-v[1-9][0-9]*"))response.header("X-RHV-Directory-Version",v);
+        return response.body(body);
     }
 }

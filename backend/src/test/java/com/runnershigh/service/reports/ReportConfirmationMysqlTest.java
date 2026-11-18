@@ -47,7 +47,7 @@ class ReportConfirmationMysqlTest {
     private static TransactionTemplate tx;
     private static MysqlReportConfirmationRepository store;
     private static Target first, supplement;
-    private static List<Map<String,Object>> reportRowsBeforeMigration;
+    private static List<Map<String,Object>> reportRowsBeforeConfirmation;
 
     @BeforeAll
     static void setup() throws Exception {
@@ -77,12 +77,26 @@ class ReportConfirmationMysqlTest {
         supplement = target(reports.next(), facility, first.studentId());
         assertEquals(first.reportId(), supplement.reportId());
         assertNotEquals(first.revision(), supplement.revision());
-        reportRowsBeforeMigration = reportRows();
+        var historicalReportRows = reportRows();
 
         var flyway = Flyway.configure().dataSource(data).target("15").load();
         assertEquals(1, flyway.migrate().migrationsExecuted);
         assertEquals("15", flyway.info().current().getVersion().getVersion());
         assertEquals(0, flyway.migrate().migrationsExecuted);
+        assertEquals(historicalReportRows, reportRows());
+
+        // Preserve the V14 -> V15 historical assertion, then exercise the current
+        // repository against its current schema. Added metadata must not rewrite
+        // any original report column, including the exact immutable JSON body.
+        var currentSchema = Flyway.configure().dataSource(data).target("19").load();
+        assertEquals(4, currentSchema.migrate().migrationsExecuted);
+        assertEquals("19", currentSchema.info().current().getVersion().getVersion());
+        assertEquals(0, currentSchema.migrate().migrationsExecuted);
+        assertEquals(historicalReportRows, jdbc.queryForList("""
+                SELECT report_id,revision,facility_id,service_date,facility_revision,student_id,record_json
+                FROM rhv_report_student ORDER BY report_id,revision
+                """));
+        reportRowsBeforeConfirmation = reportRows();
         store = new MysqlReportConfirmationRepository(jdbc);
     }
 
@@ -93,13 +107,13 @@ class ReportConfirmationMysqlTest {
 
     @BeforeEach
     void clearConfirmations() {
-        assertEquals(reportRowsBeforeMigration, reportRows());
+        assertEquals(reportRowsBeforeConfirmation, reportRows());
         jdbc.update("DELETE FROM rhv_report_confirmation");
     }
 
     @AfterEach
     void checkReportImmutability() {
-        assertEquals(reportRowsBeforeMigration, reportRows());
+        assertEquals(reportRowsBeforeConfirmation, reportRows());
     }
 
     @Test

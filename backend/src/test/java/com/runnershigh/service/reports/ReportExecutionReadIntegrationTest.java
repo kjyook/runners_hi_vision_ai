@@ -455,7 +455,7 @@ class ReportExecutionReadIntegrationTest {
                     (event_id,session_id,sequence,facility_id,student_id,device_id,provenance)
                     VALUES (?,?,?,'facility-a','student-a',?,'observation_intake')
                     """, event.get("eventId"), event.get("sessionId"), event.get("sequence"), device);
-            jdbc.update("INSERT INTO rhv_session_event_revision VALUES (?,1,?,?,?)", event.get("eventId"),
+            jdbc.update("INSERT INTO rhv_session_event_revision (event_id,event_revision,occurred_at_ms,received_at_ms,record_json) VALUES (?,1,?,?,?)", event.get("eventId"),
                     epoch(event.get("occurredAt")), epoch(event.get("receivedAt")), encode(event));
             jdbc.update("INSERT INTO rhv_intake_event_commit VALUES (?,1,?,?,'student')",
                     event.get("eventId"), event.get("sessionId"), ++commit);

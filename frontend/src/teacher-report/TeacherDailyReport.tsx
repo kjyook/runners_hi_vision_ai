@@ -15,6 +15,10 @@ type Props = {
   access: { generation: string | number; canRead: boolean };
   createAssignmentCheck: (facilityId: string) => ConfirmationAssignment;
   revalidateAccess?: boolean;
+  embedded?: boolean;
+  initialRevision?: number;
+  initialFacilityReportId?: string;
+  onOpenDay?: (target: DayTarget & { revision?: number; facilityReportId?: string }) => void;
   renderEvidence?: (target: StudentTarget, evidence: EvidenceAvailability) => ReactNode;
 };
 
@@ -190,7 +194,7 @@ export function TeacherDailyReport(props: Props) {
 }
 
 function ReportScope({ source, facilities, facilityId, onFacilityChange, initialServiceDate,
-  renderEvidence, revalidateAccess, createAssignmentCheck }: Props & {
+  renderEvidence, revalidateAccess, createAssignmentCheck, embedded, initialRevision, initialFacilityReportId, onOpenDay }: Props & {
   facilityId: string;
   onFacilityChange: (id: string) => void;
 }) {
@@ -200,6 +204,10 @@ function ReportScope({ source, facilities, facilityId, onFacilityChange, initial
   const [serviceDate, setServiceDate] = useState(initialServiceDate);
   useLayoutEffect(() => controller.reset, [controller]);
   useLayoutEffect(() => {
+    if (embedded) void controller.openDay({ facilityId, serviceDate: initialServiceDate, revision: initialRevision, facilityReportId: initialFacilityReportId });
+  }, [controller, embedded, facilityId, initialServiceDate, initialRevision, initialFacilityReportId]);
+  const openDay = onOpenDay ?? ((target: DayTarget & { revision?: number; facilityReportId?: string }) => { void controller.openDay(target); });
+  useLayoutEffect(() => {
     if (!revalidateAccess || day.status !== "ready") return;
     const timer = window.setInterval(() => void controller.revalidate(), 5_000);
     return () => window.clearInterval(timer);
@@ -207,9 +215,9 @@ function ReportScope({ source, facilities, facilityId, onFacilityChange, initial
   const dayTarget: DayTarget = { facilityId, serviceDate };
   const confirmation = detail.status === "ready" ? detail.value.confirmation : undefined;
 
-  return <section className="teacher-report" aria-label="교사 일일 보고">
-    <header><h2>일일 학습 보고</h2><p>학습관과 운영일을 선택해 발행된 보고를 조회합니다. 시각은 한국 시간으로 표시합니다.</p></header>
-    <form onSubmit={(event) => { event.preventDefault(); void controller.openDay(dayTarget); }}>
+  return <section className={embedded ? "teacher-report-embedded" : "teacher-report"} aria-label={embedded ? "기존 발행 보고" : "교사 일일 보고"}>
+    {!embedded && <><header><h2>일일 학습 보고</h2><p>학습관과 운영일을 선택해 발행된 보고를 조회합니다. 시각은 한국 시간으로 표시합니다.</p></header>
+    <form onSubmit={(event) => { event.preventDefault(); openDay(dayTarget); }}>
       <label>학습관 <select value={facilityId} onChange={(event) => {
         controller.reset();
         onFacilityChange(event.target.value);
@@ -221,7 +229,7 @@ function ReportScope({ source, facilities, facilityId, onFacilityChange, initial
         setServiceDate(event.target.value);
       }} required /></label>
       <button type="submit" disabled={!facilityId || !serviceDate}>보고 조회</button>
-    </form>
+    </form></>}
     {day.status === "idle" && <p>조회할 학습관과 운영일을 선택해 주세요.</p>}
     {day.status === "loading" && <p role="status">보고서를 불러오는 중입니다.</p>}
     {day.status !== "idle" && day.status !== "loading" && day.status !== "ready" && <p role="alert">{failureText[day.status]}</p>}
@@ -230,10 +238,10 @@ function ReportScope({ source, facilities, facilityId, onFacilityChange, initial
         <h3>{facilities.find((facility) => facility.id === day.value.facilityId)?.label ?? day.value.facilityId} · {day.value.serviceDate}</h3>
         <DaySummary report={day.value} />
         <div>
-          <button type="button" onClick={() => void controller.openDay({ facilityId: day.value.facilityId, serviceDate: day.value.serviceDate })}>최신 발행본 조회</button>
+          <button type="button" onClick={() => openDay({ facilityId: day.value.facilityId, serviceDate: day.value.serviceDate })}>최신 발행본 조회</button>
           {day.value.supersedes && <button type="button" onClick={() => {
             const { facilityId, serviceDate, supersedes } = day.value;
-            if (supersedes) void controller.openDay({ facilityId, serviceDate, ...supersedes });
+            if (supersedes) openDay({ facilityId, serviceDate, ...supersedes });
           }}>이전 발행본 보기</button>}
         </div>
         <h4>학생 목록</h4>

@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import type { LoginSessionView } from "@runners-high/contracts";
 import { createConfirmationAssignment } from "./confirmation-access";
-import { TeacherDailyReport } from "./TeacherDailyReport";
+import { BoundedDailyReport } from "./BoundedDailyReport";
+import { createBoundedReportSource } from "./bounded-transport";
 import { createTeacherReportSource } from "./transport";
 
 const seoul = new Intl.DateTimeFormat("en-CA", {
@@ -15,6 +16,7 @@ function initialOperatingDay() {
 
 export function TeacherReportWorkspace({ session }: { session: LoginSessionView }) {
   const source = useMemo(() => createTeacherReportSource(), []);
+  const bounded = useMemo(() => createBoundedReportSource(), []);
   const createAssignmentCheck = useMemo(() => (facilityId: string) =>
     createConfirmationAssignment(session, facilityId), [session]);
   const [serviceDate] = useState(initialOperatingDay);
@@ -24,6 +26,8 @@ export function TeacherReportWorkspace({ session }: { session: LoginSessionView 
     [facilityId, { id: facilityId, label: facilityName }])).values()];
   const generation = JSON.stringify([session.accountId, session.authenticatedAt,
     memberships.map(({ facilityId, membershipId, role }) => JSON.stringify([facilityId, membershipId, role])).sort()]);
-  return <TeacherDailyReport key={generation} source={source} facilities={facilities} initialServiceDate={serviceDate}
-    access={{ generation, canRead: true }} createAssignmentCheck={createAssignmentCheck} revalidateAccess />;
+  return <BoundedDailyReport key={generation} source={bounded} legacySource={source} facilities={facilities}
+    initialServiceDate={serviceDate} generation={generation} accountId={session.accountId}
+    createAssignmentCheck={createAssignmentCheck} confirmationScope={facilityId => memberships.some(m =>
+      m.facilityId === facilityId && m.role === "facility_admin") ? "facility" : "assigned_students"} />;
 }
