@@ -502,25 +502,31 @@ class IntervalEvidenceHttpMysqlTest {
    assertFalse(Files.exists(output.resolve("fixture.json")),"use a fresh output directory");
    var configuration=new StudyIntervalPolicyRegistry(encode(registry())).forPeriod(StudyIntervalHttpMysqlTest.period()).report();
    clock.advanceTo(ms(configuration.schedule().get("firstDataCutoff"))-600000);
-   var run=support.run(240000);var batch=StudyIntervalHttpMysqlTest.mutable(support.batch(run,"three-read",run.anchor(),run.anchor()+240000));
+   var run=support.run(280000);var batch=StudyIntervalHttpMysqlTest.mutable(support.batch(run,"three-read",run.anchor(),run.anchor()+280000));
    var prototype=records(batch.get("runs")).getFirst();var runs=new ArrayList<Map<String,Object>>();var candidates=new ArrayList<Map<String,Object>>();
-   var images=List.of(syntheticJpeg(0x2468a8,"PHONE"),syntheticJpeg(0xb86824,"ABSENT"),syntheticJpeg(0x24a868,"REST"));
+   var images=List.of(syntheticJpeg(0x2468a8,"PHONE A"),syntheticJpeg(0xb86824,"PHONE B"),syntheticJpeg(0x24a868,"REST"));
    assertEquals(3,images.stream().map(IntervalEvidenceHttpMysqlTest::digest).distinct().count());
-   var reasons=List.of("phone_interaction_observed","absence_observed","desk_resting_observed");
+   var reasons=List.of("phone_interaction_observed","phone_interaction_observed","desk_resting_observed");
    var wanted=List.of(map("person_visible","yes","phone_interaction","yes","head_down","no","reading_or_writing","no","desk_resting","no"),
-       map("person_visible","no","phone_interaction","no","head_down","no","reading_or_writing","no","desk_resting","no"),
+       map("person_visible","yes","phone_interaction","no","head_down","no","reading_or_writing","yes","desk_resting","no"),
        map("person_visible","yes","phone_interaction","no","head_down","yes","reading_or_writing","no","desk_resting","yes"));
    var scope=object(batch.get("scope"));
-   for(int i=0;i<3;i++){
-    var factors=wanted.get(i);long code=java.util.stream.LongStream.range(0,243).filter(n->StudyIntervalWire.factors(n).equals(factors)).findFirst().orElseThrow();
-    long ordinal=i*4L,at=run.anchor()+ordinal*20000;var segment=StudyIntervalHttpMysqlTest.mutable(prototype);
-    segment.putAll(map("firstAt",iso(at),"firstSlotOrdinal",ordinal,"count",4,"code",code,"contiguousToPrevious",i>0,"historyOriginKnown",i==0));runs.add(segment);
-    var image=images.get(i);assertTrue(image.length<=4096);candidates.add(map("captureId","three-capture-"+i,"evidenceId","three-evidence-"+i,"contentHash",digest(image),"capturedAt",iso(at),"reason",reasons.get(i),"episodeKey",StudyIntervalAggregation.episodeKey(scope,reasons.get(i),ordinal),"mimeType","image/jpeg","byteSize",image.length));
+   long ordinal=0;
+   for(int segmentIndex=0;segmentIndex<5;segmentIndex++){
+    int factorIndex=segmentIndex==4?2:segmentIndex%2;var factors=wanted.get(factorIndex);long code=java.util.stream.LongStream.range(0,243).filter(n->StudyIntervalWire.factors(n).equals(factors)).findFirst().orElseThrow();
+    long count=segmentIndex%2==0?4:1,at=run.anchor()+ordinal*20000;var segment=StudyIntervalHttpMysqlTest.mutable(prototype);
+    segment.putAll(map("firstAt",iso(at),"firstSlotOrdinal",ordinal,"count",count,"stepMs",count==1?0:20000,"code",code,"contiguousToPrevious",segmentIndex>0,"historyOriginKnown",segmentIndex==0));runs.add(segment);
+    if(segmentIndex%2==0){int i=segmentIndex/2;var image=images.get(i);assertTrue(image.length<=4096);candidates.add(map("captureId","three-capture-"+i,"evidenceId","three-evidence-"+i,"contentHash",digest(image),"capturedAt",iso(at),"reason",reasons.get(i),"episodeKey",StudyIntervalAggregation.episodeKey(scope,reasons.get(i),ordinal),"mimeType","image/jpeg","byteSize",image.length));}
+    ordinal+=count;
    }
-   batch.put("runs",runs);batch.put("summary",IntervalEvidenceFixtureSummary.summarize(batch,runs));batch.put("candidates",candidates);batch=StudyIntervalWire.batch(batch);clock.advanceTo(run.anchor()+240100);
+   assertEquals(14,ordinal);batch.put("runs",runs);batch.put("summary",IntervalEvidenceFixtureSummary.summarize(batch,runs));batch.put("candidates",candidates);batch=StudyIntervalWire.batch(batch);clock.advanceTo(run.anchor()+280100);
+   var analysis=StudyIntervalAggregation.merge(List.of(batch),new StudyIntervalPolicyRegistry(encode(registry())).forPeriod(StudyIntervalHttpMysqlTest.period()).recentAnalysisPolicy());assertEquals("sufficient",analysis.get("quality"),encode(analysis));assertEquals(List.of(),analysis.get("limitations"));
+   var episodes=records(analysis.get("episodes"));assertEquals(3,episodes.size());for(var candidate:candidates){var episode=episodes.stream().filter(e->Objects.equals(e.get("episodeKey"),candidate.get("episodeKey"))).findFirst().orElseThrow();assertEquals("candidate",episode.get("status"));assertEquals(4,countValue(episode.get("observationCount")));assertEquals(60000,ms(episode.get("lastObservedAt"))-ms(episode.get("firstObservedAt")));}
+   nativeControl(output,"candidate-proof.json",map("batch",batch,"analysis",analysis,"selectionOrder",List.of(0,2,1)));
    var accepted=support.post(run,"/api/study-intervals",batch);assertEquals(201,accepted.statusCode(),accepted.body());var summaryReceipt=object(http.body(accepted).get("receipt"));
    var acks=new ArrayList<Map<String,Object>>();var descriptors=new ArrayList<EvidenceBlobStore.Descriptor>();
-   for(int i=0;i<3;i++){
+   // The real ranker prefers a new reason (rest) before the second phone episode.
+   for(int i:new int[]{0,2,1}){
     var candidate=candidates.get(i);var selection=map("schemaVersion",1,"scope",pick(scope,"facilityId","studentId","deviceId"),"source",pick(summaryReceipt,"intervalId","revision","batchId","contentHash"),"evidenceId",candidate.get("evidenceId"));
     var selected=http.post(run.active().client(),"/api/interval-evidence/select",selection);assertEquals(200,selected.statusCode(),selected.body());assertEquals("permitted",http.body(selected).get("status"));var permit=object(http.body(selected).get("permit"));
     var uploaded=upload(new Selected(run,batch,selection,permit),permit,true,images.get(i));assertEquals(200,uploaded.statusCode(),new String(uploaded.body()));var ack=ack(uploaded);acks.add(ack);
