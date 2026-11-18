@@ -36,7 +36,7 @@ function accumulator(){return {bodies:0,utf8Bytes:0,sha256:createHash("sha256")}
 function serialize(stats,body){const text=JSON.stringify(body),bytes=Buffer.byteLength(text);stats.bodies++;stats.utf8Bytes+=bytes;stats.sha256.update(String(bytes)+":").update(text);return text;}
 export async function measure({students=10000,hours=8,cadences=[20,60],anchor=Date.parse(scenario.serializerAnchor),signal,onProgress=()=>{},yieldEvery=100}={}){
  if(!Number.isSafeInteger(students)||students<1||students>10000||cadences.some(v=>![20,60].includes(v)))throw Error("invalid_scale");
- const started=process.hrtime.bigint(),startUsage=process.cpuUsage(),results=[];let complete=true,peakRss=process.memoryUsage().rss;
+ const started=process.hrtime.bigint(),startUsage=process.cpuUsage(),results=[];let complete=true,sampledMaxRssAtStudentCompletion=process.memoryUsage().rss;
  for(const cadence of cadences){const began=process.hrtime.bigint(),captures=accumulator(),analyses=accumulator(),syncs=accumulator(),base=accumulator(),recent=accumulator();let observations=0,finishedStudents=0;
   for(let student=0;student<students;student++){
    if(signal?.aborted){complete=false;break;}
@@ -44,13 +44,13 @@ export async function measure({students=10000,hours=8,cadences=[20,60],anchor=Da
    for(let ordinal=0;ordinal<r.count;ordinal++){const [capture,analysis]=rawBodies(r,ordinal);serialize(captures,capture);serialize(analyses,analysis);observations++;}
    for(let index=0;index<r.windows.length;index++){const batch=compactBatch(r,index),contentHash=hash(batch);serialize(base,batch);recentSources.push({batch,contentHash});if(recentSources.length>2)recentSources.shift();
     const snapshot=buildStudyRecentStateSnapshot({snapshotId:`recent-${student}-${index}`,scope:{facilityId:r.scope.facilityId,studentId:r.scope.studentId,deviceId:r.scope.deviceId},policyHash},recentSources,policy);serialize(recent,snapshot);serialize(syncs,{schemaVersion:1,batch,recentState:snapshot});}
-   finishedStudents++;peakRss=Math.max(peakRss,process.memoryUsage().rss);
+   finishedStudents++;sampledMaxRssAtStudentCompletion=Math.max(sampledMaxRssAtStudentCompletion,process.memoryUsage().rss);
    if(finishedStudents%yieldEvery===0){await onProgress({cadence,finishedStudents,observations,elapsedMs:Number(process.hrtime.bigint()-began)/1e6,rss:process.memoryUsage().rss});await yieldTurn();}
   }
   const finish=a=>({...a,sha256:a.sha256.digest("hex")});
   results.push({cadenceSeconds:cadence,requestedStudents:students,completedStudents:finishedStudents,observations,captures:finish(captures),analyses:finish(analyses),baseBatches:finish(base),recentSnapshots:finish(recent),syncEnvelopes:finish(syncs),elapsedMs:Number(process.hrtime.bigint()-began)/1e6});if(!complete)break;
  }
- return {schemaVersion:1,status:complete?"complete":"partial",scope:"actual full serialization only; no HTTP/DB/OS photos/inference/production SLA measurement",scenarioHash:hash(scenario),semanticVector:semanticVector(),requested:{students,hours,cadences,anchor:iso(anchor)},processedObservations:results.reduce((n,r)=>n+r.observations,0),rawBodies:results.reduce((n,r)=>n+r.captures.bodies+r.analyses.bodies,0),compactIntervals:results.reduce((n,r)=>n+r.baseBatches.bodies,0),results,elapsedMs:Number(process.hrtime.bigint()-started)/1e6,cpuUsageMicros:process.cpuUsage(startUsage),peakRss,environment:{node:process.version,platform:process.platform,arch:process.arch,cpus:os.cpus().length,totalMemory:os.totalmem(),freeMemoryAtEnd:os.freemem(),loadAverage:os.loadavg(),pid:process.pid}};
+ return {schemaVersion:1,status:complete?"complete":"partial",scope:"actual full serialization only; no HTTP/DB/OS photos/inference/production SLA measurement",scenarioHash:hash(scenario),semanticVector:semanticVector(),requested:{students,hours,cadences,anchor:iso(anchor)},processedObservations:results.reduce((n,r)=>n+r.observations,0),rawBodies:results.reduce((n,r)=>n+r.captures.bodies+r.analyses.bodies,0),compactIntervals:results.reduce((n,r)=>n+r.baseBatches.bodies,0),results,elapsedMs:Number(process.hrtime.bigint()-started)/1e6,cpuUsageMicros:process.cpuUsage(startUsage),sampledMaxRssAtStudentCompletion,environment:{node:process.version,platform:process.platform,arch:process.arch,cpus:os.cpus().length,totalMemory:os.totalmem(),freeMemoryAtEnd:os.freemem(),loadAverage:os.loadavg(),pid:process.pid}};
 }
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
  const args=process.argv.slice(2),get=(key,fallback)=>{const at=args.indexOf(key);return at<0?fallback:args[at+1];};
