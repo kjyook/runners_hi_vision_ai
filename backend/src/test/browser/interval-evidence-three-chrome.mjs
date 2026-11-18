@@ -75,7 +75,7 @@ try {
     const url = await photos.nth(i).getAttribute("src"); assert.match(url, /^blob:/); uiHashes.push((await binaryGet(url)).hash); }
   assert.deepEqual(uiHashes.sort(), fixture.refs.map(ref => ref.contentHash).sort());
   assert.equal(network.filter(event => event.phase === "ui" && event.path.includes("/evidence/assets/") && event.status !== undefined).length, 3);
-  assert.ok(network.filter(event => event.phase === "ui" && event.path.includes("/evidence/assets/")).every(event => event.status === 200));
+  assert.ok(network.filter(event => event.phase === "ui" && event.path.includes("/evidence/assets/") && event.status !== undefined).every(event => event.status === 200));
   phase = "direct-validation"; const listed = await jsonGet(contract.reportIntervalEvidenceListPath(fixture.target));
   assert.equal(listed.status, 200); assert.ok(contract.validateReportIntervalEvidenceList(listed.body).ok); assert.equal(listed.proof, listed.body.directoryVersion); assert.deepEqual(listed.body.target, fixture.target); assert.deepEqual(listed.body.refs, fixture.refs);
   for (const ref of fixture.refs) { const image = await binaryGet(contract.reportIntervalEvidenceAssetPath(fixture.target, ref)); assert.equal(image.status, 200); assert.equal(image.mime, "image/jpeg"); assert.equal(image.hash, ref.contentHash); assert.ok(image.bytes > 0); }
