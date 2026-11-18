@@ -372,3 +372,17 @@ test("loss of calibration while START commits leaves the STOP time unverified an
   assert.equal(endpoints[0][0].clockSyncId, null);
   assert.equal(endpoints[0][1], "plan_clock_unavailable");
 });
+
+test("seal watermark waits for the due timer and for its real capture/consume drain",async()=>{
+ const pending=deferred();const h=harness({consume:async value=>{h.outputs.push(value);if(value.capture.analysisSlotId==="slot-a_1")await pending.promise;}});
+ await h.producer.start(run);await flush();assert.equal(h.producer.getSnapshot().inFlight,false);
+ assert.equal(h.producer.settledThrough("slot-a",new Date(base+20_001).toISOString()),false,"an idle producer still has a due ordinal that its timer has not processed");
+ await h.advance(20_000);assert.equal(h.producer.getSnapshot().inFlight,true);assert.equal(h.producer.settledThrough("slot-a",new Date(base+20_001).toISOString()),false,"nextOrdinal moved, but the frame has not committed");
+ pending.resolve();await flush();assert.equal(h.producer.settledThrough("slot-a",new Date(base+20_001).toISOString()),true);assert.equal(h.producer.settledThrough("another-plan",new Date(base+20_001).toISOString()),false);h.producer.stop();await h.producer.whenWorkSettled();
+});
+test("STOP settlement alone cannot attest an unabortable file write; work drain retains that barrier",async()=>{
+ const save=deferred();const h=harness({store:{save:async()=>save.promise}});await h.producer.start(run);await flush();assert.equal(h.producer.getSnapshot().inFlight,true);
+ h.producer.stop();await h.producer.whenPlanSettled();assert.equal(h.producer.settledThrough("slot-a",new Date(base+20_000).toISOString()),false);
+ let drained=false;const done=h.producer.whenWorkSettled().then(()=>{drained=true;});await flush();assert.equal(drained,false);save.resolve({status:"failed",reason:"storage_full",ref:null});await done;
+ assert.equal(h.producer.settledThrough("slot-a",new Date(base+20_000).toISOString()),true);assert.equal(h.outputs.length,0);
+});

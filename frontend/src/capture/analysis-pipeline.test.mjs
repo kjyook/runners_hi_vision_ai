@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { setImmediate } from "node:timers/promises";
+import { setImmediate, setTimeout as delay } from "node:timers/promises";
+import { performance } from "node:perf_hooks";
 import { StudentAnalysisPipeline, StudentAnalysisError } from "./analysis-pipeline.ts";
 import { validateCaptureSubmission, validateObservationEnvelope } from "@runners-high/contracts";
 import { openDeliveryStore } from "./delivery-store.ts";
@@ -13,7 +14,7 @@ const model={modelId:"behavior-v15",modelArtifactSha256:"a".repeat(64),preproces
 const factors={person_visible:"yes",phone_interaction:"no",head_down:"yes",reading_or_writing:"yes",desk_resting:"no"};
 const clone=structuredClone;
 function deferred(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return{promise,resolve,reject};}
-async function until(predicate){for(let i=0;i<1000;i++){if(predicate())return;await setImmediate();}assert.fail("condition not reached");}
+async function until(predicate){const deadline=performance.now()+5000;while(performance.now()<deadline){if(predicate())return;await delay(1);}assert.fail("condition not reached");}
 async function produced(id="capture") {
  const image=new Blob(["synthetic image bytes"],{type:"image/png"});
  const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await image.arrayBuffer())),n=>n.toString(16).padStart(2,"0")).join("");
@@ -157,8 +158,11 @@ test("queue failures and incomplete receipts surface finite error and do not inf
   try{await failure(f.pipeline.consume(await imageInput(),signal().signal),"delivery_queue_failed");assert.equal(f.calls.a,0);assert.equal(f.pipeline.getSnapshot().issue,"delivery_queue_failed");assert.equal(JSON.stringify(f.pipeline.getSnapshot()).includes("private"),false);}finally{f.pipeline.destroy();}
  }
 });
-test("analysis enqueue can commit only original owner after revoke, without queued success on new UI",async()=>{
- const f=fixture(),gate=deferred();f.hooks.enqueue=kind=>kind==="analysis"?gate.promise:undefined;const task=f.pipeline.consume(await imageInput(),signal().signal);await until(()=>f.events.includes("enqueue-analysis"));f.setAuthority(null);gate.resolve();try{await task;assert.equal(f.analysis().length,1);assert.deepEqual(f.entries[1].owner,owner);assert.equal(f.pipeline.getSnapshot().analysisQueued,0);}finally{f.pipeline.destroy();}
+test("analysis enqueue can commit only original owner after revoke, without queued success on new UI",{timeout:5000},async()=>{
+ const f=fixture(),gate=deferred(),entered=deferred();
+ f.hooks.enqueue=kind=>{if(kind==="analysis"){entered.resolve();return gate.promise;}};
+ const task=f.pipeline.consume(await imageInput(),signal().signal);
+ try{await Promise.race([entered.promise,task.then(()=>assert.fail("analysis enqueue was not reached"))]);f.setAuthority(null);gate.resolve();await task;assert.equal(f.analysis().length,1);assert.deepEqual(f.entries[1].owner,owner);assert.equal(f.pipeline.getSnapshot().analysisQueued,0);}finally{gate.resolve();f.pipeline.destroy();}
 });
 test("concurrent consume is bounded and reentrant subscribers cannot start another frame",async()=>{
  const f=fixture(),gate=deferred(),p=await imageInput();f.hooks.a=()=>gate.promise;let reentrant;
