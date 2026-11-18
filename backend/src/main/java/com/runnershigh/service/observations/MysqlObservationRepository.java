@@ -159,12 +159,53 @@ public class MysqlObservationRepository {
         context.requireJdbc(jdbc);Objects.requireNonNull(limits);require(id(studentId)&&Objects.equals(context.facilityId(),period.get("facilityId"))&&Objects.equals(context.serviceDate(),period.get("serviceDate"))&&compare(cutoff,context.now())<=0&&count(eventMaxSeq,0));
         String facility=context.facilityId();long at=epoch(cutoff);var binding=transaction();
         var watermarkRows=jdbc.queryForList("SELECT singleton,revision FROM rhv_intake_revision WHERE singleton=1");require(watermarkRows.size()==1&&number(watermarkRows.getFirst(),"singleton")==1);long current=number(watermarkRows.getFirst(),"revision");require(selected>=0&&selected<=current&&current<=MAX);
+        var checkedPeriod=com.runnershigh.service.aggregation.StudyReadModels.period(period);String start=(String)checkedPeriod.get("start"),end=(String)checkedPeriod.get("end");
+        long from=epoch(start),until=epoch(end);
         var reader=new BudgetReader(current,binding,limits.maxJdbcRows());var identities=new TreeSet<String>();
-        for(String table:List.of("rhv_capture","rhv_observation"))for(var row:reader.rows("SELECT capture_id FROM "+table+" WHERE facility_id=? AND student_id=? AND received_at_ms<=? AND commit_revision<=? ORDER BY capture_id",facility,studentId,at,selected)){
+        // Wire instants are canonical UTC YYYY-MM-DDTHH:mm:ss.SSSZ. Binary ordering is therefore
+        // the same millisecond [start,end) ordering, without MySQL/session-timezone conversion.
+        String timeJson="JSON_EXTRACT(c.record_json,'$.submission.capturedAt')",timeText="JSON_UNQUOTE("+timeJson+")";
+        String capturedAt="CAST("+timeText+" AS BINARY)";
+        String inPeriod=capturedAt+">=CAST(? AS BINARY) AND "+capturedAt+"<CAST(? AS BINARY)";
+        // Date selection must not hide corrupt stored data. Establish exactly the wire's ASCII
+        // UTC-millisecond/Gregorian shape before excluding an old date. CASE guards every numeric
+        // CAST; ELSE 0 also covers JSON null/missing/non-string values without SQL NULL ambiguity.
+        // Invalid/undated values are retained and rejected by the existing strict body projector.
+        String year="CAST(SUBSTRING("+timeText+",1,4) AS UNSIGNED)";
+        String leap="(MOD("+year+",400)=0 OR (MOD("+year+",4)=0 AND MOD("+year+",100)<>0))";
+        String monthDays="CASE SUBSTRING("+timeText+",6,2) WHEN '02' THEN 28+IF("+leap+",1,0) WHEN '04' THEN 30 WHEN '06' THEN 30 WHEN '09' THEN 30 WHEN '11' THEN 30 ELSE 31 END";
+        String canonicalTime="CASE WHEN JSON_TYPE("+timeJson+")='STRING' AND OCTET_LENGTH("+timeText+")=24 AND REGEXP_LIKE("+timeText+",'^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9][.][0-9]{3}Z$','c') THEN CAST(SUBSTRING("+timeText+",9,2) AS UNSIGNED)<=("+monthDays+") ELSE 0 END";
+        // Filter known dates before BudgetReader debits materialized rows. Retained historical
+        // photos must not spend today's identity/body budget or select today's raw/mixed branch.
+        for(var row:reader.rows("SELECT c.capture_id FROM rhv_capture c WHERE c.facility_id=? AND c.student_id=? AND c.received_at_ms<=? AND c.commit_revision<=? AND (NOT ("+canonicalTime+") OR ("+inPeriod+")) ORDER BY c.capture_id",facility,studentId,at,selected,start,end)){
+            identities.add(identifier(text(row,"capture_id")));if(identities.size()>limits.maxCaptureBindings())throw budget();
+        }
+        // An observation has no capture time. Only a same-scope capture visible at BOTH frozen
+        // cutoffs may establish its day. Missing/foreign-scope/late captures leave it undated;
+        // preserve that original conservative contribution and budget, never guess from receipts
+        // or analyzedAt and never use a future capture to reinterpret an earlier snapshot.
+        // Conflict quarantine is terminal: a later matching capture does not resolve it. Only
+        // conflict states visible at this snapshot may prevent date attribution.
+        String observationSql="""
+                SELECT o.capture_id FROM rhv_observation o
+                LEFT JOIN rhv_capture c ON c.capture_id=o.capture_id AND c.facility_id=o.facility_id
+                    AND c.student_id=o.student_id AND c.device_id=o.device_id
+                    AND c.received_at_ms<=? AND c.commit_revision<=?
+                WHERE o.facility_id=? AND o.student_id=? AND o.received_at_ms<=? AND o.commit_revision<=?
+                    AND (c.capture_id IS NULL OR NOT (%s) OR (%s) OR EXISTS(
+                        SELECT 1 FROM rhv_observation_state s WHERE s.observation_id=o.observation_id
+                            AND s.capture_link='scope_conflict' AND s.commit_revision<=? AND s.effective_at_ms<=?))
+                ORDER BY o.capture_id,o.observation_id
+                """.formatted(canonicalTime,inPeriod);
+        for(var row:reader.rows(observationSql,at,selected,facility,studentId,at,selected,start,end,selected,at)){
             identities.add(identifier(text(row,"capture_id")));if(identities.size()>limits.maxCaptureBindings())throw budget();
         }
         var captures=new LinkedHashMap<String,Map<String,Object>>();var observations=new LinkedHashMap<String,Map<String,Object>>();
-        for(String capture:identities){var value=projectSnapshot(reader,facility,studentId,capture,at,selected);if(value.capture()!=null)captures.put(capture,value.capture());for(var o:value.observations())observations.put(text(observationSubmission(o),"observationId"),o);}
+        for(String capture:identities){var value=projectSnapshot(reader,facility,studentId,capture,at,selected);var visible=value.capture();
+            boolean belongs=visible!=null&&from<=epoch(submission(visible).get("capturedAt"))&&epoch(submission(visible).get("capturedAt"))<until;
+            if(belongs)captures.put(capture,visible);
+            for(var o:value.observations())if("scope_conflict".equals(o.get("captureLink"))||visible==null||!sameScope(submission(visible),object(o.get("scope")))||belongs)observations.put(text(observationSubmission(o),"observationId"),o);
+        }
         var sessionIds=new TreeSet<String>();
         for(var row:reader.rows("SELECT DISTINCT i.session_id FROM rhv_session_event_identity i JOIN rhv_session_event_revision r ON r.event_id=i.event_id WHERE i.facility_id=? AND i.student_id=? AND r.received_at_ms<=? AND r.report_source_seq<=? ORDER BY i.session_id",facility,studentId,at,eventMaxSeq)){
             sessionIds.add(identifier(text(row,"session_id")));if(sessionIds.size()>limits.maxSessionIds())throw budget();
