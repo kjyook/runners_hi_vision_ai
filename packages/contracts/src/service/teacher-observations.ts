@@ -3,13 +3,24 @@ import type { StudyPeriod } from "./study-read-models.js";
 import type { StudyIntervalBatch, StudyIntervalCandidate, StudyIntervalReceipt, StudyIntervalSummary } from "./study-interval.js";
 import type { StudyRecentStateReceipt, StudyRecentStateSnapshot, StudyRecentStateValue } from "./study-sync.js";
 import { validateStudyRecentStateSnapshot, validateStudyRecentStateResult } from "./study-sync.js";
-import { canonicalStudyInterval, validateStudyIntervalResult } from "./study-interval.js";
+import { canonicalStudyInterval, validateStudyIntervalResult, STUDY_INTERVAL_LIMITS, STUDY_INTERVAL_REASONS } from "./study-interval.js";
 import { isObservationHash } from "./observation.js";
 import * as v from "./study-sync-validation.js";
 
 /** Bounded interactive read protocol. Recent cache is never an additive base contribution. */
 export const TEACHER_OBSERVATIONS_PATH = "/api/study-observations";
-export const TEACHER_OBSERVATIONS_LIMITS = Object.freeze({ maxPage: 50, maxParts: 1024, maxBytes: 4_194_304, maxBuckets: 192 });
+// Each existing merge sample can start at most one episode per supported reason.
+// Findings select either repeated episodes or individual prolonged episodes, plus one quality finding.
+const maxDailyEpisodes=STUDY_INTERVAL_LIMITS.maxMergeSamples*STUDY_INTERVAL_REASONS.length;
+export const TEACHER_OBSERVATIONS_LIMITS = Object.freeze({ maxPage: 50, maxParts: 1024, maxBytes: 4_194_304, maxBuckets: 192,
+  maxDailyEpisodes, maxDailyFindings: maxDailyEpisodes+1 });
+function dailyArrayLimit(path:readonly (string|number)[]):number {
+  if(path[0]!=="observation"||path[1]!=="analysis")return 2048;
+  if(path.length===3&&path[2]==="episodes")return TEACHER_OBSERVATIONS_LIMITS.maxDailyEpisodes;
+  if(path.length===3&&path[2]==="findings")return TEACHER_OBSERVATIONS_LIMITS.maxDailyFindings;
+  if(path.length===5&&path[2]==="findings"&&typeof path[3]==="number"&&path[4]==="episodeKeys")return TEACHER_OBSERVATIONS_LIMITS.maxDailyEpisodes;
+  return 2048;
+}
 export interface TeacherObservationStudent { readonly studentId: string; readonly displayName: string; readonly status: "active" | "inactive"; }
 export interface TeacherObservationPart {
   readonly source: StudyIntervalReceipt;
@@ -71,7 +82,7 @@ function analysis(raw:unknown,period:StudyPeriod,start:string,end:string):void {
   v.need(r.quality==="sufficient"?r.sessionState==="observed"&&limits.every(x=>x==="attention_policy_unconfigured"):limits.length>0);
   const at=nullableAt(r.latestObservedAt);v.need(at===null?v.n(counts,"capturesReceived")===0:v.n(counts,"capturesReceived")>0&&at>=start&&at<end);
   const a=v.exact(r.absence,["grace","charged","unknown"]);v.need(v.n(a,"grace")+v.n(a,"charged")+v.n(a,"unknown")===v.n(counts,"absent"));
-  v.need(Array.isArray(r.episodes)&&r.episodes.length<=2048);const episodes=new Map<string,Record<string,unknown>>();let prior="";
+  v.need(Array.isArray(r.episodes)&&r.episodes.length<=TEACHER_OBSERVATIONS_LIMITS.maxDailyEpisodes);const episodes=new Map<string,Record<string,unknown>>();let prior="";
   for(const raw of r.episodes){const e=v.exact(raw,["episodeKey","sessionId","captureStreamId","reason","firstObservedAt","lastObservedAt","observationCount","maxObservedGapMs","originPeriodKey","periodKeys","status"]);
     const key=v.safeText(e.episodeKey),first=v.instant(e.firstObservedAt),last=v.instant(e.lastObservedAt),count=v.n(e,"observationCount"),gap=v.n(e,"maxObservedGapMs",172800000);
     v.need(v.isServiceId(e.sessionId)&&v.isServiceId(e.captureStreamId)&&v.member(e.reason,"absence_observed","phone_interaction_observed","desk_resting_observed")&&v.member(e.status,"candidate","limited")&&!episodes.has(key)&&count>0&&first>=start&&first<=last&&last<end);
@@ -79,8 +90,8 @@ function analysis(raw:unknown,period:StudyPeriod,start:string,end:string):void {
     const order=[first,e.reason,key].join("\u0000");v.need(prior===""||prior.localeCompare(order)<=0);prior=order;
     const periods=v.strings(e.periodKeys,128,x=>typeof x==="string"&&x.startsWith(period.serviceDate+":period:")&&v.periodIndex(x)<=2879);v.need(periods.includes(v.str(e.originPeriodKey)));episodes.set(key,e);
   }
-  v.need(Array.isArray(r.findings)&&r.findings.length<=2048);const seen=new Set<string>();let limited=0;
-  for(const raw of r.findings){const f=v.exact(raw,["reason","kind","episodeKeys","periodKeys"]);v.need(Array.isArray(f.episodeKeys)&&f.episodeKeys.length<=2048&&new Set(f.episodeKeys).size===f.episodeKeys.length);
+  v.need(Array.isArray(r.findings)&&r.findings.length<=TEACHER_OBSERVATIONS_LIMITS.maxDailyFindings);const seen=new Set<string>();let limited=0;
+  for(const raw of r.findings){const f=v.exact(raw,["reason","kind","episodeKeys","periodKeys"]);v.need(Array.isArray(f.episodeKeys)&&f.episodeKeys.length<=TEACHER_OBSERVATIONS_LIMITS.maxDailyEpisodes&&new Set(f.episodeKeys).size===f.episodeKeys.length);
     const periods=v.strings(f.periodKeys,128,x=>typeof x==="string"&&x.startsWith(period.serviceDate+":period:")&&v.periodIndex(x)<=2879);
     if(f.reason==="limited_observation"){v.need(f.kind===f.reason&&f.episodeKeys.length===0&&periods.length===0&&r.quality!=="sufficient");limited++;}
     else if(f.reason==="stable_study_observation")v.need(f.kind===f.reason&&f.episodeKeys.length===0&&periods.length>0&&r.quality==="sufficient");
@@ -113,7 +124,7 @@ function observation(raw:unknown,period:StudyPeriod,studentId:string,queryAt:str
     v.need(same(snapshot.value.period,period)&&snapshot.value.scope.studentId===studentId&&snapshot.value.asOf<=queryAt&&receipt.value.receipt.snapshotId===snapshot.value.snapshotId&&receipt.value.receipt.receivedAt<=queryAt&&recent.ageMs===v.ms(queryAt)-v.ms(snapshot.value.asOf));}
 }
 export function validateTeacherObservationResult(input:unknown):ServiceValidation<TeacherObservationResult> {
-  try {const r=v.object(v.snapshot(input));v.need(v.utf8(canonicalStudyInterval(r))<=TEACHER_OBSERVATIONS_LIMITS.maxBytes);
+  try {const r=v.object(v.scopedSnapshot(input,{maxBytes:TEACHER_OBSERVATIONS_LIMITS.maxBytes,arrayLimit:dailyArrayLimit}));
     if(r.status!=="available") {
       if(r.status==="forbidden"){v.exact(r,["status","reason"]);v.need(v.member(r.reason,"unauthenticated","forbidden"));}
       else if(r.status==="retryable_error"){v.exact(r,["status","reason"]);v.need(v.member(r.reason,"dependency_failure","capacity_exceeded"));}

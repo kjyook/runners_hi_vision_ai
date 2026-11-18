@@ -22,6 +22,8 @@ import static com.runnershigh.service.aggregation.AggregationSupport.*;
 /** Current interactive report.read only. No device callback, report publication, or client computation. */
 public final class SessionStudyIntervalReadService {
     public static final int MAX_PAGE=50, MAX_PARTS=1024, MAX_RESPONSE_BYTES=4_194_304;
+    // Existing merge capacity (not a new observation policy). One sample can start one episode per reason.
+    static final int MAX_MERGE_SAMPLES=200_000, MAX_DAILY_EPISODES=MAX_MERGE_SAMPLES*StudyIntervalWire.REASONS.length;
     public record ReadLimits(int rows,long bytes) { public ReadLimits { if(rows<1||rows>=Integer.MAX_VALUE||bytes<1||bytes>MAX)throw new IllegalArgumentException("invalid_observation_read_limits"); } }
     private final ReadLimits limits;
     private final ObservationModelRegistry models;
@@ -70,7 +72,7 @@ public final class SessionStudyIntervalReadService {
                             "period",period,"queryAt",queryAt,"directoryVersion",ctx.directoryVersion(),"scope",scope,
                             "student",rows.getFirst(),"observation",project(period,student,queryAt,base,recent,analysisPolicy(entry,base),recentPolicy(entry,recent,base)));
                 }
-                if(encode(result).getBytes(StandardCharsets.UTF_8).length>MAX_RESPONSE_BYTES)throw new Capacity();
+                requireResponseCapacity(result);
                 ctx.requireJdbc(jdbc);return result;
             });
         }catch(AuthenticationException denied){return map("status","forbidden","reason","unauthenticated");}
@@ -114,6 +116,35 @@ public final class SessionStudyIntervalReadService {
         return watermark;
     }
     private static final class Capacity extends RuntimeException {}
+    /** Mirror the detached teacher codec's bounded JSON representation, including its unchanged generic limits. */
+    static void requireResponseCapacity(Object result) {
+        new ResponseBudget().visit(result,List.of(),0);
+        // HTTP number formatting may differ from canonical JSON. Both representations must fit.
+        if(encode(result).getBytes(StandardCharsets.UTF_8).length>MAX_RESPONSE_BYTES)throw new Capacity();
+    }
+    private static final class ResponseBudget {
+        int nodes;long bytes;
+        void charge(long size){bytes+=size;if(bytes>MAX_RESPONSE_BYTES)throw new Capacity();}
+        void visit(Object value,List<Object> path,int depth) {
+            if(++nodes>500_000||depth>24)throw new Capacity();
+            if(value instanceof List<?> list){int max=2048;
+                if(path.size()>=3&&"observation".equals(path.get(0))&&"analysis".equals(path.get(1))){
+                    if(path.size()==3&&"episodes".equals(path.get(2)))max=MAX_DAILY_EPISODES;
+                    if(path.size()==3&&"findings".equals(path.get(2)))max=MAX_DAILY_EPISODES+1;
+                    if(path.size()==5&&"findings".equals(path.get(2))&&path.get(3) instanceof Integer&&"episodeKeys".equals(path.get(4)))max=MAX_DAILY_EPISODES;
+                }
+                if(list.size()>max)throw new Capacity();charge(2L+Math.max(0,list.size()-1));
+                for(int i=0;i<list.size();i++)visit(list.get(i),child(path,i),depth+1);
+            }else if(value instanceof Map<?,?> fields){
+                if(fields.size()>128)throw new Capacity();charge(2L+Math.max(0,fields.size()-1));
+                for(var field:fields.entrySet()){if(!(field.getKey() instanceof String key))throw new IllegalStateException("invalid_read_key");charge(canonical(key).getBytes(StandardCharsets.UTF_8).length+1L);visit(field.getValue(),child(path,key),depth+1);}
+            }else {
+                if(value instanceof String text&&text.length()>2048)throw new Capacity();
+                charge(canonical(value).getBytes(StandardCharsets.UTF_8).length);
+            }
+        }
+        List<Object> child(List<Object> path,Object key){var next=new ArrayList<>(path);next.add(key);return next;}
+    }
     private static void requireScope(AccessDecision.AccessScope grant,String facility,String student) {
         if(!(grant instanceof AccessDecision.FacilityScope f&&f.facilityId().equals(facility)
                 ||grant instanceof AccessDecision.StudentsScope s&&s.facilityId().equals(facility)&&(student==null||s.studentIds().contains(student))))
@@ -145,8 +176,9 @@ public final class SessionStudyIntervalReadService {
     }
     static Map<String,Object> project(Map<String,Object> period,String student,String queryAt,
             List<MysqlStudyIntervalRepository.Stored> base,MysqlStudyIntervalRepository.Recent recent,Map<String,Object> policy,Map<String,Object> preparedRecentPolicy) {
-        if(base.size()>MAX_PARTS)throw new Capacity();
+        if(base.size()>MAX_PARTS||ms(period.get("end"))-ms(period.get("start"))>172_800_000)throw new Capacity();
         var batches=base.stream().map(MysqlStudyIntervalRepository.Stored::body).toList();
+        long samples=0;for(var batch:batches)for(var run:records(batch.get("runs"))){samples+=countValue(run.get("count"));if(samples>MAX_MERGE_SAMPLES)throw new Capacity();}
         Map<String,Object> analysis=base.isEmpty()?null:value(StudyIntervalAggregation.merge(batches,policy));
         var buckets=new ArrayList<Map<String,Object>>();long start=ms(period.get("start")),end=ms(period.get("end"));
         if(end-start>172_800_000)throw new Capacity();
@@ -170,7 +202,8 @@ public final class SessionStudyIntervalReadService {
             boolean stale=recent.stale()||newer||!StudyIntervalSyncWire.claimMatches(snapshot,sources,recentAnalysis,expected);
             cache=map("status","available","snapshot",snapshot,"receipt",recent.receipt(),"sourceStale",stale,"ageMs",ms(queryAt)-ms(snapshot.get("asOf")));
         }
-        return map("baseStatus",base.isEmpty()?"not_received":"received","buckets",buckets,"analysis",analysis,
+        var result=map("baseStatus",base.isEmpty()?"not_received":"received","buckets",buckets,"analysis",analysis,
                 "latestObservedAt",analysis==null?null:analysis.get("latestObservedAt"),"latestReceivedAt",latestReceived,"recent",cache,"focusValue",null);
+        requireResponseCapacity(map("observation",result));return result;
     }
 }

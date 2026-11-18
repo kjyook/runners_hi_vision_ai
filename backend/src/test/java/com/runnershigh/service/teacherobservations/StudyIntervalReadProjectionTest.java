@@ -24,4 +24,25 @@ class StudyIntervalReadProjectionTest {
         var stale=SessionStudyIntervalReadService.project(p,"student","2026-11-18T08:00:00.000Z",List.of(stored(changed)),recent(List.of(b),false),policy());assertEquals(true,object(stale.get("recent")).get("sourceStale"));assertEquals(45L,object(object(object(stale.get("analysis")).get("summary")).get("counts")).get("observationsReceived"));}
     @Test void namedNoDataContainsWholeConfiguredAxisAndNoInventedAnalysis(){var p=object(normal().get("period"));var result=SessionStudyIntervalReadService.project(p,"student","2026-11-18T00:20:00.000Z",List.of(),null,policy());assertEquals("not_received",result.get("baseStatus"));assertNull(result.get("analysis"));assertNull(result.get("latestObservedAt"));assertNull(result.get("latestReceivedAt"));assertEquals("not_received",records(result.get("buckets")).get(1).get("status"));assertEquals("not_yet_due",records(result.get("buckets")).get(2).get("status"));}
     @Test void exactRequestRequiresRealDateAndVersionedKeyset(){assertTrue(SessionStudyIntervalReadService.valid("f","2026-11-18",null,null,50,null));for(String date:List.of("2026-02-30","yesterday","2026-1-1"))assertFalse(SessionStudyIntervalReadService.valid("f",date,null,null,25,null));assertFalse(SessionStudyIntervalReadService.valid("f","2026-11-18",null,"s",25,null));assertFalse(SessionStudyIntervalReadService.valid("f","2026-11-18",null,null,51,null));assertFalse(SessionStudyIntervalReadService.valid("f","2026-11-18","s",null,1,"directory-v1"));}
+    static void capacity(Runnable action){assertEquals("Capacity",assertThrows(RuntimeException.class,action::run).getClass().getSimpleName());}
+    @Test void responseSnapshotUsesOnlyDailyAnalysisArrayExceptions(){
+        var many=Collections.nCopies(2049,null);capacity(()->SessionStudyIntervalReadService.requireResponseCapacity(map("other",many)));
+        SessionStudyIntervalReadService.requireResponseCapacity(map("observation",map("analysis",map("episodes",many,"findings",List.of(map("episodeKeys",many))))));
+        capacity(()->SessionStudyIntervalReadService.requireResponseCapacity(map("observation",map("recent",map("episodes",many)))));
+        capacity(()->SessionStudyIntervalReadService.requireResponseCapacity(map("observation",map("analysis",map("episodes",Collections.nCopies(SessionStudyIntervalReadService.MAX_DAILY_EPISODES+1,null))))));
+    }
+    @Test void responseByteNodeDepthAndStringLimitsRetainExactBoundaries(){
+        var nodes=new ArrayList<Object>();for(int i=0;i<244;i++)nodes.add(Collections.nCopies(2048,null));var last=new ArrayList<>(Collections.nCopies(42,null));nodes.add(last);
+        SessionStudyIntervalReadService.requireResponseCapacity(nodes);last.add(null);capacity(()->SessionStudyIntervalReadService.requireResponseCapacity(nodes));
+        Object deep=null;for(int i=0;i<24;i++)deep=List.of(deep==null?map():deep);SessionStudyIntervalReadService.requireResponseCapacity(deep);var tooDeep=List.of(deep);capacity(()->SessionStudyIntervalReadService.requireResponseCapacity(tooDeep));
+        var exact=new ArrayList<>(Collections.nCopies(2048,"a".repeat(2045)));exact.set(0,"a".repeat(2044));assertEquals(4_194_304,encode(exact).getBytes(java.nio.charset.StandardCharsets.UTF_8).length);SessionStudyIntervalReadService.requireResponseCapacity(exact);exact.set(0,"a".repeat(2045));capacity(()->SessionStudyIntervalReadService.requireResponseCapacity(exact));
+        capacity(()->SessionStudyIntervalReadService.requireResponseCapacity("a".repeat(2049)));
+        SessionStudyIntervalReadService.requireResponseCapacity(Collections.nCopies(682,"한".repeat(2048)));capacity(()->SessionStudyIntervalReadService.requireResponseCapacity(Collections.nCopies(683,"한".repeat(2048))));
+    }
+    @Test void mergeSampleRowAndOperatingPeriodExcessIsCapacityBeforeMerge(){
+        var b=normal();var p=object(b.get("period"));var run=new LinkedHashMap<>(records(b.get("runs")).getFirst());run.put("count",200001);var malformed=new LinkedHashMap<>(b);malformed.put("runs",List.of(run));
+        capacity(()->SessionStudyIntervalReadService.project(p,"student","2026-11-18T08:00:00.000Z",List.of(new MysqlStudyIntervalRepository.Stored(1,malformed,stored(b).contentHash(),stored(b).receipt(),stored(b).acceptance())),null,policy()));
+        capacity(()->SessionStudyIntervalReadService.project(p,"student","2026-11-18T08:00:00.000Z",Collections.nCopies(1025,stored(b)),null,policy()));
+        var longPeriod=new LinkedHashMap<>(p);longPeriod.put("end",iso(ms(p.get("start"))+172800001));capacity(()->SessionStudyIntervalReadService.project(longPeriod,"student","2026-11-18T08:00:00.000Z",List.of(),null,policy()));
+    }
 }

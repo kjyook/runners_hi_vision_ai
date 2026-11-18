@@ -103,6 +103,40 @@ class TeacherStudyIntervalReadHttpMysqlTest {
             assertEquals("retryable_error",result.get("status"));assertEquals("capacity_exceeded",result.get("reason"));assertFalse(result.containsKey("observation"));
         }
     }
+    @Test void dailyAlternating2160SurvivesActualHttpSharedCodecAndFrontendTransport()throws Exception {
+        assign("student");var run=sender.run();var prepared=sender.prepare(run,StudyIntervalHttpMysqlTest.MODEL);var period=object(object(prepared.get("policy")).get("period"));
+        var template=sender.batch(run,"capacity-template",run.anchor(),run.anchor()+2000);
+        var batches=com.runnershigh.service.teacherobservations.TeacherObservationCapacityFixture.alternating(template,period,2160,20_000);
+        clock.advanceTo(ms(period.get("start"))+43_200_000+1000);
+        var authenticated=http.body(get(run.active().client(),"/api/auth/session"));String sessionId=jdbc.queryForObject("SELECT SESSION_ID FROM SPRING_SESSION WHERE PRINCIPAL_NAME='student'",String.class);
+        var actor=new com.runnershigh.service.auth.AccountPrincipal("student","student.login",1,Instant.parse((String)authenticated.get("authenticatedAt")));
+        var entry=policies.forFacilityDate("facility",day());var provenance=new MysqlStudyIntervalRepository.Acceptance(entry.report().policyHash(),(String)object(prepared.get("policy")).get("modelRegistryVersion"));
+        // Seed codec-checked historical compact rows through genuine scoped repository transactions; this is not an intake/time-proof test.
+        sessions.executeConcurrent(actor,new org.springframework.mock.web.MockHttpSession(null,sessionId),"observation.write","facility","student",ctx->{
+            for(var b:batches)assertEquals("accepted",intervals.accept(ctx,b,provenance).get("status"));
+            var last=batches.subList(batches.size()-2,batches.size());var snapshot=com.runnershigh.service.intervals.StudyIntervalSyncWire.buildRecent(map("snapshotId","capacity-recent","scope",pick(object(template.get("scope")),"facilityId","studentId","deviceId"),"policyHash",prepared.get("policyHash")),last.stream().map(b->map("batch",b,"contentHash",com.runnershigh.service.intervals.StudyIntervalWire.contentHash(b))).toList(),object(prepared.get("policy")).get("recentAnalysisPolicy"));
+            assertEquals("accepted",intervals.acceptRecent(ctx,snapshot).get("status"));return true;
+        });
+        var sourceBefore=jdbc.queryForList("SELECT batch_id,content_hash,canonical_bytes,packed_payload FROM rhv_study_interval_revision ORDER BY row_id");var teacher=http.login("teacher");
+        var response=get(teacher,path()+"/students/student?queryVersion=1");assertEquals(200,response.statusCode(),response.body());var body=http.body(response);var observation=object(body.get("observation"));
+        assertEquals(2160,records(object(observation.get("analysis")).get("episodes")).size());assertEquals(2160L,countValue(object(object(object(observation.get("analysis")).get("summary")).get("counts")).get("observationsReceived")));assertEquals("available",object(observation.get("recent")).get("status"));
+        assertEquals(canonical(sourceBefore),canonical(jdbc.queryForList("SELECT batch_id,content_hash,canonical_bytes,packed_payload FROM rhv_study_interval_revision ORDER BY row_id")));
+        var root=Path.of("..").toAbsolutePath().normalize();String output=System.getProperty("rhv.wi06.capacity-output");var jsonFile=output==null?privatePhotoRoot.resolve("server-http-2160.json"):Path.of(output).resolve("server-http-2160.json");java.nio.file.Files.createDirectories(jsonFile.getParent());java.nio.file.Files.writeString(jsonFile,response.body());
+        var process=new ProcessBuilder(System.getProperty("rhv.wi06.node","node"),"--experimental-transform-types",root.resolve("frontend/src/teacher-observations/capacity-bridge.mjs").toString(),jsonFile.toString()).directory(root.toFile()).redirectErrorStream(true).start();boolean done=process.waitFor(30,java.util.concurrent.TimeUnit.SECONDS);if(!done)process.destroyForcibly();assertTrue(done,"codec/transport bridge timed out");String log=new String(process.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);assertEquals(0,process.exitValue(),log);
+    }
+    @Test void dailyResponseBeyondRepresentationBudgetIsExplicitCapacityWithoutChangingOriginalRows()throws Exception {
+        assign("student");var run=sender.run();var prepared=sender.prepare(run,StudyIntervalHttpMysqlTest.MODEL);var period=object(object(prepared.get("policy")).get("period"));
+        var batches=com.runnershigh.service.teacherobservations.TeacherObservationCapacityFixture.alternating(sender.batch(run,"capacity-template",run.anchor(),run.anchor()+2000),period,10080,5000);
+        clock.advanceTo(ms(period.get("start"))+50_400_000+1000);
+        var authenticated=http.body(get(run.active().client(),"/api/auth/session"));String sessionId=jdbc.queryForObject("SELECT SESSION_ID FROM SPRING_SESSION WHERE PRINCIPAL_NAME='student'",String.class);
+        var actor=new com.runnershigh.service.auth.AccountPrincipal("student","student.login",1,Instant.parse((String)authenticated.get("authenticatedAt")));
+        var entry=policies.forFacilityDate("facility",day());var provenance=new MysqlStudyIntervalRepository.Acceptance(entry.report().policyHash(),(String)object(prepared.get("policy")).get("modelRegistryVersion"));
+        sessions.executeConcurrent(actor,new org.springframework.mock.web.MockHttpSession(null,sessionId),"observation.write","facility","student",ctx->{for(var b:batches)assertEquals("accepted",intervals.accept(ctx,b,provenance).get("status"));return true;});
+        var before=jdbc.queryForList("SELECT batch_id,content_hash,canonical_bytes,packed_payload FROM rhv_study_interval_revision ORDER BY row_id");assertEquals(56,before.size());
+        long sourceBytes=jdbc.queryForObject("SELECT SUM(canonical_bytes+OCTET_LENGTH(packed_payload)) FROM rhv_study_interval_revision",Long.class);assertTrue(sourceBytes<8_000_000,"fixture must fit the existing input byte budget");
+        var response=read(http.login("teacher"),path()+"/students/student?queryVersion=1",503);assertEquals(map("status","retryable_error","reason","capacity_exceeded"),response);
+        assertEquals(canonical(before),canonical(jdbc.queryForList("SELECT batch_id,content_hash,canonical_bytes,packed_payload FROM rhv_study_interval_revision ORDER BY row_id")));
+    }
     @Test @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named="rhv.wi06.chrome-probe",matches="true")
     void actualChromeAppUsesRealServerAndClearsAfterAssignmentRevocation()throws Exception {
         assign("student");var run=sender.run();var prepared=sender.prepare(run,StudyIntervalHttpMysqlTest.MODEL);var b=sender.batch(run,"chrome-read",run.anchor(),run.anchor()+2000);clock.advanceTo(run.anchor()+2500);
