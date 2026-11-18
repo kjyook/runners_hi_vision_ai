@@ -80,6 +80,7 @@ export class StudyCaptureProducer {
   private active: Active | null = null;
   private draining: Promise<void> | null = null;
   private planSettlement: Promise<void> | null = null;
+  private readonly completedPlans = new Set<string>();
   private readonly listeners = new Set<() => void>();
   private state: CaptureProducerState = Object.freeze({ phase: "idle", streamId: null, issue: null, inFlight: false });
 
@@ -101,7 +102,13 @@ export class StudyCaptureProducer {
   }
   private release(a: Active): void {
     if (a.busy || a.settlingPlan) return;
-    const lease = a.lease; a.lease = null; lease?.release();
+    const lease = a.lease; a.lease = null;
+    if (lease && a.stopped && a.started) {
+      this.completedPlans.add(a.run.slotIdPrefix);
+      // Matches the existing retained-plan scan ceiling; forgotten plans are never attested.
+      if (this.completedPlans.size > 2_048) { const oldest = this.completedPlans.values().next().value; if (oldest !== undefined) this.completedPlans.delete(oldest); }
+    }
+    lease?.release();
   }
   private planTime(plan: CapturePlanLifecycle): CaptureTimeReading | null {
     try {
@@ -117,6 +124,7 @@ export class StudyCaptureProducer {
     if (this.active || this.draining || this.planSettlement || !isCaptureRun(input)
       || !sameBinding(input.binding, this.ports.currentBinding()) || (plan && !plan.current())) return false;
     const run = freeze(structuredClone(input));
+    this.completedPlans.delete(run.slotIdPrefix);
     const a: Active = { run, plan, planStart: null, settlingPlan: false, abort: new AbortController(), lease: null, anchorWall: 0,
       anchorMono: 0, lastMono: 0, nextOrdinal: 0, nextCapture: 0, timer: null, started: false, stopped: false, busy: false };
     this.active = a;
@@ -171,6 +179,20 @@ export class StudyCaptureProducer {
   }
   /** Teardown closes the old owner's journal only after a pending STOP has settled. */
   whenPlanSettled(): Promise<void> { return this.planSettlement ?? Promise.resolve(); }
+  /** A due timer may not have run yet: idle/inFlight=false alone does not prove a sealed prefix.
+   * One serial producer has either completed or explicitly skipped every ordinal below this frontier. */
+  settledThrough(planId: string, cutoff: string): boolean {
+    if (!isServiceId(planId) || !isServiceInstant(cutoff)) return false;
+    if (this.completedPlans.has(planId)) return true;
+    const a = this.active;
+    if (!a || a.run.slotIdPrefix !== planId || !a.started || a.busy || a.settlingPlan || this.draining || this.planSettlement || !this.current(a)) return false;
+    const nextScheduledAt = a.anchorWall + a.nextOrdinal * a.run.policy.cadenceMs;
+    return Number.isSafeInteger(nextScheduledAt) && nextScheduledAt >= Date.parse(cutoff);
+  }
+  /** After stop, wait for the actual frame/file/consume operation as well as the STOP journal. */
+  async whenWorkSettled(): Promise<void> {
+    while (this.draining || this.planSettlement) await Promise.allSettled([this.draining, this.planSettlement]);
+  }
   /** Called immediately on pause, hidden/offline, identity replacement, or explicit stop. */
   stop(reason = "stopped"): void {
     const a = this.active;

@@ -239,3 +239,31 @@ test("unknown, failed and pending captures fulfill only capture coverage across 
     assert.equal(merged.summary.counts[status === "unknown" ? "unknownPresence" : status], 1);
   }
 });
+
+test("remote review: scheduled-before/captured-after renewed clock has a stable first sealed prefix", async () => {
+  const { policy } = await studyReady(), source = plan(), anchor = 19_900;
+  source.start.reading.capturedAt = at(anchor); source.start.reading.clockSyncId = "initial-clock";
+  const rows = await behaviorRows(90, { person_visible:"no",phone_interaction:"no",head_down:"no",reading_or_writing:"no",desk_resting:"no" });
+  for(const row of rows){row.scheduledAt=at(anchor+row.slotOrdinal*20_000);row.capture.capturedAt=at(anchor+row.slotOrdinal*20_000+(row.slotOrdinal===44?200:0));row.capture.clockSyncId=row.slotOrdinal<44?"initial-clock":"renewed-clock";}
+  const first=studyIntervalParts(source,rows,policy,at(900_000),true),second=studyIntervalParts(source,rows,policy,at(1_800_000),true);
+  assert.deepEqual(first,second.filter(p=>p.window.end<=at(900_000)),"a known late frame's scheduled profile boundary must already be frozen by the first seal");
+  assert.deepEqual(first.map(p=>p.window),[{start:at(anchor),end:at(899_900)},{start:at(899_900),end:at(900_000)}]);
+  assert.equal(first.at(-1).clock.clockSyncId,"renewed-clock");assert.equal(first.at(-1).samples.length,0);
+  const merged=mergeStudyIntervals(batchesFor(source,second,policy,"stable-prefix"),policy.recentAnalysisPolicy);
+  assert.equal(merged.summary.counts.capturesReceived,90);assert.equal(merged.summary.counts.missingExpected,0);assert.equal(merged.summary.captureCoverage.value,1);assert.equal(merged.episodes.length,1);
+});
+
+test("scheduled-before-cutoff model changes are fixed early while incompatible late pixels retain their actual time and quality",async()=>{
+ const {policy}=await studyReady(),source=plan(),anchor=19_900;source.start.reading.capturedAt=at(anchor);
+ const rows=await behaviorRows(46,{person_visible:"yes",phone_interaction:"no",head_down:"yes",reading_or_writing:"yes",desk_resting:"no"});
+ const foreignModel={...policy.model,modelArtifactSha256:"d".repeat(64)};
+ for(const row of rows){row.scheduledAt=at(anchor+row.slotOrdinal*20_000);row.capture.capturedAt=at(anchor+row.slotOrdinal*20_000+(row.slotOrdinal===44?200:0));row.capture.clockSyncId=source.start.reading.clockSyncId;if(row.slotOrdinal>=44)row.expectedModel=foreignModel;}
+ const first=studyIntervalParts(source,rows,policy,at(900_000),true),next=studyIntervalParts(source,rows,policy,at(940_000),true);
+ assert.deepEqual(first,next.filter(p=>p.window.end<=at(900_000)));assert.deepEqual(first.at(-1).model,foreignModel);assert.equal(first.at(-1).samples.length,0);
+ const late=next.flatMap(p=>p.samples).find(s=>s.slotOrdinal===44);assert.equal(late.at,at(900_100));assert.equal(late.status,"excluded");assert.ok(late.exclusionReasons.includes("model_incompatible"));
+ // A genuinely ambiguous late transition cannot be aligned to a scheduled time or make a future fragment in the closed prefix.
+ rows[44].capture.capturedAt=at(908_000);rows[45].capture.capturedAt=at(928_000);
+ const unsafe=studyIntervalParts(source,rows,policy,at(900_000),true),unsafeNext=studyIntervalParts(source,rows,policy,at(940_000),true);
+ assert.deepEqual(unsafe.map(p=>p.window),[{start:at(anchor),end:at(900_000)}]);
+ assert.equal(unsafeNext.flatMap(p=>p.samples).find(s=>s.slotOrdinal===44).contiguousToPrevious,false);
+});

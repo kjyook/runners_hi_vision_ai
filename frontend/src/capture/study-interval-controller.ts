@@ -28,6 +28,8 @@ interface Options {
   readonly storage?: () => Promise<StudyStorageStatus>;
   /** Deterministic per-device offset, not a behavior/quality threshold. */
   readonly sendOffsetMs: number;
+  /** Internal producer watermark. Absent only in pure fixtures/independent readers. */
+  readonly settledThrough?: (planId: string, cutoff: string) => boolean;
 }
 const same = (a: unknown, b: unknown) => canonicalStudyInterval(a) === canonicalStudyInterval(b);
 const sourceKey = (b: StudyIntervalBatch) => b.intervalId;
@@ -48,6 +50,8 @@ export class StudentIntervalController {
   private readonly outbox: StudyIntervalOutbox;
   private prepared: Ready | null = null;
   private readonly activePlans = new Set<string>();
+  private readonly localPlans = new Set<string>();
+  private deferredSeal: { final: boolean; asOf: number } | null = null;
   private readonly abort = new AbortController();
   private preparing: Promise<boolean> | null = null;
   private sealing: Promise<void> = Promise.resolve();
@@ -112,7 +116,7 @@ export class StudentIntervalController {
     const prior = await this.options.store.document(this.options.owner, "plan-preparation", start.planId);
     if (prior && !same(prior.value, original)) throw new Error("content_conflict");
     if (!prior && !await this.options.store.putDocument(this.options.owner, "plan-preparation", start.planId, original, null)) throw new Error("content_conflict");
-    this.activePlans.add(start.planId);
+    this.activePlans.add(start.planId); this.localPlans.add(start.planId);
   }
   async recordStop(start: CapturePlanStart, stop: CapturePlanStop): Promise<void> {
     // Original scope is retained after logout; only the local STOP is committed without a delivery grant.
@@ -133,7 +137,8 @@ export class StudentIntervalController {
       return;
     }
     if (this.options.timer.now() < this.nextTick) {
-      if (this.options.timer.now() >= this.nextRetryAt) await this.flush();
+      if (this.deferredSeal) { const pending = this.deferredSeal; await this.seal(pending.final, pending.asOf); await this.flush(); }
+      else if (this.options.timer.now() >= this.nextRetryAt) await this.flush();
       return;
     }
     const now = this.options.timer.now(), day = Date.parse(this.prepared.policy.period.start);
@@ -146,7 +151,7 @@ export class StudentIntervalController {
     try { await this.options.store.cleanup(this.options.owner); await this.outbox.cleanup(this.options.owner); }
     catch (e) { this.publish({ issue: errorCode(e) }); }
   }
-  /** Caller waits producer.whenPlanSettled before requesting the terminal partial. */
+  /** Caller waits for the producer STOP and frame/file/consume drain before the terminal partial. */
   seal(final: boolean, asOf = this.options.timer.now()): Promise<void> {
     const task = this.sealing.catch(() => {}).then(async () => {
       const lease = await this.options.locks.tryAcquire("rhv-study-seal-" + canonicalStudyInterval(this.options.owner));
@@ -162,6 +167,9 @@ export class StudentIntervalController {
     const { owner, store } = this.options, currentDay = this.prepared.policy.period;
     const plans = await store.plans(owner, new Date(Date.parse(currentDay.start) - 7 * 86_400_000).toISOString(), currentDay.end);
     if (plans.length > 2_048) throw new Error("capacity_exceeded");
+    const retained = new Set(plans.map(p => p.start.planId));
+    for (const id of this.localPlans) if (!retained.has(id) && !this.activePlans.has(id)) this.localPlans.delete(id);
+    let deferred = false;
     const originalRows = await this.outbox.list(owner), byDay = new Map<string, Map<string, StudyRecentStateSource>>();
     const daySources = (period: StudyIntervalBatch["period"]) => {
       const key = canonicalStudyInterval(period); let sources = byDay.get(key);
@@ -191,7 +199,7 @@ export class StudentIntervalController {
         if (!recoveryLease) continue;
       }
       try {
-      const all = (await store.range(owner, plan.start.reading.capturedAt, day.end, 40_000)).filter(row => row.run.slotIdPrefix === plan.start.planId);
+      let all = (await store.range(owner, plan.start.reading.capturedAt, day.end, 40_000)).filter(row => row.run.slotIdPrefix === plan.start.planId);
       const known = knownEnd !== null || active && !final;
       const confirmedEnd = Math.max(Date.parse(plan.start.reading.capturedAt), ...[...sources.values()]
         .filter(source => source.batch.scope.planId === plan.start.planId).map(source => Date.parse(source.batch.window.end)));
@@ -199,6 +207,16 @@ export class StudentIntervalController {
         : Math.max(confirmedEnd, all.length ? Date.parse(all.at(-1)!.capture.capturedAt) + 1 : Date.parse(plan.start.reading.capturedAt)) : Date.parse(knownEnd);
       if (active && !final) end = Date.parse(day.start) + Math.floor((end - Date.parse(day.start)) / STUDY_INTERVAL_MS) * STUDY_INTERVAL_MS;
       if (end <= Date.parse(plan.start.reading.capturedAt)) continue;
+      if (this.localPlans.has(plan.start.planId) && this.options.settledThrough) {
+        if (!this.options.settledThrough(plan.start.planId, new Date(end).toISOString())) {
+          deferred = true; continue; // Ready/retries remain usable while the original due frame settles.
+        }
+        // The first read may predate a consume transaction that completed just before the proof.
+        // Read again after the watermark so a now-settled profile cannot disappear from this seal.
+        all = (await store.range(owner, plan.start.reading.capturedAt, day.end, 40_000)).filter(row => row.run.slotIdPrefix === plan.start.planId);
+        if (knownEnd === null && (!active || final)) end = Math.max(confirmedEnd,
+          all.length ? Date.parse(all.at(-1)!.capture.capturedAt) + 1 : Date.parse(plan.start.reading.capturedAt));
+      }
       const parts = studyIntervalParts(plan, all, ready.policy, new Date(end).toISOString(), known);
       for (const part of parts) {
         const intervalId = "interval-" + (await studyCanonicalHash({ planId: plan.start.planId, window: part.window, clockSyncId: part.clock.clockSyncId, model: part.model })).slice(0, 48);
@@ -216,6 +234,7 @@ export class StudentIntervalController {
       }
       } finally { recoveryLease?.release(); }
     }
+    this.deferredSeal = deferred ? { final: final || this.deferredSeal?.final === true, asOf: Math.max(asOf, this.deferredSeal?.asOf ?? asOf) } : null;
     await this.refreshCounts();
   }
   async flush(): Promise<void> {

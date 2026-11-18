@@ -39,7 +39,9 @@ export function studyIntervalParts(plan: StudyDetailPlan, details: readonly Stud
   const profiles = [{ at: anchor, clock, model }];
   const unsafeTransitions = new Set<number>();
   let previousCaptureAt: number | null = null;
-  for (const row of rows) {
+  // A committed frame whose scheduled slot precedes this cutoff already fixes its profile,
+  // even when its actual pixels belong to the next base bucket. Never backdate that split later.
+  for (const row of allRows.filter(row => row.scheduledAt < endAt || row.capture.capturedAt < endAt)) {
     const capturedAt = Date.parse(row.capture.capturedAt), scheduledAt = Date.parse(row.scheduledAt);
     const nextClock = { clockSyncId: row.capture.clockSyncId, clockUncertaintyMs: row.capture.clockUncertaintyMs };
     const nextModel = row.expectedModel;
@@ -52,7 +54,7 @@ export function studyIntervalParts(plan: StudyDetailPlan, details: readonly Stud
         && (previousCaptureAt === null || previousCaptureAt < scheduledAt);
       const boundary = aligned ? scheduledAt : capturedAt;
       if (!aligned) unsafeTransitions.add(row.slotOrdinal);
-      boundaries.add(boundary); clock = nextClock; model = nextModel;
+      if (boundary < end) boundaries.add(boundary); clock = nextClock; model = nextModel;
       profiles.push({ at: boundary, clock, model });
     }
     previousCaptureAt = capturedAt;

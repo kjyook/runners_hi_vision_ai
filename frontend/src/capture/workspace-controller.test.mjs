@@ -931,3 +931,69 @@ test("remote review: explicit preparation joining automatic interval recovery st
     assert.equal(f.calls.camera,0);assert.equal(f.calls.choose,0);
   } finally {release.resolve();f.controller.destroy();await turn();}
 });
+
+function lifecycleProducer(f, { proof, drain } = {}) {
+ let lifecycle = null, settlement = Promise.resolve(), stopped = true;
+ const start = f.producer.start;
+ f.producer.start = async (run, plan) => {
+  lifecycle = plan; stopped = false;
+  await plan.recordStart({ capturedAt:new Date(now+1_000).toISOString(), clockSyncId:"clock-receipt", clockUncertaintyMs:1, generation:"generation", observedMonotonicMs:100 });
+  return start(run);
+ };
+ const stop = f.producer.stop;
+ f.producer.stop = () => {
+  if(lifecycle && !stopped){stopped=true;settlement=lifecycle.recordStop({capturedAt:new Date(now+21_000).toISOString(),clockSyncId:"clock-receipt",clockUncertaintyMs:1,generation:"generation",observedMonotonicMs:20_100},"user_stopped",true);}
+  stop();
+ };
+ f.producer.whenPlanSettled = () => settlement;
+ if(proof) f.producer.settledThrough = proof;
+ if(drain) f.producer.whenWorkSettled = () => drain.promise;
+}
+function recordingIntervalRuntime(idb, calls) {
+ const runtime=intervalRuntime(idb), transport=runtime.createIntervalTransport();
+ runtime.createTime=calibratedTime;runtime.createLocks=()=>({tryAcquire:async()=>({release(){}})});
+ runtime.createIntervalTransport=()=>({...transport,async sync(submission){
+  calls.push(structuredClone(submission));
+  const batch=submission.batch;
+  return{schemaVersion:1,batch:{status:"accepted",receipt:{schemaVersion:1,batchId:batch.batchId,intervalId:batch.intervalId,revision:batch.revision,contentHash:await studyHash(batch),receivedAt:new Date(now+30_000).toISOString()}},recentState:submission.recentState?{status:"accepted",receipt:{schemaVersion:1,snapshotId:submission.recentState.snapshotId,contentHash:await studyHash(submission.recentState),receivedAt:new Date(now+30_000).toISOString()}}:{status:"not_provided"}};
+ }});
+ return runtime;
+}
+test("interval workspace forwards the producer watermark and waits for real work after STOP journal settlement",async()=>{
+ const idb=createDeliveryIdbFixture(),sends=[],drain=deferred(),proofs=[],f=fixture(recordingIntervalRuntime(idb,sends),{intervalSync:true});let settled=false;
+ lifecycleProducer(f,{drain,proof:(planId,cutoff)=>{proofs.push({planId,cutoff});return settled;}});
+ try{
+  assert.equal(await f.controller.prepare(),true);assert.equal(await f.controller.chooseFolder(),true);assert.equal(await f.controller.prepareCamera(),true);assert.equal(await f.controller.start(),true);
+  f.controller.stop();await f.producer.whenPlanSettled();await turn();assert.equal(sends.length,0,"STOP journal settlement alone cannot seal while file/consume is still draining");assert.equal(proofs.length,0);
+  settled=true;drain.resolve();for(let i=0;i<2_000&&f.controller.getSnapshot().interval.acknowledged!==1;i++)await turn();
+  await f.controller.flush();
+  assert.equal(sends.length,1);assert.deepEqual(proofs.at(-1),{planId:f.producer.run.slotIdPrefix,cutoff:new Date(now+21_000).toISOString()});
+  assert.deepEqual(sends[0].batch.window,{start:new Date(now+1_000).toISOString(),end:new Date(now+21_000).toISOString()});
+  assert.equal(f.controller.getSnapshot().interval.phase,"ready");assert.equal(f.controller.getSnapshot().interval.acknowledged,1);
+ }finally{drain.resolve();f.controller.destroy();await turn();}
+});
+test("interval workspace fails closed when a custom producer cannot attest its scheduled prefix",async()=>{
+ const idb=createDeliveryIdbFixture(),sends=[],f=fixture(recordingIntervalRuntime(idb,sends),{intervalSync:true});
+ lifecycleProducer(f);
+ try{
+  assert.equal(await f.controller.prepare(),true);assert.equal(await f.controller.chooseFolder(),true);assert.equal(await f.controller.prepareCamera(),true);assert.equal(await f.controller.start(),true);
+  f.controller.stop();await f.producer.whenPlanSettled();for(let i=0;i<200;i++)await turn();
+  await f.controller.flush();
+  assert.equal(sends.length,0);assert.equal(idb.rows.get("documents").size>0,true);assert.equal(f.controller.getSnapshot().interval.phase,"ready");
+ }finally{f.controller.destroy();await turn();}
+});
+test("interval logout drains the original producer before final local seal and closes its detail/journal stores without sending",async()=>{
+ const idb=createDeliveryIdbFixture(),sends=[],drain=deferred(),runtime=recordingIntervalRuntime(idb,sends);let detailsClosed=0,plansClosed=0,settled=false;
+ const openDetails=runtime.openStudyDetails,openPlans=runtime.openPlans;
+ runtime.openStudyDetails=async name=>{const store=await openDetails(name),close=store.close.bind(store);store.close=()=>{detailsClosed++;close();};return store;};
+ runtime.openPlans=async()=>({...await openPlans(),close(){plansClosed++;}});
+ const f=fixture(runtime,{intervalSync:true});lifecycleProducer(f,{drain,proof:()=>settled});
+ try{
+  assert.equal(await f.controller.prepare(),true);assert.equal(await f.controller.chooseFolder(),true);assert.equal(await f.controller.prepareCamera(),true);assert.equal(await f.controller.start(),true);
+  f.auth.set({...f.auth.state,phase:"signed_out",session:null});await f.producer.whenPlanSettled();await turn();
+  assert.equal(detailsClosed,0);assert.equal(plansClosed,0);assert.equal(sends.length,0);assert.equal(f.controller.getSnapshot().visible,false);
+  settled=true;drain.resolve();for(let i=0;i<200&&detailsClosed===0;i++)await turn();
+  assert.equal(detailsClosed,1);assert.equal(plansClosed,1);assert.equal(sends.length,0);
+  assert.ok([...idb.rows.get("documents").values()].some(row=>row.namespace==="interval-outbox"),"the old owner retains its unsent terminal partial");
+ }finally{drain.resolve();f.controller.destroy();await turn();}
+});

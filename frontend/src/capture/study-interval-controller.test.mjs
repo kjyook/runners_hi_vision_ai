@@ -10,7 +10,7 @@ import { createDeliveryIdbFixture, deliveryIdbKeyRanges } from "./test-support/d
 import { studyBase as base, studyOwner as owner, studyBinding as binding, studyModel as model, studyProduced, studyPlan, studyReady, studyBehavior, studyHash, studyDeliveryPolicy as policy } from "./test-support/study-interval-fixture.mjs";
 const { AbortController, structuredClone, setTimeout, clearTimeout } = globalThis;
 const at = offset => new Date(base + offset).toISOString();
-async function harness({ offset = 0, locks = null } = {}) {
+async function harness({ offset = 0, locks = null, settledThrough } = {}) {
   const idb = createDeliveryIdbFixture(), ready = await studyReady(), calls = [], hooks = {};
   let now = base, id = 0, grant = { owner, epoch: "original" };
   const storeOptions = { name: "study-intervals", clock: { now: () => now }, factory: idb.factory, ranges: deliveryIdbKeyRanges };
@@ -28,7 +28,7 @@ async function harness({ offset = 0, locks = null } = {}) {
     }, cancelPending() {} };
   const options = { owner, store, transport, timer, policy, nextId: () => `id-${++id}`, currentGrant: () => grant,
     locks: locks ?? { tryAcquire: async () => ({ release() {} }) },
-    sendOffsetMs: offset, storage: async () => ({ persistence: "denied", usageBytes: 100, quotaBytes: 1_000, estimate: "available" }) };
+    sendOffsetMs: offset, settledThrough, storage: async () => ({ persistence: "denied", usageBytes: 100, quotaBytes: 1_000, estimate: "available" }) };
   const controller = new StudentIntervalController(options);
   async function observe(ordinal) {
     const pipeline = new StudentAnalysisPipeline({ behavior: studyBehavior(), focus: null, store: createStudyDetailPersistence(store),
@@ -209,4 +209,84 @@ test("remote review: an unprepared recovery controller retries frozen batches wi
     assert.deepEqual(row.entry.batchReceipt,h.receipts.get(original.batch.batchId));assert.equal(restored.getSnapshot().phase,"idle");
     assert.equal(h.calls.filter(c=>c.kind==="prepare").length,1,"only the original controller prepared a policy");
   } finally {await restored.close();}
+});
+
+async function renewedClockObservation(h, ordinal) {
+  const produced = await studyProduced(ordinal);
+  produced.scheduledAt = at(19_900 + ordinal * 20_000);
+  produced.capture.capturedAt = at(19_900 + ordinal * 20_000 + (ordinal === 44 ? 200 : 0));
+  produced.capture.clockSyncId = ordinal < 44 ? "initial-clock" : "renewed-clock";
+  const pipeline = new StudentAnalysisPipeline({ behavior: studyBehavior(), focus: null, store: createStudyDetailPersistence(h.store),
+    currentAuthority: () => ({ owner, binding, epoch: "capture" }), nextId: () => `observation-${ordinal}`, timer: h.timer, analysisTimeoutMs: 1_000 });
+  try { await pipeline.consume(produced, new AbortController().signal); } finally { pipeline.destroy(); }
+}
+function renewedClockPlan() {
+  const start = studyPlan(); start.reading.capturedAt = at(19_900); start.reading.clockSyncId = "initial-clock";
+  start.reading.observedMonotonicMs = 19_900; return start;
+}
+async function assertTwoStableTicks(h, first) {
+  const box = new StudyIntervalOutbox(h.store, h.timer, policy);
+  for (let ordinal = 45; ordinal < 90; ordinal++) await renewedClockObservation(h, ordinal);
+  h.setNow(base + 1_800_500); await h.controller.tick();
+  const rows = await box.list(owner), originals = rows.filter(row => first.some(old => old.document.id === row.document.id));
+  assert.deepEqual(originals, first, "the first seal's frozen body, hash, lease settlement and original receipts stay byte-for-byte equivalent");
+  const batches = rows.filter(row => row.entry.submission.batch.scope.planId === "plan").map(row => row.entry.submission.batch)
+    .sort((a, b) => a.window.start.localeCompare(b.window.start));
+  assert.equal(batches.length, 3); assert.ok(batches.every(b => b.revision === 1));
+  for (let i = 1; i < batches.length; i++) assert.equal(batches[i - 1].window.end, batches[i].window.start, "seals must cover adjacent, non-overlapping windows");
+  assert.equal(batches.reduce((n, b) => n + b.summary.counts.capturesReceived, 0), 90);
+  assert.equal(h.controller.getSnapshot().phase, "ready"); assert.equal(h.controller.getSnapshot().issue, null);
+  assert.equal(h.controller.getSnapshot().queued, 0);
+}
+test("remote review: two regular ticks retain the renewed-clock boundary, frozen hash and original ACK", async () => {
+  const h = await harness({ settledThrough: () => true });
+  try {
+    await h.controller.prepare(model); h.setNow(base + 19_900); await h.controller.recordStart(renewedClockPlan(), "assigned_study_place");
+    for (let ordinal = 0; ordinal <= 44; ordinal++) await renewedClockObservation(h, ordinal);
+    h.setNow(base + 900_500); await h.controller.tick();
+    const first = await new StudyIntervalOutbox(h.store, h.timer, policy).list(owner);
+    assert.ok(first.every(row => row.entry.state === "acknowledged"));
+    await assertTwoStableTicks(h, first);
+    assert.equal(first.length, 2);
+    assert.equal(first.at(-1).entry.submission.batch.clock.clockSyncId, "renewed-clock");
+    assert.equal(first.at(-1).entry.submission.batch.summary.counts.capturesReceived, 0, "the late capture remains in the next actual-time bucket");
+  } finally { await h.controller.close(); }
+});
+test("remote review: an uncommitted boundary frame defers the seal, keeps retries alive, and resumes before the next opportunity", async () => {
+  let settled = false; const proofs = [], h = await harness({ settledThrough: (planId, cutoff) => { proofs.push({ planId, cutoff }); return settled; } });
+  try {
+    await h.controller.prepare(model);
+    const ready = await studyReady(), old = { owner, start: studyPlan(), stop: null, targetScope: "assigned_study_place", expiresAt: base + 86_400_000 };
+    old.start.planId = "old-plan";
+    const part = studyIntervalParts(old, [], ready.policy, at(19_900), true)[0];
+    const batch = buildStudyIntervalPart(old, ready.policy, part, { intervalId: "old-interval", batchId: "old-batch", revision: 1, previousRevisionHash: null });
+    const box = new StudyIntervalOutbox(h.store, h.timer, policy);
+    await box.enqueue(owner, { schemaVersion: 1, batch, recentState: null }, h.now);
+    h.setNow(base + 19_900); await h.controller.recordStart(renewedClockPlan(), "assigned_study_place");
+    for (let ordinal = 0; ordinal < 44; ordinal++) await renewedClockObservation(h, ordinal);
+    h.setNow(base + 900_000); await h.controller.tick();
+    assert.equal(h.controller.getSnapshot().phase, "ready");
+    assert.equal((await box.list(owner)).length, 1, "never freeze an incomplete scheduled prefix");
+    assert.equal((await box.list(owner))[0].entry.state, "acknowledged", "frozen delivery still flushes while the new seal waits");
+    await renewedClockObservation(h, 44); h.setNow(base + 900_200); await h.controller.tick();
+    assert.equal((await box.list(owner)).length, 1, "metadata arrival alone does not replace actual producer settlement");
+    settled = true; h.setNow(base + 900_600); await h.controller.tick();
+    const first = (await box.list(owner)).filter(row => row.entry.submission.batch.scope.planId === "plan");
+    assert.equal(first.length, 2, "the deferred 15-minute cutoff recovers on refresh, without waiting for 30 minutes");
+    assert.equal(proofs.at(-1).cutoff, at(900_000));
+    await assertTwoStableTicks(h, first);
+  } finally { await h.controller.close(); }
+});
+test("remote review: a detail snapshot read before producer settlement is refreshed after the proof", async () => {
+  const h = await harness({ settledThrough: () => true });
+  try {
+    await h.controller.prepare(model); h.setNow(base + 19_900); await h.controller.recordStart(renewedClockPlan(), "assigned_study_place");
+    for (let ordinal = 0; ordinal <= 44; ordinal++) await renewedClockObservation(h, ordinal);
+    const range = h.store.range.bind(h.store); let reads = 0;
+    h.store.range = async (...args) => { const rows = await range(...args); return reads++ === 0 ? rows.filter(row => row.slotOrdinal !== 44) : rows; };
+    h.setNow(base + 900_500); await h.controller.tick();
+    const rows = await new StudyIntervalOutbox(h.store, h.timer, policy).list(owner);
+    assert.equal(rows.length, 2); assert.equal(rows.at(-1).entry.submission.batch.clock.clockSyncId, "renewed-clock");
+    assert.ok(reads >= 2); assert.equal(h.controller.getSnapshot().phase, "ready");
+  } finally { await h.controller.close(); }
 });

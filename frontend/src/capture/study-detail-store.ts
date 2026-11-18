@@ -318,7 +318,7 @@ export async function openStudyDetailStore(options: OpenStudyDetailStoreOptions)
     },
     async cleanup(rawOwner, limit = 128) {
       const owner = pinOwner(rawOwner), time = now(); if (!validLimit(limit)) return fail("invalid_input");
-      return transaction(["details", "plans", "counters"], true, async tx => {
+      return transaction(["details", "plans", "documents", "counters"], true, async tx => {
         const counts = { details: 0, plans: 0 };
         for (const name of ["details", "plans"] as const) {
           const table = tx.objectStore(name), found = await request(table.index("owner_expiry").getAll(
@@ -326,6 +326,27 @@ export async function openStudyDetailStore(options: OpenStudyDetailStoreOptions)
           for (const raw of found) {
             const row = name === "details" ? checkedDetail(raw, owner) : checkedPlan(raw, owner);
             await budget(tx, owner, name, row, undefined); await request(table.delete(row.key)); counts[name]++;
+          }
+        }
+        // Preparation caches expire independently of frozen packets and their receipt archives.
+        // Page by the existing namespace index, including past live IDs to reach expired tails.
+        const documents = tx.objectStore("documents"), pageSize = Math.min(limit, 128);
+        for (const namespace of ["prepared-policy", "plan-preparation"]) {
+          let after: string | null = null, scanned = 0, reclaimed = 0;
+          while (scanned < maxRecords && reclaimed < limit) {
+            const found = await request(documents.index("owner_namespace").getAll(ranges.bound(
+              [ownerKey(owner), namespace, after ?? ""], [ownerKey(owner), namespace, "\uffff"], after !== null),
+            Math.min(pageSize, maxRecords - scanned)));
+            if (found.length === 0) break;
+            scanned += found.length;
+            for (const raw of found) {
+              const row = checkedDocument(raw, owner, namespace); after = row.id;
+              if (row.expiresAt <= time) {
+                await budget(tx, owner, "documents", row, undefined); await request(documents.delete(row.key)); reclaimed++;
+                if (reclaimed >= limit) break;
+              }
+            }
+            if (found.length < pageSize) break;
           }
         }
         return counts;

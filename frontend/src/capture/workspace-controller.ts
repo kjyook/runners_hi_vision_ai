@@ -37,7 +37,8 @@ type StudySource = Pick<StudyWorkspaceController, "getSnapshot" | "subscribe" | 
 type PhotoIndex = LocalPhotoIndex & { close(): void };
 type Protocol = Pick<CaptureProtocolController, "getSnapshot" | "subscribe" | "prepare" | "retry" | "activeBinding" | "refresh" | "destroy">;
 type Dispatcher = Pick<DeliveryDispatcher, "getSnapshot" | "subscribe" | "flush" | "refresh" | "stop">;
-type Producer = Pick<StudyCaptureProducer, "getSnapshot" | "subscribe" | "start" | "stop" | "whenPlanSettled">;
+type Producer = Pick<StudyCaptureProducer, "getSnapshot" | "subscribe" | "start" | "stop" | "whenPlanSettled">
+  & Partial<Pick<StudyCaptureProducer, "settledThrough" | "whenWorkSettled">>;
 type ProtocolOptions = ConstructorParameters<typeof CaptureProtocolController>[0];
 export interface CaptureWorkspaceRuntime {
   readonly settings: StudentCaptureSettingsTransport;
@@ -338,7 +339,7 @@ export class CaptureWorkspaceController {
     for (const remove of r.disposeSubscriptions) remove();
     r.producer.stop("workspace_changed"); r.analysis.destroy(); r.camera.stop(); r.planPolicy?.destroy(); r.protocol.destroy(); r.dispatcher.stop(); r.transport.cancelPending();
     // STOP belongs to these resources even if another student has already opened the workspace.
-    void r.producer.whenPlanSettled().then(async () => {
+    void r.producer.whenPlanSettled().then(() => r.producer.whenWorkSettled?.()).then(async () => {
       try { if (r.interval) await r.interval.seal(true); }
       catch { /* Failed local finalization stays distinct from a server receipt. */ }
       finally { r.plans.close(); await r.interval?.close(); }
@@ -520,7 +521,8 @@ export class CaptureWorkspaceController {
     rollback.push(() => behavior.destroy());
     const interval = details ? new StudentIntervalController({ owner, store: details, transport: runtime.createIntervalTransport!(),
       timer: runtime.timer, policy: settings.delivery, nextId: () => this.nextId(), sendOffsetMs, locks,
-      currentGrant: () => this.resourceCurrent(r) ? this.grant() : null, storage: runtime.inspectStudyStorage }) : null;
+      currentGrant: () => this.resourceCurrent(r) ? this.grant() : null, storage: runtime.inspectStudyStorage,
+      settledThrough: (planId,cutoff) => producer.settledThrough?.(planId,cutoff) ?? false }) : null;
     if (interval) rollback.push(() => { void interval.close(); });
     const analysis = new StudentAnalysisPipeline({ behavior, focus: null, store: details ? createStudyDetailPersistence(details) : delivery, timer: runtime.timer,
       analysisTimeoutMs: settings.capture.processingTimeoutMs, nextId: () => this.nextId(),
@@ -716,7 +718,7 @@ export class CaptureWorkspaceController {
     if (!this.resourceCurrent(r)) return;
     if (event.kind === "slot_skipped") this.publish({ skipped: this.state.skipped + event.count, issue: event.reason === "late" ? "capture_late" : event.reason });
     if (event.kind === "plan_stopped" && r.interval) {
-      void r.producer.whenPlanSettled().then(async () => {
+      void r.producer.whenPlanSettled().then(() => r.producer.whenWorkSettled?.()).then(async () => {
         await r.interval?.seal(true);
         if (this.resourceCurrent(r) && this.grant()) await r.interval?.flush();
       }).catch(error => { if (this.resourceCurrent(r)) this.publish({ issue: issueCode(error) }); });
@@ -875,7 +877,7 @@ export class CaptureWorkspaceController {
     this.startAttempt = null;
     const r = this.resources; if (!r) return;
     r.producer.stop("user_stopped"); r.analysis.stop(); r.camera.stop(); this.updateResources(r);
-    void r.producer.whenPlanSettled().then(async () => {
+    void r.producer.whenPlanSettled().then(() => r.producer.whenWorkSettled?.()).then(async () => {
       await r.interval?.seal(true);
       if (this.resourceCurrent(r) && this.grant()) await r.interval?.flush();
     }).catch(error => { if (this.resourceCurrent(r)) this.publish({ issue: issueCode(error) }); });
