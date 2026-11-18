@@ -18,7 +18,7 @@
 
 | 작업 | 요청 근거 | 도구·세션·역할 | 수정 영역 | 배정 상태·다음 행동 |
 | --- | --- | --- | --- | --- |
-| DEVICE-FIRST-SYNC-20261118 | 사용자: ADR-0008·SPEC-012 v1 개발·작업별 PR·독립검증/리뷰 후 순차 병합 | 부모 /root 공유문서/Git·WI05 P2 source고정/독립준비·현재heavy 없음 | 서버 P2 소유repo3파일 red3→green29PASS/1nativeSKIP·동결, journal 소유store/new시험 Node31/nativeIDB7/type/lint/build PASS·인계동결준비. 부모docs3만 갱신·원evidence/타인편집 보존. WI06 d9aaaae는새005교정 합류대기 | 원PR82/9ad 승인·gate는역사로보존. 새source 독립actual/native·리뷰/전체check/literal gate→같은PR갱신·thread해결/같은head CI→squash. 이후WI06/07순차·실제A/OS폴더/규모는WI07 |
+| DEVICE-FIRST-SYNC-20261118 | 사용자: ADR-0008·SPEC-012 v1 개발·작업별 PR·독립검증/리뷰 후 순차 병합 | 부모 /root 공유문서/Git·WI06 actual11 단일heavy·WI05 게시준비 | PR82 P2교정b4/475 독립Java36/native포함0skip·별도IDB7·Node31(신규13+기존18)/front754/계약241·제품리뷰 PASS, 일반전체check674.581초 PASS(Java1803/0FAIL/2skip). 결과docs3만후속source고정·최종동등성역할/gate 대기. WI06 local128c752로b4합류/원native블록보존·front769/type/lint/build PASS·독립actual11배정 | 새005head 게시/thread해결/동일head CI·리뷰→squash 후006 exactbase/PR·순차병합. WI07 실제A/OS폴더/규모는실제선행확보후. 원checkout 타인변경·원evidence보존 |
 | POLICY-HTTP-SERVER-20261104 | 승인SPEC007/008 v3 WI02 정책준비 실제경로 | policy_http_server implementer | 새CapturePlanPolicyController/Errors/BodyFilter/HttpPolicy/WorkBudget/Configuration·관련새Tests만 | 구현 반환·배정 종료. Java main140/test95 컴파일, 신규 경계14 포함 부분32 통과. 실제 HTTP/DB 미실행. |
 | POLICY-HTTP-CLIENT-20261104 | 승인SPEC007/008 v3 WI02 불변요청/응답연결 | policy_http_client implementer | 새frontend capture/plan-policy-transport/controller 및두Tests만 | 구현 반환·배정 종료. 주입형 테스트50(신규14), 서비스 TypeScript·변경 lint 통과. |
 | POLICY-WORKSPACE-20261104 | 전체목록목표·정책준비를실제촬영전단에연결 | 부모 /root | 기존workspace-controller/tsx/테스트·명시feature설정/env예시·공유docs/통합 | 연결 완료. source362, JVM283·순차 프론트520 통과. 실제 통합 및 실행 계획 저장·전송 후속. |
