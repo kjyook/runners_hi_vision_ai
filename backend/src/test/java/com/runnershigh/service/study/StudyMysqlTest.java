@@ -74,7 +74,7 @@ class StudyMysqlTest {
     @Test void missingCommandAndNewRevisionOfOwnedEventAreCorruption() {
         var first=write(repository,command("start","start",0,null),NOW);
         assertThrows(StudyFailure.class,()->transaction.execute(s->{jdbc.update("DELETE FROM rhv_study_command");repository.readState(map("facilityId","facility","studentId","student"));return null;}));
-        assertThrows(StudyFailure.class,()->transaction.execute(s->{jdbc.update("INSERT INTO rhv_session_event_revision SELECT event_id,2,occurred_at_ms,received_at_ms,record_json FROM rhv_session_event_revision");repository.readState(map("facilityId","facility","studentId","student"));return null;}));
+        assertThrows(StudyFailure.class,()->transaction.execute(s->{jdbc.update("INSERT INTO rhv_session_event_revision (event_id,event_revision,occurred_at_ms,received_at_ms,record_json) SELECT event_id,2,occurred_at_ms,received_at_ms,record_json FROM rhv_session_event_revision");repository.readState(map("facilityId","facility","studentId","student"));return null;}));
         assertEquals(1,countRows("rhv_study_command"));assertEquals(first.event().get("eventId"),jdbc.queryForObject("SELECT event_id FROM rhv_session_event_revision",String.class));
     }
     @Test void sameCommandEightTimesHasOneAtomicEventAndSevenDuplicates() throws Exception {

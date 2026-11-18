@@ -421,7 +421,7 @@ class ReportTimelineMysqlIntegrationTest {
         String receiptId = plan + "-" + kind;
         var receipt = CapturePlanEventWire.receipt(map("schemaVersion",1,"kind",kind,"planId",plan,"receiptId",receiptId,
                 "receivedAt",received,"verification","verified","occurredAt",occurred));
-        jdbc.update("INSERT INTO rhv_capture_plan_event VALUES (?,?,?,'student','facility-a',?,?,?,?,?,?,?,?)",
+        jdbc.update("INSERT INTO rhv_capture_plan_event (plan_id,event_kind,receipt_id,account_id,facility_id,student_id,device_id,session_id,capture_stream_id,received_at_ms,occurred_at_ms,submission_json,receipt_json) VALUES (?,?,?,'student','facility-a',?,?,?,?,?,?,?,?)",
                 plan,kind,receiptId,STUDENT,DEVICE,SESSION,STREAM,ms(received),ms(occurred),
                 encode(CapturePlanEventWire.submission(event)),encode(receipt));
     }
