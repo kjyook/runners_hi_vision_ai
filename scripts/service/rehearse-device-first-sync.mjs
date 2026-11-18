@@ -85,6 +85,18 @@ export function materializeIntervalOutbox(snapshot, contract) {
   return result;
 }
 
+/** Whole-flow success requires both independent ACKs when this frozen submission includes recent state. */
+export function hasCompleteIntervalAck(row, contract) {
+  const entry = row?.value;
+  if (!entry || entry.state !== "acknowledged" || !entry.batchReceipt || !entry.submission) return false;
+  const recent = entry.submission.recentState;
+  if (recent === null ? entry.recentReceipt !== null : !entry.recentReceipt) return false;
+  return contract.studyIntervalSyncResultMatches(entry.submission, { schemaVersion: 1,
+    batch: { status: "accepted", receipt: entry.batchReceipt },
+    recentState: recent === null ? { status: "not_provided" } : { status: "accepted", receipt: entry.recentReceipt },
+  }, { batchContentHash: entry.batchContentHash, recentContentHash: entry.recentContentHash });
+}
+
 /** Execution witnesses, not model-accuracy or operating-quality approval. Kept pure for negative tests. */
 export function assertActualAnalysis(row, model, contract) {
   assert.ok(row?.analysis && contract.validateObservationEnvelope(row.analysis).ok, "valid_actual_analysis_required");
@@ -125,17 +137,22 @@ export function assertClosedQuarter(row, details, model, contract) {
   assert.deepEqual(batch.summary,contract.summarizeStudyIntervalRuns(batch,batch.runs),"shared_summary_must_preserve_actual_unknown_and_exclusion_denominators");
   const contentHash = digest(contract.canonicalStudyInterval(batch)), bodyHash = digest(contract.canonicalStudyInterval(row.value.submission));
   assert.equal(row.value.batchContentHash, contentHash); assert.equal(row.value.bodyHash, bodyHash);
+  assert.ok(hasCompleteIntervalAck(row, contract), "whole_quarter_requires_all_submitted_ACK_lanes");
   assert.ok(row.value.batchReceipt); assert.equal(row.value.batchReceipt.batchId, batch.batchId);
   assert.equal(row.value.batchReceipt.intervalId, batch.intervalId); assert.equal(row.value.batchReceipt.revision, batch.revision); assert.equal(row.value.batchReceipt.contentHash, contentHash);
-  return { batchId: batch.batchId, intervalId: batch.intervalId, revision: batch.revision, contentHash, bodyHash, scope, window: batch.window, captureIds: captures.map(d => d.capture.captureId), captureCount: 45, canonicalBatch: contract.canonicalStudyInterval(batch), originalReceipt: row.value.batchReceipt };
+  return { batchId: batch.batchId, intervalId: batch.intervalId, revision: batch.revision, contentHash, bodyHash, scope, window: batch.window, captureIds: captures.map(d => d.capture.captureId), captureCount: 45, canonicalBatch: contract.canonicalStudyInterval(batch), originalReceipt: row.value.batchReceipt, originalRecentReceipt: row.value.recentReceipt };
 }
 export function freezeOutbox(rows, contract) {
   assert.ok(rows.length > 0, "original_frozen_outbox_must_not_be_empty");
   return rows.map(row => {
-    const batch=row.value.submission.batch,canonicalBody=contract.canonicalStudyInterval(row.value.submission);
+    const batch=row.value.submission.batch,recent=row.value.submission.recentState,canonicalBody=contract.canonicalStudyInterval(row.value.submission);
     assert.equal(row.value.bodyHash,digest(canonicalBody));assert.equal(row.value.batchContentHash,digest(contract.canonicalStudyInterval(batch)));
+    assert.equal(row.value.recentContentHash,recent===null?null:digest(contract.canonicalStudyInterval(recent)));
+    if(row.value.batchReceipt!==null){const ack={status:"accepted",receipt:row.value.batchReceipt};assert.ok(contract.validateStudyIntervalResult(ack).ok&&contract.studyIntervalReceiptMatches(batch,ack,row.value.batchContentHash));}
+    if(row.value.recentReceipt!==null){const ack={status:"accepted",receipt:row.value.recentReceipt};assert.ok(recent!==null&&contract.validateStudyRecentStateResult(ack).ok&&ack.receipt.snapshotId===recent.snapshotId&&ack.receipt.contentHash===row.value.recentContentHash);}
     assert.equal(row.id,batch.batchId);assert.ok(row.owner);
-    return { batchId:batch.batchId,intervalId:batch.intervalId,revision:batch.revision,owner:row.owner,scope:batch.scope,bodyHash:row.value.bodyHash,contentHash:row.value.batchContentHash,canonicalBody,canonicalBatch:contract.canonicalStudyInterval(batch),originalReceipt:row.value.batchReceipt,deliveryExpiresAt:row.value.deliveryExpiresAt };
+    return { batchId:batch.batchId,intervalId:batch.intervalId,revision:batch.revision,owner:row.owner,scope:batch.scope,bodyHash:row.value.bodyHash,contentHash:row.value.batchContentHash,canonicalBody,canonicalBatch:contract.canonicalStudyInterval(batch),originalReceipt:row.value.batchReceipt,
+      recentRequired:recent!==null,recentSnapshotId:recent?.snapshotId??null,recentContentHash:row.value.recentContentHash,originalRecentReceipt:row.value.recentReceipt,deliveryExpiresAt:row.value.deliveryExpiresAt };
   });
 }
 export function assertFrozenRecovery(original,current,options,contract) {
@@ -144,13 +161,21 @@ export function assertFrozenRecovery(original,current,options,contract) {
   for(const old of original){
     const matches=current.filter(row=>row.id===old.batchId);assert.equal(matches.length,1);const row=matches[0];
     assert.deepEqual(row.owner,old.owner);assert.equal(contract.canonicalStudyInterval(row.value.submission),old.canonicalBody);
-    assert.equal(row.value.bodyHash,old.bodyHash);assert.equal(row.value.batchContentHash,old.contentHash);assert.equal(row.value.state,"acknowledged");
+    assert.equal(row.value.bodyHash,old.bodyHash);assert.equal(row.value.batchContentHash,old.contentHash);assert.equal(row.value.recentContentHash,old.recentContentHash);
+    assert.ok(hasCompleteIntervalAck(row,contract),"whole_recovery_requires_all_submitted_ACK_lanes");
     const receipt=row.value.batchReceipt;assert.ok(receipt);assert.equal(receipt.batchId,old.batchId);assert.equal(receipt.contentHash,old.contentHash);
     if(old.originalReceipt)assert.deepEqual(receipt,old.originalReceipt);
     else {const received=Date.parse(receipt.receivedAt);assert.ok(received>Date.parse(options.firstCutoff)&&received<Date.parse(options.secondCutoff),"first_late_ACK_must_land_after22_before02");assert.ok(received>Date.parse(options.profileValidUntil),"original_profile_must_really_have_expired_before_first_late_ACK");}
+    assert.equal(row.value.submission.recentState!==null,old.recentRequired);
+    if(old.recentRequired){const recent=row.value.recentReceipt;assert.equal(recent.snapshotId,old.recentSnapshotId);assert.equal(recent.contentHash,old.recentContentHash);
+      if(old.originalRecentReceipt)assert.deepEqual(recent,old.originalRecentReceipt);
+      else{const received=Date.parse(recent.receivedAt);assert.ok(received>Date.parse(options.firstCutoff)&&received<Date.parse(options.secondCutoff),"first_late_recent_ACK_must_land_after22_before02");assert.ok(received>Date.parse(options.profileValidUntil),"original_profile_must_expire_before_first_late_recent_ACK");}
+    }else{assert.equal(row.value.recentReceipt,null);assert.equal(old.originalRecentReceipt,null);}
   }
   const lost=options.lost;assert.ok(lost,"actual_committed_reply_loss_witness_required");
   const recovered=current.find(row=>row.id===lost.request.batch.batchId);assert.ok(recovered);assert.equal(contract.canonicalStudyInterval(recovered.value.submission),contract.canonicalStudyInterval(lost.request));assert.deepEqual(recovered.value.batchReceipt,lost.response.batch.receipt);
+  if(lost.request.recentState!==null)assert.deepEqual(recovered.value.recentReceipt,lost.response.recentState.receipt);
+  else assert.equal(recovered.value.recentReceipt,null);
   const retries=options.requests.filter(request=>request.batchId===lost.request.batch.batchId);assert.ok(retries.length>=2,"lost_actual_ACK_requires_real_identical_retry");
   for(const request of retries)assert.equal(contract.canonicalStudyInterval(JSON.parse(request.body)),contract.canonicalStudyInterval(lost.request));
 }

@@ -2,7 +2,7 @@
 // Browser globals below are used only in native Chrome callbacks.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { materializeIntervalOutbox, assertActualAnalysis, assertClosedQuarter, freezeOutbox, assertFrozenRecovery } from "../../../../scripts/service/rehearse-device-first-sync.mjs";
+import { materializeIntervalOutbox, hasCompleteIntervalAck, assertActualAnalysis, assertClosedQuarter, freezeOutbox, assertFrozenRecovery } from "../../../../scripts/service/rehearse-device-first-sync.mjs";
 import { readFile, writeFile, rename, access, mkdir, readdir, unlink } from "node:fs/promises";
 import { resolve, basename } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -182,7 +182,7 @@ async function finishPlan(capture,id,{ack=false,strictActive=false}={}){
   else {assert.equal(strictActive,false,"full_plan_must_not_silently_accept_an_automatic_early_STOP");await write("already-stopped-"+id+".json",{ui:await capture.innerText(),state:await snapshot(student)});}
   let state=await waitState(student,s=>!!localPlan(s,id)?.stop&&planOutbox(s,id).length>0&&planDetails(s,id).every(row=>row.analysis!==null||row.unavailableReason!==null),90000);
   assert.ok(localPlan(state,id).stop,"real_original_journal_STOP_required");
-  if(ack)state=await waitState(student,s=>planOutbox(s,id).length>0&&planOutbox(s,id).every(row=>row.value.state==="acknowledged"&&row.value.batchReceipt),150000);
+  if(ack)state=await waitState(student,s=>planOutbox(s,id).length>0&&planOutbox(s,id).every(row=>hasCompleteIntervalAck(row,contract)),150000);
   preserveForeign(state);return state;
 }
 async function shortPlan(capture,hold=false){
@@ -284,7 +284,7 @@ try {
     await studentContext.close();studentContext=null;
     const first=await control("first-published.json"),firstDetail=await teacherAt(first,1);await firstDetail.getByRole("button",{name:"이 발행본 확인",exact:true}).click();await firstDetail.getByText(/내 확인 완료/).waitFor();await write("first-confirmed.json",{target:first.report.target,text:await firstDetail.innerText()});
     const reconnect=await control("reconnect.json");assert.ok(reconnect.serverNow>Date.parse(captureProfile.validUntil));heldBatchIds.clear();offline=false;await launchStudent(reconnect.serverNow,undefined,true);await login(student,"student");
-    state=await waitState(student,s=>frozenCore.length>0&&frozenCore.every(old=>outboxRows(s).some(row=>row.id===old.batchId&&row.value.state==="acknowledged"&&row.value.batchReceipt)),150000);
+    state=await waitState(student,s=>frozenCore.length>0&&frozenCore.every(old=>outboxRows(s).some(row=>row.id===old.batchId&&hasCompleteIntervalAck(row,contract))),150000);
     const lost=await control("lost-summary-reply.json");assertFrozenRecovery(frozenCore,outboxRows(state),{firstCutoff:fixture.firstCutoff,secondCutoff:fixture.secondCutoff,profileValidUntil:captureProfile.validUntil,lost,requests},contract);
     assert.equal(await student.evaluate(()=>globalThis.__wi07SyntheticCamera.calls),0);preserveForeign(state);await write("recovered.json",{state,original:frozenCore,outbox:outboxRows(state),responses,requests});
     await regrantOriginalFolder(owner); // Real current permission_required -> original handle grant, not a port replacement.
@@ -298,7 +298,7 @@ try {
     await write("second-checked.json",{target,refs:photos.body.refs,imageHashes:hashes,exactOSCandidateAssetIntersection:true});await studentContext.close();studentContext=null;
     const expiryTime=await control("outbox-expiry.json");await launchStudent(expiryTime.serverNow,undefined,true);await login(student,"student");
     state=await waitState(student,s=>expiryFrozen.every(old=>outboxRows(s).some(row=>row.id===old.batchId&&row.value.state==="expired"&&row.value.batchReceipt===null)),90000);
-    for(const old of frozenCore){const row=outboxRows(state).find(row=>row.id===old.batchId);assert.ok(row);assert.equal(contract.canonicalStudyInterval(row.value.submission),old.canonicalBody);assert.ok(row.value.batchReceipt);}preserveForeign(state);
+    for(const old of frozenCore){const row=outboxRows(state).find(row=>row.id===old.batchId);assert.ok(row);assert.equal(contract.canonicalStudyInterval(row.value.submission),old.canonicalBody);assert.ok(hasCompleteIntervalAck(row,contract));if(old.originalReceipt)assert.deepEqual(row.value.batchReceipt,old.originalReceipt);if(old.originalRecentReceipt)assert.deepEqual(row.value.recentReceipt,old.originalRecentReceipt);}preserveForeign(state);
     assert.match(await student.getByRole("region",{name:"내 학습 사진",exact:true}).innerText(),/기한 종료 [1-9]/);await write("outbox-expiry-checked.json",{state,neverACK:expiryFrozen,ui:await student.getByRole("region",{name:"내 학습 사진",exact:true}).innerText()});await studentContext.close();studentContext=null;
     const retention=await control("expiry.json");await launchStudent(retention.serverNow,undefined,true);await login(student,"student");
     await regrantOriginalFolder(owner,false);await student.getByRole("button",{name:"지난 사진 정리 다시 확인",exact:true}).click();

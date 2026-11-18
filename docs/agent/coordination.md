@@ -18,7 +18,7 @@
 
 | 작업 | 요청 근거 | 도구·세션·역할 | 수정 영역 | 배정 상태·다음 행동 |
 | --- | --- | --- | --- | --- |
-| DEVICE-FIRST-SYNC-20261118 | 사용자: ADR-0008·SPEC-012 v1 개발·작업별 PR·독립검증/리뷰 후 순차 병합 | 부모 /root docs·Git·CUA; implementer source쓰기 종료 | PR77~83 MERGED·actual940. 부하전체/변경02/retry30 PASS. 독립full01 원ACK복구성공·raw/분리ACK 시험조회FAIL보존→full04 exact3/strictprojection·Node20/20·원자료RED→GREEN, 제품수정0 | heavy현재없음. full04정적리뷰→동일독립verifier 정본재실행(root exact39722/승인folder CUA). actual실행중정본1368추가쓰기금지·원proof보존 |
+| DEVICE-FIRST-SYNC-20261118 | 사용자: ADR-0008·SPEC-012 v1 개발·작업별 PR·독립검증/리뷰 후 순차 병합 | 부모 /root docs·Git·CUA; implementer source쓰기 종료 | PR77~83 MERGED·actual940. 부하전체/변경02/retry30 PASS. 독립full01 원ACK복구성공·시험조회FAIL보존→full05 strictarchive/양ACK완료·원recent복구·Node26/26·원자료RED→GREEN, 제품수정0 | heavy현재없음. full05정적리뷰→동일독립verifier 정본재실행(root exact39722/승인folder CUA). actual실행중정본1368추가쓰기금지·원proof보존 |
 | POLICY-HTTP-SERVER-20261104 | 승인SPEC007/008 v3 WI02 정책준비 실제경로 | policy_http_server implementer | 새CapturePlanPolicyController/Errors/BodyFilter/HttpPolicy/WorkBudget/Configuration·관련새Tests만 | 구현 반환·배정 종료. Java main140/test95 컴파일, 신규 경계14 포함 부분32 통과. 실제 HTTP/DB 미실행. |
 | POLICY-HTTP-CLIENT-20261104 | 승인SPEC007/008 v3 WI02 불변요청/응답연결 | policy_http_client implementer | 새frontend capture/plan-policy-transport/controller 및두Tests만 | 구현 반환·배정 종료. 주입형 테스트50(신규14), 서비스 TypeScript·변경 lint 통과. |
 | POLICY-WORKSPACE-20261104 | 전체목록목표·정책준비를실제촬영전단에연결 | 부모 /root | 기존workspace-controller/tsx/테스트·명시feature설정/env예시·공유docs/통합 | 연결 완료. source362, JVM283·순차 프론트520 통과. 실제 통합 및 실행 계획 저장·전송 후속. |
