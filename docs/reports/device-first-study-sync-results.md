@@ -60,7 +60,7 @@ WI06 최종 검증 source는 `ee207c8c8cf746a3f07939da62c27f51b9cab50a`이고 �
 
 | 남은 측정 범위 | 현재 판정 |
 | --- | --- |
-| 전체 기본 App→A→실제 OS 폴더→15분→복구→22/변경02→교사 확인·사진/만료 | 작은 준비 검증 후 경계 보완 중, 전체 미완료 |
+| 전체 기본 App→A→실제 OS 폴더→15분→복구→22/변경02→교사 확인·사진/만료 | 독립 첫 실행의 raw/분리ACK 조회 가정 오류 교정 중. 실제 JPEG·원응답유실/동일ACK복구는 확인, 전체 미완료 |
 | 1만명·8시간·20초/60초 전건 직렬화 | 아래 전건 실측 완료 |
 | 축소 다학생 실제 HTTP/MySQL 및 변경02시 | 10학생·15분·최대4병렬 paired4사례와 변경02 통과. 별도 재시도30HTTP200·원ACK/기여불변 통과 |
 
@@ -106,7 +106,7 @@ node scripts/service/measure-device-first-storage.mjs --run --students 10000 --h
 
 전체 촬영은 `scripts/service/rehearse-device-first-sync.mjs`에 `--source`, `--base-sha`, `--assets-root`, `--output`의 실제 절대경로와 `--case full`을 전달한다. 실제 A manifest/ONNX/runtime/합성PNG6개는 고정 descriptor/hash에 맞춰 Git 밖에서 준비한다. 예전 비공개 research JSON은 필수 입력이 아니다. 검토 후 `RHV_WI07_REVIEWED_FULL=1`과 `RHV_CHROME_NODE`, `RHV_PLAYWRIGHT_MODULE`, `RHV_CHROME_PATH`를 설정한다. 실제 폴더 권한은 자동 위조하지 않고 정확한 origin/선택 폴더를 사람이 확인한다. 현재 허용된 폴더는 원 assets root 아래 전용 테스트 폴더 하나다. 호출마다 고유한 native go/done 신호를 사용하고 취소·거부·abort를 구분한다.
 
-전체 흐름은 아직 독립 실제 실행 전이다. 초기 짧은 촬영을 멈춘 뒤 수동 관찰하고, 자연15분 정렬을 기다린 다음 실제16분40초를 촬영한다. 정렬 대기0~15분과 setup/후반 권한·보고·7일 시험이 별도이므로 전체 소요는30~50분 이상일 수 있다. 촬영 중 clock을 바꾸지 않는다. 서버의7일 사진 물리 삭제는 TTL-aware blob 메서드를 직접 호출하는 범위이며 자동/전역 GC worker 검증은 기존 scoped 증거를 인계한다.
+독립 전체 첫 실행은 source d4ab1da에서282.343초·JUnit1FAIL이었다. 실제 원응답 유실 후61초에 같은 본문의200 duplicate·원ACK복구는 성공했으나 하네스가 raw queue의 inline receipt를 요구해 실패했다. 제품은 ACK를 별도 namespace에 보관하는 계약이며 raw 값은 의도적으로null이다. 원 IDB/JSON/JPEG/로그/XML·1368파일 전후동일·소유자원 정리를 보존했고, 원소유자/id/hash를 검증해 ACK archive를 합치는 시험 read adapter를 full04에서 교정했다. 누락/foreign owner·key/hash·schema·중복/변조를 거부하고 동일원자료의 raw 조건 RED→strict projection GREEN, Node20/20을 확인했다. 원proof6 hash도 같고 제품/정책변경은0이다. 새 full 재검증 전이며 실제17분 촬영은 미착수다. 초기 짧은 촬영을 멈춘 뒤 수동 관찰하고, 자연15분 정렬을 기다린 다음 실제16분40초를 촬영한다. 정렬 대기0~15분과 setup/후반 권한·보고·7일 시험이 별도이므로 전체 소요는30~50분 이상일 수 있다. 촬영 중 clock을 바꾸지 않는다. 서버의7일 사진 물리 삭제는 TTL-aware blob 메서드를 직접 호출하는 범위이며 자동/전역 GC worker 검증은 기존 scoped 증거를 인계한다.
 
 ## 재시도 burst 직접 결과
 

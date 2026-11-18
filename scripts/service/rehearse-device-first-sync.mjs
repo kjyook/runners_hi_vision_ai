@@ -17,6 +17,74 @@ const rehearsalAssets=Object.freeze({
 const owned = ["scripts/service/rehearse-device-first-sync.mjs", "backend/src/test/java/com/runnershigh/service/observations/DeviceFirstStudyRehearsalMysqlTest.java", "backend/src/test/browser/device-first-study-rehearsal-chrome.mjs"];
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 
+/** Read-only projection of native IDB documents. Mutable queue rows intentionally contain no ACKs.
+ * Join only the exact owner's separate durable archives; retain the untouched raw documents as proof. */
+export function materializeIntervalOutbox(snapshot, contract) {
+  const ownerFields = ["accountId", "facilityId", "studentId", "deviceId"];
+  const documentFields = ["key", "ownerKey", "owner", "namespace", "id", "revision", "value", "firstSavedAt", "expiresAt"];
+  const entryFields = ["submission", "bodyHash", "batchContentHash", "recentContentHash", "state", "attempts", "deliveryExpiresAt", "nextAttemptAt", "leaseToken", "leaseUntil", "batchReceipt", "recentReceipt", "lastError"];
+  const exact = (value, fields) => {
+    assert.ok(value && typeof value === "object" && !Array.isArray(value), "native_snapshot_record_required");
+    assert.deepEqual(Object.keys(value).sort(), [...fields].sort(), "native_snapshot_exact_fields_required");
+  };
+  const document = (row, namespace, owner = row.owner) => {
+    exact(row, documentFields); exact(row.owner, ownerFields);
+    assert.ok(ownerFields.every(key => contract.isServiceId(row.owner[key])), "native_document_owner_required");
+    assert.deepEqual(row.owner, owner, "native_ACK_owner_mismatch");
+    assert.equal(row.namespace, namespace);
+    assert.ok(contract.isServiceId(row.id));
+    assert.equal(row.ownerKey, JSON.stringify(ownerFields.map(key => row.owner[key])));
+    assert.equal(row.key, JSON.stringify([row.ownerKey, namespace + "/" + row.id]));
+    assert.ok(Number.isSafeInteger(row.revision) && row.revision > 0);
+    assert.ok(Number.isSafeInteger(row.firstSavedAt) && row.firstSavedAt >= 0 && Number.isSafeInteger(row.expiresAt) && row.expiresAt > row.firstSavedAt);
+    return row;
+  };
+  const result = [];
+  for (const [name, stores] of Object.entries(snapshot)) {
+    if (!name.startsWith("rhv-study-details-v1-")) continue;
+    assert.ok(Array.isArray(stores.documents), "native_documents_store_required");
+    const rawRows = stores.documents.filter(row => row.namespace === "interval-outbox");
+    for (const raw of rawRows) {
+      document(raw, "interval-outbox");
+      const entry = raw.value; exact(entry, entryFields);
+      const checked = contract.validateStudyIntervalSyncSubmission(entry.submission);
+      assert.ok(checked.ok, "native_outbox_submission_invalid");
+      const { batch, recentState } = checked.value;
+      assert.equal(raw.id, batch.batchId);
+      for (const key of ["facilityId", "studentId", "deviceId"]) assert.equal(raw.owner[key], batch.scope[key], "native_outbox_scope_mismatch");
+      assert.equal(entry.bodyHash, digest(contract.canonicalStudyInterval(entry.submission)));
+      assert.equal(entry.batchContentHash, digest(contract.canonicalStudyInterval(batch)));
+      assert.equal(entry.recentContentHash, recentState === null ? null : digest(contract.canonicalStudyInterval(recentState)));
+      assert.ok(["queued", "sending", "acknowledged", "failed", "expired"].includes(entry.state));
+      assert.ok(Number.isSafeInteger(entry.attempts) && entry.attempts >= 0 && Number.isSafeInteger(entry.nextAttemptAt));
+      assert.ok(Number.isSafeInteger(entry.deliveryExpiresAt) && entry.deliveryExpiresAt > raw.firstSavedAt && entry.deliveryExpiresAt <= raw.expiresAt);
+      assert.ok(entry.state === "sending" ? contract.isServiceId(entry.leaseToken) && Number.isSafeInteger(entry.leaseUntil) : entry.leaseToken === null && entry.leaseUntil === null);
+      assert.ok(entry.lastError === null || typeof entry.lastError === "string");
+      assert.equal(entry.batchReceipt, null, "raw_queue_must_not_supply_an_ACK");
+      assert.equal(entry.recentReceipt, null, "raw_queue_must_not_supply_an_ACK");
+      const archive = (namespace, id) => {
+        const matches = stores.documents.filter(row => row.namespace === namespace && row.id === id);
+        assert.ok(matches.length <= 1, "ambiguous_native_ACK_archive");
+        return matches.length ? document(matches[0], namespace, raw.owner) : null;
+      };
+      const batchArchive = archive("interval-batch-acks", batch.batchId);
+      const recentArchive = recentState === null ? null : archive("interval-recent-acks", recentState.snapshotId);
+      if (batchArchive) {
+        const ack = { status: "accepted", receipt: batchArchive.value };
+        assert.ok(contract.validateStudyIntervalResult(ack).ok && contract.studyIntervalReceiptMatches(batch, ack, entry.batchContentHash), "native_batch_ACK_binding_invalid");
+      }
+      if (recentArchive) {
+        const ack = { status: "accepted", receipt: recentArchive.value };
+        assert.ok(contract.validateStudyRecentStateResult(ack).ok && recentArchive.value.snapshotId === recentState.snapshotId && recentArchive.value.contentHash === entry.recentContentHash, "native_recent_ACK_binding_invalid");
+      }
+      // Missing archives remain missing, even when the raw queue says acknowledged. Never infer a receipt.
+      result.push({ ...raw, value: { ...entry, batchReceipt: batchArchive?.value ?? null, recentReceipt: recentArchive?.value ?? null }, rawDocument: raw,
+        receiptDocuments: { batch: batchArchive, recent: recentArchive } });
+    }
+  }
+  return result;
+}
+
 /** Execution witnesses, not model-accuracy or operating-quality approval. Kept pure for negative tests. */
 export function assertActualAnalysis(row, model, contract) {
   assert.ok(row?.analysis && contract.validateObservationEnvelope(row.analysis).ok, "valid_actual_analysis_required");

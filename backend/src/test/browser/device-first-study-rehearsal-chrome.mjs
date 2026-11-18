@@ -2,7 +2,7 @@
 // Browser globals below are used only in native Chrome callbacks.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { assertActualAnalysis, assertClosedQuarter, freezeOutbox, assertFrozenRecovery } from "../../../../scripts/service/rehearse-device-first-sync.mjs";
+import { materializeIntervalOutbox, assertActualAnalysis, assertClosedQuarter, freezeOutbox, assertFrozenRecovery } from "../../../../scripts/service/rehearse-device-first-sync.mjs";
 import { readFile, writeFile, rename, access, mkdir, readdir, unlink } from "node:fs/promises";
 import { resolve, basename } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -53,7 +53,7 @@ const snapshot = page => page.evaluate(async () => {
   return found;
 });
 const detailRows = state => Object.entries(state).filter(([name]) => name.startsWith("rhv-study-details-v1-")).flatMap(([, value]) => value.details ?? []);
-const outboxRows = state => Object.entries(state).filter(([name]) => name.startsWith("rhv-study-details-v1-")).flatMap(([, value]) => value.documents ?? []).filter(row => row.namespace === "interval-outbox");
+const outboxRows = state => materializeIntervalOutbox(state, contract);
 const planDetails=(state,plan)=>detailRows(state).filter(row=>row.run.slotIdPrefix===plan);
 const planOutbox=(state,plan)=>outboxRows(state).filter(row=>row.value.submission.batch.scope.planId===plan);
 async function waitState(page, predicate, timeout = 60000) {
