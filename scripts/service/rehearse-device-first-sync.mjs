@@ -11,6 +11,76 @@ const { Buffer } = globalThis;
 const approvedFolder = "/Users/kjyook/coding/runners_hi_vision_ai/.local/student-study-capture-2026-11-03/browser/test-folder";
 const owned = ["scripts/service/rehearse-device-first-sync.mjs", "backend/src/test/java/com/runnershigh/service/observations/DeviceFirstStudyRehearsalMysqlTest.java", "backend/src/test/browser/device-first-study-rehearsal-chrome.mjs"];
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
+
+/** Execution witnesses, not model-accuracy or operating-quality approval. Kept pure for negative tests. */
+export function assertActualAnalysis(row, model, contract) {
+  assert.ok(row?.analysis && contract.validateObservationEnvelope(row.analysis).ok, "valid_actual_analysis_required");
+  const submission = row.analysis.submission;
+  assert.equal(submission.captureId, row.capture.captureId);
+  assert.equal(submission.inferenceStatus, "success", "actual_A_inference_must_succeed");
+  assert.equal(submission.failureReason, null);
+  assert.deepEqual(submission.model, model); assert.deepEqual(row.expectedModel, model);
+  assert.ok(contract.isFiveFactorObservation(submission.factors), "actual_five_factors_required");
+  assert.equal(submission.focus.status, "not_run"); assert.equal(submission.focus.reason, "model_unavailable");
+  for (const key of ["model", "labelSchemaVersion", "calibrationVersion", "studyVisualSupport", "rawScore", "calibratedScore", "knownProbability", "headDirection", "gazeDirection", "visibility"]) assert.equal(submission.focus[key], null, "B_and_service_focus_must_remain_unavailable");
+  return submission;
+}
+export function assertClosedQuarter(row, details, model, contract) {
+  const batch = row.value.submission.batch, left = Date.parse(batch.window.start), right = Date.parse(batch.window.end);
+  assert.equal(right - left, 900000); assert.equal((left - Date.parse(batch.period.start)) % 900000, 0);
+  assert.equal(batch.policy.cadenceMs, 20000); assert.deepEqual(batch.policy.model, model);
+  const scope = batch.scope, keys = ["facilityId", "studentId", "deviceId", "sessionId", "captureStreamId"];
+  const captures = details.filter(detail => keys.every(key => detail.capture[key] === scope[key]) && detail.run.slotIdPrefix === scope.planId && Date.parse(detail.capture.capturedAt) >= left && Date.parse(detail.capture.capturedAt) < right).sort((a, b) => a.slotOrdinal - b.slotOrdinal);
+  assert.equal(captures.length, 45, "that_exact_closed_quarter_requires45_actual_captures");
+  assert.equal(new Set(captures.map(d => d.capture.captureId)).size, 45);
+  assert.equal(new Set(captures.map(d => d.slotOrdinal)).size, 45);
+  for (let i = 0; i < captures.length; i++) {
+    const detail = captures[i]; assertActualAnalysis(detail, model, contract);
+    assert.equal(detail.local.status, "stored"); assert.equal(detail.local.ref.mimeType, "image/jpeg");
+    assert.equal(detail.local.ref.captureId, detail.capture.captureId); assert.equal(detail.local.ref.contentHash, detail.capture.imageRef.contentHash);
+    if (i) { assert.equal(detail.slotOrdinal - captures[i - 1].slotOrdinal, 1); assert.equal(Date.parse(detail.scheduledAt) - Date.parse(captures[i - 1].scheduledAt), 20000); }
+  }
+  assert.equal(batch.coverage.expectedObservations,45);assert.equal(batch.coverage.expectedCapturedObservations,45);
+  assert.equal(batch.summary.counts.capturesReceived,45);assert.equal(batch.summary.counts.observationsReceived,45);
+  for(const detail of captures){
+    const runs=batch.runs.filter(run=>run.firstSlotOrdinal!==null&&detail.slotOrdinal>=run.firstSlotOrdinal&&detail.slotOrdinal<run.firstSlotOrdinal+run.count);
+    assert.equal(runs.length,1,"each_actual_slot_must_match_exactly_one_frozen_run");const run=runs[0];
+    assert.equal(Date.parse(run.firstAt)+(detail.slotOrdinal-run.firstSlotOrdinal)*run.stepMs,Date.parse(detail.capture.capturedAt));
+    assert.equal(run.captured,true);assert.equal(run.received,true);
+    assert.deepEqual(contract.decodeStudyFactorState(run.code),detail.analysis.submission.factors);
+  }
+  assert.deepEqual(batch.summary,contract.summarizeStudyIntervalRuns(batch,batch.runs),"shared_summary_must_preserve_actual_unknown_and_exclusion_denominators");
+  const contentHash = digest(contract.canonicalStudyInterval(batch)), bodyHash = digest(contract.canonicalStudyInterval(row.value.submission));
+  assert.equal(row.value.batchContentHash, contentHash); assert.equal(row.value.bodyHash, bodyHash);
+  assert.ok(row.value.batchReceipt); assert.equal(row.value.batchReceipt.batchId, batch.batchId);
+  assert.equal(row.value.batchReceipt.intervalId, batch.intervalId); assert.equal(row.value.batchReceipt.revision, batch.revision); assert.equal(row.value.batchReceipt.contentHash, contentHash);
+  return { batchId: batch.batchId, intervalId: batch.intervalId, revision: batch.revision, contentHash, bodyHash, scope, window: batch.window, captureIds: captures.map(d => d.capture.captureId), captureCount: 45, canonicalBatch: contract.canonicalStudyInterval(batch), originalReceipt: row.value.batchReceipt };
+}
+export function freezeOutbox(rows, contract) {
+  assert.ok(rows.length > 0, "original_frozen_outbox_must_not_be_empty");
+  return rows.map(row => {
+    const batch=row.value.submission.batch,canonicalBody=contract.canonicalStudyInterval(row.value.submission);
+    assert.equal(row.value.bodyHash,digest(canonicalBody));assert.equal(row.value.batchContentHash,digest(contract.canonicalStudyInterval(batch)));
+    assert.equal(row.id,batch.batchId);assert.ok(row.owner);
+    return { batchId:batch.batchId,intervalId:batch.intervalId,revision:batch.revision,owner:row.owner,scope:batch.scope,bodyHash:row.value.bodyHash,contentHash:row.value.batchContentHash,canonicalBody,canonicalBatch:contract.canonicalStudyInterval(batch),originalReceipt:row.value.batchReceipt,deliveryExpiresAt:row.value.deliveryExpiresAt };
+  });
+}
+export function assertFrozenRecovery(original,current,options,contract) {
+  assert.ok(original.length>0&&current.length>0,"recovery_cannot_pass_on_an_empty_outbox");
+  const pending=original.filter(row=>row.originalReceipt===null);assert.ok(pending.length>0,"a_genuine_never_ACKed_partial_is_required");
+  for(const old of original){
+    const matches=current.filter(row=>row.id===old.batchId);assert.equal(matches.length,1);const row=matches[0];
+    assert.deepEqual(row.owner,old.owner);assert.equal(contract.canonicalStudyInterval(row.value.submission),old.canonicalBody);
+    assert.equal(row.value.bodyHash,old.bodyHash);assert.equal(row.value.batchContentHash,old.contentHash);assert.equal(row.value.state,"acknowledged");
+    const receipt=row.value.batchReceipt;assert.ok(receipt);assert.equal(receipt.batchId,old.batchId);assert.equal(receipt.contentHash,old.contentHash);
+    if(old.originalReceipt)assert.deepEqual(receipt,old.originalReceipt);
+    else {const received=Date.parse(receipt.receivedAt);assert.ok(received>Date.parse(options.firstCutoff)&&received<Date.parse(options.secondCutoff),"first_late_ACK_must_land_after22_before02");assert.ok(received>Date.parse(options.profileValidUntil),"original_profile_must_really_have_expired_before_first_late_ACK");}
+  }
+  const lost=options.lost;assert.ok(lost,"actual_committed_reply_loss_witness_required");
+  const recovered=current.find(row=>row.id===lost.request.batch.batchId);assert.ok(recovered);assert.equal(contract.canonicalStudyInterval(recovered.value.submission),contract.canonicalStudyInterval(lost.request));assert.deepEqual(recovered.value.batchReceipt,lost.response.batch.receipt);
+  const retries=options.requests.filter(request=>request.batchId===lost.request.batch.batchId);assert.ok(retries.length>=2,"lost_actual_ACK_requires_real_identical_retry");
+  for(const request of retries)assert.equal(contract.canonicalStudyInterval(JSON.parse(request.body)),contract.canonicalStudyInterval(lost.request));
+}
 export function parseArgs(argv) {
   const values = {};
   for (let i = 0; i < argv.length; i += 2) {

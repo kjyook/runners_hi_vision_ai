@@ -1,6 +1,8 @@
 /* global document, navigator, indexedDB, performance, URL, Blob, createImageBitmap, crypto, setInterval, clearInterval */
 // Browser globals below are used only in native Chrome callbacks.
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { assertActualAnalysis, assertClosedQuarter, freezeOutbox, assertFrozenRecovery } from "../../../../scripts/service/rehearse-device-first-sync.mjs";
 import { readFile, writeFile, rename, access, mkdir, readdir } from "node:fs/promises";
 import { resolve, basename } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -10,6 +12,8 @@ import { setTimeout as delay } from "node:timers/promises";
 const [frontend, springPort, output] = process.argv.slice(2);
 const fixture = JSON.parse(await readFile(resolve(output, "fixture.json"), "utf8"));
 const full = fixture.mode === "full", origin = "http://127.0.0.1:39722";
+assert.ok(!full,"full_native_boundary_cases_under_review_run_smoke_only");
+const contract=createRequire(pathToFileURL(resolve(frontend,"package.json")))("@runners-high/contracts");
 const password = process.env.RHV_BROWSER_FIXTURE_PASSWORD;
 assert.ok(password && process.env.RHV_PLAYWRIGHT_MODULE && process.env.RHV_CHROME_PATH);
 delete process.env.RHV_BROWSER_FIXTURE_PASSWORD;
@@ -24,8 +28,9 @@ async function control(name, timeout = 120000) {
   return JSON.parse(await readFile(resolve(output, name), "utf8"));
 }
 const checks = [], requests = [], responses = [], errors = [], apiStatuses=[];
+const heldBatchIds=new Set(),heldPlanIds=new Set();
 const result = { status: "running", mode: fixture.mode, app: "frontend/src/App.tsx", checks, limitations: ["Synthetic PNG-backed camera only; actual default camera JPEG/A/WASM; no accuracy/physical camera claim", "1h explicit isolated lab TTL, native elapsed time; no operating defaults changed", "No product runtime DI, fake picker, fake storage persist, synthetic A output or fake report/job/context"] };
-let studentContext, teacherBrowser, teacherContext, student, teacher, server, dropSummary = full, offline = false;
+let studentContext, teacherBrowser, teacherContext, student, teacher, server, dropSummary = full, offline = false,quarterWitness=null,captureProfile,frozenCore=null,mainPlanId=null;
 const profile = resolve(output, "chrome-profile");
 const redact = value => String(value).replaceAll(password, "[password-redacted]");
 const snapshot = page => page.evaluate(async () => {
@@ -46,12 +51,15 @@ const snapshot = page => page.evaluate(async () => {
 });
 const detailRows = state => Object.entries(state).filter(([name]) => name.startsWith("rhv-study-details-v1-")).flatMap(([, value]) => value.details ?? []);
 const outboxRows = state => Object.entries(state).filter(([name]) => name.startsWith("rhv-study-details-v1-")).flatMap(([, value]) => value.documents ?? []).filter(row => row.namespace === "interval-outbox");
+const planDetails=(state,plan)=>detailRows(state).filter(row=>row.run.slotIdPrefix===plan);
+const planOutbox=(state,plan)=>outboxRows(state).filter(row=>row.value.submission.batch.scope.planId===plan);
 async function waitState(page, predicate, timeout = 60000) {
-  const until = performance.now() + timeout;
-  while (performance.now() < until) { const state = await snapshot(page); if (predicate(state)) return state; await delay(100); }
+  const until = performance.now() + timeout;let lastState=null;
+  while (performance.now() < until) { const state = await snapshot(page);lastState=state;if (predicate(state)) return state; await delay(100); }
+  await write("native-idb-condition-timeout.json",lastState);
   throw new Error("native_idb_condition_timeout");
 }
-async function launchStudent(serverNow, initialOffset) {
+async function launchStudent(serverNow, initialOffset, freshLogin=false) {
   const wallOffset = initialOffset ?? serverNow - Date.now();
   studentContext = await chromium.launchPersistentContext(profile, { executablePath: process.env.RHV_CHROME_PATH, headless: false, viewport: { width: 1440, height: 1100 }, args: ["--disable-background-networking", "--disable-component-update", "--no-proxy-server"] });
   result.browser={actualVersion:studentContext.browser().version(),executablePath:process.env.RHV_CHROME_PATH,headless:false,profile,args:["--disable-background-networking","--disable-component-update","--no-proxy-server"],defaultPlaywrightFlags:"Recorded by DEBUG=pw:browser; no OS picker/permission flags"};
@@ -87,6 +95,7 @@ async function launchStudent(serverNow, initialOffset) {
   }, { wallOffset, images: fixture.images });
   await studentContext.route("**/api/study-intervals/sync", async route => {
     const body = route.request().postData(), parsed = JSON.parse(body); requests.push({ path: "/api/study-intervals/sync", body, sha256: sha(body), batchId: parsed.batch.batchId, revision: parsed.batch.revision });
+    if(offline||parsed.batch.scope.studentId==="other"||heldBatchIds.has(parsed.batch.batchId)||heldPlanIds.has(parsed.batch.scope.planId)){await route.abort("internetdisconnected");return;}
     const response = await route.fetch(); const text = await response.text(); responses.push({ batchId: parsed.batch.batchId, status: response.status(), body: JSON.parse(text) });
     if (dropSummary && response.ok()) { dropSummary = false; checks.push("actual_committed_summary_reply_dropped"); await write("lost-summary-reply.json", { request: parsed, response: JSON.parse(text), status: response.status() }); await route.abort("failed"); }
     else await route.fulfill({ response, body: text });
@@ -95,7 +104,8 @@ async function launchStudent(serverNow, initialOffset) {
   student = studentContext.pages()[0] ?? await studentContext.newPage(); student.setDefaultTimeout(90000);
   student.on("pageerror", error => errors.push(redact(error.message)));
   student.on("close", () => console.info("WI07 student page closed")); student.on("crash", () => console.info("WI07 student page crashed"));
-  student.on("response", async response => { const path = new URL(response.url()).pathname; if(path.startsWith("/api/"))apiStatuses.push({path,status:response.status(),at:Date.now()}); if (path === "/api/observations/capture-plan-events") { try { const body = await response.json(); responses.push({ path, status: response.status(), body }); } catch { /* cancelled request is separate */ } } });
+  student.on("response", async response => { const path = new URL(response.url()).pathname; if(path.startsWith("/api/"))apiStatuses.push({path,status:response.status(),at:Date.now()}); if (path === "/api/observations/capture-plan-events") { try { const body = await response.json(),event=response.request().postDataJSON(); responses.push({ path, kind:event.kind,planId:event.planId,status: response.status(), body }); } catch { /* cancelled request is separate */ } } });
+  if(freshLogin)await studentContext.clearCookies({name:"SESSION"});
   await student.goto(origin); await student.bringToFront(); console.info("WI07 App loaded");
 }
 async function login(page, account) {
@@ -107,10 +117,12 @@ async function login(page, account) {
   assert.equal(session.status,200,"genuine session must survive the explicitly aligned lab clock");
   await page.getByRole("heading", { name: "반갑습니다.", exact: true }).waitFor();
 }
-async function compareFiles(state) {
+async function compareFiles(state,plan=null) {
   const files = [];
-  for (const row of detailRows(state)) {
+  for (const row of detailRows(state).filter(row=>plan===null||row.run.slotIdPrefix===plan)) {
     assert.deepEqual(row.expectedModel, fixture.model);
+    if(row.analysis?.submission.inferenceStatus==="success")assertActualAnalysis(row,fixture.model,contract);
+    else if(row.analysis)assert.ok(contract.validateObservationEnvelope(row.analysis).ok,"failed analysis remains distinct and valid");
     if (row.local.status !== "stored") continue;
     const tables = Object.values(state).flatMap(t => t.photos ?? []), index = tables.find(p => p.ref.captureId === row.capture.captureId);
     assert.ok(index, "native_photo_index_ref_missing"); assert.equal(basename(index.fileName), index.fileName);
@@ -119,6 +131,10 @@ async function compareFiles(state) {
     files.push({ filename: index.fileName, captureId: row.capture.captureId, hash: sha(bytes), bytes: bytes.length, ref: row.local.ref });
   }
   assert.ok(files.length); return files;
+}
+async function verifiedCaptureStart(page,capture){
+  const received=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/observations/capture-plan-events"&&r.request().method()==="POST"&&r.request().postDataJSON().kind==="start");
+  await capture.getByRole("button",{name:"사진 촬영 시작",exact:true}).click();const response=await received;assert.equal(response.status(),201);const body=await response.json();assert.equal(body.receipt.verification,"verified");return response.request().postDataJSON().planId;
 }
 async function teacherAt(phase, revision) {
   if (!teacherBrowser) { teacherBrowser = await chromium.launch({ executablePath: process.env.RHV_CHROME_PATH, headless: true }); teacherContext = await teacherBrowser.newContext(); }
@@ -139,7 +155,7 @@ try {
   await study.getByText("학습 중",{exact:true}).waitFor();
   await write("before-capture-prepare.json",{ui:await capture.innerText(),study:await study.innerText()});
   const clockReady=student.waitForResponse(r=>new URL(r.url()).pathname==="/api/observations/clock/commit"&&r.request().method()==="POST");
-  await capture.getByRole("button", { name: "촬영 준비", exact: true }).click();assert.equal((await clockReady).status(),200);
+  await capture.getByRole("button", { name: "촬영 준비", exact: true }).click();const committedClock=await clockReady;assert.equal(committedClock.status(),200);captureProfile=(await committedClock.json()).measurement;
   await capture.locator(".capture-checks > span").nth(3).getByText("준비됨", { exact: true }).waitFor();
   await write("pre-picker.json", { ui: await capture.innerText(), model: fixture.model, researchOnly: true, crossOriginIsolated: await student.evaluate(() => globalThis.crossOriginIsolated) });
   for (let attempt = 1; attempt <= 2; attempt++) {
@@ -166,26 +182,29 @@ try {
     const current = await student.evaluate(() => Date.now()); assert.ok(current + 1050000 < fixture.serverNow + fixture.labTtlMs / 2, "setup_too_slow_for_safe_half_lease_horizon");
   }
   await student.evaluate(() => { globalThis.__wi07SyntheticCamera.startedAt = performance.now(); });
-  const elapsedStart = performance.now(); await capture.getByRole("button", { name: "사진 촬영 시작", exact: true }).click();
-  let state = await waitState(student, s => detailRows(s).some(row => row.analysis !== null), 120000);
+  const elapsedStart = performance.now();mainPlanId=await verifiedCaptureStart(student,capture);
+  let state = await waitState(student, s => planDetails(s,mainPlanId).some(row => row.analysis?.submission.inferenceStatus === "success"), 120000);
   await student.waitForFunction(() => globalThis.__wi07SyntheticCamera.calls > 0);
-  const firstFiles = await compareFiles(state); await write("first-native-jpeg.json", { files: firstFiles, details: detailRows(state), ui: await capture.innerText() });
+  const successful=planDetails(state,mainPlanId).find(row=>row.analysis?.submission.inferenceStatus==="success");assertActualAnalysis(successful,fixture.model,contract);
+  const firstFiles = await compareFiles(state,mainPlanId); await write("first-native-jpeg.json", { files: firstFiles, details: detailRows(state), ui: await capture.innerText() });
   await student.screenshot({ path: resolve(output, "first-native-jpeg.png"), fullPage: true });
   checks.push("actual_default_app_jpeg_a_native_idb_os_hash_match");
-  await control("native-picker-observed.json",Number.POSITIVE_INFINITY);
+  assert.equal((await control("native-picker-observed.json",Number.POSITIVE_INFINITY)).observed,true);
   if (full) {
     while (performance.now() - elapsedStart < 1000000) { await delay(1000); state = await snapshot(student); assert.ok(!offline); }
-    const windows = outboxRows(state).map(row => row.value.submission.batch);
-    assert.ok(windows.some(batch => Date.parse(batch.window.end) - Date.parse(batch.window.start) === 900000), "complete_real_quarter_not_frozen");
-    assert.ok(detailRows(state).length >= 45, "less_than45_actual_native_capture_samples");
+    const fullQuarter=outboxRows(state).find(row=>Date.parse(row.value.submission.batch.window.end)-Date.parse(row.value.submission.batch.window.start)===900000);
+    assert.ok(fullQuarter,"complete_real_quarter_not_frozen");
+    quarterWitness=assertClosedQuarter(fullQuarter,planDetails(state,mainPlanId),fixture.model,contract);
+    await write("closed-quarter-witness.json",quarterWitness);
     assert.ok(responses.some(row => row.path?.includes("capture-plan-events") && row.body.receipt?.verification === "verified"), "verified_START_required_before_native_offline");
-    await studentContext.setOffline(true); offline = true; // The real offline event automatically stops the default producer.
+    offline = true;await studentContext.setOffline(true); // The real offline event automatically stops the default producer.
   } else await capture.getByRole("button", { name: "촬영 중지", exact: true }).click();
   state = await waitState(student, s => Object.values(s).some(t => t.plans?.some(p => p.stop)) && outboxRows(s).length > 0 && detailRows(s).every(row => row.analysis !== null || row.unavailableReason !== null), 90000);
   if(!full)state=await waitState(student,s=>outboxRows(s).length>0&&outboxRows(s).every(row=>row.value.state==="acknowledged"&&row.value.batchReceipt),90000);
-  const files = await compareFiles(state), details = detailRows(state);
+  const files = await compareFiles(state,mainPlanId), details = planDetails(state,mainPlanId);
+  if(full){frozenCore=freezeOutbox(planOutbox(state,mainPlanId),contract);assert.ok(frozenCore.some(row=>row.originalReceipt===null),"offline_STOP_partial_must_still_be_never_ACKed");}
   await write("native-after-stop.json", state);
-  await write("capture-stopped.json", { elapsedMs: performance.now() - elapsedStart, offline, detailCount: details.length, files, lastLocalExpiry: Math.max(...details.map(r => r.expiresAt), ...files.map(r => Date.parse(r.ref.localExpiresAt))), outbox: outboxRows(state), inputCamera: await student.evaluate(() => globalThis.__wi07SyntheticCamera) });
+  await write("capture-stopped.json", { elapsedMs: performance.now() - elapsedStart, offline, quarterWitness, frozenCore, captureProfile, detailCount: details.length, files, lastLocalExpiry: Math.max(...details.map(r => r.expiresAt), ...files.map(r => Date.parse(r.ref.localExpiresAt))), outbox: outboxRows(state), inputCamera: await student.evaluate(() => globalThis.__wi07SyntheticCamera) });
   if (!full) {
     assert.ok(outboxRows(state).every(row => row.value.submission.batch.candidates.length === 0), "unverified_model_must_not_select_photos");
     checks.push("actual_unverified_short_STOP_partial_without_raw_upload_or_auto_photo");
@@ -193,19 +212,20 @@ try {
     await studentContext.close(); studentContext = null;
     const first = await control("first-published.json"); const detail = await teacherAt(first, 1);
     await detail.getByRole("button", { name: "이 발행본 확인", exact: true }).click(); await detail.getByText(/내 확인 완료/).waitFor(); await write("first-confirmed.json", { text: await detail.innerText() });
-    const reconnect = await control("reconnect.json"); await launchStudent(reconnect.serverNow);
-    // Forget only the old login cookie on our own profile, retaining the genuine original device proof.
-    await studentContext.clearCookies({ name: "SESSION" }); await student.reload(); await login(student, "student");
-    state = await waitState(student, s => outboxRows(s).every(row => row.value.state === "acknowledged"), 150000);
+    const reconnect = await control("reconnect.json");assert.ok(reconnect.serverNow>Date.parse(captureProfile.validUntil));offline=false;
+    await launchStudent(reconnect.serverNow,undefined,true);await login(student,"student");
+    state = await waitState(student, s => frozenCore.length>0&&frozenCore.every(old=>outboxRows(s).some(row=>row.id===old.batchId&&row.value.state==="acknowledged"&&row.value.batchReceipt)),150000);
+    const lost=await control("lost-summary-reply.json");assertFrozenRecovery(frozenCore,outboxRows(state),{firstCutoff:fixture.firstCutoff,secondCutoff:fixture.secondCutoff,profileValidUntil:captureProfile.validUntil,lost,requests},contract);
     assert.equal(await student.evaluate(() => globalThis.__wi07SyntheticCamera.calls), 0, "recovery_must_not_need_new_camera_or_START");
     await write("recovered.json", { outbox: outboxRows(state), state, responses, requests });
-    const second = await control("second-published.json"); const revision = second.report.target.revision;
+    const second = await control("second-published.json"); const revision = second.report.target.revision;assert.equal(revision,2,"changed02_requires_actual_student_revision2");
+    assert.notDeepEqual(second.report.sourceManifest,first.report.sourceManifest);
+    for(const row of frozenCore.filter(row=>row.originalReceipt===null))assert.ok(second.report.sourceManifest.selected.some(source=>source.batchId===row.batchId&&source.contentHash===row.contentHash&&source.revision===row.revision),"changed02_must_include_that_newly_received_partial");
     const secondDetail = await teacherAt(second, revision);
     const image = secondDetail.getByRole("img", { name: "선정된 관찰 근거 사진", exact: true }); await image.first().waitFor();
     for (let i = 0; i < await image.count(); i++) await image.nth(i).evaluate(img => img.decode());
     await write("second-checked.json", { revision, text: await secondDetail.innerText(), images: await image.count() });
-    const expiry = await control("expiry.json"); await studentContext.close(); studentContext = null; await launchStudent(expiry.serverNow);
-    await studentContext.clearCookies({ name: "SESSION" }); await student.reload(); await login(student, "student");
+    const expiry = await control("expiry.json"); await studentContext.close(); studentContext = null; await launchStudent(expiry.serverNow,undefined,true);await login(student,"student");
     state = await waitState(student, s => detailRows(s).length === 0, 90000);
     for (const file of files) { assert.equal(await access(resolve(fixture.approvedFolder, file.filename)).then(() => true, () => false), false, "expired_owned_OS_file_not_cleaned"); }
     await write("expiry-checked.json", { details: detailRows(state), expiredFiles: files.map(f => f.filename), state });

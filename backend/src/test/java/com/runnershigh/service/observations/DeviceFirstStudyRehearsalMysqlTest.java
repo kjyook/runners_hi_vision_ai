@@ -2,6 +2,7 @@ package com.runnershigh.service.observations;
 
 import com.runnershigh.service.reports.IntervalReportDevelopmentJob;
 import com.runnershigh.service.shared.ServiceTime;
+import com.runnershigh.service.intervals.StudyIntervalWire;
 import com.runnershigh.service.roster.MysqlRosterHistoryRepository;
 import java.nio.file.*;
 import java.time.*;
@@ -99,11 +100,24 @@ class DeviceFirstStudyRehearsalMysqlTest {
         }
         assertTrue(Files.exists(output().resolve(name)),"Expected "+name+"; inspect browser-process.log and browser-result.json");
     }
-    Map<String,Object> publication()throws Exception{
+    Map<String,Object> publication(long revision)throws Exception{
         long until=System.nanoTime()+Duration.ofSeconds(45).toNanos();
-        while(rows("rhv_report_student")==0&&System.nanoTime()<until)TimeUnit.MILLISECONDS.sleep(100);
-        assertTrue(rows("rhv_report_student")>0,"actual profile scheduler did not publish");
-        return object(json(jdbc.queryForObject("SELECT record_json FROM rhv_report_student WHERE student_id='student' ORDER BY revision DESC LIMIT 1",String.class)));
+        while(System.nanoTime()<until){
+            long published=jdbc.queryForObject("SELECT COALESCE(MAX(latest_revision),0) FROM rhv_report_day WHERE facility_id='facility' AND service_date=?",Long.class,DAY.toString());
+            long student=jdbc.queryForObject("SELECT COUNT(*) FROM rhv_report_student WHERE facility_id='facility' AND service_date=? AND student_id='student' AND revision=?",Long.class,DAY.toString(),revision);
+            if(published>=revision&&student==1)break;TimeUnit.MILLISECONDS.sleep(100);
+        }
+        var doc=object(json(jdbc.queryForObject("SELECT record_json FROM rhv_report_student WHERE facility_id='facility' AND service_date=? AND student_id='student' AND revision=?",String.class,DAY.toString(),revision)));
+        assertEquals(revision,((Number)object(doc.get("target")).get("revision")).longValue());return doc;
+    }
+    void storedWitness(Map<String,Object> wanted){
+        var selected=jdbc.queryForList("SELECT * FROM rhv_study_interval_revision WHERE batch_id=?",wanted.get("batchId"));assertEquals(1,selected.size(),"a retry must retain exactly one immutable revision");var row=selected.getFirst();
+        assertEquals(wanted.get("contentHash"),row.get("content_hash"));
+        var body=StudyIntervalWire.batch(StudyIntervalPayload.unpack((byte[])row.get("packed_payload"),((Number)row.get("canonical_bytes")).intValue(),StudyIntervalWire.MAX_BYTES,(String)row.get("content_hash")));
+        assertEquals(wanted.get("canonicalBatch"),com.runnershigh.service.aggregation.AggregationSupport.canonical(body));
+        assertEquals(wanted.get("batchId"),body.get("batchId"));assertEquals(wanted.get("intervalId"),body.get("intervalId"));
+        if(wanted.get("owner")!=null)assertEquals(object(wanted.get("owner")).get("accountId"),row.get("account_id"));
+        if(wanted.get("originalReceipt")!=null)assertEquals(object(wanted.get("originalReceipt")).get("receivedAt"),ServiceTime.format(Instant.ofEpochMilli(((Number)row.get("received_at_ms")).longValue())));
     }
     @Test void defaultAppUsesActualAAndNativeSelectedFolderThenRetainsOriginalOwnershipAcrossRecovery()throws Exception{
         assertNotNull(scheduledJob); // Genuine profile bean; no direct runDue masquerading as scheduling.
@@ -124,23 +138,31 @@ class DeviceFirstStudyRehearsalMysqlTest {
             assertTrue(rows("rhv_capture_plan_event")>0,"App must obtain genuine online verified START");
             write("server-after-stop.json",map("intervalRevisions",rows("rhv_study_interval_revision"),"rawCaptures",rows("rhv_capture"),"rawAnalyses",rows("rhv_observation"),"planEvents",jdbc.queryForList("SELECT record_json FROM rhv_capture_plan_event")));
             if(full()){
-                clock.advance(FIRST.plusMillis(1000));var first=publication();String original=encode(first);
+                var stopped=object(json(Files.readString(output().resolve("capture-stopped.json"))));storedWitness(object(stopped.get("quarterWitness")));
+                var frozen=records(stopped.get("frozenCore"));assertFalse(frozen.isEmpty());var late=frozen.stream().filter(v->v.get("originalReceipt")==null).toList();assertFalse(late.isEmpty());
+                for(var pending:late)assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_study_interval_revision WHERE batch_id=?",Integer.class,pending.get("batchId")),"first-late must truly never have arrived before22");
+                clock.advance(FIRST.plusMillis(1000));var first=publication(1);String original=jdbc.queryForObject("SELECT record_json FROM rhv_report_student WHERE student_id='student' AND revision=1",String.class);
+                String unchangedOther=jdbc.queryForObject("SELECT record_json FROM rhv_report_student WHERE student_id='other' AND revision=1",String.class);
                 write("first-published.json",map("serverNow",clock.instant().toEpochMilli(),"report",first));awaitFile(child,"first-confirmed.json",120);
                 String confirmation=encode(jdbc.queryForList("SELECT * FROM rhv_report_confirmation"));assertEquals(1,rows("rhv_report_confirmation"));
                 clock.advance(SECOND.minusSeconds(60));write("reconnect.json",map("serverNow",clock.instant().toEpochMilli()));awaitFile(child,"recovered.json",180);
+                for(var row:frozen)storedWitness(row);
+                long profileUntil=Instant.parse((String)object(stopped.get("captureProfile")).get("validUntil")).toEpochMilli();
+                for(var pending:late){long received=jdbc.queryForObject("SELECT received_at_ms FROM rhv_study_interval_revision WHERE batch_id=?",Long.class,pending.get("batchId"));assertTrue(received>FIRST.toEpochMilli()&&received<SECOND.toEpochMilli()&&received>profileUntil);}
                 clock.advance(SECOND.plusMillis(1000));
-                long until=System.nanoTime()+Duration.ofSeconds(45).toNanos();while(rows("rhv_report_student")<3&&System.nanoTime()<until)TimeUnit.MILLISECONDS.sleep(100);
-                write("second-published.json",map("serverNow",clock.instant().toEpochMilli(),"report",publication()));awaitFile(child,"second-checked.json",120);
+                var second=publication(2);assertNotEquals(encode(first.get("facts")),encode(second.get("facts")));assertNotEquals(first.get("sourceManifest"),second.get("sourceManifest"));
+                var manifest=records(object(second.get("sourceManifest")).get("selected"));for(var pending:late)assertTrue(manifest.stream().anyMatch(s->Objects.equals(s.get("batchId"),pending.get("batchId"))&&Objects.equals(s.get("contentHash"),pending.get("contentHash"))),"changed02 requires that newly received partial");
+                assertEquals(1,jdbc.queryForObject("SELECT MAX(revision) FROM rhv_report_student WHERE student_id='other'",Integer.class));assertEquals(unchangedOther,jdbc.queryForObject("SELECT record_json FROM rhv_report_student WHERE student_id='other' AND revision=1",String.class));
+                write("second-published.json",map("serverNow",clock.instant().toEpochMilli(),"report",second));awaitFile(child,"second-checked.json",120);
                 assertEquals(original,jdbc.queryForObject("SELECT record_json FROM rhv_report_student WHERE student_id='student' AND revision=1",String.class));
                 assertEquals(confirmation,encode(jdbc.queryForList("SELECT * FROM rhv_report_confirmation")));
-                assertEquals(3,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_interval_evidence_selection WHERE state='succeeded'",Integer.class),"full functional case must actually secure three distinct photos; no fixture-created receipts");
-                var stopped=object(json(Files.readString(output().resolve("capture-stopped.json"))));
+                assertEquals(3,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_interval_evidence_selection WHERE state='succeeded' AND facility_id='facility' AND student_id='student' AND service_date=?",Integer.class,DAY.toString()),"full functional case must actually secure three distinct photos; no fixture-created receipts");
                 long localExpiry=((Number)stopped.get("lastLocalExpiry")).longValue();
                 long serverExpiry=jdbc.queryForObject("SELECT MAX(expires_at_ms) FROM rhv_evidence_asset",Long.class);
                 clock.advance(Instant.ofEpochMilli(Math.max(localExpiry,serverExpiry)+1));write("expiry.json",map("serverNow",clock.instant().toEpochMilli()));
                 awaitFile(child,"expiry-checked.json",180);
                 assertEquals(original,jdbc.queryForObject("SELECT record_json FROM rhv_report_student WHERE student_id='student' AND revision=1",String.class));
-                assertEquals(3,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_interval_evidence_selection WHERE state='succeeded'",Integer.class));
+                assertEquals(3,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_interval_evidence_selection WHERE state='succeeded' AND facility_id='facility' AND student_id='student' AND service_date=?",Integer.class,DAY.toString()));
                 write("full-server-result.json",map("originalReportUnchanged",true,"confirmationUnchanged",true,"successfulQuotaNotRefunded",true,"compactRevisions",rows("rhv_study_interval_revision"),"serverAssets",jdbc.queryForList("SELECT asset_id,expires_at_ms FROM rhv_evidence_asset")));
             }
             assertTrue(child.waitFor(60,TimeUnit.SECONDS),"browser did not finish/clean up");assertEquals(0,child.exitValue(),"See browser result/process log");
