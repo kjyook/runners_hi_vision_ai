@@ -54,7 +54,7 @@ export function analysisPolicy(v:unknown):void {
  }
 }
 function metricMap(v:unknown){const r=exact(v,studyFactorKeys);for(const k of studyFactorKeys)ratio(r[k]);return r;}
-export function summary(v:unknown,serviceDate:string):void {
+export function summary(v:unknown,serviceDate:string,maxPeriods:number=STUDY_SYNC_LIMITS.maxPeriods):void {
  const r=exact(v,["counts","metrics","captureCoverage","presenceCoverage","absenceRatio","jointStudyObservation","headWithReading","headWithResting","factorUnknownCounts","exclusionCounts","periodMetrics"]);
  const c=exact(r.counts,["capturesReceived","observationsReceived","targetCaptures","presenceKnown","seated","absent","unknownPresence","failed","skipped","pending","missingExpected","excluded","inconsistent"]);for(const k of Object.keys(c))n(c,k);
  need(n(c,"observationsReceived")<=n(c,"capturesReceived")&&n(c,"targetCaptures")<=n(c,"capturesReceived")&&n(c,"presenceKnown")<=Math.min(n(c,"targetCaptures"),n(c,"observationsReceived"))&&n(c,"seated")+n(c,"absent")===n(c,"presenceKnown")&&n(c,"capturesReceived")+n(c,"missingExpected")<=200000);
@@ -67,7 +67,7 @@ export function summary(v:unknown,serviceDate:string):void {
  for(const k of ["jointStudyObservation","headWithReading","headWithResting"])need(ratio(r[k]).denominator<=n(c,"seated"));
  if(r.captureCoverage===null)need(r.presenceCoverage===null);else {const a=ratio(r.captureCoverage,262144),b=ratio(r.presenceCoverage,262144);need(a.denominator===b.denominator&&b.numerator<=a.numerator);}
  const exclusions=object(r.exclusionCounts);need(Object.keys(exclusions).length<=STUDY_SYNC_LIMITS.maxExclusionKeys);for(const k of Object.keys(exclusions)){need(version(k));n(exclusions,k,400000);}
- need(Array.isArray(r.periodMetrics)&&r.periodMetrics.length<=STUDY_SYNC_LIMITS.maxPeriods);
+ need(Array.isArray(r.periodMetrics)&&r.periodMetrics.length<=maxPeriods);
  const sums=Object.fromEntries(studyFactorKeys.map(k=>[k,[0,0]])) as Record<string,[number,number]>;let known=0,positive=0,prior=-1;
  for(const entry of r.periodMetrics){const p=exact(entry,["periodKey","metrics","presenceKnown","positiveStudyObservations"]),key=str(p.periodKey),prefix=serviceDate+":period:";
   const ordinal=periodIndex(key);need(key.startsWith(prefix)&&ordinal>prior&&ordinal<=2879);prior=ordinal;

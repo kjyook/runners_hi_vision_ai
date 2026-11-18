@@ -14,3 +14,8 @@ test("daily detail retains 2160 episodes, findings, summary and independent rece
   const result=await source.readStudent({facilityId:body.period.facilityId,serviceDate:body.period.serviceDate,studentId:body.student.studentId},signal());
   assert.equal(result.status,"available");assert.equal(result.observation.analysis.episodes.length,2160);assert.equal(result.observation.analysis.findings.length,2160);assert.deepEqual(result.observation.analysis.summary,body.observation.analysis.summary);assert.deepEqual(result.observation.recent,body.observation.recent);assert.equal(result.observation.focusValue,null);assert.equal(JSON.stringify(body),before);
 });
+
+test("one-minute daily periods beyond generic2048 remain complete through transport",async()=>{
+  const {dailyPeriodsFixture}=await import("../../../packages/contracts/test/teacher-observations-capacity-fixtures.mjs");const body=dailyPeriodsFixture(2049),source=createTeacherObservationSource(async()=>json(body));
+  const result=await source.readStudent({facilityId:body.period.facilityId,serviceDate:body.period.serviceDate,studentId:body.student.studentId},signal());assert.equal(result.status,"available");assert.equal(result.observation.analysis.summary.periodMetrics.length,2049);assert.equal(result.observation.analysis.episodes[0].periodKeys.length,2049);assert.equal(result.observation.analysis.findings[0].periodKeys.length,2049);assert.deepEqual(result.observation.analysis.summary,body.observation.analysis.summary);assert.deepEqual(result.observation.recent,body.observation.recent);assert.equal(result.observation.focusValue,null);
+});

@@ -45,4 +45,13 @@ class StudyIntervalReadProjectionTest {
         capacity(()->SessionStudyIntervalReadService.project(p,"student","2026-11-18T08:00:00.000Z",Collections.nCopies(1025,stored(b)),null,policy()));
         var longPeriod=new LinkedHashMap<>(p);longPeriod.put("end",iso(ms(p.get("start"))+172800001));capacity(()->SessionStudyIntervalReadService.project(longPeriod,"student","2026-11-18T08:00:00.000Z",List.of(),null,policy()));
     }
+    @Test void onlyDailySummaryAndEpisodeFindingPeriodPathsAllowUpTo2880(){
+        var periods=Collections.nCopies(2880,"period");
+        SessionStudyIntervalReadService.requireResponseCapacity(map("observation",map("analysis",map("summary",map("periodMetrics",periods),"episodes",List.of(map("periodKeys",periods)),"findings",List.of(map("periodKeys",periods))))));
+        var excess=Collections.nCopies(2881,"period");
+        for(var analysis:List.of(map("summary",map("periodMetrics",excess)),map("episodes",List.of(map("periodKeys",excess))),map("findings",List.of(map("periodKeys",excess)))))capacity(()->SessionStudyIntervalReadService.requireResponseCapacity(map("observation",map("analysis",analysis))));
+        capacity(()->SessionStudyIntervalReadService.requireResponseCapacity(map("observation",map("analysis",map("other",map("periodMetrics",periods))))));
+        capacity(()->SessionStudyIntervalReadService.requireResponseCapacity(map("observation",map("recent",map("summary",map("periodMetrics",periods))))));
+    }
+
 }

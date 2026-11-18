@@ -164,3 +164,34 @@ class TeacherStudyIntervalReadHttpMysqlTest {
     }
 
 }
+
+/** Independent approved-shape 1min test policy; never changes the existing 30min HTTP fixture. */
+@Testcontainers
+@Import(StudyIntervalHttpMysqlTest.Clocks.class)
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT)
+class TeacherStudyIntervalDailyPeriodsHttpMysqlTest {
+    @Container static final MySQLContainer MYSQL=StudyIntervalHttpMysqlTest.MYSQL;
+    @TempDir static Path photoRoot;
+    @Autowired org.springframework.context.ApplicationContext context;
+    @Value("${local.server.port}")int port;
+    static Map<String,Object> registry(){
+        var r=object(json(encode(StudyIntervalHttpMysqlTest.registry())));var entry=records(r.get("entries")).getFirst();object(entry.get("aggregationPolicy")).put("periodMinutes",1);
+        var rule=map("minObservations",1,"minSpanMs",0,"prolongedSpanMs",0,"minEpisodesForRepeat",2,"minPeriodsForRepeat",2);
+        var recent=object(entry.get("recentAnalysisPolicy"));recent.put("qualityApproved",true);recent.put("attention",map("version","periods-test-attention-v1","rules",map("absence_observed",rule,"phone_interaction_observed",rule,"desk_resting_observed",rule),"stableMinJointObservations",1,"stableMinJointRatio",0,"stableMinPresenceRatio",0));return r;
+    }
+    @DynamicPropertySource static void settings(DynamicPropertyRegistry r){
+        for(String property:TeacherStudyIntervalReadHttpMysqlTest.class.getAnnotation(SpringBootTest.class).properties()){int split=property.indexOf('=');String value=property.substring(split+1);r.add(property.substring(0,split),()->value);}
+        StudyIntervalHttpMysqlTest.settings(r);r.add("rhv.study-intervals.policy-registry-json",()->encode(registry()));r.add("rhv.evidence.private-root",()->{try{return photoRoot.toRealPath().resolve("photos").toString();}catch(IOException invalid){throw new IllegalStateException(invalid);}});
+    }
+    @Test void configuredOneMinute129PeriodsSurviveActualHttpCodecAndTransport()throws Exception {
+        var h=new TeacherStudyIntervalReadHttpMysqlTest();h.port=port;h.jdbc=context.getBean(JdbcTemplate.class);h.encoder=context.getBean(PasswordEncoder.class);h.clock=context.getBean(StudyIntervalHttpMysqlTest.OffsetClock.class);h.sessions=context.getBean(com.runnershigh.service.access.SessionBoundTransactions.class);h.intervals=context.getBean(MysqlStudyIntervalRepository.class);h.policies=context.getBean(StudyIntervalPolicyRegistry.class);h.intake=context.getBean(ObservationIntakePolicy.class);h.seed();h.assign("student");
+        var run=h.sender.run();var prepared=h.sender.prepare(run,StudyIntervalHttpMysqlTest.MODEL);assertEquals(1L,countValue(object(prepared.get("policy")).get("qualityPeriodMinutes")));var period=object(object(prepared.get("policy")).get("period"));
+        var template=h.sender.batch(run,"period-template",run.anchor(),run.anchor()+2000);var batches=com.runnershigh.service.teacherobservations.TeacherObservationCapacityFixture.continuousMinutes(template,period,129);
+        var auth=h.http.body(h.get(run.active().client(),"/api/auth/session"));String sessionId=h.jdbc.queryForObject("SELECT SESSION_ID FROM SPRING_SESSION WHERE PRINCIPAL_NAME='student'",String.class);var actor=new com.runnershigh.service.auth.AccountPrincipal("student","student.login",1,Instant.parse((String)auth.get("authenticatedAt")));
+        var entry=h.policies.forFacilityDate("facility",h.day());var provenance=new MysqlStudyIntervalRepository.Acceptance(entry.report().policyHash(),(String)object(prepared.get("policy")).get("modelRegistryVersion"));
+        h.sessions.executeConcurrent(actor,new org.springframework.mock.web.MockHttpSession(null,sessionId),"observation.write","facility","student",ctx->{for(var b:batches)assertEquals("accepted",h.intervals.accept(ctx,b,provenance).get("status"));var last=batches.subList(batches.size()-2,batches.size());var snapshot=com.runnershigh.service.intervals.StudyIntervalSyncWire.buildRecent(map("snapshotId","period-recent","scope",pick(object(template.get("scope")),"facilityId","studentId","deviceId"),"policyHash",prepared.get("policyHash")),last.stream().map(b->map("batch",b,"contentHash",com.runnershigh.service.intervals.StudyIntervalWire.contentHash(b))).toList(),object(prepared.get("policy")).get("recentAnalysisPolicy"));assertEquals("accepted",h.intervals.acceptRecent(ctx,snapshot).get("status"));return true;});
+        var before=h.jdbc.queryForList("SELECT batch_id,content_hash,canonical_bytes,packed_payload FROM rhv_study_interval_revision ORDER BY row_id");var response=h.get(h.http.login("teacher"),h.path()+"/students/student?queryVersion=1");assertEquals(200,response.statusCode(),response.body());var body=h.http.body(response);var analysis=object(object(body.get("observation")).get("analysis"));assertEquals(129,records(object(analysis.get("summary")).get("periodMetrics")).size());assertEquals(129,((List<?>)records(analysis.get("episodes")).getFirst().get("periodKeys")).size());assertEquals(129,((List<?>)records(analysis.get("findings")).getFirst().get("periodKeys")).size());assertNull(analysis.get("focusValue"));assertEquals(canonical(before),canonical(h.jdbc.queryForList("SELECT batch_id,content_hash,canonical_bytes,packed_payload FROM rhv_study_interval_revision ORDER BY row_id")));
+        String output=System.getProperty("rhv.wi06.periods-output");var file=output==null?photoRoot.resolve("server-http-129.json"):Path.of(output).resolve("server-http-129.json");java.nio.file.Files.createDirectories(file.getParent());java.nio.file.Files.writeString(file,response.body());
+        var root=Path.of("..").toAbsolutePath().normalize();var child=new ProcessBuilder(System.getProperty("rhv.wi06.node","node"),"--experimental-transform-types",root.resolve("frontend/src/teacher-observations/capacity-bridge.mjs").toString(),file.toString(),"periods","129").directory(root.toFile()).redirectErrorStream(true).start();boolean done=child.waitFor(30,java.util.concurrent.TimeUnit.SECONDS);if(!done)child.destroyForcibly();assertTrue(done,"codec bridge timed out");assertEquals(0,child.exitValue(),new String(child.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8));
+    }
+}

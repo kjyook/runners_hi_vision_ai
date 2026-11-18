@@ -32,3 +32,17 @@ test("daily UTF8 and 4MiB bounds, sparse/accessor input and source tampering sti
   const large=clone(detail);for(const e of large.observation.analysis.episodes)e.episodeKey="한".repeat(1020)+e.episodeKey;assert.ok(Buffer.byteLength(JSON.stringify(large))>4194304);assert.equal(validateTeacherObservationResult(large).ok,false);
   let reads=0;const accessed=clone(detail);Object.defineProperty(accessed.observation.analysis.episodes[2048],"reason",{enumerable:true,get(){reads++;return "absence_observed";}});assert.equal(validateTeacherObservationResult(accessed).ok,false);assert.equal(reads,0);
 });
+
+test("daily 1min summary, episode and finding periods accept 129/1440/2049/2880 without changing inputs",async()=>{
+  const {dailyPeriodsFixture}=await import("./teacher-observations-capacity-fixtures.mjs");
+  for(const count of [129,1440,2049,2880]){const detail=dailyPeriodsFixture(count),before=JSON.stringify(detail),checked=validateTeacherObservationResult(detail);
+    assert.ok(Buffer.byteLength(before)<=4194304,`fixture ${count} must fit response byte budget`);assert.equal(checked.ok,true,String(count));const a=checked.value.observation.analysis;
+    assert.equal(a.summary.periodMetrics.length,count);assert.equal(a.episodes[0].periodKeys.length,count);assert.equal(a.findings[0].periodKeys.length,count);assert.deepEqual(a.summary,detail.observation.analysis.summary);assert.deepEqual(checked.value.observation.recent,detail.observation.recent);assert.equal(JSON.stringify(detail),before);}
+});
+test("daily 2881 periods and recent or individual-part 129 periods fail closed",async()=>{
+  const {dailyPeriodsFixture}=await import("./teacher-observations-capacity-fixtures.mjs");const {summary}=await import("../dist/service/study-sync-validation.js");const detail=dailyPeriodsFixture(129);
+  assert.doesNotThrow(()=>summary(dailyPeriodsFixture(128).observation.analysis.summary,detail.period.serviceDate));assert.throws(()=>summary(detail.observation.analysis.summary,detail.period.serviceDate));
+  for(const change of [r=>r.observation.recent.snapshot.result.summary=r.observation.analysis.summary,r=>r.observation.buckets[0].parts[0].summary=r.observation.analysis.summary]){const r=clone(detail);change(r);assert.equal(validateTeacherObservationResult(r).ok,false);}
+  const maximum=dailyPeriodsFixture(2880);
+  for(const change of [r=>r.observation.analysis.summary.periodMetrics.push({...r.observation.analysis.summary.periodMetrics[0],periodKey:r.period.serviceDate+":period:2880"}),r=>r.observation.analysis.episodes[0].periodKeys.push(r.period.serviceDate+":period:2880"),r=>r.observation.analysis.findings[0].periodKeys.push(r.period.serviceDate+":period:2880")]){const r=clone(maximum);change(r);assert.equal(validateTeacherObservationResult(r).ok,false);}
+});

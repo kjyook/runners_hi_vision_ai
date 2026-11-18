@@ -13,9 +13,12 @@ export const TEACHER_OBSERVATIONS_PATH = "/api/study-observations";
 // Findings select either repeated episodes or individual prolonged episodes, plus one quality finding.
 const maxDailyEpisodes=STUDY_INTERVAL_LIMITS.maxMergeSamples*STUDY_INTERVAL_REASONS.length;
 export const TEACHER_OBSERVATIONS_LIMITS = Object.freeze({ maxPage: 50, maxParts: 1024, maxBytes: 4_194_304, maxBuckets: 192,
-  maxDailyEpisodes, maxDailyFindings: maxDailyEpisodes+1 });
+  maxDailyEpisodes, maxDailyFindings: maxDailyEpisodes+1, maxDailyPeriods: 172_800_000/60_000 });
 function dailyArrayLimit(path:readonly (string|number)[]):number {
   if(path[0]!=="observation"||path[1]!=="analysis")return 2048;
+  // Existing maximum operating span / minimum supported quality period: 48h / 1min.
+  if(path.length===4&&path[2]==="summary"&&path[3]==="periodMetrics")return TEACHER_OBSERVATIONS_LIMITS.maxDailyPeriods;
+  if(path.length===5&&(path[2]==="episodes"||path[2]==="findings")&&typeof path[3]==="number"&&path[4]==="periodKeys")return TEACHER_OBSERVATIONS_LIMITS.maxDailyPeriods;
   if(path.length===3&&path[2]==="episodes")return TEACHER_OBSERVATIONS_LIMITS.maxDailyEpisodes;
   if(path.length===3&&path[2]==="findings")return TEACHER_OBSERVATIONS_LIMITS.maxDailyFindings;
   if(path.length===5&&path[2]==="findings"&&typeof path[3]==="number"&&path[4]==="episodeKeys")return TEACHER_OBSERVATIONS_LIMITS.maxDailyEpisodes;
@@ -77,7 +80,7 @@ function window(raw:unknown,period:StudyPeriod) {
 function analysis(raw:unknown,period:StudyPeriod,start:string,end:string):void {
   const r=v.exact(raw,["sessionState","quality","limitations","summary","episodes","findings","absence","latestObservedAt","focusValue"]);
   v.need(v.member(r.sessionState,"observed","not_started","end_unknown","unresolved")&&v.member(r.quality,"sufficient","limited","no_data")&&r.focusValue===null);
-  const limits=v.strings(r.limitations,128);v.summary(r.summary,period.serviceDate);const counts=v.object(v.object(r.summary).counts);
+  const limits=v.strings(r.limitations,128);v.summary(r.summary,period.serviceDate,TEACHER_OBSERVATIONS_LIMITS.maxDailyPeriods);const counts=v.object(v.object(r.summary).counts);
   v.need((r.quality==="no_data")===(v.n(counts,"observationsReceived")===0));
   v.need(r.quality==="sufficient"?r.sessionState==="observed"&&limits.every(x=>x==="attention_policy_unconfigured"):limits.length>0);
   const at=nullableAt(r.latestObservedAt);v.need(at===null?v.n(counts,"capturesReceived")===0:v.n(counts,"capturesReceived")>0&&at>=start&&at<end);
@@ -88,11 +91,11 @@ function analysis(raw:unknown,period:StudyPeriod,start:string,end:string):void {
     v.need(v.isServiceId(e.sessionId)&&v.isServiceId(e.captureStreamId)&&v.member(e.reason,"absence_observed","phone_interaction_observed","desk_resting_observed")&&v.member(e.status,"candidate","limited")&&!episodes.has(key)&&count>0&&first>=start&&first<=last&&last<end);
     v.need(count===1?first===last&&gap===0:first<last&&gap>0&&gap<=v.ms(last)-v.ms(first)&&gap*(count-1)>=v.ms(last)-v.ms(first));
     const order=[first,e.reason,key].join("\u0000");v.need(prior===""||prior.localeCompare(order)<=0);prior=order;
-    const periods=v.strings(e.periodKeys,128,x=>typeof x==="string"&&x.startsWith(period.serviceDate+":period:")&&v.periodIndex(x)<=2879);v.need(periods.includes(v.str(e.originPeriodKey)));episodes.set(key,e);
+    const periods=v.strings(e.periodKeys,TEACHER_OBSERVATIONS_LIMITS.maxDailyPeriods,x=>typeof x==="string"&&x.startsWith(period.serviceDate+":period:")&&v.periodIndex(x)<=2879);v.need(periods.includes(v.str(e.originPeriodKey)));episodes.set(key,e);
   }
   v.need(Array.isArray(r.findings)&&r.findings.length<=TEACHER_OBSERVATIONS_LIMITS.maxDailyFindings);const seen=new Set<string>();let limited=0;
   for(const raw of r.findings){const f=v.exact(raw,["reason","kind","episodeKeys","periodKeys"]);v.need(Array.isArray(f.episodeKeys)&&f.episodeKeys.length<=TEACHER_OBSERVATIONS_LIMITS.maxDailyEpisodes&&new Set(f.episodeKeys).size===f.episodeKeys.length);
-    const periods=v.strings(f.periodKeys,128,x=>typeof x==="string"&&x.startsWith(period.serviceDate+":period:")&&v.periodIndex(x)<=2879);
+    const periods=v.strings(f.periodKeys,TEACHER_OBSERVATIONS_LIMITS.maxDailyPeriods,x=>typeof x==="string"&&x.startsWith(period.serviceDate+":period:")&&v.periodIndex(x)<=2879);
     if(f.reason==="limited_observation"){v.need(f.kind===f.reason&&f.episodeKeys.length===0&&periods.length===0&&r.quality!=="sufficient");limited++;}
     else if(f.reason==="stable_study_observation")v.need(f.kind===f.reason&&f.episodeKeys.length===0&&periods.length>0&&r.quality==="sufficient");
     else {v.need(v.member(f.reason,"absence_observed","phone_interaction_observed","desk_resting_observed")&&v.member(f.kind,"repeated_across_periods","single_prolonged")&&periods.length>0&&f.episodeKeys.length>0);

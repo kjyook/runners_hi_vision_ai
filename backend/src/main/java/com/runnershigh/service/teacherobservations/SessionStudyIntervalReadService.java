@@ -23,6 +23,7 @@ import static com.runnershigh.service.aggregation.AggregationSupport.*;
 public final class SessionStudyIntervalReadService {
     public static final int MAX_PAGE=50, MAX_PARTS=1024, MAX_RESPONSE_BYTES=4_194_304;
     // Existing merge capacity (not a new observation policy). One sample can start one episode per reason.
+    static final int MAX_DAILY_PERIODS=172_800_000/60_000; // Existing 48h span / supported minimum 1min period.
     static final int MAX_MERGE_SAMPLES=200_000, MAX_DAILY_EPISODES=MAX_MERGE_SAMPLES*StudyIntervalWire.REASONS.length;
     public record ReadLimits(int rows,long bytes) { public ReadLimits { if(rows<1||rows>=Integer.MAX_VALUE||bytes<1||bytes>MAX)throw new IllegalArgumentException("invalid_observation_read_limits"); } }
     private final ReadLimits limits;
@@ -129,6 +130,8 @@ public final class SessionStudyIntervalReadService {
             if(++nodes>500_000||depth>24)throw new Capacity();
             if(value instanceof List<?> list){int max=2048;
                 if(path.size()>=3&&"observation".equals(path.get(0))&&"analysis".equals(path.get(1))){
+                    if(path.size()==4&&"summary".equals(path.get(2))&&"periodMetrics".equals(path.get(3)))max=MAX_DAILY_PERIODS;
+                    if(path.size()==5&&("episodes".equals(path.get(2))||"findings".equals(path.get(2)))&&path.get(3) instanceof Integer&&"periodKeys".equals(path.get(4)))max=MAX_DAILY_PERIODS;
                     if(path.size()==3&&"episodes".equals(path.get(2)))max=MAX_DAILY_EPISODES;
                     if(path.size()==3&&"findings".equals(path.get(2)))max=MAX_DAILY_EPISODES+1;
                     if(path.size()==5&&"findings".equals(path.get(2))&&path.get(3) instanceof Integer&&"episodeKeys".equals(path.get(4)))max=MAX_DAILY_EPISODES;
