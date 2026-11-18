@@ -145,3 +145,5 @@ source `24a6f32e4e0958c5b5dc6f194f4a0d694607e501` / fetched base `94098e77b19fad
 scoped `offline-resume`와340초의 `photo-tail`을새로분리했다. 후자는실제A·3사진·보고/확인·7일의연결시험이며full45/changed02/firstlate완료가아니다. 실제실행은사전리뷰후순차수행한다. full기술budget60분은촬영조건1000초/45·halflease/clock실경과를바꾸지않는다. 선택Gradle test는매번 `--rerun`으로실행하여다른mode/output의UP-TO-DATE/XML재사용을막는다.
 
 동결09의구문/공개26/ESLint/불변조건/Puregap검사는통과했다. 마지막rerun literal 뒤runner구문을확인했으며새Java타입컴파일/Chrome/MySQL/scoped/full은아직미실행이다. exact3 manifest SHA256은 `a5440ce94a35159675334db5a7f050f4d0a1c165d5d55323f2474fb993ba3315`다. 제품/공통계약/모델/임계값변경0, 기존load8·public26파일은그대로다.
+
+하네스10은사전리뷰의prelong빈outbox P2만교정했다. main사진0일때원폴더를재승인하는한호출은정확0을전후검증하고기본nonempty·실구간frozen/recoveryguard를유지한다. 소스09독립검증은literal Node63/63·실패/skip0·문서160/1090·1369파일전후동일이었다. 부모의Java661f compileTestJava는실제EXECUTED·exit0/4.997초(제품/resources UP-TO-DATE), test실행0이며잔존full04 XML을새검사로읽지않는다. 10은같은Java/runner와좁은browser변경을인계한다. 새scoped/full은정적해소확인전미실행이다. preserveForeign은실제로검사한원payload/hash/owner/TTL/receipt·상세/파일보존만주장하고모든retry메타데이터완전불변으로확대하지않는다.

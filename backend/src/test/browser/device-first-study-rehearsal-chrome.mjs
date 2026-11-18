@@ -264,7 +264,7 @@ async function folderProof(page,owner){return page.evaluate(async owner=>{
   }return proofs;
 },owner);}
 const expectedFolderOwner=owner=>Object.fromEntries(["facilityId","studentId","deviceId"].map(key=>[key,owner[key]]));
-async function currentWriterProof(owner){
+async function currentWriterProof(owner,{expectEmptyOutbox=false}={}){
   assert.equal(currentStudyCommand?.request.kind,"start");const request=Object.fromEntries(["facilityId","studentId","deviceId","clientInstanceId"].map(key=>[key,currentStudyCommand.request[key]]));
   const read=await student.evaluate(async query=>{const csrf=await fetch("/api/auth/csrf"),token=await csrf.json();const response=await fetch("/api/study/session/read",{method:"POST",headers:{"Content-Type":"application/json",[token.headerName]:token.token},body:JSON.stringify(query)});return {csrfStatus:csrf.status,status:response.status,result:await response.json()};},request),result=read.result;
   assert.equal(read.csrfStatus,200);assert.equal(read.status,200);assert.ok(contract.validateStudySessionQuery(request).ok&&contract.validateStudySessionReadResult(result).ok);assert.equal(result.status,"ok");
@@ -274,16 +274,16 @@ async function currentWriterProof(owner){
   const study=student.getByRole("region",{name:"내 학습 시간",exact:true});await study.locator(".student-study-status").getByText("학습 중",{exact:true}).waitFor();assert.equal(await study.getByText(/다른 탭이나 기기에서 시작한 학습입니다/).count(),0);
   await student.getByRole("region",{name:"내 학습 사진",exact:true}).locator(".capture-checks > span").nth(2).getByText("준비됨",{exact:true}).waitFor();
   const auth=await student.evaluate(async()=>{const r=await fetch("/api/auth/session");return {status:r.status,body:await r.json()};});assert.equal(auth.status,200);const publicAuth=contract.parseLoginSession(auth.body);assert.ok(publicAuth);assert.equal(publicAuth.accountId,owner.accountId);
-  const rows=outboxRows(await snapshot(student)).filter(row=>["facilityId","studentId","deviceId"].every(key=>row.owner[key]===owner[key]));assert.ok(rows.length);for(const row of rows)assert.deepEqual(row.owner,owner);
+  const rows=outboxRows(await snapshot(student)).filter(row=>["facilityId","studentId","deviceId"].every(key=>row.owner[key]===owner[key]));if(expectEmptyOutbox)assert.equal(rows.length,0,"prelong_main_outbox_must_still_be_exactly_empty");else assert.ok(rows.length);for(const row of rows)assert.deepEqual(row.owner,owner);
   const stream=apiStatuses.filter(r=>r.wireProof?.path==="/api/observations/capture-streams"&&r.wireProof.status===200).at(-1)?.wireProof,clock=apiStatuses.filter(r=>r.wireProof?.path==="/api/observations/clock/commit"&&r.wireProof.status===200).at(-1)?.wireProof;
   assert.ok(stream&&clock);assert.equal(stream.sessionId,session.sessionId);assert.equal(stream.clientInstanceId,request.clientInstanceId);assert.equal(stream.sessionRevision,result.snapshot.revision);assert.equal(clock.captureStreamId,stream.captureStreamId);
   return {identity:{...owner,documentTimeOrigin:await student.evaluate(()=>performance.timeOrigin),clientInstanceId:request.clientInstanceId,sessionId:session.sessionId,sessionRevision:result.snapshot.revision,captureStreamId:stream.captureStreamId,clockSyncId:clock.clockSyncId},auth,request,result,stream,clock,outboxOwners:rows.map(row=>({id:row.id,owner:row.owner}))};
 }
-async function regrantOriginalFolder(owner,exercise=true,{preserveWriter=false}={}){
+async function regrantOriginalFolder(owner,exercise=true,{preserveWriter=false,expectEmptyOutbox=false}={}){
   let proofs=await folderProof(student,owner);assert.equal(proofs.length,1);assert.equal(proofs[0].name,"test-folder");const original=proofs[0];
   assert.deepEqual(original.owner,expectedFolderOwner(owner));
   if(original.permission==="granted"&&!exercise)return original;
-  let beforeWriter=null;if(preserveWriter){assert.equal(exercise,false);assert.notEqual(original.permission,"granted");beforeWriter=await currentWriterProof(owner);}
+  let beforeWriter=null;if(preserveWriter){assert.equal(exercise,false);assert.notEqual(original.permission,"granted");beforeWriter=await currentWriterProof(owner,{expectEmptyOutbox});}
   const round=++permissionRound,revokeDone="native-revoke-done-"+round+".json",regrantGo="native-regrant-go-"+round+".json";
   if(original.permission==="granted"){
     await student.bringToFront();const expectedPayload={origin,owner,sequence:round,action:"revoke-completed"},ready={origin,profile,phase:"revoke-real-permission",owner,original,sequence:round,goFile:revokeDone,expectedPayload,action:"Root CUA in THIS owned CFT profile must revoke only the approved39722 folder grant through real Chrome site/file-editing UI, then return to exact App; do not edit IDB or emulate permissions"};await write("native-revoke-window-ready-"+round+".json",ready);await write("native-revoke-window-ready.json",ready);
@@ -301,7 +301,7 @@ async function regrantOriginalFolder(owner,exercise=true,{preserveWriter=false}=
     const current=await folderProof(student,owner);if(current[0]?.permission==="denied")throw Error("actual_native_permission_denied");await delay(100);
   }};
   try{await Promise.race([capture.locator(".capture-checks > span").first().getByText("준비됨",{exact:true}).waitFor({timeout:0}),aborted()]);}finally{waiting=false;await unlink(resolve(output,"manual-waiting.json")).catch(error=>{if(error.code!=="ENOENT")throw error;});}proofs=await folderProof(student,owner);assert.equal(proofs.length,1);assert.equal(proofs[0].permission,"granted");assert.equal(proofs[0].folderId,original.folderId);assert.deepEqual(proofs[0].owner,original.owner);
-  if(preserveWriter){const afterWriter=await currentWriterProof(owner);assert.deepEqual(afterWriter.identity,beforeWriter.identity,"prelong_regrant_must_preserve_current_writer_session_stream_and_clock");await write("native-preserved-writer-"+round+".json",{before:beforeWriter,after:afterWriter,originalFolder:original,restoredFolder:proofs[0]});}
+  if(preserveWriter){const afterWriter=await currentWriterProof(owner,{expectEmptyOutbox});assert.deepEqual(afterWriter.identity,beforeWriter.identity,"prelong_regrant_must_preserve_current_writer_session_stream_and_clock");assert.deepEqual(afterWriter.outboxOwners,beforeWriter.outboxOwners);await write("native-preserved-writer-"+round+".json",{expectEmptyOutbox,before:beforeWriter,after:afterWriter,originalFolder:original,restoredFolder:proofs[0]});}
   preserveForeign(await snapshot(student));await write("native-regrant-complete.json",{before:original,after:proofs[0],ui:await capture.innerText()});
 }
 async function jsonGet(page,path){return page.evaluate(async path=>{const response=await fetch(path);return {status:response.status,proof:response.headers.get("X-RHV-Directory-Version"),body:await response.json()};},path);}
@@ -392,7 +392,7 @@ try {
     await write("long-study-restarted.json",{ended,restarted,owner,ui:await student.getByRole("region",{name:"내 학습 시간",exact:true}).innerText()});
     await capture.getByRole("button",{name:"촬영 준비",exact:true}).waitFor();captureProfile=await prepareCapture(capture);
     let folder=await folderProof(student,owner);assert.equal(folder.length,1);assert.equal(folder[0].folderId,originalFolder.folderId);assert.deepEqual(folder[0].owner,expectedFolderOwner(owner));
-    if(folder[0].permission!=="granted"){await regrantOriginalFolder(owner,false,{preserveWriter:true});folder=await folderProof(student,owner);assert.equal(folder.length,1);assert.equal(folder[0].permission,"granted");}
+    if(folder[0].permission!=="granted"){await regrantOriginalFolder(owner,false,{preserveWriter:true,expectEmptyOutbox:true});folder=await folderProof(student,owner);assert.equal(folder.length,1);assert.equal(folder[0].permission,"granted");}
     await capture.getByRole("button",{name:"카메라 준비",exact:true}).click();
     const activeConnection=apiStatuses.filter(r=>r.wireProof?.path.endsWith("/connect")&&r.wireProof.status===200).at(-1).wireProof;
     const stream=apiStatuses.filter(r=>r.wireProof?.path==="/api/observations/capture-streams"&&r.wireProof.status===200).at(-1).wireProof;
