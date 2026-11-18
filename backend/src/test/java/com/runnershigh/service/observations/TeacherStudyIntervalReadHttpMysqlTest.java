@@ -1,6 +1,9 @@
 package com.runnershigh.service.observations;
 
 import java.net.http.HttpResponse;
+import java.io.IOException;
+import java.nio.file.Path;
+import org.junit.jupiter.api.io.TempDir;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.*;
@@ -33,6 +36,8 @@ import static com.runnershigh.service.aggregation.AggregationSupport.*;
     "rhv.capture-plan-policies.enabled=true","rhv.capture-plan-policies.max-json-bytes=4096","rhv.capture-plan-policies.max-concurrent-requests=8",
     "rhv.capture-plan-policies.request-timeout=5s","rhv.capture-plan-policies.max-policies=100","rhv.capture-plan-policies.max-requests=100",
     "rhv.capture-plan-events.enabled=true","rhv.capture-plan-events.max-records=200","rhv.capture-plan-events.max-report-rows=200",
+    "rhv.interval-evidence.enabled=true","rhv.evidence.enabled=true","rhv.evidence.max-image-bytes=4096","rhv.evidence.max-concurrent-uploads=2","rhv.evidence.request-timeout=5s",
+    "rhv.evidence.max-metadata-bytes=8192","rhv.evidence.max-concurrent-metadata-requests=4","rhv.evidence.server-retention-policy-version=wi06-read-evidence-fixture-v1","rhv.evidence.request-ttl=1h",
     "rhv.study-intervals.enabled=true","rhv.study-intervals.max-json-bytes=1048576","rhv.study-intervals.max-concurrent-requests=8","rhv.study-intervals.request-timeout=5s",
     "rhv.study-intervals.max-intervals-per-day=500","rhv.study-intervals.max-revisions-per-interval=10","rhv.study-intervals.max-stored-bytes-per-day=8000000",
     "rhv.study-intervals.max-read-rows=500","rhv.study-intervals.max-read-bytes=8000000","rhv.study-intervals.max-recent-receipts-per-day=500"
@@ -40,13 +45,15 @@ import static com.runnershigh.service.aggregation.AggregationSupport.*;
 
 class TeacherStudyIntervalReadHttpMysqlTest {
     @Container static final MySQLContainer MYSQL=StudyIntervalHttpMysqlTest.MYSQL;
-    @DynamicPropertySource static void settings(DynamicPropertyRegistry properties){StudyIntervalHttpMysqlTest.settings(properties);}
+    @TempDir static Path privatePhotoRoot;
+    @DynamicPropertySource static void settings(DynamicPropertyRegistry properties){StudyIntervalHttpMysqlTest.settings(properties);properties.add("rhv.evidence.private-root",()->{try{return privatePhotoRoot.toRealPath().resolve("photos").toString();}catch(IOException invalid){throw new IllegalStateException("fixture_private_root");}});}
     @Value("${local.server.port}")int port;
     @Autowired JdbcTemplate jdbc;@Autowired PasswordEncoder encoder;@Autowired StudyIntervalHttpMysqlTest.OffsetClock clock;
     @Autowired com.runnershigh.service.access.SessionBoundTransactions sessions;
     @Autowired MysqlStudyIntervalRepository intervals;
     @Autowired StudyIntervalPolicyRegistry policies;
     @Autowired ObservationIntakePolicy intake;
+    @Autowired org.springframework.context.ApplicationContext applicationContext;
     StudyIntervalHttpMysqlTest sender;CaptureClockHttpIntegrationTest http;
     String day(){return StudyIntervalHttpMysqlTest.DATE.toString();}
     String path(){return "/api/study-observations/facility/"+day();}
@@ -111,6 +118,10 @@ class TeacherStudyIntervalReadHttpMysqlTest {
                 out=java.nio.file.Path.of(supplied).toAbsolutePath().normalize();java.nio.file.Files.createDirectories(out);
                 try(var existing=java.nio.file.Files.list(out)){assertTrue(existing.findAny().isEmpty(),"native output directory must be empty to preserve earlier evidence");}
             }
+            var diagnosticTeacher=http.login("teacher");var observationResponse=get(diagnosticTeacher,path()+"/students/student?queryVersion=1");var photoResponse=get(diagnosticTeacher,"/api/interval-evidence/facility/"+day()+"/students/student");
+            var mappings=applicationContext.getBean("requestMappingHandlerMapping",org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping.class).getHandlerMethods().entrySet().stream().filter(entry->entry.getValue().getBeanType().getName().equals("com.runnershigh.service.evidence.TeacherIntervalEvidenceController")).map(entry->entry.getKey().toString()).toList();
+            java.nio.file.Files.writeString(out.resolve("fixture-dependency-trace.json"),encode(map("schemaVersion",1,"registeredPhotoHandlers",mappings,"observationStatus",observationResponse.statusCode(),"observationBody",http.body(observationResponse),"photoStatus",photoResponse.statusCode(),"photoBody",http.body(photoResponse),"photoDirectoryHeader",photoResponse.headers().firstValue("X-RHV-Directory-Version").orElse(null))));assertEquals(200,observationResponse.statusCode(),observationResponse.body());
+            assertFalse(mappings.isEmpty(),"the real current photo controller is a required observation workspace dependency");assertEquals(200,photoResponse.statusCode(),photoResponse.body());var photo=http.body(photoResponse);assertEquals("available",photo.get("status"));assertEquals(List.of(),photo.get("refs"));assertEquals(map("facilityId","facility","serviceDate",day(),"studentId","student"),photo.get("target"));assertEquals(http.body(observationResponse).get("directoryVersion"),photo.get("directoryVersion"));assertEquals(photo.get("directoryVersion"),photoResponse.headers().firstValue("X-RHV-Directory-Version").orElseThrow());assertTrue(((String)photo.get("directoryVersion")).matches("directory-v[1-9][0-9]*"));
             var log=out.resolve("chrome-test.log");
             var child=new ProcessBuilder(System.getProperty("rhv.wi06.node","node"),script.toString(),"http://127.0.0.1:"+port,day(),"http://127.0.0.1:"+control.getAddress().getPort(),out.toString()).directory(root.toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
             if(!child.waitFor(120,java.util.concurrent.TimeUnit.SECONDS)){child.destroyForcibly();fail("chrome probe timeout; see "+log);}
