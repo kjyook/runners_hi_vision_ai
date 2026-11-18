@@ -100,6 +100,12 @@ public final class MysqlCapturePlanEventRepository implements CapturePlanEventRe
             """;
 
     @Override public Snapshot read(ReportJobTransactions.Context context, ReportInputConfiguration configuration, String studentId, String cutoff) {
+        return read(context,configuration,studentId,cutoff,null,null);
+    }
+    /** Frozen internal job sequence bounds also exclude same-ms receipts committed after the snapshot. */
+    public Snapshot read(ReportJobTransactions.Context context,ReportInputConfiguration configuration,String studentId,String cutoff,Long eventMaxSeq,Long planMaxSeq){
+        if(eventMaxSeq!=null&&!count(eventMaxSeq,0)||planMaxSeq!=null&&!count(planMaxSeq,0))throw new IllegalArgumentException("invalid_capture_plan_read");
+        String ledger=eventMaxSeq==null?SESSIONS:SESSIONS.replace("r.received_at_ms<=?","r.received_at_ms<=? AND r.report_source_seq<="+eventMaxSeq);
         context.requireJdbc(jdbc);
         var period = configuration.period();
         configuration.requireRequest(map("period", period, "dataCutoff", cutoff));
@@ -110,10 +116,10 @@ public final class MysqlCapturePlanEventRepository implements CapturePlanEventRe
         try (var bound = ObservationJdbcBoundary.capture(jdbc)) {
             // The job and intake hold the same directory lock. The session ledger and immutable receipts
             // are read on this exact connection, with the same original receipt cutoff.
-            var sessions = sessions(query, bound);
+            var sessions = sessions(query, bound,ledger);
             if (sessions.isEmpty()) return new Snapshot(List.of(), List.of(), Set.of());
             long received = epoch(cutoff), from = epoch(query.occurredFrom()), until = epoch(query.occurredUntil());
-            var events = jdbc.queryForList(SESSIONS + """
+            String eventSql=ledger + """
                     SELECT p.*, b.account_id stream_account, b.facility_id stream_facility, b.student_id stream_student,
                            b.device_id stream_device, b.session_id stream_session, b.session_revision stream_session_revision,
                            b.binding_revision stream_binding_revision
@@ -130,7 +136,9 @@ public final class MysqlCapturePlanEventRepository implements CapturePlanEventRe
                             AND z.session_id=a.session_id AND z.device_id=a.device_id AND z.capture_stream_id=a.capture_stream_id
                             AND z.received_at_ms<=? AND z.occurred_at_ms BETWEEN a.occurred_at_ms AND ?))
                     ORDER BY p.received_at_ms,p.plan_id,p.event_kind LIMIT ?
-                    """, query.facilityId(), query.studentId(), received, until, from,
+                    """;
+            if(planMaxSeq!=null)eventSql=eventSql.replace("WHERE p.facility_id=?","WHERE p.report_source_seq<="+planMaxSeq+" AND a.report_source_seq<="+planMaxSeq+" AND p.facility_id=?").replace("AND z.received_at_ms<=?","AND z.report_source_seq<="+planMaxSeq+" AND z.received_at_ms<=?");
+            var events=jdbc.queryForList(eventSql,query.facilityId(), query.studentId(), received, until, from,
                     query.facilityId(), query.studentId(), received, received, until, from, received, from, maxReadRows + 1);
             bound.check();
             require(events.size() <= maxReadRows);
@@ -160,8 +168,8 @@ public final class MysqlCapturePlanEventRepository implements CapturePlanEventRe
         }
     }
 
-    private Map<String, StudySession> sessions(Query query, ObservationJdbcBoundary.Bound bound) {
-        var rows = jdbc.queryForList(SESSIONS + """
+    private Map<String, StudySession> sessions(Query query, ObservationJdbcBoundary.Bound bound,String ledger) {
+        var rows = jdbc.queryForList(ledger + """
                 SELECT e.* FROM ledger e JOIN eligible_sessions s ON s.session_id=e.session_id AND s.device_id=e.device_id
                 WHERE e.kind IN ('start','end') ORDER BY e.applied_revision LIMIT ?
                 """, query.facilityId(), query.studentId(), epoch(query.receivedThrough()),

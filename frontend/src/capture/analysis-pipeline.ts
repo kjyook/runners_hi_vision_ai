@@ -6,12 +6,13 @@ import {
 } from "@runners-high/contracts";
 import { isCaptureBinding, isCaptureRun, sameBinding, sameOwner } from "../../lib/capture/policy.ts";
 import type { ProducedCapture } from "../../lib/capture/types.ts";
-import type { DeliveryEntry, DeliveryKind, DeliveryOwner, DeliveryStore, DeliveryTimer } from "./delivery-types.ts";
+import type { DeliveryEntry, DeliveryKind, DeliveryOwner, DeliveryTimer } from "./delivery-types.ts";
 import type { BehaviorModelRunner, BehaviorModelSnapshot, FocusModelRunner, StudentAnalysisAuthority } from "./model-types.ts";
 import { captureJsonSnapshot } from "./transport.ts";
 
 export type StudentAnalysisIssue = "invalid_input" | "stale_authority" | "cancelled" | "resource_limit"
-  | "delivery_queue_failed" | "model_unconfigured" | "model_unavailable" | "model_error" | "unsupported_input";
+  | "delivery_queue_failed" | "model_unconfigured" | "model_unavailable" | "model_error" | "unsupported_input"
+  | "capacity_exceeded" | "store_unavailable" | "store_corrupt" | "schema_mismatch";
 export class StudentAnalysisError extends Error {
   readonly code: StudentAnalysisIssue;
   constructor(code: StudentAnalysisIssue) { super(code); this.name = "StudentAnalysisError"; this.code = code; }
@@ -23,10 +24,18 @@ export interface StudentAnalysisSnapshot {
   readonly analysisQueued: number;
   readonly focusStatus: "unavailable" | "available";
 }
+export interface AnalysisPersistence {
+  enqueue(kind: DeliveryKind, owner: DeliveryOwner, body: unknown): Promise<{ readonly status: "enqueued" | "duplicate"; readonly entry: Pick<DeliveryEntry, "kind" | "owner" | "body"> }>;
+  list?(owner: DeliveryOwner): Promise<readonly DeliveryEntry[]>;
+  /** Detail-mode direct lookup avoids scanning a week of observations on every captured frame. */
+  findAnalysis?(owner: DeliveryOwner, captureId: string): Promise<ObservationEnvelope | null>;
+  enqueueProduced?(owner: DeliveryOwner, produced: ProducedCapture, model: ModelProvenance | null): Promise<{ readonly status: "enqueued" | "duplicate"; readonly entry: Pick<DeliveryEntry, "kind" | "owner" | "body"> }>;
+  markUnavailable?(owner: DeliveryOwner, captureId: string, reason: string): Promise<void>;
+}
 interface Options {
   readonly behavior: BehaviorModelRunner;
   readonly focus: FocusModelRunner | null;
-  readonly store: DeliveryStore;
+  readonly store: AnalysisPersistence;
   readonly currentAuthority: () => StudentAnalysisAuthority | null;
   readonly nextId: () => string;
   readonly timer: DeliveryTimer;
@@ -54,6 +63,12 @@ function modelFailure(error: unknown): ObservationFailureReason {
   } catch { return "model_error"; }
 }
 const modelIssues = new Set(["model_unconfigured", "model_unavailable", "model_error", "unsupported_input", "resource_limit", "cancelled"]);
+function persistenceError(error: unknown): StudentAnalysisError {
+  if (error instanceof StudentAnalysisError) return error;
+  const code = error && typeof error === "object" && "code" in error ? error.code : null;
+  return new StudentAnalysisError(typeof code === "string" && ["capacity_exceeded", "store_unavailable", "store_corrupt", "schema_mismatch"].includes(code)
+    ? code as StudentAnalysisIssue : "delivery_queue_failed");
+}
 const id = (value: unknown): value is string => isServiceId(value) && !/[^A-Za-z0-9._:-]/.test(value);
 const exact = (value: unknown, keys: readonly string[]): value is Record<string, unknown> => !!value && typeof value === "object"
   && !Array.isArray(value) && Reflect.ownKeys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
@@ -220,10 +235,11 @@ export class StudentAnalysisPipeline {
     this.publish({ phase: "analyzing", issue: null, focusStatus: "unavailable" });
     return f.task;
   }
-  private async enqueue(f: Flight, kind: DeliveryKind, body: unknown): Promise<"enqueued" | "duplicate"> {
+  private async enqueue(f: Flight, kind: DeliveryKind, body: unknown, produced?: ProducedCapture, model: ModelProvenance | null = null): Promise<"enqueued" | "duplicate"> {
     let result;
-    try { result = await this.boundary(f, () => this.options.store.enqueue(kind, f.authority.owner, body)); }
-    catch (error) { this.check(f); throw error instanceof StudentAnalysisError ? error : new StudentAnalysisError("delivery_queue_failed"); }
+    try { result = await this.boundary(f, () => produced && this.options.store.enqueueProduced
+      ? this.options.store.enqueueProduced(f.authority.owner, produced, model) : this.options.store.enqueue(kind, f.authority.owner, body)); }
+    catch (error) { this.check(f); throw persistenceError(error); }
     try {
       if (!result || !["enqueued", "duplicate"].includes(result.status) || !result.entry || result.entry.kind !== kind
         || !own(result.entry.owner, f.authority.owner) || canonical(captureJsonSnapshot(result.entry.body)) !== canonical(body)) fail("delivery_queue_failed");
@@ -231,8 +247,18 @@ export class StudentAnalysisPipeline {
     return result.status;
   }
   private async existing(f: Flight, captureId: string): Promise<ObservationEnvelope | null> {
+    if (this.options.store.findAnalysis) {
+      try {
+        const result = await this.boundary(f, () => this.options.store.findAnalysis!(f.authority.owner, captureId));
+        if (result === null) return null;
+        const checked = validateObservationEnvelope(captureJsonSnapshot(result));
+        if (!checked.ok || !sameOwner(checked.value.scope, f.authority.owner) || checked.value.submission.captureId !== captureId
+          || checked.value.submission.analysisRevision !== 1) return fail("delivery_queue_failed");
+        return checked.value;
+      } catch { this.check(f); return fail("delivery_queue_failed"); }
+    }
     let entries: readonly DeliveryEntry[];
-    try { entries = await this.boundary(f, () => this.options.store.list(f.authority.owner)); }
+    try { entries = await this.boundary(f, () => this.options.store.list ? this.options.store.list(f.authority.owner) : fail("delivery_queue_failed")); }
     catch { this.check(f); return fail("delivery_queue_failed"); }
     if (!Array.isArray(entries)) return fail("delivery_queue_failed");
     for (const entry of entries) {
@@ -254,14 +280,17 @@ export class StudentAnalysisPipeline {
       return Math.min(this.options.analysisTimeoutMs, usable);
     };
     try {
-      const captureQueued = await this.enqueue(f, "capture", produced.capture);
+      const captureQueued = await this.enqueue(f, "capture", produced.capture, produced, model);
       this.check(f);
       try { if (captureQueued === "enqueued") this.options.onCaptureQueued?.(produced); } catch { /* A notification error cannot erase an already queued capture or A result. */ }
       this.check(f);
       const previous = await this.existing(f, produced.capture.captureId);
       this.check(f);
       if (previous) { this.publish({ phase: "ready", issue: null }); return; }
-      if (!model) { this.publish({ phase: "error", issue: issue ?? "model_unavailable" }); return; }
+      if (!model) {
+        if (this.options.store.markUnavailable) await this.boundary(f, () => this.options.store.markUnavailable!(f.authority.owner, produced.capture.captureId, issue ?? "model_unavailable"));
+        this.publish({ phase: "error", issue: issue ?? "model_unavailable" }); return;
+      }
       let factors: FiveFactorObservation | null = null, reason: ObservationFailureReason | null = null;
       const bytes = await this.boundary(f, () => Blob.prototype.arrayBuffer.call(produced.image));
       const digest = await this.boundary(f, () => crypto.subtle.digest("SHA-256", bytes));

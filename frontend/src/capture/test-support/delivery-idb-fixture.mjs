@@ -5,6 +5,15 @@ const strings = names => ({ length: names.length, contains: name => names.includ
 const path = (value,key) => key.split(".").reduce((v,field) => v[field],value);
 const keyOf = (value,key) => JSON.stringify(Array.isArray(key) ? key.map(k=>path(value,k)) : path(value,key));
 const clone = value => structuredClone(value);
+const compare = (a, b) => {
+  if (Array.isArray(a) && Array.isArray(b)) { for (let i = 0; i < Math.min(a.length, b.length); i++) { const result = compare(a[i], b[i]); if (result) return result; } return a.length - b.length; }
+  return a < b ? -1 : a > b ? 1 : 0;
+};
+export const deliveryIdbKeyRanges = { bound(lower, upper, lowerOpen = false, upperOpen = false) { return { lower, upper, lowerOpen, upperOpen }; } };
+const inRange = (key, query) => query === undefined || query === null || ("lower" in Object(query)
+  ? (compare(key, query.lower) > 0 || !query.lowerOpen && compare(key, query.lower) === 0)
+    && (compare(key, query.upper) < 0 || !query.upperOpen && compare(key, query.upper) === 0)
+  : compare(key, query) === 0);
 // Controlled serialized transaction fixture only; not browser IndexedDB/disk proof.
 export function createDeliveryIdbFixture() {
   const definitions = new Map(), rows = new Map(), queue = [], transactions = [], connections = [];
@@ -37,7 +46,14 @@ export function createDeliveryIdbFixture() {
     });
     return { keyPath: definition.keyPath, autoIncrement: false,
       get indexNames() { return strings([...definition.indexes.keys()]); },
-      index(name) { return definition.indexes.get(name); },
+      index(indexName) {
+        const index = definition.indexes.get(indexName);
+        if (!index) throw new DOMException("private", "NotFoundError");
+        return { ...index, getAll(query, count) { return request(() => [...tx.data.get(name).values()]
+          .filter(row => inRange(JSON.parse(keyOf(row, index.keyPath)), query))
+          .sort((a, b) => compare(JSON.parse(keyOf(a, index.keyPath)), JSON.parse(keyOf(b, index.keyPath))))
+          .slice(0, count).map(clone)); } };
+      },
       get(key) { return request(() => clone(tx.data.get(name).get(JSON.stringify(key)))); },
       getAll() { return request(() => [...tx.data.get(name).values()].map(clone)); },
       delete(key) { return request(() => tx.data.get(name).delete(JSON.stringify(key))); },
@@ -77,7 +93,7 @@ export function createDeliveryIdbFixture() {
       createObjectStore(name, options) {
         definitions.set(name, { keyPath: options.keyPath, indexes: new Map() }); rows.set(name, new Map());
         return { createIndex(indexName, keyPath, opts) { definitions.get(name).indexes.set(indexName,
-          { keyPath, unique: opts.unique, multiEntry: false }); } };
+          { keyPath, unique: opts?.unique ?? false, multiEntry: false }); } };
       },
       transaction(stores, mode, options) {
         if (db.closed) throw new DOMException("PRIVATE", "InvalidStateError");
