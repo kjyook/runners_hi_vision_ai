@@ -1,3 +1,5 @@
+/* global URL, performance, navigator, indexedDB, AbortController, atob, window, Event, document */
+// These browser identifiers are evaluated inside native Chrome callbacks.
 import assert from "node:assert/strict";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
