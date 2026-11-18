@@ -126,7 +126,7 @@ async function login(page, account) {
   const session = await page.evaluate(async () => { const response = await fetch("/api/auth/session"); return { status: response.status, body: await response.json() }; });
   await write("auth-session-" + account + "-" + Date.now() + ".json", { ...session, url: page.url(), headings: await page.getByRole("heading").allTextContents() });
   assert.equal(session.status,200,"genuine session must survive the explicitly aligned lab clock");
-  assert.ok(contract.validateServiceAuthSession(session.body).ok);assert.equal(session.body.accountId,account);
+  const publicSession=contract.parseLoginSession(session.body);assert.ok(publicSession);assert.equal(publicSession.accountId,account);
   await page.getByRole("heading", { name: "반갑습니다.", exact: true }).waitFor();
 }
 async function compareFiles(state,plan=null) {
@@ -223,7 +223,7 @@ async function currentWriterProof(owner){
   for(const key of ["facilityId","studentId"])assert.equal(result.snapshot[key],owner[key]);assert.equal(session.deviceId,owner.deviceId);assert.equal(session.sessionId,currentStudyCommand.result.sessionId);
   const study=student.getByRole("region",{name:"내 학습 시간",exact:true});await study.locator(".student-study-status").getByText("학습 중",{exact:true}).waitFor();assert.equal(await study.getByText(/다른 탭이나 기기에서 시작한 학습입니다/).count(),0);
   await student.getByRole("region",{name:"내 학습 사진",exact:true}).locator(".capture-checks > span").nth(2).getByText("준비됨",{exact:true}).waitFor();
-  const auth=await student.evaluate(async()=>{const r=await fetch("/api/auth/session");return {status:r.status,body:await r.json()};});assert.equal(auth.status,200);assert.ok(contract.validateServiceAuthSession(auth.body).ok);assert.equal(auth.body.accountId,owner.accountId);
+  const auth=await student.evaluate(async()=>{const r=await fetch("/api/auth/session");return {status:r.status,body:await r.json()};});assert.equal(auth.status,200);const publicAuth=contract.parseLoginSession(auth.body);assert.ok(publicAuth);assert.equal(publicAuth.accountId,owner.accountId);
   const rows=outboxRows(await snapshot(student)).filter(row=>["facilityId","studentId","deviceId"].every(key=>row.owner[key]===owner[key]));assert.ok(rows.length);for(const row of rows)assert.deepEqual(row.owner,owner);
   const stream=apiStatuses.filter(r=>r.wireProof?.path==="/api/observations/capture-streams"&&r.wireProof.status===200).at(-1)?.wireProof,clock=apiStatuses.filter(r=>r.wireProof?.path==="/api/observations/clock/commit"&&r.wireProof.status===200).at(-1)?.wireProof;
   assert.ok(stream&&clock);assert.equal(stream.sessionId,session.sessionId);assert.equal(stream.clientInstanceId,request.clientInstanceId);assert.equal(stream.sessionRevision,result.snapshot.revision);assert.equal(clock.captureStreamId,stream.captureStreamId);
