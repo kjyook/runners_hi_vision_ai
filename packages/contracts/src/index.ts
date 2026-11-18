@@ -49,3 +49,4 @@ export * from "./service/bounded-report.js";
 export * from "./service/interval-evidence.js";
 export * from "./service/teacher-interval-evidence.js";
 export * from "./service/report-interval-evidence.js";
+export * from "./service/teacher-observations.js";

@@ -47,6 +47,10 @@ public final class StudyIntervalPolicyRegistry {
         var entry=entries.get(List.of((String)period.get("facilityId"),(String)period.get("serviceDate")));
         return entry!=null&&canonical(entry.report().period()).equals(canonical(period))?entry:null;
     }
+    /** Exact configured operating day; no inferred period or fallback. */
+    public Entry forFacilityDate(String facility,String serviceDate){
+        return entries.get(List.of(facility,serviceDate));
+    }
     public Entry current(String facility,String now){
         return entries.values().stream().filter(e->{var p=e.report().period();return Objects.equals(p.get("facilityId"),facility)&&compare(now,p.get("start"))>=0&&compare(now,p.get("end"))<0;}).findFirst().orElse(null);
     }

@@ -1,0 +1,113 @@
+package com.runnershigh.service.observations;
+
+import java.net.http.HttpResponse;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.mysql.MySQLContainer;
+import static org.junit.jupiter.api.Assertions.*;
+import static com.runnershigh.service.observations.ObservationValues.*;
+import static com.runnershigh.service.aggregation.AggregationSupport.*;
+
+/** Real teacher HTTP session + MySQL, reusing the accepted student sender fixture. */
+@Testcontainers
+@Import(StudyIntervalHttpMysqlTest.Clocks.class)
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
+    "spring.datasource.hikari.maximum-pool-size=5","server.servlet.session.timeout=72h","server.servlet.session.cookie.secure=false","rhv.bootstrap.enabled=false",
+    "rhv.auth.login-max-attempts=10000","rhv.auth.login-window=1m","rhv.auth.login-max-tracked-origins=100","rhv.auth.login-max-concurrent=5",
+    "rhv.devices.connection-lease=1h","rhv.capture-streams.binding-ttl=1h","rhv.capture-clock.profile-validity=1h",
+    "rhv.capture-clock.max-round-trip-ms=10000","rhv.capture-clock.max-commit-delay-ms=10000","rhv.capture-clock.max-uncertainty-ms=10000",
+    "rhv.observation-intake.max-uncertainty-ms=20000","rhv.observation-intake.frame-timing-budget-ms=10",
+    "rhv.capture-plan-policies.enabled=true","rhv.capture-plan-policies.max-json-bytes=4096","rhv.capture-plan-policies.max-concurrent-requests=8",
+    "rhv.capture-plan-policies.request-timeout=5s","rhv.capture-plan-policies.max-policies=100","rhv.capture-plan-policies.max-requests=100",
+    "rhv.capture-plan-events.enabled=true","rhv.capture-plan-events.max-records=200","rhv.capture-plan-events.max-report-rows=200",
+    "rhv.study-intervals.enabled=true","rhv.study-intervals.max-json-bytes=1048576","rhv.study-intervals.max-concurrent-requests=8","rhv.study-intervals.request-timeout=5s",
+    "rhv.study-intervals.max-intervals-per-day=500","rhv.study-intervals.max-revisions-per-interval=10","rhv.study-intervals.max-stored-bytes-per-day=8000000",
+    "rhv.study-intervals.max-read-rows=500","rhv.study-intervals.max-read-bytes=8000000","rhv.study-intervals.max-recent-receipts-per-day=500"
+})
+
+class TeacherStudyIntervalReadHttpMysqlTest {
+    @Container static final MySQLContainer MYSQL=StudyIntervalHttpMysqlTest.MYSQL;
+    @DynamicPropertySource static void settings(DynamicPropertyRegistry properties){StudyIntervalHttpMysqlTest.settings(properties);}
+    @Value("${local.server.port}")int port;
+    @Autowired JdbcTemplate jdbc;@Autowired PasswordEncoder encoder;@Autowired StudyIntervalHttpMysqlTest.OffsetClock clock;
+    @Autowired com.runnershigh.service.access.SessionBoundTransactions sessions;
+    @Autowired MysqlStudyIntervalRepository intervals;
+    @Autowired StudyIntervalPolicyRegistry policies;
+    @Autowired ObservationIntakePolicy intake;
+    StudyIntervalHttpMysqlTest sender;CaptureClockHttpIntegrationTest http;
+    String day(){return StudyIntervalHttpMysqlTest.DATE.toString();}
+    String path(){return "/api/study-observations/facility/"+day();}
+    @BeforeEach void seed(){sender=new StudyIntervalHttpMysqlTest();sender.port=port;sender.jdbc=jdbc;sender.encoder=encoder;sender.clock=clock;sender.seed();http=sender.http;jdbc.update("UPDATE rhv_student SET display_name='교사 담당 이름' WHERE student_id='student'");}
+    void assign(String student){jdbc.update("INSERT INTO rhv_teacher_assignment(assignment_id,teacher_account_id,facility_id,student_id,valid_from,valid_until) VALUES(?, 'teacher','facility',?,?,NULL)","assignment-"+student,student,Timestamp.from(clock.instant().minusSeconds(30)));}
+    HttpResponse<String> get(CaptureClockHttpIntegrationTest.Client client,String route)throws Exception{return http.send(client,"GET",route,null,null,null);}
+    Map<String,Object> read(CaptureClockHttpIntegrationTest.Client client,String route,int status)throws Exception{var response=get(client,route);assertEquals(status,response.statusCode(),response.body());assertTrue(response.headers().firstValue("Cache-Control").orElseThrow().contains("no-store"));return http.body(response);}
+    Map<String,Object> detail(CaptureClockHttpIntegrationTest.Client client)throws Exception{return read(client,path()+"/students/student?queryVersion=1",200);}
+    @Test void emptyTeacherScopeIsNormalAndNamedNoDataStillHasFullAxis()throws Exception {
+        var teacher=http.login("teacher");var empty=read(teacher,path()+"?queryVersion=1",200);assertEquals("available",empty.get("status"));assertEquals("assigned_students",empty.get("scope"));assertTrue(records(empty.get("students")).isEmpty());
+        assign("student");var page=read(teacher,path()+"?queryVersion=1",200);assertEquals("교사 담당 이름",records(page.get("students")).getFirst().get("displayName"));var detail=detail(teacher);var observation=object(detail.get("observation"));assertEquals("not_received",observation.get("baseStatus"));assertNull(observation.get("analysis"));assertEquals(88,records(observation.get("buckets")).size());assertEquals("not_received",object(observation.get("recent")).get("status"));assertNull(observation.get("focusValue"));
+        jdbc.update("INSERT INTO rhv_account VALUES('teacher-other','teacher-other.login',?,'active',1,?)",CaptureClockHttpIntegrationTest.passwordHash,Timestamp.from(clock.instant().minusSeconds(10)));jdbc.update("INSERT INTO rhv_membership VALUES('membership-teacher-other','teacher-other','facility','teacher',NULL,?,NULL)",Timestamp.from(clock.instant().minusSeconds(10)));var otherTeacher=http.login("teacher-other");assertTrue(records(read(otherTeacher,path()+"?queryVersion=1",200).get("students")).isEmpty());read(otherTeacher,path()+"/students/student?queryVersion=1",403);
+        read(teacher,path()+"/students/other?queryVersion=1",403);read(teacher,"/api/study-observations/another/"+day()+"?queryVersion=1",403);
+        assertEquals("policy_unavailable",read(teacher,"/api/study-observations/facility/"+StudyIntervalHttpMysqlTest.DATE.plusDays(1)+"?queryVersion=1",200).get("status"));
+    }
+    @Test void genuineSyncRemainsQueryableWithoutDeviceAndCorrectionMarksCacheStale()throws Exception {
+        assign("student");var run=sender.run();var prepared=sender.prepare(run,StudyIntervalHttpMysqlTest.MODEL);var b=sender.batch(run,"teacher-read",run.anchor(),run.anchor()+2000);clock.advanceTo(run.anchor()+2500);
+        sender.sync(run,sender.envelope(run,b,List.of(b),prepared,"teacher-recent"),201);var teacher=http.login("teacher");var initial=detail(teacher);var o=object(initial.get("observation"));assertEquals("received",o.get("baseStatus"));assertEquals(false,object(o.get("recent")).get("sourceStale"));assertEquals(canonical(b.get("summary")),canonical(object(o.get("analysis")).get("summary")));String firstReceived=(String)o.get("latestReceivedAt");
+        // A distinct accepted revision is a current-source change, regardless of wall-clock age.
+        var changed=StudyIntervalHttpMysqlTest.mutable(b);changed.put("revision",2);changed.put("batchId","teacher-corrected");changed.put("previousRevisionHash",com.runnershigh.service.intervals.StudyIntervalWire.contentHash(b));changed.put("limitations",List.of("late_revision"));
+        clock.advanceTo(run.anchor()+3500);
+        var corrected=sender.post(run,"/api/study-intervals",changed);assertEquals(201,corrected.statusCode(),corrected.body());
+        run.active().client().http().close(); // The sending device has stopped; teacher reads only persisted server data.
+        var after=object(detail(teacher).get("observation"));assertEquals(true,object(after.get("recent")).get("sourceStale"));assertTrue(compare(after.get("latestReceivedAt"),firstReceived)>0);assertEquals(2L,countValue(object(records(records(after.get("buckets")).stream().filter(bucket->!records(bucket.get("parts")).isEmpty()).findFirst().orElseThrow().get("parts")).getFirst().get("source")).get("revision")));
+    }
+    @Test void keysetDirectoryChangeRevocationExpiryAndStrictQueriesFailClosed()throws Exception {
+        assign("student");assign("other");var teacher=http.login("teacher");var first=read(teacher,path()+"?queryVersion=1&limit=1",200);String after=(String)object(first.get("page")).get("nextAfter");assertNotNull(after);String version=(String)first.get("directoryVersion");
+        var second=read(teacher,path()+"?queryVersion=1&limit=1&after="+after+"&directoryVersion="+version,200);assertEquals(1,records(second.get("students")).size());assertNotEquals(records(first.get("students")).getFirst().get("studentId"),records(second.get("students")).getFirst().get("studentId"));
+        for(String query:List.of("queryVersion=1&limit=51","queryVersion=1&after=student","queryVersion=1&queryVersion=1","queryVersion=1&revision=1","queryVersion=2"))read(teacher,path()+"?"+query,400);
+        jdbc.update("UPDATE rhv_directory_version SET revision=revision+1");assertEquals("scope_changed",read(teacher,path()+"?queryVersion=1&limit=1&after="+after+"&directoryVersion="+version,409).get("status"));
+        jdbc.update("DELETE FROM rhv_teacher_assignment WHERE student_id='student'");jdbc.update("UPDATE rhv_directory_version SET revision=revision+1");read(teacher,path()+"/students/student?queryVersion=1",403);
+        read(http.login("student"),path()+"?queryVersion=1",403);read(http.client(),path()+"?queryVersion=1",401);
+        jdbc.update("UPDATE SPRING_SESSION SET EXPIRY_TIME=0 WHERE PRINCIPAL_NAME='teacher'");assertEquals(401,get(teacher,path()+"?queryVersion=1").statusCode());
+    }
+    @Test void corruptedStoredPayloadNeverBecomesEmptyOrNormalObservation()throws Exception {
+        assign("student");var run=sender.run();var b=sender.batch(run,"tamper",run.anchor(),run.anchor()+2000);clock.advanceTo(run.anchor()+2500);var accepted=sender.post(run,"/api/study-intervals",b);assertEquals(201,accepted.statusCode(),accepted.body());var teacher=http.login("teacher");assertEquals("not_received",object(object(detail(teacher).get("observation")).get("recent")).get("status"));
+        jdbc.update("UPDATE rhv_study_interval_revision SET packed_payload=X'000102'");var failed=read(teacher,path()+"/students/student?queryVersion=1",503);assertEquals("retryable_error",failed.get("status"));assertFalse(failed.containsKey("observation"));
+    }
+    @Test void genuineReadCapabilityRejectsRowAndByteBudgetsExplicitly()throws Exception {
+        assign("student");var run=sender.run();var first=sender.batch(run,"budget-one",run.anchor(),run.anchor()+2000);clock.advanceTo(run.anchor()+2500);assertEquals(201,sender.post(run,"/api/study-intervals",first).statusCode());
+        var second=sender.batch(run,"budget-two",run.anchor()+20000,run.anchor()+22000);clock.advanceTo(run.anchor()+22500);assertEquals(201,sender.post(run,"/api/study-intervals",second).statusCode());
+        var teacher=http.login("teacher");var authenticated=http.body(get(teacher,"/api/auth/session"));String sessionId=jdbc.queryForObject("SELECT SESSION_ID FROM SPRING_SESSION WHERE PRINCIPAL_NAME='teacher'",String.class);
+        var actor=new com.runnershigh.service.auth.AccountPrincipal("teacher","teacher.login",1,Instant.parse((String)authenticated.get("authenticatedAt")));
+        for(var limits:List.of(new com.runnershigh.service.teacherobservations.SessionStudyIntervalReadService.ReadLimits(1,8000000),new com.runnershigh.service.teacherobservations.SessionStudyIntervalReadService.ReadLimits(500,1))) {
+            var service=new com.runnershigh.service.teacherobservations.SessionStudyIntervalReadService(sessions,jdbc,intervals,policies,limits,intake);
+            var result=service.read(actor,new org.springframework.mock.web.MockHttpSession(null,sessionId),"facility",day(),"student",null,1,null);
+            assertEquals("retryable_error",result.get("status"));assertEquals("capacity_exceeded",result.get("reason"));assertFalse(result.containsKey("observation"));
+        }
+    }
+    @Test @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named="rhv.wi06.chrome-probe",matches="true")
+    void actualChromeAppUsesRealServerAndClearsAfterAssignmentRevocation()throws Exception {
+        assign("student");var run=sender.run();var prepared=sender.prepare(run,StudyIntervalHttpMysqlTest.MODEL);var b=sender.batch(run,"chrome-read",run.anchor(),run.anchor()+2000);clock.advanceTo(run.anchor()+2500);
+        sender.sync(run,sender.envelope(run,b,List.of(b),prepared,"chrome-recent"),201);run.active().client().http().close();
+        var control=com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1",0),0);
+        control.createContext("/revoke",exchange->{jdbc.update("DELETE FROM rhv_teacher_assignment WHERE teacher_account_id='teacher'");jdbc.update("UPDATE rhv_directory_version SET revision=revision+1");exchange.sendResponseHeaders(204,-1);exchange.close();});control.start();
+        try {
+            var root=java.nio.file.Path.of("..").toAbsolutePath().normalize();var script=root.resolve("frontend/src/teacher-observations/chrome-probe.mjs");java.nio.file.Files.createDirectories(root.resolve(".local/wi06-implementation"));
+            var child=new ProcessBuilder(System.getProperty("rhv.wi06.node","node"),script.toString(),"http://127.0.0.1:"+port,day(),"http://127.0.0.1:"+control.getAddress().getPort()).directory(root.toFile()).redirectErrorStream(true).redirectOutput(root.resolve(".local/wi06-implementation/chrome-test.log").toFile()).start();
+            if(!child.waitFor(120,java.util.concurrent.TimeUnit.SECONDS)){child.destroyForcibly();fail("chrome probe timeout; see .local/wi06-implementation/chrome-test.log");}
+            assertEquals(0,child.exitValue(),java.nio.file.Files.readString(root.resolve(".local/wi06-implementation/chrome-test.log")));
+        }finally{control.stop(0);}
+    }
+
+}
