@@ -68,7 +68,7 @@ public final class SessionStudyIntervalReadService {
                     long watermark=readBudget(ctx,period,student,queryAt);
                     var base=intervals.asOf(ctx,period,student,queryAt,watermark);
                     if(base.size()>MAX_PARTS)throw new Capacity();
-                    var recent=intervals.readRecent(ctx,period,student);
+                    var recent=intervals.readRecent(ctx,period,student,queryAt);
                     result=map("status","available","schemaVersion",1,"queryVersion",1,"mode","interval-v1",
                             "period",period,"queryAt",queryAt,"directoryVersion",ctx.directoryVersion(),"scope",scope,
                             "student",rows.getFirst(),"observation",project(period,student,queryAt,base,recent,analysisPolicy(entry,base),recentPolicy(entry,recent,base)));

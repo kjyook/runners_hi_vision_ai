@@ -50,7 +50,7 @@ class TeacherStudyIntervalReadHttpMysqlTest {
     @Value("${local.server.port}")int port;
     @Autowired JdbcTemplate jdbc;@Autowired PasswordEncoder encoder;@Autowired StudyIntervalHttpMysqlTest.OffsetClock clock;
     @Autowired com.runnershigh.service.access.SessionBoundTransactions sessions;
-    @Autowired MysqlStudyIntervalRepository intervals;
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean MysqlStudyIntervalRepository intervals;
     @Autowired StudyIntervalPolicyRegistry policies;
     @Autowired ObservationIntakePolicy intake;
     @Autowired org.springframework.context.ApplicationContext applicationContext;
@@ -78,6 +78,23 @@ class TeacherStudyIntervalReadHttpMysqlTest {
         var corrected=sender.post(run,"/api/study-intervals",changed);assertEquals(201,corrected.statusCode(),corrected.body());
         run.active().client().http().close(); // The sending device has stopped; teacher reads only persisted server data.
         var after=object(detail(teacher).get("observation"));assertEquals(true,object(after.get("recent")).get("sourceStale"));assertTrue(compare(after.get("latestReceivedAt"),firstReceived)>0);assertEquals(2L,countValue(object(records(records(after.get("buckets")).stream().filter(bucket->!records(bucket.get("parts")).isEmpty()).findFirst().orElseThrow().get("parts")).getFirst().get("source")).get("revision")));
+    }
+    @Test void recentCommittedAfterPinnedQueryAtDoesNotHideReceivedBase()throws Exception {recentCommittedAfterPinnedQueryAt(false);}
+    @Test void replacingCurrentCacheAfterPinnedQueryAtDoesNotFabricateOlderSnapshot()throws Exception {recentCommittedAfterPinnedQueryAt(true);}
+    void recentCommittedAfterPinnedQueryAt(boolean existing)throws Exception {
+        assign("student");var run=sender.run();var prepared=sender.prepare(run,StudyIntervalHttpMysqlTest.MODEL);var b=sender.batch(run,"recent-cutoff",run.anchor(),run.anchor()+2000);clock.advanceTo(run.anchor()+2500);assertEquals(201,sender.post(run,"/api/study-intervals",b).statusCode());
+        if(existing)sender.sync(run,sender.envelope(run,b,List.of(b),prepared,"before-query"),200);
+        var teacher=http.login("teacher");var initial=detail(teacher);var baseBefore=jdbc.queryForList("SELECT * FROM rhv_study_interval_revision ORDER BY row_id");
+        var baseRead=new java.util.concurrent.CountDownLatch(1);var resume=new java.util.concurrent.CountDownLatch(1);var once=new java.util.concurrent.atomic.AtomicBoolean();var queryAt=new java.util.concurrent.atomic.AtomicReference<String>();
+        org.mockito.Mockito.doAnswer(invocation->{var result=invocation.callRealMethod();if(once.compareAndSet(false,true)){queryAt.set(invocation.getArgument(3));baseRead.countDown();assertTrue(resume.await(10,java.util.concurrent.TimeUnit.SECONDS),"race writer did not finish");}return result;}).when(intervals).asOf(org.mockito.ArgumentMatchers.any(com.runnershigh.service.access.SessionBoundTransactions.Context.class),org.mockito.ArgumentMatchers.anyMap(),org.mockito.ArgumentMatchers.eq("student"),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyLong());
+        try(var pool=java.util.concurrent.Executors.newSingleThreadExecutor()){
+            var reading=pool.submit(()->get(teacher,path()+"/students/student?queryVersion=1"));Map<String,Object> acknowledged;
+            try {assertTrue(baseRead.await(10,java.util.concurrent.TimeUnit.SECONDS),"teacher did not pin base");clock.advanceTo(ms(queryAt.get())+5);var written=sender.sync(run,sender.envelope(run,b,List.of(b),prepared,"after-query"),200);acknowledged=object(object(written.get("recentState")).get("receipt"));assertTrue(compare(acknowledged.get("receivedAt"),queryAt.get())>0);}finally{resume.countDown();}
+            var response=reading.get(15,java.util.concurrent.TimeUnit.SECONDS);String output=System.getProperty("rhv.wi06.recent-cutoff-output");if(output!=null){var file=Path.of(output).resolve("race-"+(existing?"replaced":"first")+".json");java.nio.file.Files.createDirectories(file.getParent());java.nio.file.Files.writeString(file,encode(map("queryAt",queryAt.get(),"lateReceipt",acknowledged,"httpStatus",response.statusCode(),"body",http.body(response))));}
+            assertEquals(200,response.statusCode(),response.body());var result=http.body(response);assertEquals(queryAt.get(),result.get("queryAt"));var observed=object(result.get("observation"));assertEquals("received",observed.get("baseStatus"));assertEquals(object(initial.get("observation")).get("analysis"),observed.get("analysis"));assertEquals(map("status","not_received"),observed.get("recent"));assertNull(observed.get("focusValue"));assertEquals(canonical(baseBefore),canonical(jdbc.queryForList("SELECT * FROM rhv_study_interval_revision ORDER BY row_id")));
+            var next=object(object(detail(teacher).get("observation")).get("recent"));assertEquals("available",next.get("status"));assertEquals("after-query",object(next.get("snapshot")).get("snapshotId"));assertEquals(canonical(acknowledged),canonical(next.get("receipt")));assertEquals(false,next.get("sourceStale"));
+            if(existing)assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_study_recent_receipt WHERE snapshot_id='before-query'",Integer.class));
+        }
     }
     @Test void keysetDirectoryChangeRevocationExpiryAndStrictQueriesFailClosed()throws Exception {
         assign("student");assign("other");var teacher=http.login("teacher");var first=read(teacher,path()+"?queryVersion=1&limit=1",200);String after=(String)object(first.get("page")).get("nextAfter");assertNotNull(after);String version=(String)first.get("directoryVersion");
