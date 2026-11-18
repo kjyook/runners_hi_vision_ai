@@ -148,6 +148,37 @@ public class MysqlObservationRepository {
         context.beforeCommit(()->{context.requireJdbc(jdbc);context.now();require(boundary(binding)==current);});
         return new BatchSnapshot(selected,cutoff,new ArrayList<>(captures.values()),new ArrayList<>(observations.values()),new ArrayList<>(events.values()));
     }
+    /** First job phase only: directory X precedes this intake barrier. No input is materialized here. */
+    public long acquireReportCutoff(com.runnershigh.service.reports.ReportJobTransactions.Context context){
+        context.requireJdbc(jdbc);var binding=transaction();long value=boundary(binding);context.now();sameBinding(binding);return value;
+    }
+    /** Per-student legacy compatibility. Bounded metadata and the exact frozen receipt/commit/event cutoffs;
+     * never invokes the facility-wide reader or holds the global intake X while preparing a student. */
+    public BatchSnapshot batchForJobStudent(com.runnershigh.service.reports.ReportJobTransactions.Context context,
+            Map<String,Object> period,String studentId,String cutoff,long selected,long eventMaxSeq,BatchLimits limits){
+        context.requireJdbc(jdbc);Objects.requireNonNull(limits);require(id(studentId)&&Objects.equals(context.facilityId(),period.get("facilityId"))&&Objects.equals(context.serviceDate(),period.get("serviceDate"))&&compare(cutoff,context.now())<=0&&count(eventMaxSeq,0));
+        String facility=context.facilityId();long at=epoch(cutoff);var binding=transaction();
+        var watermarkRows=jdbc.queryForList("SELECT singleton,revision FROM rhv_intake_revision WHERE singleton=1");require(watermarkRows.size()==1&&number(watermarkRows.getFirst(),"singleton")==1);long current=number(watermarkRows.getFirst(),"revision");require(selected>=0&&selected<=current&&current<=MAX);
+        var reader=new BudgetReader(current,binding,limits.maxJdbcRows());var identities=new TreeSet<String>();
+        for(String table:List.of("rhv_capture","rhv_observation"))for(var row:reader.rows("SELECT capture_id FROM "+table+" WHERE facility_id=? AND student_id=? AND received_at_ms<=? AND commit_revision<=? ORDER BY capture_id",facility,studentId,at,selected)){
+            identities.add(identifier(text(row,"capture_id")));if(identities.size()>limits.maxCaptureBindings())throw budget();
+        }
+        var captures=new LinkedHashMap<String,Map<String,Object>>();var observations=new LinkedHashMap<String,Map<String,Object>>();
+        for(String capture:identities){var value=projectSnapshot(reader,facility,studentId,capture,at,selected);if(value.capture()!=null)captures.put(capture,value.capture());for(var o:value.observations())observations.put(text(observationSubmission(o),"observationId"),o);}
+        var sessionIds=new TreeSet<String>();
+        for(var row:reader.rows("SELECT DISTINCT i.session_id FROM rhv_session_event_identity i JOIN rhv_session_event_revision r ON r.event_id=i.event_id WHERE i.facility_id=? AND i.student_id=? AND r.received_at_ms<=? AND r.report_source_seq<=? ORDER BY i.session_id",facility,studentId,at,eventMaxSeq)){
+            sessionIds.add(identifier(text(row,"session_id")));if(sessionIds.size()>limits.maxSessionIds())throw budget();
+        }
+        var events=new LinkedHashMap<String,Map<String,Object>>();
+        for(String session:sessionIds)for(var event:reader.events("session_id=?",session)){
+            require(Objects.equals(event.get("facilityId"),facility)&&Objects.equals(event.get("studentId"),studentId));if(epoch(event.get("receivedAt"))>at)continue;
+            var sequence=reader.rows("SELECT report_source_seq FROM rhv_session_event_revision WHERE event_id=? AND event_revision=?",event.get("eventId"),event.get("eventRevision"));require(sequence.size()==1);if(number(sequence.getFirst(),"report_source_seq")>eventMaxSeq)continue;
+            var commits=reader.rows("SELECT commit_revision FROM rhv_intake_event_commit WHERE event_id=? AND event_revision=?",event.get("eventId"),event.get("eventRevision"));require(commits.size()<=1);if(!commits.isEmpty()&&number(commits.getFirst(),"commit_revision")>selected)continue;
+            String key=text(event,"eventId")+":"+countValue(event.get("eventRevision"));var old=events.putIfAbsent(key,event);require(old==null||old.equals(event));
+        }
+        context.requireJdbc(jdbc);context.now();sameBinding(binding);
+        return new BatchSnapshot(selected,cutoff,new ArrayList<>(captures.values()),new ArrayList<>(observations.values()),new ArrayList<>(events.values()));
+    }
     private static MetadataReadBudget.Exceeded budget(){return new MetadataReadBudget.Exceeded();}
     private static Map<String,Object> project(Map<String,Object> record,Map<String,Object> state) {
         Long captureAt=nullableLong(state,"capture_received_at_ms");

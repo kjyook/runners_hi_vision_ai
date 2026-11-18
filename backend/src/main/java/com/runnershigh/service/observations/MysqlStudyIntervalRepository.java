@@ -112,7 +112,8 @@ public final class MysqlStudyIntervalRepository {
         for(String key:List.of("interval_count","revision_count","stored_bytes","recent_receipt_count"))n(row,key);return row;
     }
     private List<Map<String,Object>> batchRows(String id){return jdbc.queryForList("SELECT * FROM rhv_study_interval_revision WHERE batch_id=?",id);}
-    private Stored stored(Map<String,Object> row){
+    private Stored stored(Map<String,Object> row){return stored(row,null);}
+    private Stored stored(Map<String,Object> row,Map<String,Object> knownRoot){
         try {
             var body=StudyIntervalWire.batch(StudyIntervalPayload.unpack(bytes(row),size(row,"canonical_bytes",StudyIntervalWire.MAX_BYTES),StudyIntervalWire.MAX_BYTES,s(row,"content_hash")));
             var scope=object(body.get("scope"));var p=object(body.get("period"));var w=object(body.get("window"));
@@ -120,7 +121,8 @@ public final class MysqlStudyIntervalRepository {
                     &&Objects.equals(row.get("batch_id"),body.get("batchId"))&&Objects.equals(row.get("interval_id"),body.get("intervalId"))
                     &&n(row,"interval_revision")==countValue(body.get("revision"))&&Objects.equals(row.get("capture_stream_id"),scope.get("captureStreamId"))
                     &&Objects.equals(row.get("service_date"),p.get("serviceDate"))&&n(row,"window_start_ms")==ms(w.get("start"))&&n(row,"window_end_ms")==ms(w.get("end")));
-            var roots=jdbc.queryForList("SELECT * FROM rhv_study_interval_root WHERE interval_id=?",body.get("intervalId"));require(roots.size()==1);var root=roots.getFirst();
+            Map<String,Object> root=knownRoot;
+            if(root==null){var roots=jdbc.queryForList("SELECT * FROM rhv_study_interval_root WHERE interval_id=?",body.get("intervalId"));require(roots.size()==1);root=roots.getFirst();}
             require(scopeEquals(root,scope)&&Objects.equals(root.get("account_id"),row.get("account_id"))&&Objects.equals(root.get("session_id"),scope.get("sessionId"))&&Objects.equals(root.get("capture_stream_id"),scope.get("captureStreamId"))&&Objects.equals(root.get("plan_id"),scope.get("planId"))&&Objects.equals(root.get("identity_hash"),identity(body))&&Objects.equals(root.get("service_date"),p.get("serviceDate"))&&n(root,"window_start_ms")==ms(w.get("start"))&&n(root,"window_end_ms")==ms(w.get("end"))&&n(root,"latest_revision")>=n(row,"interval_revision"));
             require(n(root,"latest_revision")!=n(row,"interval_revision")||Objects.equals(root.get("latest_hash"),row.get("content_hash"))&&rangeMatches(root,sourceRange(body)));
             var provenance=new Acceptance(s(row,"server_policy_hash"),s(row,"model_registry_version"));
@@ -178,6 +180,20 @@ public final class MysqlStudyIntervalRepository {
     public List<Stored> asOf(SessionBoundTransactions.Context context,Map<String,Object> rawPeriod,String student,String receivedCutoff,long maxRowId){var p=period(rawPeriod);readScope(context,p,student);require(instant(receivedCutoff)&&ms(receivedCutoff)<=context.now().toEpochMilli());try(var bound=ObservationJdbcBoundary.capture(jdbc)){try{var result=read(p,student,receivedCutoff,maxRowId);bound.check();return result;}finally{bound.check();}}}
     public List<Stored> asOf(ReportJobTransactions.Context context,Map<String,Object> rawPeriod,String student,String receivedCutoff,long maxRowId){var p=period(rawPeriod);jobScope(context,p,student);require(instant(receivedCutoff)&&ms(receivedCutoff)<=ms(context.now()));try(var bound=ObservationJdbcBoundary.capture(jdbc)){try{var result=read(p,student,receivedCutoff,maxRowId);for(var stored:result)require(stored.acceptance().serverPolicyHash().equals(context.policyHash()));bound.check();return result;}finally{bound.check();}}}
     public List<Stored> latest(SessionBoundTransactions.Context context,Map<String,Object> rawPeriod,String student){var p=period(rawPeriod);readScope(context,p,student);return asOf(context,p,student,iso(context.now().toEpochMilli()),MAX);}
+    /** Selected immutable revisions and their roots are read in bounded joins, preserving the canonical checks. */
+    private Map<Long,Stored> selectedWithRoots(List<Map<String,Object>> metadata){
+        var result=new HashMap<Long,Stored>();
+        var columns=List.of("interval_id","account_id","facility_id","student_id","device_id","session_id","capture_stream_id","plan_id","service_date","window_start_ms","window_end_ms","source_min_ordinal","source_max_ordinal","identity_hash","latest_revision","latest_hash");
+        String aliases=String.join(",",columns.stream().map(c->"root."+c+" AS __root_"+c).toList());
+        for(int offset=0;offset<metadata.size();offset+=64){
+            var page=metadata.subList(offset,Math.min(metadata.size(),offset+64));var ids=page.stream().map(r->n(r,"row_id")).toList();
+            var rows=jdbc.queryForList("SELECT r.*,"+aliases+" FROM rhv_study_interval_revision r JOIN rhv_study_interval_root root ON root.interval_id=r.interval_id WHERE r.row_id IN ("+String.join(",",Collections.nCopies(ids.size(),"?"))+") ORDER BY r.row_id",ids.toArray());
+            require(rows.size()==page.size());var expected=new HashMap<Long,Map<String,Object>>();for(var m:page)require(expected.put(n(m,"row_id"),m)==null);
+            for(var row:rows){long rowId=n(row,"row_id");var m=expected.remove(rowId);require(m!=null&&n(m,"canonical_bytes")==n(row,"canonical_bytes")&&n(m,"packed_bytes")==bytes(row).length);var root=new LinkedHashMap<String,Object>();for(String c:columns){require(row.containsKey("__root_"+c));root.put(c,row.get("__root_"+c));}require(result.put(rowId,stored(row,root))==null);}
+            require(expected.isEmpty());
+        }
+        require(result.size()==metadata.size());return result;
+    }
     private List<Stored> read(Map<String,Object> period,String student,String cutoff,long maxRowId){
         require(maxRowId>=0&&maxRowId<=MAX);var rows=jdbc.queryForList("""
                 SELECT r.row_id,r.canonical_bytes,OCTET_LENGTH(r.packed_payload) packed_bytes FROM rhv_study_interval_revision r WHERE r.facility_id=? AND r.student_id=? AND r.service_date=? AND r.row_id<=? AND r.received_at_ms<=?
@@ -186,7 +202,8 @@ public final class MysqlStudyIntervalRepository {
                 """,period.get("facilityId"),student,date(period),maxRowId,ms(cutoff),maxRowId,ms(cutoff),limits.readRows()+1);
         require(rows.size()<=limits.readRows());long total=0;var result=new ArrayList<Stored>();long previousEnd=-1;var sourceEnds=new HashMap<String,Long>();
         for(var row:rows){total+=size(row,"canonical_bytes",StudyIntervalWire.MAX_BYTES)+size(row,"packed_bytes",StudyIntervalWire.MAX_BYTES+1024);require(total<=limits.readBytes());}
-        for(var row:rows){var selectedRows=jdbc.queryForList("SELECT * FROM rhv_study_interval_revision WHERE row_id=?",n(row,"row_id"));require(selectedRows.size()==1);var selected=stored(selectedRows.getFirst());require(AggregationSupport.canonical(selected.body().get("period")).equals(AggregationSupport.canonical(period)));long start=ms(object(selected.body().get("window")).get("start")),end=ms(object(selected.body().get("window")).get("end"));require(start>=previousEnd);previousEnd=end;var range=sourceRange(selected.body());if(range.min()!=null){Long previous=sourceEnds.put(sourceKey(selected.body()),range.max());require(previous==null||range.min()>previous);}result.add(selected);}
+        var selectedRows=selectedWithRoots(rows);
+        for(var row:rows){var selected=selectedRows.get(n(row,"row_id"));require(selected!=null);require(AggregationSupport.canonical(selected.body().get("period")).equals(AggregationSupport.canonical(period)));long start=ms(object(selected.body().get("window")).get("start")),end=ms(object(selected.body().get("window")).get("end"));require(start>=previousEnd);previousEnd=end;var range=sourceRange(selected.body());if(range.min()!=null){Long previous=sourceEnds.put(sourceKey(selected.body()),range.max());require(previous==null||range.min()>previous);}result.add(selected);}
         return List.copyOf(result);
     }
     private Map<String,Object> recentReceipt(Map<String,Object> row){require(id(row.get("snapshot_id"))&&hash(row.get("content_hash")));return map("schemaVersion",1,"snapshotId",row.get("snapshot_id"),"contentHash",row.get("content_hash"),"receivedAt",iso(n(row,"received_at_ms")));}
