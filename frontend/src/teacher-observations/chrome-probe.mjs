@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {writeFile,mkdir} from 'node:fs/promises';
+import {writeFile,mkdir,mkdtemp} from 'node:fs/promises';
 import {createWriteStream} from 'node:fs';
 import path from 'node:path';
 const {process,console,setTimeout,clearTimeout,fetch,WebSocket,Buffer}=globalThis;
-const [backend,date,control]=process.argv.slice(2);const root=process.cwd();const out=path.join(root,'.local/wi06-implementation');await mkdir(out,{recursive:true});
+const [backend,date,control,output]=process.argv.slice(2);const root=process.cwd();const runs=path.join(root,'.local/wi06-browser-runs');await mkdir(runs,{recursive:true});const out=output?path.resolve(output):await mkdtemp(path.join(runs,'run-'));await mkdir(out,{recursive:true});
 const config=path.join(out,'vite.config.mjs');await writeFile(config,`import {defineConfig} from ${JSON.stringify(path.join(root,'frontend/node_modules/vite/dist/node/index.js'))}; import react from ${JSON.stringify(path.join(root,'frontend/node_modules/@vitejs/plugin-react/dist/index.js'))};export default defineConfig({root:${JSON.stringify(path.join(root,'frontend'))},plugins:[react()],optimizeDeps:{include:['@runners-high/contracts']},server:{host:'127.0.0.1',port:39726,strictPort:true,proxy:{'/api':{target:${JSON.stringify(backend)},changeOrigin:false}},fs:{allow:[${JSON.stringify(root)}]}}});`);
 const delay=ms=>new Promise(r=>setTimeout(r,ms));const events=[];const checks=[];
 async function poll(url){for(let i=0;i<200;i++){try{const r=await fetch(url);if(r.ok)return r;}catch{/* Owned development server may still be starting. */}await delay(100);}throw Error('not_ready:'+url);}

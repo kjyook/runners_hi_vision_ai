@@ -103,10 +103,18 @@ class TeacherStudyIntervalReadHttpMysqlTest {
         var control=com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1",0),0);
         control.createContext("/revoke",exchange->{jdbc.update("DELETE FROM rhv_teacher_assignment WHERE teacher_account_id='teacher'");jdbc.update("UPDATE rhv_directory_version SET revision=revision+1");exchange.sendResponseHeaders(204,-1);exchange.close();});control.start();
         try {
-            var root=java.nio.file.Path.of("..").toAbsolutePath().normalize();var script=root.resolve("frontend/src/teacher-observations/chrome-probe.mjs");java.nio.file.Files.createDirectories(root.resolve(".local/wi06-implementation"));
-            var child=new ProcessBuilder(System.getProperty("rhv.wi06.node","node"),script.toString(),"http://127.0.0.1:"+port,day(),"http://127.0.0.1:"+control.getAddress().getPort()).directory(root.toFile()).redirectErrorStream(true).redirectOutput(root.resolve(".local/wi06-implementation/chrome-test.log").toFile()).start();
-            if(!child.waitFor(120,java.util.concurrent.TimeUnit.SECONDS)){child.destroyForcibly();fail("chrome probe timeout; see .local/wi06-implementation/chrome-test.log");}
-            assertEquals(0,child.exitValue(),java.nio.file.Files.readString(root.resolve(".local/wi06-implementation/chrome-test.log")));
+            var root=java.nio.file.Path.of("..").toAbsolutePath().normalize();var script=root.resolve("frontend/src/teacher-observations/chrome-probe.mjs");
+            var supplied=System.getenv("RHV_STUDY_OBSERVATIONS_CHROME_OUTPUT");java.nio.file.Path out;
+            if(supplied==null||supplied.isBlank()){
+                var runs=root.resolve(".local/wi06-browser-runs");java.nio.file.Files.createDirectories(runs);out=java.nio.file.Files.createTempDirectory(runs,"run-");
+            }else{
+                out=java.nio.file.Path.of(supplied).toAbsolutePath().normalize();java.nio.file.Files.createDirectories(out);
+                try(var existing=java.nio.file.Files.list(out)){assertTrue(existing.findAny().isEmpty(),"native output directory must be empty to preserve earlier evidence");}
+            }
+            var log=out.resolve("chrome-test.log");
+            var child=new ProcessBuilder(System.getProperty("rhv.wi06.node","node"),script.toString(),"http://127.0.0.1:"+port,day(),"http://127.0.0.1:"+control.getAddress().getPort(),out.toString()).directory(root.toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+            if(!child.waitFor(120,java.util.concurrent.TimeUnit.SECONDS)){child.destroyForcibly();fail("chrome probe timeout; see "+log);}
+            assertEquals(0,child.exitValue(),java.nio.file.Files.readString(log));
         }finally{control.stop(0);}
     }
 
