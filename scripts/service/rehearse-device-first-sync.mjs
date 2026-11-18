@@ -8,7 +8,12 @@ import { spawn } from "node:child_process";
 
 // Opt-in development experiment. It runs the default App; assets/results stay outside Git.
 const { Buffer } = globalThis;
-const approvedFolder = "/Users/kjyook/coding/runners_hi_vision_ai/.local/student-study-capture-2026-11-03/browser/test-folder";
+const rehearsalAssets=Object.freeze({
+  manifest:".local/a-runtime-smoke-20261107/source/frontend/public/study-models/ca83c89cb554a8d6fd22621dc22b462a576f4fa40a7ba4b4cdc6300b60d424fc-manifest.json",
+  manifestSha256:"ca83c89cb554a8d6fd22621dc22b462a576f4fa40a7ba4b4cdc6300b60d424fc",
+  artifactHash:"f324569ed7981995c6bb3b937f8dd23223af949de2f04a690c2cd64d6d276b3c",
+  imageRoot:".local/vision-classifiers-v15/dataset/samples",
+  images:[{"name": "v15-test-01-05.png", "sha256": "f2e05ecc47eca7ad6af9c011a57e682192ba4431ed9c5aedf43484dea8935587"}, {"name": "v15-test-02-02.png", "sha256": "40bf0c6496d31ea8004e8525c0509120cec1aac4d224bcf566734112671fba54"}, {"name": "v15-test-01-02.png", "sha256": "922e118aa9f90fd92e2f1738f586fcad3b787c6e30ec854f77666df3200e6290"}, {"name": "v15-test-01-12.png", "sha256": "3083ac213cd302dcdb8835dc3943fd32f8ab1690579a51270e77d5b5adcd7ac4"}, {"name": "v15-test-01-01.png", "sha256": "6d02d759c0ac0dd9a43aed8e11a65a33eb8d582bd8836d51018f2b83a2260676"}] });
 const owned = ["scripts/service/rehearse-device-first-sync.mjs", "backend/src/test/java/com/runnershigh/service/observations/DeviceFirstStudyRehearsalMysqlTest.java", "backend/src/test/browser/device-first-study-rehearsal-chrome.mjs"];
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 
@@ -110,7 +115,7 @@ async function capture(argv, cwd) {
   const code = await new Promise((done, reject) => { child.on("error", reject); child.on("close", done); });
   assert.equal(code, 0, Buffer.concat(errors).toString()); return Buffer.concat(parts).toString();
 }
-async function folderSnapshot() {
+async function folderSnapshot(approvedFolder) {
   const result = {};
   for (const name of await readdir(approvedFolder)) {
     const path = resolve(approvedFolder, name), info = await stat(path);
@@ -122,6 +127,7 @@ export async function run(args) {
   assert.ok(args.output.startsWith(resolve(args.source,".local")+"/")||args.output.startsWith("/private/tmp/"),"output_must_be_private");
   await mkdir(dirname(args.output),{recursive:true});
   await mkdir(args.output); // A fresh directory is mandatory; preserve every failed attempt.
+  const approvedFolder=resolve(args.assets,".local/student-study-capture-2026-11-03/browser/test-folder");
   const state = { status: "running", mode: args.mode, source: args.source, callerDeclaredBase: args.base, startedAt: new Date().toISOString(), limitations: ["Synthetic PNG-backed MediaStream; actual camera JPEG and A/WASM, no physical camera or accuracy approval", "Explicit1h lab lease/stream/profile; not default10m uninterrupted operation", "full mode alone requests the real16–17min experiment; smoke cannot claim its acceptance"] };
   const save = async () => writeFile(resolve(args.output, "runner-result.json"), JSON.stringify(state, null, 2));
   await save();
@@ -134,10 +140,10 @@ export async function run(args) {
     await writeFile(resolve(args.output, "source-sha256.json"), JSON.stringify(fingerprints, null, 2));
     for (const file of owned) { const dest=resolve(args.output,"source-files",file);await mkdir(dirname(dest),{recursive:true});await copyFile(resolve(args.source,file),dest); }
     await writeFile(resolve(args.output, "source-status.txt"), await capture(["git", "status", "--short"], args.source));
-    const research = JSON.parse(await readFile(resolve(args.assets, ".local/preflight-device-first-rehearsal/research.json"), "utf8"));
-    const manifestPath = resolve(args.assets, research.actualA.manifest), manifestBytes = await readFile(manifestPath), manifest = JSON.parse(manifestBytes);
+    const manifestPath=resolve(args.assets,rehearsalAssets.manifest),manifestBytes=await readFile(manifestPath),manifest=JSON.parse(manifestBytes);
+    assert.equal(digest(manifestBytes),rehearsalAssets.manifestSha256);
     assert.equal(manifest.researchOnly, true); assert.equal(manifest.provider, "wasm");
-    assert.equal(manifest.behavior.modelArtifactSha256, research.actualA.artifactHash);
+    assert.equal(manifest.behavior.modelArtifactSha256, rehearsalAssets.artifactHash);
     const publicRoot = resolve(args.output, "public"); await mkdir(publicRoot);
     const pins = {};
     for (const asset of Object.values(manifest.assets)) {
@@ -148,16 +154,18 @@ export async function run(args) {
       pins[asset.url] = { bytes: bytes.length, sha256: asset.sha256 };
     }
     const manifestUrl = "/study-models/" + manifestPath.split("/").at(-1); await copyFile(manifestPath, resolve(publicRoot, manifestUrl.slice(1)));
-    const imageNames = [...research.actualA.phonePositive.slice(0, 2), research.actualA.readingPositive, research.actualA.restingPositive, research.actualA.allUnknownSuccess];
+    const imageNames = rehearsalAssets.images;
     const images = [];
-    for (const name of imageNames) {
+    for (const pin of imageNames) {
+      const name=pin.name;
       assert.match(name, /^[a-zA-Z0-9._-]+\.png$/);
-      const bytes = await readFile(resolve(args.assets, research.actualA.imageRoot, name)), url = "/rehearsal-input/" + name;
+      const bytes = await readFile(resolve(args.assets, rehearsalAssets.imageRoot, name)), url = "/rehearsal-input/" + name;
+      assert.equal(digest(bytes),pin.sha256,"pinned_synthetic_PNG_changed");
       await mkdir(dirname(resolve(publicRoot, url.slice(1))), { recursive: true }); await writeFile(resolve(publicRoot, url.slice(1)), bytes);
       images.push({ name, url, sha256: digest(bytes) });
     }
     await writeFile(resolve(args.output, "fixture-input.json"), JSON.stringify({ schemaVersion: 1, mode: args.mode, manifestUrl, manifestSha256: digest(manifestBytes), model: manifest.behavior, publicRoot, approvedFolder, images, assets: pins }, null, 2));
-    const before = await folderSnapshot(); await writeFile(resolve(args.output, "folder-before.json"), JSON.stringify(before, null, 2));
+    const before = await folderSnapshot(approvedFolder); await writeFile(resolve(args.output, "folder-before.json"), JSON.stringify(before, null, 2));
     const env = { ...process.env, RHV_DEVICE_FIRST_REHEARSAL: "1", RHV_DEVICE_FIRST_REHEARSAL_OUTPUT: args.output };
     assert.ok(env.JAVA_HOME && env.RHV_CHROME_NODE && env.RHV_PLAYWRIGHT_MODULE && env.RHV_CHROME_PATH, "explicit_java_node_chrome_environment_required");
     const browserHash=createHash("sha256");for await(const chunk of createReadStream(env.RHV_CHROME_PATH))browserHash.update(chunk);
@@ -170,7 +178,7 @@ export async function run(args) {
     } finally {
       const xml = resolve(args.source, "backend/build/test-results/test/TEST-com.runnershigh.service.observations.DeviceFirstStudyRehearsalMysqlTest.xml");
       try { await copyFile(xml, resolve(args.output, "junit.xml")); } catch (error) { if (error.code !== "ENOENT") state.xmlCopyError = error.message; }
-      const after = await folderSnapshot(); await writeFile(resolve(args.output, "folder-after.json"), JSON.stringify(after, null, 2));
+      const after = await folderSnapshot(approvedFolder); await writeFile(resolve(args.output, "folder-after.json"), JSON.stringify(after, null, 2));
       for (const [name, info] of Object.entries(before)) assert.deepEqual(after[name], info, `preexisting_folder_file_changed:${name}`);
       state.newFilesRemaining = Object.keys(after).filter(name => !Object.hasOwn(before, name));
       state.preexistingFolderPreserved = true;
