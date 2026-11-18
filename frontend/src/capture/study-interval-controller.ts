@@ -5,7 +5,7 @@ import {
 } from "@runners-high/contracts";
 import type { DeliveryGrant, DeliveryOwner, DeliveryStorePolicy, DeliveryTimer } from "./delivery-types.ts";
 import type { CapturePlanStart, CapturePlanStop } from "./plan-journal.ts";
-import type { CaptureLocks } from "../../lib/capture/types.ts";
+import type { CaptureLocks, ExclusiveLease } from "../../lib/capture/types.ts";
 import type { StudyDetailStore } from "./study-detail-store.ts";
 import { StudyIntervalOutbox } from "./study-interval-outbox.ts";
 import { buildStudyIntervalPart, studyIntervalParts } from "./study-interval-builder.ts";
@@ -123,7 +123,15 @@ export class StudentIntervalController {
   }
   /** Normal calls are no-ops until the device offset of the next 15-minute send opportunity. */
   async tick(): Promise<void> {
-    if (this.closed || !this.prepared || !this.grant()) return;
+    if (this.closed || !this.grant()) return;
+    if (!this.prepared) {
+      // Frozen retries and seven-day cleanup do not depend on a new operating-day policy or a camera.
+      if (this.options.timer.now() >= this.nextTick || this.options.timer.now() >= this.nextRetryAt) {
+        this.nextTick = this.options.timer.now() + STUDY_INTERVAL_MS;
+        await this.flush(); await this.cleanup();
+      }
+      return;
+    }
     if (this.options.timer.now() < this.nextTick) {
       if (this.options.timer.now() >= this.nextRetryAt) await this.flush();
       return;
@@ -132,6 +140,9 @@ export class StudentIntervalController {
     const opportunity = day + Math.floor((now - day - this.options.sendOffsetMs) / STUDY_INTERVAL_MS) * STUDY_INTERVAL_MS + this.options.sendOffsetMs;
     this.nextTick = opportunity + STUDY_INTERVAL_MS;
     await this.seal(false, opportunity); await this.flush();
+    await this.cleanup();
+  }
+  private async cleanup(): Promise<void> {
     try { await this.options.store.cleanup(this.options.owner); await this.outbox.cleanup(this.options.owner); }
     catch (e) { this.publish({ issue: errorCode(e) }); }
   }
@@ -171,8 +182,16 @@ export class StudentIntervalController {
         const prior = sources.get(source.batch.intervalId);
         if (!prior || prior.batch.revision < source.batch.revision) sources.set(source.batch.intervalId, { batch: source.batch, contentHash: source.receipt.contentHash });
       }
-      const all = (await store.range(owner, plan.start.reading.capturedAt, day.end, 40_000)).filter(row => row.run.slotIdPrefix === plan.start.planId);
       const active = this.activePlans.has(plan.start.planId), knownEnd = plan.stop?.reading?.capturedAt ?? null;
+      let recoveryLease: ExclusiveLease | null = null;
+      if (knownEnd === null && (!active || final)) {
+        // The producer holds this facility/student lease through in-flight writes and STOP persistence.
+        // Owning the separate seal lock does not prove that another tab has stopped capturing.
+        recoveryLease = await this.options.locks.tryAcquire(`study-capture:${JSON.stringify([owner.facilityId, owner.studentId])}`, this.abort.signal);
+        if (!recoveryLease) continue;
+      }
+      try {
+      const all = (await store.range(owner, plan.start.reading.capturedAt, day.end, 40_000)).filter(row => row.run.slotIdPrefix === plan.start.planId);
       const known = knownEnd !== null || active && !final;
       const confirmedEnd = Math.max(Date.parse(plan.start.reading.capturedAt), ...[...sources.values()]
         .filter(source => source.batch.scope.planId === plan.start.planId).map(source => Date.parse(source.batch.window.end)));
@@ -195,13 +214,14 @@ export class StudentIntervalController {
         const recentState = buildStudyRecentStateSnapshot({ snapshotId: this.options.nextId(), scope: ready.policy.scope, policyHash: ready.policyHash }, selected, ready.policy.recentAnalysisPolicy);
         await this.outbox.enqueue(owner, { schemaVersion: 1, batch, recentState }, this.options.timer.now());
       }
+      } finally { recoveryLease?.release(); }
     }
     await this.refreshCounts();
   }
   async flush(): Promise<void> {
     if (!this.grant() || this.closed) return;
     if (this.sending) return this.sending;
-    const grant = this.grant()!;
+    const grant = this.grant()!, previousPhase = this.state.phase;
     const task = (async () => {
       try {
         this.publish({ phase: "sending", issue: null });
@@ -220,7 +240,7 @@ export class StudentIntervalController {
             this.publish({ issue: reason }); break;
           }
         }
-        await this.refreshCounts(); if (this.grant()) this.publish({ phase: "ready" });
+        await this.refreshCounts(); if (this.grant()) this.publish({ phase: previousPhase === "blocked" ? "blocked" : this.prepared ? "ready" : "idle" });
       } catch (e) { this.publish({ phase: "blocked", issue: errorCode(e) }); }
       finally { this.sending = null; }
     })();

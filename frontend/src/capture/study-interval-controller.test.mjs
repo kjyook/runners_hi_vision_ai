@@ -10,7 +10,7 @@ import { createDeliveryIdbFixture, deliveryIdbKeyRanges } from "./test-support/d
 import { studyBase as base, studyOwner as owner, studyBinding as binding, studyModel as model, studyProduced, studyPlan, studyReady, studyBehavior, studyHash, studyDeliveryPolicy as policy } from "./test-support/study-interval-fixture.mjs";
 const { AbortController, structuredClone, setTimeout, clearTimeout } = globalThis;
 const at = offset => new Date(base + offset).toISOString();
-async function harness({ offset = 0 } = {}) {
+async function harness({ offset = 0, locks = null } = {}) {
   const idb = createDeliveryIdbFixture(), ready = await studyReady(), calls = [], hooks = {};
   let now = base, id = 0, grant = { owner, epoch: "original" };
   const storeOptions = { name: "study-intervals", clock: { now: () => now }, factory: idb.factory, ranges: deliveryIdbKeyRanges };
@@ -27,7 +27,7 @@ async function harness({ offset = 0 } = {}) {
       return { schemaVersion: 1, batch: { status, receipt }, recentState: submission.recentState ? { status, receipt: recentReceipt } : { status: "not_provided" } };
     }, cancelPending() {} };
   const options = { owner, store, transport, timer, policy, nextId: () => `id-${++id}`, currentGrant: () => grant,
-    locks: { tryAcquire: async () => ({ release() {} }) },
+    locks: locks ?? { tryAcquire: async () => ({ release() {} }) },
     sendOffsetMs: offset, storage: async () => ({ persistence: "denied", usageBytes: 100, quotaBytes: 1_000, estimate: "available" }) };
   const controller = new StudentIntervalController(options);
   async function observe(ordinal) {
@@ -170,4 +170,43 @@ test("an old three-field frozen outbox body survives contract upgrade/restart/re
     const final = (await retryBox.list(owner))[0]; assert.equal(JSON.stringify(final.entry.submission), body);
     assert.deepEqual(final.entry.batchReceipt, originalReceipt); assert.equal(final.entry.state, "acknowledged");
   } finally { reopened.close(); }
+});
+
+test("remote review: another tab cannot abandon a live capture plan at 18 minutes", async () => {
+  const held = new Set(), acquisitions = [];
+  const locks = { async tryAcquire(key) { acquisitions.push(key); if (held.has(key)) return null; held.add(key); return { release() { held.delete(key); } }; } };
+  const h = await harness({ locks }); let second;
+  // This is the exact facility/student lease held by the production StudyCaptureProducer.
+  const captureKey = `study-capture:${JSON.stringify([owner.facilityId, owner.studentId])}`;
+  const captureLease = await locks.tryAcquire(captureKey);
+  try {
+    await h.controller.prepare(model); await h.controller.recordStart(studyPlan(), "assigned_study_place");
+    await h.observe(0); await h.observe(44); h.setNow(base + 900_000); await h.controller.tick();
+    await h.observe(48); h.setNow(base + 1_080_000);
+    const secondStore = await openStudyDetailStore(h.storeOptions);
+    second = new StudentIntervalController({ ...h.options, store: secondStore });
+    assert.equal(await second.prepare(model), true);
+    const before = await new StudyIntervalOutbox(secondStore, h.timer, policy).list(owner);
+    assert.equal(before.some(r => Date.parse(r.entry.submission.batch.window.end) > base + 900_000), false,
+      "a second tab must not freeze the still-live 15–18 minute partial");
+    assert.equal(before.length, 1, "the first live 15-minute batch is not revised to end_unknown");
+    h.setNow(base + 1_800_000); await h.controller.tick();
+    const sends = h.calls.filter(c => c.kind === "sync").map(c => c.submission.batch);
+    assert.deepEqual(sends.map(b => b.window), [{ start: at(0), end: at(900_000) }, { start: at(900_000), end: at(1_800_000) }]);
+    assert.equal(h.controller.getSnapshot().phase, "ready"); assert.ok(acquisitions.filter(k => k === captureKey).length >= 2);
+  } finally { captureLease.release(); await second?.close(); await h.controller.close(); }
+});
+
+test("remote review: an unprepared recovery controller retries frozen batches without a current-day policy", async () => {
+  const h=await harness();await h.controller.prepare(model);await h.controller.recordStart(studyPlan(),"assigned_study_place");await h.observe(0);
+  h.setNow(base+900_000);await h.controller.seal(false);
+  const original=(await new StudyIntervalOutbox(h.store,h.timer,policy).list(owner))[0].entry.submission;
+  await h.controller.close();const reopened=await openStudyDetailStore(h.storeOptions),restored=new StudentIntervalController({...h.options,store:reopened});
+  try {
+    h.hooks.prepare=async()=>{throw Error("unexpected_policy_prepare");};h.setNow(base+901_000);await restored.tick();
+    const row=(await new StudyIntervalOutbox(reopened,h.timer,policy).list(owner))[0];
+    assert.equal(row.entry.state,"acknowledged");assert.deepEqual(row.entry.submission,original);
+    assert.deepEqual(row.entry.batchReceipt,h.receipts.get(original.batch.batchId));assert.equal(restored.getSnapshot().phase,"idle");
+    assert.equal(h.calls.filter(c=>c.kind==="prepare").length,1,"only the original controller prepared a policy");
+  } finally {await restored.close();}
 });

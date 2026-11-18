@@ -418,7 +418,7 @@ export class CaptureWorkspaceController {
       this.prepareCaptureAfterRestore ||= prepareCapture;
       return this.setup;
     }
-    if (this.resources) return prepareCapture ? this.prepareProtocol(this.resources) : Promise.resolve(true);
+    if (this.resources) return prepareCapture ? this.prepareProtocol(this.resources) : this.prepareIntervalRecovery(this.resources);
     this.prepareCaptureAfterRestore = prepareCapture;
     const owner = this.owner, operation = ++this.operation, epoch = this.epoch, abort = new AbortController(); this.abort = abort;
     const current = () => !this.disposed && operation === this.operation && epoch === this.epoch && !!this.grant() && sameDeliveryOwner(owner, this.owner);
@@ -449,7 +449,11 @@ export class CaptureWorkspaceController {
         await this.restoreFolder(r); if (!current() || !this.resourceCurrent(r)) return false;
         void this.refreshEvidence(r);
         await this.reconcilePlans(r); if (!current() || !this.resourceCurrent(r)) return false;
-        if (!this.prepareCaptureAfterRestore) return true;
+        if (!this.prepareCaptureAfterRestore) {
+          const recovered = await this.prepareIntervalRecovery(r);
+          if (!current() || !this.resourceCurrent(r)) return false;
+          if (!this.prepareCaptureAfterRestore) return recovered;
+        }
         await r.dispatcher.flush(); if (!current() || !this.resourceCurrent(r)) return false;
         return await this.prepareProtocol(r);
       } catch (error) {
@@ -771,6 +775,16 @@ export class CaptureWorkspaceController {
       if (!this.resourceCurrent(r) || epoch !== this.epoch || !this.grant()) { r.camera.stop(); return false; }
       this.updateResources(r); return r.camera.getState().status === "ready";
     } catch (error) { if (this.resourceCurrent(r) && epoch === this.epoch) { this.publish({ issue: issueCode(error) }); this.updateResources(r); } return false; }
+  }
+  /** Reconnect the fixed interval outbox independently of camera, model loading, stream or new START. */
+  private async prepareIntervalRecovery(r: Resources): Promise<boolean> {
+    if (!r.interval) return true;
+    const epoch = this.epoch;
+    await r.interval.tick();
+    if (!this.resourceCurrent(r) || epoch !== this.epoch || !this.grant()) return false;
+    const ready = await r.interval.prepare(r.analysis.getSnapshot().behavior.model);
+    if (!this.resourceCurrent(r) || epoch !== this.epoch || !this.grant()) return false;
+    this.updateResources(r); return ready;
   }
   private async prepareProtocol(r: Resources): Promise<boolean> {
     if (!this.resourceCurrent(r) || !this.binding()) return false;

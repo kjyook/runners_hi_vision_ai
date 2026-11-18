@@ -905,3 +905,29 @@ test("prepared workspace recovers original plan events and hands off only a live
  f.controller.destroy();
  assert.equal(next.signal.aborted,true);
 });
+
+test("remote review: automatic interval restoration prepares recovery without camera or model preparation", async () => {
+  const idb=createDeliveryIdbFixture(), runtime=intervalRuntime(idb);let prepares=0,modelPrepares=0;
+  const original=runtime.createIntervalTransport();runtime.createIntervalTransport=()=>({...original,prepare:async q=>{prepares++;return original.prepare(q);}});
+  runtime.createBehaviorModel=()=>({getSnapshot:()=>({phase:"idle",model:null,issue:"model_unconfigured"}),subscribe:()=>()=>{},prepare:async()=>{modelPrepares++;return false;},analyze:async()=>{throw Error("unexpected_inference");},stop(){},destroy(){}});
+  const f=fixture(runtime,{intervalSync:true});
+  try {
+    f.host.set({...f.host.state});for(let i=0;i<200&&f.controller.getSnapshot().interval?.phase!=="ready";i++)await turn();
+    assert.equal(prepares,1,"authorized automatic restoration must initialize interval recovery");
+    assert.equal(f.controller.getSnapshot().interval.phase,"ready");
+    assert.equal(modelPrepares,0);assert.equal(f.calls.camera,0);assert.equal(f.calls.choose,0);assert.equal(f.controller.getSnapshot().canCapture,false);
+  } finally {f.controller.destroy();await turn();}
+});
+
+test("remote review: explicit preparation joining automatic interval recovery still prepares capture protocol", async () => {
+  const idb=createDeliveryIdbFixture(),runtime=intervalRuntime(idb),original=runtime.createIntervalTransport();
+  const entered=deferred(),release=deferred();let prepares=0;
+  runtime.createIntervalTransport=()=>({...original,prepare:async q=>{if(++prepares===1){entered.resolve();await release.promise;}return original.prepare(q);}});
+  const f=fixture(runtime,{intervalSync:true});
+  try {
+    f.host.set({...f.host.state});await entered.promise;
+    const explicit=f.controller.prepare();release.resolve();assert.equal(await explicit,true);
+    assert.equal(f.protocol.getSnapshot().phase,"ready");
+    assert.equal(f.calls.camera,0);assert.equal(f.calls.choose,0);
+  } finally {release.resolve();f.controller.destroy();await turn();}
+});
