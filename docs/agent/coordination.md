@@ -18,7 +18,7 @@
 
 | 작업 | 요청 근거 | 도구·세션·역할 | 수정 영역 | 배정 상태·다음 행동 |
 | --- | --- | --- | --- | --- |
-| DEVICE-FIRST-SYNC-20261118 | 사용자: ADR-0008·SPEC-012 v1 개발·작업별 PR·독립검증/리뷰 후 순차 병합 | 부모 /root docs/Git·CI fixture2파일동결·독립검증인계 | PR77~82 MERGED·actual551. PR83 c24 remoteCI1FAIL·가드차단/미병합원문보존. 단기22/사진20·80초fixture2파일교정44PASS/2nativeSKIP·native원문동일·정리완료 | verifying: 새source독립영향검증/리뷰→결과docs/최종source-base역할→literalgate전체check→PR83같은head CI/리뷰·squash→WI07 A/OS폴더/복구/규모. 단일heavy·타인변경·원proof보존 |
+| DEVICE-FIRST-SYNC-20261118 | 사용자: ADR-0008·SPEC-012 v1 개발·작업별 PR·독립검증/리뷰 후 순차 병합 | 부모 /root docs/Git·WI06 fixture교정최종게시준비·heavy없음 | PR77~82 MERGED·actual551. PR83 c24CI1FAIL/미병합원문보존→f000 독립actual63/Chrome3/0skip·docs/harness31·제품APPROVE·Main/JS동일. 이전P2/CI/red보존 | 결과docs3외동등성/최종역할→literalprePR내전체pnpmcheck완주→PR83새head CI/리뷰·squash→필수WI07 A/OS폴더/복구/규모. 타인변경/원proof보존 |
 | POLICY-HTTP-SERVER-20261104 | 승인SPEC007/008 v3 WI02 정책준비 실제경로 | policy_http_server implementer | 새CapturePlanPolicyController/Errors/BodyFilter/HttpPolicy/WorkBudget/Configuration·관련새Tests만 | 구현 반환·배정 종료. Java main140/test95 컴파일, 신규 경계14 포함 부분32 통과. 실제 HTTP/DB 미실행. |
 | POLICY-HTTP-CLIENT-20261104 | 승인SPEC007/008 v3 WI02 불변요청/응답연결 | policy_http_client implementer | 새frontend capture/plan-policy-transport/controller 및두Tests만 | 구현 반환·배정 종료. 주입형 테스트50(신규14), 서비스 TypeScript·변경 lint 통과. |
 | POLICY-WORKSPACE-20261104 | 전체목록목표·정책준비를실제촬영전단에연결 | 부모 /root | 기존workspace-controller/tsx/테스트·명시feature설정/env예시·공유docs/통합 | 연결 완료. source362, JVM283·순차 프론트520 통과. 실제 통합 및 실행 계획 저장·전송 후속. |
