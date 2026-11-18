@@ -123,3 +123,14 @@ node --experimental-transform-types scripts/service/prepare-student-model-assets
 현재 합류 source는 보고Java252 v2다. ReportJobRegistry는 서버가 등록한 시설/운영일/정책hash/validFrom·validUntil만 허용하며 기본job/자동Bean/cron을 만들지 않는다. 발행정책hash는 supplied period·first/supplement cutoff·aggregation/evidence정책·templateVersion에 묶인다. 실제input provider는 요청받은불변cutoff의 일관된명부/세션/계획/촬영/분석snapshot을 읽어야 하며 연구fixture를운영공급자로등록하지 않는다.
 
 MysqlReportPublicationRepository는 명시적ReportJobTransactions로발행하고 현재 SessionBoundTransactions로교사조회/report-target사진선정을확인한다. 실제선정port가생겼어도 report/evidence service·HTTP route가자동활성되지는않는다. 운영policy/store·job입력/사진dispatch·학생전송과auth/CSRF후filter/controller등록이남아있다. details와실제실행여부는 [발행결과](../reports/report-publication-results.md)를따른다. 이번범위에서는actualDB/서버/브라우저를기동하지않았다.
+
+
+## 학생 단말의 15분 동기화 모드
+
+서버의 `/api/study-intervals/prepare`·`/sync`, 실제 촬영 stream·clock·정책·START/STOP 경로와 학습관 운영일 registry를 준비한 개발 환경에서 `frontend/.env.local`에 `VITE_STUDENT_INTERVAL_SYNC=true`를 명시하고 Vite를 다시 시작한다. 서버의 `RHV_STUDY_INTERVALS_ENABLED` 및 정책/기술 한도는 [서버 연결](local-development.md#단말-15분-동기화의-개발-연결)을 따른다. 이 플래그가 켜지면 촬영 정책/제어 전송도 필요하다. A 모델 자산 manifest와 모델 provenance 등록은 기존 절차를 적용한다. 설정이 없거나 맞지 않으면 준비 실패를 표시한다.
+
+단말은 A 판독 상세를 먼저 계정·학생·기기별 IndexedDB에 저장한다. 상세는 최초 영속 저장 기준7일이며 원사진의 OS 폴더 보관·선정사진 전송과 별도다. 닫힌15분 구간과 종료 부분 구간을 고정 outbox로 만들고 기기별 분산 시점에 전송한다. START/STOP 제어는 기존 즉시 전송을 유지한다. 이 모드에서는 사진별 capture/analysis HTTP와 기존 전체사진 evidence polling을 실행하지 않는다.
+
+기본 구간 ACK와 최근30분 ACK는 독립 저장한다. 앞선 source나 정정이 미도착하면 기본 ACK를 유지하면서 최근 상태를 재시도한다. 원문·hash·최초 receipt는 재시작/응답 유실에도 바꾸지 않는다. 상세7일 정리는 outbox ACK나 서버 확정분을 삭제하지 않으며 미전송 만료/저장 실패를 성공으로 표시하지 않는다. 브라우저의 영속 저장 승인/용량 확인 결과와 남은 전송·실패 상태를 함께 표시한다.
+
+기존 raw 모드는 플래그를 설정하지 않은 경로로 유지한다. 같은 capture stream의 입력 모드는 서버에서 보호하므로 새 구간을 이미 확정한 stream을 raw로 다시 전송하지 않는다. 보고/선정사진/교사 구간 조회의 새 후속 WI 완료는 각 WI 결과에 따르며 이 단말 연결만으로 완료로 표시하지 않는다.
