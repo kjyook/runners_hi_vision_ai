@@ -37,7 +37,7 @@ WI06 최종 검증 source는 `ee207c8c8cf746a3f07939da62c27f51b9cab50a`이고 �
 | AC12 상세·큐·사진 정리 | native IDB 상세47→0·outbox/ACK/server 보존과 단위 오류 주입 | 실제 OS 폴더 만료/다른 파일 보존·핸들 복구·기본 App 유지보수 | 기존 범위 통과, 새 연결 전 |
 | AC13 raw 공존·전환·기존 보고 | 실제 migration/HTTP·mode guard·기존 보고/확인 화면 | 새 전체 실행과 연결한 공존 회귀 | 기존 범위 통과, 새 연결 전 |
 | AC14 실제 학생 흐름 전체 | 개별 흐름의 검증을 전체 성공으로 대신하지 않음 | 기본 React App→실제 A→OS 폴더/IDB→15분→22/02→사진/확인/만료 | 미실행 |
-| AC15 용량·부하·전후 비교 | 45표본 직렬화와 작은 DB/index 사례만 존재 | 전체1만명 재생과 축소 실제 HTTP/DB의 비용·지연 측정 | 미실행 |
+| AC15 용량·부하·전후 비교 | 전건1만명×8시간의 두 간격 직렬화, 1학생8시간/10학생15분 실제 paired HTTP/DB와 변경02 확보 | 재시도30HTTP200/원ACK·기여불변 확보, 최종 독립 검증·범위 대조 | 실측 확보, 최종 판정 대기 |
 
 기존 범위는 각 WI의 원 source·명령·판정을 유지한다. 새 source에서 영향이 없는 검사를 합산해 새 실행이라고 표시하지 않는다. 원본 AC 매핑과21개 시험 파일 지문은 `.local/preflight-device-first-rehearsal/ac-existing-evidence-map.json`에 보존했다.
 
@@ -61,9 +61,55 @@ WI06 최종 검증 source는 `ee207c8c8cf746a3f07939da62c27f51b9cab50a`이고 �
 | 남은 측정 범위 | 현재 판정 |
 | --- | --- |
 | 전체 기본 App→A→실제 OS 폴더→15분→복구→22/변경02→교사 확인·사진/만료 | 작은 준비 검증 후 경계 보완 중, 전체 미완료 |
-| 1만명·8시간·20초/60초 전건 직렬화 | 미실행 |
-| 축소 다학생 실제 HTTP/MySQL 및 변경02시 | 미실행. 10학생·15분·최대4병렬로 별도 측정 예정 |
+| 1만명·8시간·20초/60초 전건 직렬화 | 아래 전건 실측 완료 |
+| 축소 다학생 실제 HTTP/MySQL 및 변경02시 | 10학생·15분·최대4병렬 paired4사례와 변경02 통과. 별도 재시도30HTTP200·원ACK/기여불변 통과 |
 
 직렬화 전건 수와 실제 DB에 넣은 학생 수를 구분한다. 실제 DB 규모를 줄이면 머신·heap/pool·디스크·경쟁 작업과 실행 시간/증가량을 근거로 남긴다. HTTP body bytes는 TLS/HTTP header 비용이 아니며, table/index 통계와 물리 파일 할당량도 구분한다. binlog를 비활성화한 fixture는 그 비용을 측정했다고 표시하지 않는다.
 
 실제 A의 연구 미검증 정책과 사진 선정을 확인하는 합성 기능 정책을 구분한다. 명시한 lab TTL·가상22/02/7일·합성 카메라 입력은 실학생 정확도·태블릿·기본 설정의 무인 연속 촬영·운영 성능/SLA를 증명하지 않는다.
+
+## 전건 직렬화와 축소 다학생 실측
+
+다음은 base940과 frozen8 manifest `88a996c583e651e79de58a6d7e9c4806968b761ae559c10337171544103effd7`에 귀속된다. worker HEAD940은 기반만 가리키며 실행한8파일 전체의 source는 각 실행의 input-files/source snapshot이다. 원1학생8시간과 새동시성 source를 소급 혼합하지 않는다.
+
+| 간격 | 실제 관찰 | raw 본문 수 | compact 구간 수 | raw 본문 bytes | sync 본문 bytes | 실제 계산 초 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 20초 | 14,400,000 | 28,800,000 | 320,000 | 18,466,917,600 | 3,765,328,860 | 879.766 |
+| 60초 | 4,800,000 | 9,600,000 | 320,000 | 6,144,639,200 | 3,747,028,860 | 529.146 |
+
+두 간격을 합쳐 실제 관찰 19,200,000, raw 본문 38,400,000, compact 구간 640,000을 전건 생성·직렬화·UTF-8 byte/해시 계산했다. 총 1408.912초다. 학생 완료 지점에서 샘플링한 최대 RSS는 223,608,832bytes이며 OS의 실제 peak RSS가 아니다. 정렬된 시작점이므로 학생당32구간이다. 전송 본문 계측이며 실제 HTTP/DB에1만명이 접속한 결과나 원본 사진·헤더/TLS 비용은 아니다.
+
+다음 실제 HTTP/MySQL 네 사례는 별도10학생·15분·최대4병렬이다. 가상 관찰 시점의 cohort를 모두 처리한 뒤 다음 시점/종료/보고로 진행했다. 비정렬 시작으로 학생당2구간이며 실제 HTTP의 권한·CSRF·기기·START/STOP을 생략하지 않았다.
+
+| 간격·모드 | 관찰 | 데이터 POST | 본문 bytes | 수신 실측 초 | JDBC execute | InnoDB lock waits | 누적 lock wait ms |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 20초 compact | 450 | 20 | 166,366 | 1.904 | 5,450 | 0 | 0 |
+| 20초 raw | 450 | 900 | 616,420 | 48.074 | 161,281 | 855 | 111,158 |
+| 60초 compact | 150 | 20 | 165,796 | 1.954 | 5,450 | 0 | 0 |
+| 60초 raw | 150 | 300 | 205,140 | 16.480 | 54,780 | 285 | 37,342 |
+
+InnoDB 대기는 동시 요청의 누적값이며 wall-clock이나 JDBC 실행 시간과 다르다. 전송 executor 대기·HTTP 지연 histogram·Hikari 완료 시점 샘플과 서버 내부 admission queue를 구분했다. 후자의 queue는 계측하지 않았다. 기존1학생8시간 raw20의 수신165초에서10학생8시간을 단순 비례하면27분 이상이라는 계획상 부담과 JVM heap512MiB/DB pool5/다른 시험과의 자원 격리를 고려해 실제 DB의 다학생 재생 시간을15분으로 줄였다. 이 산술을 실측 성능으로 표시하지 않는다. 1학생8시간과 전건1만명 직렬화는 별도로 실제 수행했다.
+
+변경02시 별도 사례는1학생·120초·20초다. 22시 revision1을 발행하고 원 첫 구간의 revision2/previousRevisionHash와 재계산한 통계를 실제 POST한 뒤02시 revision2를 발행했다. 실제 job151.753ms/111.856ms, 기존 발행 revision1 원문은 불변이다. 무변경02 네 사례와 혼합하지 않는다.
+
+서버 저장량도 전송량과 다르다. 기존1학생8시간20초 raw의 TEXT/BLOB4종 합은6,353,413bytes이고 compact의 base packed42,010bytes+최근 cache packed1,347bytes였다. 60초는 raw2,115,604bytes 대 base41,828bytes+cache1,337bytes다. 고정 identity/receipt컬럼·행 overhead·인덱스는 이 payload 합에서 제외했다. 원자료에는 실제 rows, canonical/packed, 테이블/인덱스 추정과 schema 디스크 할당량을 따로 보존했다. 전체 DB가 이 비율로 줄었다거나1만명 DB를 실측했다고 주장하지 않는다.
+
+## 재현 절차와 보존 근거
+
+Node24·Java21·pnpm·Docker와 실제 Chrome이 필요하다. 일반 검사는 `pnpm check`, Node 측정 회귀는 `node --test scripts/device-first-storage.test.mjs`다. 전건 직렬화는 contracts를 빌드한 후 다음 CLI를 쓴다. 출력은 비어 있는 Git 제외 경로로 지정한다.
+
+```sh
+node scripts/service/measure-device-first-storage.mjs --run --students 10000 --hours 8 --cadences 20,60 --output /absolute/private-output
+```
+
+실제 DB는 `RHV_DEVICE_FIRST_LOAD=1`과 `RHV_LOAD_MODE=raw` 또는 `compact`, `RHV_LOAD_STUDENTS=10`, `RHV_LOAD_DURATION_SECONDS=900`, `RHV_LOAD_CADENCE_SECONDS=20` 또는60, `RHV_LOAD_CONCURRENCY=4`, `RHV_LOAD_OUTPUT` 절대경로를 설정하고 `./backend/gradlew -p backend test --tests '*StudyIntervalLoadMysqlTest' --rerun-tasks --offline --no-daemon --max-workers=1`를 실행한다. 변경 보완은1학생/120초와 `RHV_LOAD_SUPPLEMENT=changed`, 재시도는 별도compact 사례의 `RHV_LOAD_RETRY_BURST=1`이다. 실제 source와 환경·컴파일 지문·XML·로그를 실행별 새 경로에 보존한다.
+
+전체 촬영은 `scripts/service/rehearse-device-first-sync.mjs`에 `--source`, `--base-sha`, `--assets-root`, `--output`의 실제 절대경로와 `--case full`을 전달한다. 실제 A manifest/ONNX/runtime/합성PNG6개는 고정 descriptor/hash에 맞춰 Git 밖에서 준비한다. 예전 비공개 research JSON은 필수 입력이 아니다. 검토 후 `RHV_WI07_REVIEWED_FULL=1`과 `RHV_CHROME_NODE`, `RHV_PLAYWRIGHT_MODULE`, `RHV_CHROME_PATH`를 설정한다. 실제 폴더 권한은 자동 위조하지 않고 정확한 origin/선택 폴더를 사람이 확인한다. 현재 허용된 폴더는 원 assets root 아래 전용 테스트 폴더 하나다. 호출마다 고유한 native go/done 신호를 사용하고 취소·거부·abort를 구분한다.
+
+전체 흐름은 아직 독립 실제 실행 전이다. 초기 짧은 촬영을 멈춘 뒤 수동 관찰하고, 자연15분 정렬을 기다린 다음 실제16분40초를 촬영한다. 정렬 대기0~15분과 setup/후반 권한·보고·7일 시험이 별도이므로 전체 소요는30~50분 이상일 수 있다. 촬영 중 clock을 바꾸지 않는다. 서버의7일 사진 물리 삭제는 TTL-aware blob 메서드를 직접 호출하는 범위이며 자동/전역 GC worker 검증은 기존 scoped 증거를 인계한다.
+
+## 재시도 burst 직접 결과
+
+새 frozen8 manifest `8be24631000427833c24c5588bdd5fdd53a10e8a341981109ca7d8e59717156e`는 위88 source에서 opt-in 재시도 시험만 추가했다.10학생·15분·20초·최대4병렬의 마지막 원 envelope를 그대로3회씩 보내30개의 HTTP200을 받았다. 원 batch/recent 수신 확인을 shared strict codec으로 정규화해 모두 동일함을 확인했고, root20/revision20/day10/receipt20/latest10의 입력 원장 hash는 전후 같았다. 재시도 구간 실제0.557초·본문326,454bytes·JDBC execute2,550회·최대 동시HTTP4이며 새관찰 기여는 늘지 않았다. 재시도는 최초 intake/STOP 후22시 전 별도 phase로 측정해 이전 paired 수신 시간과 섞지 않았다.
+
+첫재시도는 같은 JSON 숫자의 Java Integer/Long 자료형 차이를 시험이 그대로 비교해 실패했다. 원 HTTP20010개와 XML/소스a55/원본문을 보존하고 양쪽 ACK를 같은 strict wire codec으로 정규화한 후 새 source/출력 경로에서 재실행했다. 서버 실패나 원ACK 값 변화로 기록하지 않는다. 전체부하 source/실행별 원 proof를 보존하고 소유 Node1·DB실행7의 Java/컨테이너14/포트7 종료를 확인했다.
