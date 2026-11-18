@@ -290,3 +290,86 @@ test("remote review: a detail snapshot read before producer settlement is refres
     assert.ok(reads >= 2); assert.equal(h.controller.getSnapshot().phase, "ready");
   } finally { await h.controller.close(); }
 });
+
+
+async function preparedPeriod(h, start, end, serviceDate = "2026-11-18") {
+  const ready = await studyReady(); ready.policy.period = { ...ready.policy.period, serviceDate, start: at(start), end: at(end) };
+  ready.policyHash = await studyHash(ready.policy); h.hooks.prepare = async () => ready; return ready;
+}
+async function observePlan(h, start, ordinal) {
+  const produced = await studyProduced(ordinal), instant = new Date(Date.parse(start.reading.capturedAt) + ordinal * 20_000).toISOString();
+  produced.run.slotIdPrefix = start.planId; produced.scheduledAt = instant; produced.capture.capturedAt = instant;
+  produced.capture.captureId = start.planId + "-capture-" + ordinal; produced.capture.analysisSlotId = start.planId + "_" + ordinal;
+  const pipeline = new StudentAnalysisPipeline({ behavior: studyBehavior(), focus: null, store: createStudyDetailPersistence(h.store),
+    currentAuthority: () => ({ owner, binding, epoch: "capture" }), nextId: () => start.planId + "-observation-" + ordinal, timer: h.timer, analysisTimeoutMs: 1_000 });
+  try { await pipeline.consume(produced, new AbortController().signal); } finally { pipeline.destroy(); }
+}
+function stopAt(start, end) { return { reading: { ...start.reading, capturedAt: at(end), observedMonotonicMs: end }, reason: "user_stopped", captureEnabled: true }; }
+test("remote review: STOP one millisecond after prepared period ends preserves the terminal partial and original ACK", async () => {
+  const h = await harness({ settledThrough: () => true }), end = 900_001, start = studyPlan();
+  try {
+    await preparedPeriod(h, 0, end); await h.controller.prepare(model); await h.controller.recordStart(start, "assigned_study_place"); await h.observe(0); await h.observe(44);
+    h.setNow(base + 900_000); await h.controller.tick(); const box = new StudyIntervalOutbox(h.store, h.timer, policy), first = (await box.list(owner))[0];
+    await h.observe(45); h.setNow(base + end + 1); await h.controller.recordStop(start, stopAt(start, end + 1));
+    await h.controller.seal(true); await h.controller.flush();
+    const rows = await box.list(owner); assert.deepEqual(rows.find(r => r.document.id === first.document.id), first);
+    assert.equal(rows.length, 2); assert.deepEqual(rows.at(-1).entry.submission.batch.window, { start: at(900_000), end: at(end) });
+    assert.equal(rows.at(-1).entry.submission.batch.summary.counts.capturesReceived, 1); assert.equal(rows.at(-1).entry.submission.batch.sessionState, "observed");
+    assert.equal((await h.store.plans(owner, at(0), at(end + 10)))[0].stop.reading.capturedAt, at(end + 1), "retain the genuine STOP rather than rewriting its timestamp");
+    h.setNow(base + 1_800_000); await h.controller.tick(); assert.deepEqual(await box.list(owner), rows);
+    assert.equal(h.controller.getSnapshot().phase, "ready"); assert.equal(h.controller.getSnapshot().issue, null);
+  } finally { await h.controller.close(); }
+});
+test("exact period-end STOP includes the non-grid final partial and remains stable on later ticks", async () => {
+  const h = await harness(), end = 900_001, start = studyPlan();
+  try {
+    await preparedPeriod(h, 0, end); await h.controller.prepare(model); await h.controller.recordStart(start, "assigned_study_place"); await h.observe(0); await h.observe(45);
+    h.setNow(base + end); await h.controller.recordStop(start, stopAt(start, end)); await h.controller.seal(true); await h.controller.flush();
+    const box = new StudyIntervalOutbox(h.store, h.timer, policy), rows = await box.list(owner);
+    assert.deepEqual(rows.map(r => r.entry.submission.batch.window), [{ start: at(0), end: at(900_000) }, { start: at(900_000), end: at(end) }]);
+    h.setNow(base + 1_800_000); await h.controller.tick(); assert.deepEqual(await box.list(owner), rows); assert.equal(h.controller.getSnapshot().phase, "ready");
+  } finally { await h.controller.close(); }
+});
+test("active rollover schedules the exact period boundary and defers its last partial only until producer settlement", async () => {
+  const end = 900_001, proofs = []; let settled = false;
+  const h = await harness({ settledThrough: (planId, cutoff) => { proofs.push({ planId, cutoff }); return cutoff !== at(end) || settled; } }), start = studyPlan();
+  try {
+    await preparedPeriod(h, 0, end); await h.controller.prepare(model); await h.controller.recordStart(start, "assigned_study_place"); await h.observe(0); await h.observe(44);
+    h.setNow(base + 900_000); await h.controller.tick(); await h.observe(45);
+    h.setNow(base + end); await h.controller.tick(); const box = new StudyIntervalOutbox(h.store, h.timer, policy);
+    assert.equal((await box.list(owner)).length, 1); assert.equal(proofs.at(-1).cutoff, at(end));
+    settled = true; h.setNow(base + end + 100); await h.controller.tick(); const rows = await box.list(owner);
+    assert.equal(rows.length, 2); assert.equal(rows.at(-1).entry.submission.batch.window.end, at(end));
+    await h.observe(46); h.setNow(base + 1_800_000); await h.controller.tick(); assert.deepEqual(await box.list(owner), rows, "later active captures stay outside the original operating period");
+    await h.controller.recordStop(start, stopAt(start, 1_800_001)); await h.controller.seal(true); await h.controller.flush(); assert.deepEqual(await box.list(owner), rows);
+    assert.equal(h.controller.getSnapshot().phase, "ready"); assert.ok(await h.store.get(owner, "capture-46"), "unattributed later pixels remain local and are not reassigned to a guessed day");
+  } finally { await h.controller.close(); }
+});
+test("fresh server period preparation can seal a new plan while retaining a boundary-crossing old STOP in its original day", async () => {
+  const h = await harness({ settledThrough: () => true }), end = 900_001, start = studyPlan(), nextStart = 86_400_000;
+  try {
+    await preparedPeriod(h, 0, end); await h.controller.prepare(model); await h.controller.recordStart(start, "assigned_study_place"); await h.observe(0);
+    h.setNow(base + end + 1); await h.controller.recordStop(start, stopAt(start, end + 1)); await h.controller.seal(true); await h.controller.flush();
+    const box = new StudyIntervalOutbox(h.store, h.timer, policy), old = await box.list(owner), next = studyPlan(); next.planId = "next-plan"; next.reading.capturedAt = at(nextStart); next.reading.observedMonotonicMs = 0;
+    await assert.rejects(h.controller.recordStart(next, "assigned_study_place"), /interval_policy_unavailable/);
+    h.setNow(base + nextStart); await preparedPeriod(h, nextStart, nextStart + end, "2026-11-19"); assert.equal(await h.controller.prepare(model), true);
+    await h.controller.recordStart(next, "assigned_study_place"); await observePlan(h, next, 0); h.setNow(base + nextStart + 900_000); await h.controller.tick();
+    const rows = await box.list(owner); assert.deepEqual(rows.filter(r => r.entry.submission.batch.scope.planId === start.planId), old);
+    const current = rows.filter(r => r.entry.submission.batch.scope.planId === next.planId); assert.equal(current.length, 1); assert.equal(current[0].entry.submission.batch.period.serviceDate, "2026-11-19");
+    assert.equal(current[0].entry.submission.batch.summary.counts.capturesReceived, 1); assert.equal(h.controller.getSnapshot().phase, "ready");
+  } finally { await h.controller.close(); }
+});
+test("START outside a prepared period is refused before persistence, and abandoned recovery retains end_unknown with the original day", async () => {
+  const h = await harness(), end = 900_001;
+  try {
+    await preparedPeriod(h, 0, end); await h.controller.prepare(model);
+    for (const atStart of [-1, end, end + 1]) { const start = studyPlan(); start.planId = "outside-" + (atStart + 1); start.reading.capturedAt = at(atStart); await assert.rejects(h.controller.recordStart(start, "assigned_study_place"), /interval_policy_unavailable/); }
+    assert.equal((await h.store.plans(owner, at(-1), at(end + 10))).length, 0);
+    const start = studyPlan(); await h.controller.recordStart(start, "assigned_study_place"); await h.observe(0); h.setNow(base + end); await h.controller.tick();
+    const box = new StudyIntervalOutbox(h.store, h.timer, policy), original = await box.list(owner); await h.controller.seal(true); await h.controller.flush();
+    const rows = await box.list(owner), revisions = rows.filter(r => r.entry.submission.batch.revision === 2); assert.equal(revisions.length, original.length);
+    for (const row of revisions) { assert.equal(row.entry.submission.batch.sessionState, "end_unknown"); assert.equal(row.entry.submission.batch.period.serviceDate, "2026-11-18"); assert.ok(row.entry.submission.batch.window.end <= at(end)); }
+    for (const old of original) assert.deepEqual(rows.find(r => r.document.id === old.document.id), old);
+    assert.equal(h.controller.getSnapshot().phase, "ready");
+  } finally { await h.controller.close(); }
+});

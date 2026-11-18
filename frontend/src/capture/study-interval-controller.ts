@@ -111,7 +111,9 @@ export class StudentIntervalController {
   }
   async recordStart(start: CapturePlanStart, targetScope: "assigned_study_place" | "unresolved"): Promise<void> {
     if (!this.prepared || !this.grant() || !start.policyReceiptId) throw new Error("interval_policy_unavailable");
-    const original = this.prepared;
+    const original = this.prepared, startAt = Date.parse(start.reading.capturedAt);
+    // A rollover needs a new server preparation; never attach a new START to an expired/foreign period.
+    if (!Number.isFinite(startAt) || startAt < Date.parse(original.policy.period.start) || startAt >= Date.parse(original.policy.period.end)) throw new Error("interval_policy_unavailable");
     await this.options.store.savePlan(this.options.owner, start, undefined, targetScope);
     const prior = await this.options.store.document(this.options.owner, "plan-preparation", start.planId);
     if (prior && !same(prior.value, original)) throw new Error("content_conflict");
@@ -141,10 +143,11 @@ export class StudentIntervalController {
       else if (this.options.timer.now() >= this.nextRetryAt) await this.flush();
       return;
     }
-    const now = this.options.timer.now(), day = Date.parse(this.prepared.policy.period.start);
+    const now = this.options.timer.now(), day = Date.parse(this.prepared.policy.period.start), periodEnd = Date.parse(this.prepared.policy.period.end);
     const opportunity = day + Math.floor((now - day - this.options.sendOffsetMs) / STUDY_INTERVAL_MS) * STUDY_INTERVAL_MS + this.options.sendOffsetMs;
-    this.nextTick = opportunity + STUDY_INTERVAL_MS;
-    await this.seal(false, opportunity); await this.flush();
+    // The configured period can end between send opportunities. Seal that last partial at its exact boundary.
+    this.nextTick = now < periodEnd ? Math.min(opportunity + STUDY_INTERVAL_MS, periodEnd) : opportunity + STUDY_INTERVAL_MS;
+    await this.seal(false, now >= periodEnd ? periodEnd : opportunity); await this.flush();
     await this.cleanup();
   }
   private async cleanup(): Promise<void> {
@@ -203,9 +206,11 @@ export class StudentIntervalController {
       const known = knownEnd !== null || active && !final;
       const confirmedEnd = Math.max(Date.parse(plan.start.reading.capturedAt), ...[...sources.values()]
         .filter(source => source.batch.scope.planId === plan.start.planId).map(source => Date.parse(source.batch.window.end)));
-      let end = knownEnd === null ? active && !final ? Math.min(Date.parse(day.end), asOf)
-        : Math.max(confirmedEnd, all.length ? Date.parse(all.at(-1)!.capture.capturedAt) + 1 : Date.parse(plan.start.reading.capturedAt)) : Date.parse(knownEnd);
-      if (active && !final) end = Date.parse(day.start) + Math.floor((end - Date.parse(day.start)) / STUDY_INTERVAL_MS) * STUDY_INTERVAL_MS;
+      // STOP remains genuine in the journal; this contribution belongs only to its original prepared period.
+      const periodEnd = Date.parse(day.end);
+      let end = Math.min(periodEnd, knownEnd === null ? active && !final ? asOf
+        : Math.max(confirmedEnd, all.length ? Date.parse(all.at(-1)!.capture.capturedAt) + 1 : Date.parse(plan.start.reading.capturedAt)) : Date.parse(knownEnd));
+      if (active && !final && end < periodEnd) end = Date.parse(day.start) + Math.floor((end - Date.parse(day.start)) / STUDY_INTERVAL_MS) * STUDY_INTERVAL_MS;
       if (end <= Date.parse(plan.start.reading.capturedAt)) continue;
       if (this.localPlans.has(plan.start.planId) && this.options.settledThrough) {
         if (!this.options.settledThrough(plan.start.planId, new Date(end).toISOString())) {
@@ -214,8 +219,8 @@ export class StudentIntervalController {
         // The first read may predate a consume transaction that completed just before the proof.
         // Read again after the watermark so a now-settled profile cannot disappear from this seal.
         all = (await store.range(owner, plan.start.reading.capturedAt, day.end, 40_000)).filter(row => row.run.slotIdPrefix === plan.start.planId);
-        if (knownEnd === null && (!active || final)) end = Math.max(confirmedEnd,
-          all.length ? Date.parse(all.at(-1)!.capture.capturedAt) + 1 : Date.parse(plan.start.reading.capturedAt));
+        if (knownEnd === null && (!active || final)) end = Math.min(periodEnd, Math.max(confirmedEnd,
+          all.length ? Date.parse(all.at(-1)!.capture.capturedAt) + 1 : Date.parse(plan.start.reading.capturedAt)));
       }
       const parts = studyIntervalParts(plan, all, ready.policy, new Date(end).toISOString(), known);
       for (const part of parts) {
