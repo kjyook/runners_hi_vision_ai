@@ -1,12 +1,12 @@
 import {
-  evidenceBindingsMatch, isServiceId, validateCaptureSubmission, validateEvidenceFetchRequest,
+  isObservationHash, isServiceInstant, isServiceId, validateCaptureSubmission, validateEvidenceFetchRequest,
   validateLocalEvidenceRef,
   type EvidenceFetchRequest, type LocalEvidenceRef, type LocalEvidenceState,
 } from "@runners-high/contracts";
 import { isCaptureOwner, isLocalPhotoRecord, isStoragePolicy, sameOwner } from "./policy.ts";
 import type {
   CaptureOwner, CleanupPhotoResult, ExclusiveLease, LocalFolderRecord, LocalPhotoFailure,
-  LocalPhotoRecord, LocalPhotoStore, LocalPhotoStorePorts, PhotoFileHandle,
+  LocalPhotoRecord, LocalPhotoSelection, LocalPhotoStore, LocalPhotoStorePorts, PhotoFileHandle,
   ReadLocalPhotoResult, SaveLocalPhoto, SaveLocalPhotoResult,
 } from "./types.ts";
 
@@ -420,15 +420,29 @@ export function createLocalPhotoStore(ports: LocalPhotoStorePorts): LocalPhotoSt
     } finally { lease?.release(); budgetLease?.release(); }
   }
 
-  async function read(raw: EvidenceFetchRequest,
+  async function read(raw: EvidenceFetchRequest | LocalPhotoSelection,
     consume: (bytes: Uint8Array, signal: AbortSignal) => Promise<void>,
     signal?: AbortSignal, beforeRead?: (leaseSignal: AbortSignal) => Promise<boolean>): Promise<ReadLocalPhotoResult> {
-    let request: EvidenceFetchRequest;
+    let request: EvidenceFetchRequest | LocalPhotoSelection;
+    let authorize: () => Promise<boolean>;
     try {
-      const checked = validateEvidenceFetchRequest(raw);
-      if (!checked.ok || !["requested", "waiting_device", "transferring"].includes(checked.value.status)
-        || typeof consume !== "function") return { status: "failed", reason: "invalid_input" };
-      request = clone(checked.value);
+      if (typeof consume !== "function") return { status: "failed", reason: "invalid_input" };
+      if (exactKeys(raw, ["selectionId", "facilityId", "studentId", "deviceId", "captureId", "evidenceId", "expectedHash", "capturedAt", "mimeType", "byteSize", "requestedAt", "expiresAt"])) {
+        const selected = raw as unknown as LocalPhotoSelection;
+        if (![selected.selectionId, selected.facilityId, selected.studentId, selected.deviceId, selected.captureId, selected.evidenceId].every(isServiceId)
+          || !isObservationHash(selected.expectedHash) || ![selected.capturedAt, selected.requestedAt, selected.expiresAt].every(isServiceInstant)
+          || selected.capturedAt > selected.requestedAt || selected.requestedAt >= selected.expiresAt
+          || !["image/jpeg", "image/png", "image/webp"].includes(selected.mimeType)
+          || !Number.isSafeInteger(selected.byteSize) || selected.byteSize < 1 || selected.byteSize > 16_777_216)
+          return { status: "failed", reason: "invalid_input" };
+        const stable = clone(selected); request = stable;
+        authorize = async () => ports.authorizeSelection ? ports.authorizeSelection(clone(stable)) : false;
+      } else {
+        const checked = validateEvidenceFetchRequest(raw);
+        if (!checked.ok || !["requested", "waiting_device", "transferring"].includes(checked.value.status)) return { status: "failed", reason: "invalid_input" };
+        const stable = clone(checked.value); request = stable;
+        authorize = () => ports.authorizeRequest(clone(stable));
+      }
     } catch { return { status: "failed", reason: "invalid_input" }; }
     const controller = new AbortController();
     let abortReason: LocalPhotoFailure = "cancelled";
@@ -471,7 +485,7 @@ export function createLocalPhotoStore(ports: LocalPhotoStorePorts): LocalPhotoSt
       check();
       arm(deadline - start);
       const operation = (async () => {
-        if (!await ports.authorizeRequest(clone(request))) fail("unauthorized");
+        if (!await authorize()) fail("unauthorized");
         check();
         held.lease = await acquire(photoLock(request.evidenceId), controller.signal);
         if (controller.signal.aborted) { held.lease.release(); fail(abortReason); }
@@ -479,7 +493,7 @@ export function createLocalPhotoStore(ports: LocalPhotoStorePorts): LocalPhotoSt
         const row = await get(request.evidenceId);
         check();
         if (row === null) fail("missing");
-        if (!evidenceBindingsMatch(request, row.ref) || request.capturedAt !== row.ref.capturedAt
+        if (!(sameOwner(request, row.ref) && request.captureId === row.ref.captureId && request.evidenceId === row.ref.evidenceId && request.expectedHash === row.ref.contentHash) || request.capturedAt !== row.ref.capturedAt
           || request.mimeType !== row.ref.mimeType || request.byteSize !== row.ref.byteSize) fail("index_conflict");
         // A server clock reassessment is not a byte identity change; the device anchor stays fixed.
         if (currentTime() >= Date.parse(row.ref.localExpiresAt) || ["expired", "deleted", "deleting"].includes(row.ref.localState)) fail("expired");
@@ -501,7 +515,7 @@ export function createLocalPhotoStore(ports: LocalPhotoStorePorts): LocalPhotoSt
         if (handle === null) { await change(row, "missing", "missing"); fail("missing"); }
         const bytes = await checkedBytes(handle, row.ref);
         check();
-        if (!await ports.authorizeRequest(clone(request))) fail("unauthorized");
+        if (!await authorize()) fail("unauthorized");
         check();
         // Caller must honor abort; already handed-out memory cannot be revoked. The lease is bounded
         // even if a buggy upload callback never settles. Poll owner/clock to interrupt revoked use.

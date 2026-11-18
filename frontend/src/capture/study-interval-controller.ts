@@ -12,12 +12,17 @@ import { buildStudyIntervalPart, studyIntervalParts } from "./study-interval-bui
 import { studyCanonicalHash, type StudyIntervalTransport } from "./study-interval-transport.ts";
 import { inspectStudyStorage, emptyStudyStorageStatus, type StudyStorageStatus } from "./study-storage-status.ts";
 
+import type { withIntervalEvidenceCandidates } from "./interval-evidence-candidates.ts";
+import type { IntervalPhotoPass, IntervalPhotoSnapshot } from "./study-interval-evidence-pass.ts";
+import type { StudyIntervalOutboxRow } from "./study-interval-outbox.ts";
+
 type Ready = Extract<StudyIntervalPrepareResult, { status: "ready" }>;
 export interface StudentIntervalSnapshot {
   readonly phase: "idle" | "preparing" | "ready" | "sending" | "blocked" | "stopped";
   readonly issue: string | null; readonly storage: StudyStorageStatus;
   readonly queued: number; readonly acknowledged: number; readonly failed: number; readonly expired: number;
   readonly detailSaved: number; readonly analysisSaved: number;
+  readonly photos?: IntervalPhotoSnapshot;
   readonly latestBatchReceiptAt: string | null; readonly latestRecentReceiptAt: string | null;
 }
 interface Options {
@@ -30,6 +35,9 @@ interface Options {
   readonly sendOffsetMs: number;
   /** Internal producer watermark. Absent only in pure fixtures/independent readers. */
   readonly settledThrough?: (planId: string, cutoff: string) => boolean;
+  readonly candidates?: typeof withIntervalEvidenceCandidates;
+  readonly createPhotos?: (acknowledged:()=>Promise<readonly StudyIntervalOutboxRow[]>,publish:(state:IntervalPhotoSnapshot)=>void)=>IntervalPhotoPass|null;
+  readonly photoIssue?: string|null;
 }
 const same = (a: unknown, b: unknown) => canonicalStudyInterval(a) === canonicalStudyInterval(b);
 const sourceKey = (b: StudyIntervalBatch) => b.intervalId;
@@ -48,6 +56,7 @@ export class StudentIntervalController {
     queued: 0, acknowledged: 0, failed: 0, expired: 0, detailSaved: 0, analysisSaved: 0, latestBatchReceiptAt: null, latestRecentReceiptAt: null });
   private readonly listeners = new Set<() => void>();
   private readonly outbox: StudyIntervalOutbox;
+  private readonly photos: IntervalPhotoPass|null;
   private prepared: Ready | null = null;
   private readonly activePlans = new Set<string>();
   private readonly localPlans = new Set<string>();
@@ -62,6 +71,13 @@ export class StudentIntervalController {
   constructor(private readonly options: Options) {
     if (!Number.isSafeInteger(options.sendOffsetMs) || options.sendOffsetMs < 0 || options.sendOffsetMs >= STUDY_INTERVAL_MS) throw new Error("invalid_input");
     this.outbox = new StudyIntervalOutbox(options.store, options.timer, options.policy);
+    this.photos=options.createPhotos?.(async()=>{
+      // Detect the photo scan ceiling explicitly; never call a truncated ACK list complete.
+      const documents=await options.store.documents(options.owner,"interval-outbox",4097);
+      if(documents.length>4096)throw new Error("capacity_exceeded");
+      return this.outbox.list(options.owner);
+    },photos=>this.publish({photos}))??null;
+    if(options.photoIssue)this.publish({photos:{phase:"failed",issue:options.photoIssue,stored:0,pending:0,failed:0}});
   }
   getSnapshot = (): StudentIntervalSnapshot => this.state;
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
@@ -130,6 +146,7 @@ export class StudentIntervalController {
   /** Normal calls are no-ops until the device offset of the next 15-minute send opportunity. */
   async tick(): Promise<void> {
     if (this.closed || !this.grant()) return;
+    void this.requestPhotos();
     if (!this.prepared) {
       // Frozen retries and seven-day cleanup do not depend on a new operating-day policy or a camera.
       if (this.options.timer.now() >= this.nextTick || this.options.timer.now() >= this.nextRetryAt) {
@@ -226,11 +243,13 @@ export class StudentIntervalController {
       for (const part of parts) {
         const intervalId = "interval-" + (await studyCanonicalHash({ planId: plan.start.planId, window: part.window, clockSyncId: part.clock.clockSyncId, model: part.model })).slice(0, 48);
         const prior = sources.get(intervalId);
-        const preview = buildStudyIntervalPart(plan, ready.policy, part, { intervalId, batchId: "preview", revision: 1, previousRevisionHash: null });
+        const candidateAt=this.options.timer.now();
+        const withCandidates=(batch:StudyIntervalBatch)=>this.options.candidates?.(batch,[...sources.values()].map(s=>s.batch),all,ready.policy.recentAnalysisPolicy,candidateAt)??batch;
+        const preview = withCandidates(buildStudyIntervalPart(plan, ready.policy, part, { intervalId, batchId: "preview", revision: 1, previousRevisionHash: null }));
         if (prior && contribution(prior.batch) === contribution(preview)) continue;
         const batchId = this.options.nextId(); if (!isServiceId(batchId)) throw new Error("invalid_input");
-        const batch = buildStudyIntervalPart(plan, ready.policy, part, { intervalId, batchId,
-          revision: (prior?.batch.revision ?? 0) + 1, previousRevisionHash: prior?.contentHash ?? null });
+        const batch = withCandidates(buildStudyIntervalPart(plan, ready.policy, part, { intervalId, batchId,
+          revision: (prior?.batch.revision ?? 0) + 1, previousRevisionHash: prior?.contentHash ?? null }));
         const contentHash = await studyCanonicalHash(batch);
         sources.set(intervalId, { batch, contentHash });
         const selected = selectStudyRecentStateSources([...sources.values()], batch.window.end);
@@ -257,7 +276,8 @@ export class StudentIntervalController {
           try {
             const result = await this.options.transport.sync(row.entry.submission, this.abort.signal);
             if (!this.grant() || this.grant()!.epoch !== grant.epoch) break;
-            await this.outbox.settle(row, result);
+            const settled=await this.outbox.settle(row, result);
+            if(settled)void this.requestPhotos(true);
           } catch (e) {
             const reason = errorCode(e);
             if (this.grant() && this.grant()!.epoch === grant.epoch) await this.outbox.retry(row, reason, ["unauthorized", "forbidden", "device_denied", "csrf_rejected"].includes(reason));
@@ -268,7 +288,7 @@ export class StudentIntervalController {
       } catch (e) { this.publish({ phase: "blocked", issue: errorCode(e) }); }
       finally { this.sending = null; }
     })();
-    this.sending = task; return task;
+    this.sending = task; void this.requestPhotos(); return task;
   }
   private async refreshCounts() {
     const rows = await this.outbox.list(this.options.owner), count = (state: string) => rows.filter(row => row.entry.state === state).length;
@@ -279,10 +299,18 @@ export class StudentIntervalController {
     this.publish({ queued: count("queued") + count("sending"), acknowledged: rows.filter(row => row.entry.batchReceipt !== null).length, failed: count("failed"), expired: count("expired"),
       latestBatchReceiptAt: batchTimes.at(-1) ?? null, latestRecentReceiptAt: recentTimes.at(-1) ?? null });
   }
+  private requestPhotos(force=false):Promise<void> {
+    const failed=()=>this.publish({photos:{phase:"failed",issue:"photo_delivery_failed",stored:this.state.photos?.stored??0,pending:this.state.photos?.pending??0,failed:this.state.photos?.failed??0}});
+    try{return (this.photos?.request(force)??Promise.resolve()).catch(failed);}
+    catch{failed();return Promise.resolve();}
+  }
+  suspendPhotos():void {try{this.photos?.suspend();}catch{/* Photo cancellation cannot rewrite a summary receipt. */}}
+  retryPhotos():Promise<void> {return this.requestPhotos(true);}
   /** Network is revoked immediately; local terminal persistence is drained before the DB is closed. */
   async close(): Promise<void> {
-    this.abort.abort(); this.options.transport.cancelPending();
+    this.abort.abort(); this.options.transport.cancelPending();this.suspendPhotos();
     await this.sealing.catch(() => {}); await this.sending?.catch(() => {});
-    this.publish({ phase: "stopped" }); this.closed = true; this.listeners.clear(); this.options.store.close();
+    try {await this.photos?.close();}
+    finally {this.publish({ phase: "stopped" }); this.closed = true; this.listeners.clear(); this.options.store.close();}
   }
 }

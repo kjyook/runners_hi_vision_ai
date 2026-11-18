@@ -30,6 +30,12 @@ import { createStudyDetailPersistence } from "./study-detail-adapter.ts";
 import { StudentIntervalController, type StudentIntervalSnapshot } from "./study-interval-controller.ts";
 import { createStudyIntervalTransport, type StudyIntervalTransport } from "./study-interval-transport.ts";
 import type { StudyStorageStatus } from "./study-storage-status.ts";
+import { openIntervalEvidenceJournal, type IntervalEvidenceJournal } from "./interval-evidence-store.ts";
+import { createIntervalEvidenceTransport, type IntervalEvidenceTransport } from "./interval-evidence-transport.ts";
+import { IntervalEvidenceCoordinator, type IntervalEvidenceCoordinatorOptions } from "./interval-evidence-coordinator.ts";
+import { withIntervalEvidenceCandidates } from "./interval-evidence-candidates.ts";
+import { AcknowledgedIntervalPhotoPass, type IntervalPhotoCoordinator } from "./study-interval-evidence-pass.ts";
+
 
 interface Source<T> { getSnapshot(): T; subscribe(listener: () => void): () => void }
 type AuthSource = Pick<AuthController, "getSnapshot" | "subscribe">;
@@ -51,6 +57,10 @@ export interface CaptureWorkspaceRuntime {
   readonly openPlans: (name: string) => Promise<CapturePlanJournal>;
   readonly openStudyDetails?: (name: string) => Promise<StudyDetailStore>;
   readonly createIntervalTransport?: () => StudyIntervalTransport;
+  readonly openIntervalEvidenceJournal?: (name:string)=>Promise<IntervalEvidenceJournal>;
+  readonly createIntervalEvidenceTransport?: ()=>IntervalEvidenceTransport;
+  readonly createIntervalEvidenceCoordinator?: (options:IntervalEvidenceCoordinatorOptions)=>IntervalPhotoCoordinator;
+  readonly intervalEvidenceCandidates?: typeof withIntervalEvidenceCandidates;
   readonly inspectStudyStorage?: () => Promise<StudyStorageStatus>;
   readonly createTransport: () => CaptureApiTransport;
   readonly createPlanPolicyTransport?: () => CapturePlanPolicyTransport;
@@ -91,6 +101,10 @@ function browserRuntime(): CaptureWorkspaceRuntime {
     openPlans: openCapturePlanJournal,
     openStudyDetails: name => openStudyDetailStore({ name, clock: browserTimer }),
     createIntervalTransport: createStudyIntervalTransport,
+    openIntervalEvidenceJournal: name=>openIntervalEvidenceJournal(globalThis.indexedDB,name),
+    createIntervalEvidenceTransport,
+    createIntervalEvidenceCoordinator: options=>new IntervalEvidenceCoordinator(options),
+    intervalEvidenceCandidates: withIntervalEvidenceCandidates,
     createTransport: () => createCaptureCookieTransport(), createPlanPolicyTransport: createCapturePlanPolicyTransport, createTime: createCaptureTimeSource,
     createEvidenceTransport: createStudentEvidenceTransport,
     evidenceStorage: {
@@ -333,18 +347,19 @@ export class CaptureWorkspaceController {
     const r = this.resources; this.resources = null;
     if (this.refreshTimer !== null) this.runtime.timer.clear(this.refreshTimer); this.refreshTimer = null;
     if (!r) return;
-    r.grantAbort.abort();
+    r.grantAbort.abort();r.interval?.suspendPhotos();
     if (resetEvidence) r.evidence?.reset();
     else r.evidence?.interrupt();
     for (const remove of r.disposeSubscriptions) remove();
     r.producer.stop("workspace_changed"); r.analysis.destroy(); r.camera.stop(); r.planPolicy?.destroy(); r.protocol.destroy(); r.dispatcher.stop(); r.transport.cancelPending();
-    // STOP belongs to these resources even if another student has already opened the workspace.
-    void r.producer.whenPlanSettled().then(() => r.producer.whenWorkSettled?.()).then(async () => {
+    // STOP and the real producer frame/file/consume barrier belong to these old resources.
+    // A failed journal cannot skip draining either the producer or the independent photo worker.
+    void r.producer.whenPlanSettled().catch(()=>{}).then(() => r.producer.whenWorkSettled?.()).catch(()=>{}).then(async () => {
       try { if (r.interval) await r.interval.seal(true); }
       catch { /* Failed local finalization stays distinct from a server receipt. */ }
-      finally { r.plans.close(); await r.interval?.close(); }
-    });
-    r.maintenance.stop(); r.photos.close(); r.delivery.close();
+      finally { try{r.plans.close();}finally{try{await r.interval?.close();}finally{if(r.interval)r.photos.close();}} }
+    }).catch(()=>{/* Every independent teardown was attempted; no receipt is synthesized. */});
+    r.maintenance.stop(); if(!r.interval)r.photos.close(); r.delivery.close();
   }
   private invalidateSetup(): void {
     this.startAttempt = null;
@@ -394,7 +409,7 @@ export class CaptureWorkspaceController {
         this.authorityKey = authorityKey; this.epoch++; this.invalidateSetup();
         const r = this.resources;
         if (r) {
-          r.grantAbort.abort(); r.grantAbort = new AbortController();
+          r.grantAbort.abort(); r.interval?.suspendPhotos(); r.grantAbort = new AbortController();
           r.producer.stop("authority_changed"); r.analysis.stop(); if (!this.grant()) r.camera.stop();
           r.protocol.refresh(); r.dispatcher.refresh();
           if (resumed) this.wakeEvidence(r);
@@ -424,7 +439,7 @@ export class CaptureWorkspaceController {
     const owner = this.owner, operation = ++this.operation, epoch = this.epoch, abort = new AbortController(); this.abort = abort;
     const current = () => !this.disposed && operation === this.operation && epoch === this.epoch && !!this.grant() && sameDeliveryOwner(owner, this.owner);
     const task = Promise.resolve().then(async () => {
-      let photos: PhotoIndex | null = null, delivery: DeliveryStore | null = null, plans: CapturePlanJournal | null = null, details: StudyDetailStore | null = null;
+      let photos: PhotoIndex | null = null, delivery: DeliveryStore | null = null, plans: CapturePlanJournal | null = null, details: StudyDetailStore | null = null, photoJournal:IntervalEvidenceJournal|null=null, photoIssue:string|null=null;
       try {
         if (!current()) return false;
         const raw = await this.runtime.settings.read({ schemaVersion: 1, facilityId: owner.facilityId, studentId: owner.studentId, deviceId: owner.deviceId }, abort.signal);
@@ -445,7 +460,14 @@ export class CaptureWorkspaceController {
           details = await this.runtime.openStudyDetails(`rhv-study-details-v1-${hash}`);
           if (!current()) { photos.close(); delivery.close(); plans.close(); details.close(); return false; }
         }
-        this.install(owner, settings, photos, delivery, plans, details, parseInt(hash.slice(0, 8), 16) % 60_000); photos = null; delivery = null; plans = null; details = null;
+        if(details&&(this.runtime.openIntervalEvidenceJournal||this.runtime.createIntervalEvidenceTransport)) {
+          try {
+            if(!this.runtime.openIntervalEvidenceJournal||!this.runtime.createIntervalEvidenceTransport)throw new Error("interval_evidence_storage_unavailable");
+            photoJournal=await this.runtime.openIntervalEvidenceJournal(`rhv-interval-evidence-v1-${hash}`);
+          }catch{photoIssue="interval_evidence_storage_unavailable";}
+          if(!current()){photos.close();delivery.close();plans.close();details.close();photoJournal?.close();return false;}
+        }
+        this.install(owner, settings, photos, delivery, plans, details, parseInt(hash.slice(0, 8), 16) % 60_000,photoJournal,photoIssue); photos = null; delivery = null; plans = null; details = null; photoJournal=null;
         const r = this.resources!;
         await this.restoreFolder(r); if (!current() || !this.resourceCurrent(r)) return false;
         void this.refreshEvidence(r);
@@ -458,7 +480,7 @@ export class CaptureWorkspaceController {
         await r.dispatcher.flush(); if (!current() || !this.resourceCurrent(r)) return false;
         return await this.prepareProtocol(r);
       } catch (error) {
-        photos?.close(); delivery?.close(); plans?.close(); details?.close();
+        photos?.close(); delivery?.close(); plans?.close(); details?.close();photoJournal?.close();
         if (current()) { this.clearResources(); this.publish({ phase: "error", issue: issueCode(error), canCapture: false, camera: "idle", folder: "missing", protocol: emptyProtocol, planPolicy: null, producer: emptyProducer, delivery: emptyDelivery, analysis: emptyAnalysis }); }
         return false;
       } finally {
@@ -470,7 +492,7 @@ export class CaptureWorkspaceController {
     });
     this.setup = task; this.publish({ phase: "preparing", issue: null }); return task;
   }
-  private install(owner: DeliveryOwner, settings: StudentCaptureSettings, photos: PhotoIndex, delivery: DeliveryStore, plans: CapturePlanJournal, details: StudyDetailStore | null, sendOffsetMs: number): void {
+  private install(owner: DeliveryOwner, settings: StudentCaptureSettings, photos: PhotoIndex, delivery: DeliveryStore, plans: CapturePlanJournal, details: StudyDetailStore | null, sendOffsetMs: number,photoJournal:IntervalEvidenceJournal|null,photoIssue:string|null): void {
     const rollback: (() => void)[] = [];
     let installed: Resources | null = null;
     try {
@@ -492,7 +514,7 @@ export class CaptureWorkspaceController {
       const ownedPolicy = planPolicy;
       rollback.push(() => ownedPolicy.destroy());
     }
-    // WI-05 will connect bounded selected-evidence delivery. The legacy per-photo registration/polls are disabled here.
+    // Legacy raw evidence remains separate from compact interval permit delivery.
     const evidence = !this.options.intervalSync && this.options.deliverEvidence && runtime.createEvidenceTransport && runtime.evidenceStorage
       ? new StudentEvidenceWorkspace({
         delivery, photos, transport: runtime.createEvidenceTransport(), pendingStorage: runtime.evidenceStorage,
@@ -508,7 +530,13 @@ export class CaptureWorkspaceController {
     if (evidence) rollback.push(() => evidence.interrupt());
     const photoPorts: LocalPhotoStorePorts = { index: photos, locks, clock: runtime.timer,
       currentOwner: () => this.currentPhotoOwner(owner), authorizeRequest: async () => false, freeBytes: async () => null };
+    let intervalCoordinator:IntervalPhotoCoordinator|null=null;
     const store = runtime.createStore({ ...photoPorts,
+      authorizeSelection:async selection=>{
+        const folder=r.folder,grant=this.resourceCurrent(r)?this.grant():null;
+        if(!intervalCoordinator||!grant||!folder||this.state.folder!=="ready"||!await hasFolderWritePermission(folder))return false;
+        return this.resourceCurrent(r)&&r.folder===folder&&this.state.folder==="ready"&&this.grant()?.epoch===grant.epoch&&intervalCoordinator.authorizeSelection(selection);
+      },
       authorizeRequest: async request => {
         const pass = r.evidencePass, folder = pass?.folder;
         if (!evidence || !pass || !folder || this.state.folder !== "ready" || r.folder !== folder
@@ -522,7 +550,21 @@ export class CaptureWorkspaceController {
     const interval = details ? new StudentIntervalController({ owner, store: details, transport: runtime.createIntervalTransport!(),
       timer: runtime.timer, policy: settings.delivery, nextId: () => this.nextId(), sendOffsetMs, locks,
       currentGrant: () => this.resourceCurrent(r) ? this.grant() : null, storage: runtime.inspectStudyStorage,
-      settledThrough: (planId,cutoff) => producer.settledThrough?.(planId,cutoff) ?? false }) : null;
+      settledThrough: (planId,cutoff) => producer.settledThrough?.(planId,cutoff) ?? false,
+      candidates:runtime.intervalEvidenceCandidates,photoIssue,
+      createPhotos:photoJournal&&runtime.createIntervalEvidenceTransport?(acknowledged,publish)=>{
+        let photoTransport:IntervalEvidenceTransport|null=null;
+        try {
+        photoTransport=runtime.createIntervalEvidenceTransport!();
+        const options:IntervalEvidenceCoordinatorOptions={transport:photoTransport,journal:photoJournal,photos:store,
+          currentGrant:()=>this.resourceCurrent(r)?this.grant():null,online:()=>this.resourceCurrent(r)&&this.connectionAvailable(),now:()=>runtime.timer.now()};
+        intervalCoordinator=runtime.createIntervalEvidenceCoordinator?.(options)??new IntervalEvidenceCoordinator(options);
+        return new AcknowledgedIntervalPhotoPass({coordinator:intervalCoordinator,acknowledged,publish,
+          currentGrant:options.currentGrant,now:options.now,retryMs:Math.max(1000,settings.delivery.retryDelayMs),closeJournal:()=>photoJournal.close(),
+          folderReady:async()=>{const folder=r.folder;if(!this.resourceCurrent(r)||!this.grant()||!folder||this.state.folder!=="ready")return false;
+            const permitted=await hasFolderWritePermission(folder);if(!permitted&&this.resourceCurrent(r)&&r.folder===folder){this.publish({folder:"permission_required",canCapture:false});this.updateResources(r);}return permitted&&this.resourceCurrent(r)&&r.folder===folder&&this.state.folder==="ready";}});
+        }catch{photoTransport?.cancelPending();intervalCoordinator?.cancelPending();intervalCoordinator=null;photoJournal.close();publish({phase:"failed",stored:0,pending:0,failed:0,issue:"interval_evidence_storage_unavailable"});return null;}
+      }:undefined }) : null;
     if (interval) rollback.push(() => { void interval.close(); });
     const analysis = new StudentAnalysisPipeline({ behavior, focus: null, store: details ? createStudyDetailPersistence(details) : delivery, timer: runtime.timer,
       analysisTimeoutMs: settings.capture.processingTimeoutMs, nextId: () => this.nextId(),
@@ -638,6 +680,7 @@ export class CaptureWorkspaceController {
     }, Math.min(r.settings.delivery.pollMs, 1000));
   }
   private wakeEvidence(r: Resources): void {
+    void r.interval?.retryPhotos().catch(()=>{});
     r.nextEvidencePoll = -Infinity;
     r.evidenceScanRequested = true;
     void this.refreshEvidence(r);
@@ -882,7 +925,7 @@ export class CaptureWorkspaceController {
       if (this.resourceCurrent(r) && this.grant()) await r.interval?.flush();
     }).catch(error => { if (this.resourceCurrent(r)) this.publish({ issue: issueCode(error) }); });
   }
-  async flush(): Promise<void> { const r = this.resources; if (r && this.resourceCurrent(r) && this.grant()) { await this.reconcilePlans(r); await r.dispatcher.flush(); await r.interval?.flush(); if (this.resourceCurrent(r)) this.updateResources(r); } }
+  async flush(): Promise<void> { const r = this.resources; if (r && this.resourceCurrent(r) && this.grant()) { await this.reconcilePlans(r); await r.dispatcher.flush(); await r.interval?.flush(); void r.interval?.retryPhotos().catch(()=>{}); if (this.resourceCurrent(r)) this.updateResources(r); } }
   destroy(): void {
     if (this.disposed) return;
     this.invalidateSetup(); this.owner = null; this.epoch++; this.clearResources();
