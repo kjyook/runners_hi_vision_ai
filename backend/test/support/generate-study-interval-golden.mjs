@@ -4,8 +4,8 @@ import {readFile,writeFile} from "node:fs/promises";
 import {fileURLToPath,URL} from "node:url";
 import {Buffer} from "node:buffer";
 import {canonicalStudyInterval,validateStudyIntervalBatch,validateStudyIntervalResult,summarizeStudyInterval,mergeStudyIntervals,createObservationInputFixtures,summarizeStudyIntervalRuns,encodeStudyFactorState} from "@runners-high/contracts";
-import {interval,header,sample,at,analysisPolicy,wireCases,factors} from "../../../packages/contracts/test/study-interval-fixtures.mjs";
-import {preparedCases,compareToPreservedSource,compareSparseClaimsToSource} from "./study-interval-oracle.mjs";
+import {interval,header,sample,at,analysisPolicy,wireCases,factors,proofBoundaryParts} from "../../../packages/contracts/test/study-interval-fixtures.mjs";
+import {preparedCases,boundaryProofCases,compareToPreservedSource,compareSparseClaimsToSource} from "./study-interval-oracle.mjs";
 const {structuredClone}=globalThis;
 const hash=v=>createHash("sha256").update(canonicalStudyInterval(v)).digest("hex");
 const cases=wireCases().map(({name,input})=>{const result=validateStudyIntervalBatch(input);return {name,kind:"batch",input,...(result.ok?{expected:result.value,contentHash:hash(result.value)}:{invalid:true})};});
@@ -61,6 +61,18 @@ for(const [name,override] of [["session-boundary",{scope:{...header().scope,sess
 }
 for(const [name,input,error] of [["conflict-same-revision",[first,{...first,limitations:["testing"]}],"interval_content_conflict"],["different-revision",[first,{...first,revision:2,previousRevisionHash:"a".repeat(64)}],"interval_revision_selection_required"],["overlap",[first,{...next,window:first.window,runs:first.runs}],"overlapping_interval"],["ordinal-replay",[first,{...next,runs:next.runs.map(r=>({...r,firstSlotOrdinal:0}))}],"overlapping_source_ordinal"]]){try{mergeStudyIntervals(input);throw Error("expected_failure_missing:"+name);}catch(e){if(e.message!==error)throw e;}cases.push({name:"merge:"+name,kind:"merge",input,error});}
 const canonicalCases=[{b:2,a:1.0},[-0,0.0000001,1e21,1e-6,0.125],{"😀":"학습\u2028\u2029",a:"\\\"\b\f\n\r\t"},["e\u0301","é"]].map((input,i)=>({name:"canonical-"+i,kind:"canonical",input,expected:canonicalStudyInterval(input),contentHash:hash(input)}));cases.push(...canonicalCases);
+// Append proof cases: all legacy inputs, outputs and hash bytes above remain unchanged.
+for(const item of boundaryProofCases()){const {batches,policy,merged}=compareToPreservedSource(item);cases.push({name:item.name,kind:"merge",input:batches,policy,expected:merged});}
+const proof=proofBoundaryParts();
+for(const [name,input] of [["proof-before-actual-outside-window",[proof[0]]],["proof-recent-scheduled-before-window",proof.slice(1)],
+ ["proof-mixed-conservative",proof.map((b,i)=>{if(i>0)return b;const coverage={...b.coverage};delete coverage.expectedFirstSlotOrdinal;return {...b,coverage};})],
+ ["proof-other-plan-cannot-fill-empty",proof.map((b,i)=>i===0?b:{...b,scope:{...b.scope,planId:"other-plan"}})]])cases.push({name,kind:"merge",input,policy:analysisPolicy(),expected:mergeStudyIntervals(input,analysisPolicy())});
+for(const [name,input] of [["proof-overlap",[proof[0],{...proof[1],coverage:{...proof[1].coverage,expectedFirstSlotOrdinal:0}}]],
+ ["proof-reversal",[proof[0],{...proof[1],coverage:{...proof[1].coverage,expectedFirstSlotOrdinal:10000}},...proof.slice(2)]]]){
+ let error;try{mergeStudyIntervals(input,analysisPolicy());throw Error("expected_proof_rejection_missing");}catch(e){error=e.message;}if(error!=="overlapping_expected_source_ordinal")throw Error(error);cases.push({name,kind:"merge",input,policy:analysisPolicy(),error});
+}
+const legacy=interval();for(const [name,coverage] of [["proof-null",{...legacy.coverage,expectedFirstSlotOrdinal:null}],["proof-negative",{...legacy.coverage,expectedFirstSlotOrdinal:-1}],["proof-fraction",{...legacy.coverage,expectedFirstSlotOrdinal:0.5}],["proof-overflow",{...legacy.coverage,expectedFirstSlotOrdinal:Number.MAX_SAFE_INTEGER}],["proof-unknown-denominator",{...legacy.coverage,expectedFirstSlotOrdinal:0,expectedObservations:null}]])cases.push({name,kind:"batch",input:{...legacy,coverage},invalid:true});
+const safeProof=summarizeStudyInterval(header(0,1,0,{coverage:{expectedFirstSlotOrdinal:Number.MAX_SAFE_INTEGER,expectedObservations:0,expectedCapturedObservations:0,coveredPresenceObservations:0}}),[]);cases.push({name:"proof-safe-empty-max-ordinal",kind:"batch",input:safeProof,expected:safeProof,contentHash:hash(safeProof)});
 // Byte comparison uses real raw contract fields with focus(B) removed, never an invented 1KB row.
 const template=createObservationInputFixtures().success;
 const raw={captures:[],observations:[]};

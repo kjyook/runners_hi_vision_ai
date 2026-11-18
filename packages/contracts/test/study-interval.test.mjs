@@ -6,7 +6,7 @@ import {
  canonicalStudyInterval,decodeStudyFactorState,encodeStudyFactorState,summarizeStudyInterval,validateStudyIntervalBatch,
  validateStudyIntervalResult,studyIntervalReceiptMatches,mergeStudyIntervals,STUDY_INTERVAL_LIMITS,summarizeStudyIntervalRuns,hasInconsistentStudyFactors,
 } from "../dist/index.js";
-import {at,header,sample,interval,analysisPolicy,factors,wireCases} from "./study-interval-fixtures.mjs";
+import {at,header,sample,interval,analysisPolicy,factors,wireCases,proofBoundaryParts} from "./study-interval-fixtures.mjs";
 
 test("all five-factor joint states round-trip without losing unknown",()=>{
  for(let code=0;code<243;code++)assert.equal(encodeStudyFactorState(decodeStudyFactorState(code)),code);
@@ -226,4 +226,41 @@ test("ordinal ranges and episode identities are local to the actual analysis pla
  assert.notEqual(merged.episodes[0].episodeKey,merged.episodes[1].episodeKey);
  const samePlan={...b,scope:{...b.scope,planId:a.scope.planId}};
  assert.throws(()=>mergeStudyIntervals([a,samePlan],analysisPolicy()),/overlapping_source_ordinal/);
+});
+
+test("optional expected slot proof is bounded and leaves legacy bodies and hashes unchanged",()=>{
+ const old=interval(),bytes=canonicalStudyInterval(old);assert.equal(validateStudyIntervalBatch(old).ok,true);assert.equal(canonicalStudyInterval(validateStudyIntervalBatch(old).value),bytes);
+ for(const coverage of [
+  {...old.coverage,expectedFirstSlotOrdinal:null},{...old.coverage,expectedFirstSlotOrdinal:-1},
+  {...old.coverage,expectedFirstSlotOrdinal:1.5},{...old.coverage,expectedFirstSlotOrdinal:Number.MAX_SAFE_INTEGER},
+  {...old.coverage,expectedFirstSlotOrdinal:0,expectedObservations:null},
+  {...old.coverage,expectedFirstSlotOrdinal:0,unknown:true},
+ ])assert.equal(validateStudyIntervalBatch({...old,coverage}).ok,false);
+ const safe=summarizeStudyInterval(header(0,1,0,{coverage:{expectedFirstSlotOrdinal:Number.MAX_SAFE_INTEGER,expectedObservations:0,expectedCapturedObservations:0,coveredPresenceObservations:0}}),[]);
+ assert.equal(validateStudyIntervalBatch(safe).ok,true);
+});
+test("schedule proof restores late captures across base and clock boundaries without restarting absence grace",()=>{
+ const parts=proofBoundaryParts(),merged=mergeStudyIntervals(parts,analysisPolicy());
+ assert.equal(parts.reduce((n,b)=>n+b.coverage.expectedCapturedObservations,0),58);
+ assert.equal(merged.summary.captureCoverage.numerator,60);assert.equal(merged.summary.captureCoverage.denominator,60);assert.equal(merged.summary.presenceCoverage.numerator,60);
+ assert.equal(merged.episodes.length,1);assert.equal(merged.episodes[0].observationCount,60);assert.equal(merged.absence.charged,14);assert.ok(!merged.limitations.includes("missing_interval_analysis"));
+ const legacy=parts.map(b=>{const coverage={...b.coverage};delete coverage.expectedFirstSlotOrdinal;return {...b,coverage};});
+ assert.equal(mergeStudyIntervals(legacy,analysisPolicy()).summary.captureCoverage.numerator,58);assert.equal(mergeStudyIntervals(legacy,analysisPolicy()).episodes.length,2);
+ const mixed=mergeStudyIntervals([legacy[0],...parts.slice(1)],analysisPolicy());assert.ok(mixed.limitations.includes("mixed_expected_slot_proof"));assert.equal(mixed.summary.captureCoverage.numerator,58);
+});
+test("proof only counts selected actual captures and the selected window's scheduled slots",()=>{
+ const parts=proofBoundaryParts();
+ const beforeActual=mergeStudyIntervals([parts[0]],analysisPolicy());assert.equal(beforeActual.summary.captureCoverage.numerator,0);assert.equal(beforeActual.summary.captureCoverage.denominator,1);assert.ok(beforeActual.limitations.includes("missing_interval_analysis"));
+ const recent=mergeStudyIntervals(parts.slice(1),analysisPolicy());assert.equal(recent.summary.counts.capturesReceived,60);assert.equal(recent.summary.captureCoverage.numerator,59);assert.equal(recent.summary.captureCoverage.denominator,59);
+});
+test("overlapping or reversed expected ordinal ranges reject and separate plans do not share coverage",()=>{
+ const parts=proofBoundaryParts(),second=parts[1];
+ for(const start of [0,Number.MAX_SAFE_INTEGER-100]){
+  const changed={...second,coverage:{...second.coverage,expectedFirstSlotOrdinal:start}};
+  assert.equal(validateStudyIntervalBatch(changed).ok,true);
+  const input=start===0?[parts[0],changed]:[parts[0],changed,...parts.slice(2)];
+  assert.throws(()=>mergeStudyIntervals(input,analysisPolicy()),/overlapping_expected_source_ordinal/);
+ }
+ const changed=parts.slice(1).map(b=>({...b,scope:{...b.scope,planId:"other-plan"}}));
+ const separated=mergeStudyIntervals([parts[0],...changed],analysisPolicy());assert.equal(separated.summary.captureCoverage.numerator,59);assert.equal(separated.summary.captureCoverage.denominator,60);assert.ok(separated.limitations.includes("missing_interval_analysis"));
 });

@@ -125,4 +125,16 @@ test "$(git rev-parse --verify 'FETCH_HEAD^{commit}')" = "$release_develop_sha"
 
 ## 현재 환경의 실행 확인
 
+### 단말 15분 동기화의 개발 연결
+
+[SPEC-012](../spec/012-device-first-study-sync/spec.md)의 구간 수신은 `rhv.study-intervals.enabled=true`인 별도 경로다. 기본 비활성화 상태에서 기존 원장·보고를 유지하며 V18의 입력 모드 검사는 비활성화 뒤에도 유지한다. 같은 촬영 스트림의 raw/interval 전환으로 기여를 중복 생성하지 않는다. 새 단말 연결은 실제 capture stream·clock·capture-plan-policy·verified START 경로가 함께 필요하며, 관련 기능을 끈 상태에서는 사용할 수 없다.
+
+- `POST /api/study-intervals/prepare`: 현재 로그인/학생/기기와 설정된 운영일을 확인하고 서버 소유 집계·최근 상태 정책, 모델 registry 판정, 확정된 최근 구간을 돌려준다. 운영일 미설정은 `policy_unavailable`이며 임의 기본값을 적용하지 않는다.
+- `POST /api/study-intervals/sync`: 기본 구간의 영속 ACK와 선택적 최근30분 상태의 결과를 분리해 반환한다. 단말은 동일 ID·동일 원문을 보관해 재전송하며, 최근 상태 실패를 기본 구간 실패로 바꾸지 않는다. 최근 상태는 마지막 관찰 기준 두15분 칸 및 부분 구간이고 하루 기여로 재합산하지 않는다.
+- `POST /api/study-intervals`: 기본 구간만 수신하는 계약 경로다. 같은 권한·시각·버전 검증과 원 영수증을 적용한다. JSON/시간/동시 요청 예산은 새 경로에 별도 적용하며 허용치를 넘으면 명시 실패한다.
+
+운영일 registry의 모양은 `{schemaVersion:1, version, entries:[{schedule, aggregationPolicy, evidencePolicy, recentAnalysisPolicy}]}`다. `schedule`/하루 집계/근거 설정은 기존 `ReportInputConfiguration`, 최근 분석 설정은 공통 `StudyIntervalAnalysisPolicy`를 따른다. 운영일은 학습관·날짜별로 중복하거나 겹칠 수 없고 숫자 focus는 이 A 경로에서 허용하지 않는다. 기존 모델 registry의 정확한 provenance tuple과 일치해야 compatible 판독을 집계한다. 예제·합성 자료의 판정은 실제 학생 정확도 승인이 아니다.
+
+활성화 시 `application.properties`의 `RHV_STUDY_INTERVAL_*` 정책/저장/읽기/HTTP 예산과 `RHV_STUDY_INTERVALS_ENABLED`를 명시 제공한다. HTTP JSON 상한은 최대1MiB, 기본 batch는 최대512KiB인 공통 기술 한도 안에서 선택한다. 학습관 gate는 설정 초기화 때 생성하며 학생별 정상 수신에서는 전역 행을 새로 생성하지 않는다. 통계·보고의 운영 보관 일수는 아직 설정하지 않으며 매일/매주 초기화하거나 사진7일 삭제와 연쇄 삭제하지 않는다.
+
 이 작업의 shell 기본 PATH에는 Node 명령이 없었으며 검증에는 로컬 제공 Node 24.19.0의 bin을 PATH에 추가합니다. 해당 절대경로를 repository 설정이나 CI에 하드코딩하지 않습니다. 다른 환경에서는 위 런타임을 준비합니다. 실제 검증 결과·실행 환경은 bootstrap 보고에 남깁니다.

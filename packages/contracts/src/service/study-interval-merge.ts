@@ -103,7 +103,61 @@ function compatibleContinuity(a: StudyIntervalBatch, b: StudyIntervalBatch): boo
     && a.scope.captureStreamId === b.scope.captureStreamId && a.scope.planId === b.scope.planId
     && canonicalStudyInterval(a.policy) === canonicalStudyInterval(b.policy);
 }
+function sourceKey(batch: StudyIntervalBatch): string {
+  const s = batch.scope;
+  return canonicalStudyInterval([s.deviceId, s.sessionId, s.captureStreamId, s.planId]);
+}
+interface OrdinalRange { first: number; last: number; }
+/** Inclusive ranges avoid overflowing the safe ordinal at MAX_SAFE_INTEGER + 1. */
+function overlapCount(ranges: readonly OrdinalRange[], first: number, last: number): number {
+  let low = 0, high = ranges.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (ranges[middle]!.last < first) low = middle + 1; else high = middle;
+  }
+  let count = 0;
+  for (let i = low; i < ranges.length && ranges[i]!.first <= last; i++)
+    count += Math.max(0, Math.min(last, ranges[i]!.last) - Math.max(first, ranges[i]!.first) + 1);
+  return count;
+}
+interface CoverageProof {
+  readonly coverage: StudyIntervalBatch["coverage"];
+  readonly captured: ReadonlyMap<string, readonly OrdinalRange[]>;
+}
+function coverageProof(batches: readonly StudyIntervalBatch[]): CoverageProof | null {
+  if (!batches.every(b => b.coverage.expectedFirstSlotOrdinal !== undefined)) return null;
+  const expected = new Map<string, OrdinalRange[]>(), captured = new Map<string, OrdinalRange[]>();
+  let denominator = 0, captureCount = 0, presenceCount = 0;
+  for (const b of batches) {
+    const key = sourceKey(b), ranges = expected.get(key) ?? [], first = b.coverage.expectedFirstSlotOrdinal!, count = b.coverage.expectedObservations!;
+    if (count > 0) ranges.push({ first, last: first + (count - 1) });
+    expected.set(key, ranges); denominator += count;
+  }
+  for (const b of batches) {
+    const key = sourceKey(b), expectedRanges = expected.get(key)!, actual = captured.get(key) ?? [];
+    for (const run of b.runs) if (run.firstSlotOrdinal !== null && run.captured) {
+      const first = run.firstSlotOrdinal, last = first + (run.count - 1);
+      // The merge's source-ordinal checks guarantee that every actual capture is counted once.
+      actual.push({ first, last });
+      const count = overlapCount(expectedRanges, first, last); captureCount += count;
+      if (valid(run) && decodeStudyFactorState(run.code!).person_visible !== "unknown") presenceCount += count;
+    }
+    captured.set(key, actual);
+  }
+  return { coverage: { expectedObservations: denominator, expectedCapturedObservations: captureCount,
+    coveredPresenceObservations: presenceCount }, captured };
+}
+function neutralEmpty(batch: StudyIntervalBatch, proof: CoverageProof | null): boolean {
+  if (batch.sessionState !== "observed") return false;
+  const count = batch.coverage.expectedObservations;
+  if (count === 0) return true;
+  const first = batch.coverage.expectedFirstSlotOrdinal;
+  return proof !== null && first !== undefined && count !== null
+    && overlapCount(proof.captured.get(sourceKey(batch)) ?? [], first, first + (count - 1)) === count;
+}
 function combinedCoverage(batches: readonly StudyIntervalBatch[]): StudyIntervalBatch["coverage"] {
+  const proof = coverageProof(batches);
+  if (proof) return proof.coverage;
   return {
     expectedObservations: batches.some(b => b.coverage.expectedObservations === null) ? null
       : batches.reduce((n, b) => n + b.coverage.expectedObservations!, 0),
@@ -127,7 +181,7 @@ function positive(run: StudyIntervalRun, f: FiveFactorObservation | null, reason
   if (f.person_visible !== "yes") return false;
   return reason === "phone_interaction_observed" ? !run.authorizedPhoneStudy && f.phone_interaction === "yes" : f.desk_resting === "yes";
 }
-function analyze(batches: readonly StudyIntervalBatch[], policy: StudyIntervalAnalysisPolicy | undefined) {
+function analyze(batches: readonly StudyIntervalBatch[], policy: StudyIntervalAnalysisPolicy | undefined, proof: CoverageProof | null) {
   const episodes: MutableEpisode[] = [];
   const active = new Map<ManagementReason, MutableEpisode>();
   const absence = { grace: 0, charged: 0, unknown: 0 };
@@ -141,7 +195,7 @@ function analyze(batches: readonly StudyIntervalBatch[], policy: StudyIntervalAn
     }
     previousWindow = batch;
     if (!batch.runs.some(run => run.firstSlotOrdinal !== null)
-      && (batch.coverage.expectedObservations !== 0 || batch.sessionState !== "observed")) { previous = null; active.clear(); state = "unknown"; origin = null; returnFirst = null; returnCount = 0; }
+      && !neutralEmpty(batch, proof)) { previous = null; active.clear(); state = "unknown"; origin = null; returnFirst = null; returnCount = 0; }
     for (const run of batch.runs) {
       // General/nonanalysis captures affect raw metrics but are absent from the behavior sequence.
       if (run.captured && run.exclusionReasons.includes("not_analysis_target")) continue;
@@ -230,6 +284,7 @@ export function mergeStudyIntervals(raw: readonly unknown[], policyInput?: Study
   const first = batches[0]!;
   let total = 0, hasIntervalGap = false;
   const ordinalRanges = new Map<string, number>();
+  const expectedRanges = new Map<string, { first: number; last: number | null }>();
   for (let index = 0; index < batches.length; index++) {
     const batch = batches[index]!, previous = batches[index - 1];
     requireValue(batch.scope.facilityId === first.scope.facilityId && batch.scope.studentId === first.scope.studentId
@@ -239,7 +294,12 @@ export function mergeStudyIntervals(raw: readonly unknown[], policyInput?: Study
       requireValue(previous.window.end <= batch.window.start, "overlapping_interval");
       if (previous.window.end < batch.window.start) hasIntervalGap = true;
     }
-    const streamKey = canonicalStudyInterval([batch.scope.deviceId, batch.scope.sessionId, batch.scope.captureStreamId, batch.scope.planId]);
+    const streamKey = sourceKey(batch);
+    if (batch.coverage.expectedFirstSlotOrdinal !== undefined) {
+      const begin = batch.coverage.expectedFirstSlotOrdinal, count = batch.coverage.expectedObservations!, prior = expectedRanges.get(streamKey);
+      requireValue(prior === undefined || begin >= prior.first && (prior.last === null || begin > prior.last), "overlapping_expected_source_ordinal");
+      expectedRanges.set(streamKey, { first: begin, last: count > 0 ? begin + (count - 1) : prior?.last ?? null });
+    }
     const analysisRuns = batch.runs.filter(run => run.firstSlotOrdinal !== null);
     if (analysisRuns.length > 0) {
       const begin = analysisRuns[0]!.firstSlotOrdinal!, last = analysisRuns[analysisRuns.length - 1]!;
@@ -267,10 +327,12 @@ export function mergeStudyIntervals(raw: readonly unknown[], policyInput?: Study
     : batches.some(b => b.sessionState === "end_unknown") ? "end_unknown"
     : batches.some(b => b.sessionState === "observed") ? "observed" : "not_started";
   const limitations = new Set(batches.flatMap(b => b.limitations));
+  const proof = coverageProof(batches);
+  if (!proof && batches.some(b => b.coverage.expectedFirstSlotOrdinal !== undefined)) limitations.add("mixed_expected_slot_proof");
   if (hasIntervalGap) limitations.add("interval_gap");
   if (batches.some(batch => !batch.runs.some(run => run.firstSlotOrdinal !== null)
-    && batch.coverage.expectedObservations !== null && batch.coverage.expectedObservations > 0)) limitations.add("missing_interval_analysis");
-  const analysis = analyze(batches, policy);
+    && batch.coverage.expectedObservations !== null && batch.coverage.expectedObservations > 0 && !neutralEmpty(batch, proof))) limitations.add("missing_interval_analysis");
+  const analysis = analyze(batches, policy, proof);
   if (!policy?.attention) limitations.add("attention_policy_unconfigured");
   else if (!policy.qualityApproved) limitations.add("attention_quality_unverified");
   if (analysis.absence.unknown > 0) limitations.add(policy?.absence ? "absence_continuity_unknown" : "absence_policy_unconfigured");

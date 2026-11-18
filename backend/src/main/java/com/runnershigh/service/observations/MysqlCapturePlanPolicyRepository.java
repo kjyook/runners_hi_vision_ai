@@ -35,19 +35,30 @@ public final class MysqlCapturePlanPolicyRepository {
             var tx=new Tx(context,bound);try{tx.lock();T result=operation.apply(tx);tx.alive();return result;}finally{tx.active=false;}
         }
     }
+    /** Immutable policy read for compact intake; never takes the legacy global writer mutexes. */
+    public Map<String,Object> readPolicy(SessionBoundTransactions.Context context,String stream){
+        Objects.requireNonNull(context);context.requireJdbc(jdbc);
+        try(var bound=ObservationJdbcBoundary.capture(jdbc)){
+            var tx=new Tx(context,bound,true);
+            try{var result=tx.getPolicy(stream);tx.alive();return result;}finally{tx.active=false;}
+        }
+    }
     private final class Tx implements Transaction {
-        final SessionBoundTransactions.Context context;final ObservationJdbcBoundary.Bound bound;final String account,sessionHash;final AccessDecision.StudentsScope grant;boolean active=true;
+        final SessionBoundTransactions.Context context;final ObservationJdbcBoundary.Bound bound;final String account,sessionHash;final AccessDecision.StudentsScope grant;final boolean sharedReads;boolean active=true;
         Tx(SessionBoundTransactions.Context context,ObservationJdbcBoundary.Bound bound){
-            this.context=context;this.bound=bound;require(Objects.equals(context.action(),"observation.write")&&context.authorization().scope() instanceof AccessDecision.StudentsScope);
+            this(context,bound,false);
+        }
+        Tx(SessionBoundTransactions.Context context,ObservationJdbcBoundary.Bound bound,boolean sharedReads){
+            this.context=context;this.bound=bound;this.sharedReads=sharedReads;require(Objects.equals(context.action(),"observation.write")&&context.authorization().scope() instanceof AccessDecision.StudentsScope);
             grant=(AccessDecision.StudentsScope)context.authorization().scope();account=context.authorization().accountId();sessionHash=context.sessionKeyHash();require(id(account)&&hash(sessionHash));alive();
         }
         void alive(){require(active);bound.check();context.requireJdbc(jdbc);require(Objects.equals(context.action(),"observation.write")&&Objects.equals(context.authorization().accountId(),account)&&Objects.equals(context.authorization().scope(),grant)&&Objects.equals(context.sessionKeyHash(),sessionHash));require(!context.now().isBefore(context.startedAt()));}
         String now(){alive();return ServiceTime.format(context.now());}
         void scope(Map<String,Object>v){alive();require(id(v.get("facilityId"))&&id(v.get("studentId"))&&id(v.get("deviceId"))&&Objects.equals(grant.facilityId(),v.get("facilityId"))&&grant.studentIds().contains(v.get("studentId")));}
-        List<Map<String,Object>> rows(String sql,Object...args){alive();var result=jdbc.queryForList(sql+" FOR UPDATE",args);alive();return result;}
-        int update(String sql,Object...args){alive();int changed=jdbc.update(sql,args);alive();return changed;}
+        List<Map<String,Object>> rows(String sql,Object...args){alive();var result=jdbc.queryForList(sql+(sharedReads?" FOR SHARE":" FOR UPDATE"),args);alive();return result;}
+        int update(String sql,Object...args){alive();require(!sharedReads);int changed=jdbc.update(sql,args);alive();return changed;}
         Map<String,Object> one(List<Map<String,Object>>rows){require(rows.size()<=1);return rows.isEmpty()?null:rows.getFirst();}
-        void lock(){var intake=rows("SELECT singleton,revision FROM rhv_intake_revision WHERE singleton=1");require(intake.size()==1&&number(intake.getFirst(),"singleton")==1);number(intake.getFirst(),"revision");var mutex=rows("SELECT singleton FROM rhv_capture_plan_policy_mutex WHERE singleton=1");require(mutex.size()==1&&number(mutex.getFirst(),"singleton")==1);}
+        void lock(){require(!sharedReads);var intake=rows("SELECT singleton,revision FROM rhv_intake_revision WHERE singleton=1");require(intake.size()==1&&number(intake.getFirst(),"singleton")==1);number(intake.getFirst(),"revision");var mutex=rows("SELECT singleton FROM rhv_capture_plan_policy_mutex WHERE singleton=1");require(mutex.size()==1&&number(mutex.getFirst(),"singleton")==1);}
         Map<String,Object> checkedPolicy(Map<String,Object>row){
             if(row==null)return null;
             try{
