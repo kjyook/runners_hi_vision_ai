@@ -187,7 +187,7 @@ export function parseArgs(argv) {
     values[name] = argv[i + 1];
   }
   assert.match(values["--base-sha"] ?? "", /^[a-f0-9]{40}$/);
-  assert.ok(["smoke", "full", "offline-resume", "photo-tail"].includes(values["--case"] ?? "smoke"));
+  assert.ok(["smoke", "full", "offline-resume", "photo-tail", "continuation"].includes(values["--case"] ?? "smoke"));
   for (const key of ["--source", "--assets-root", "--output"]) assert.ok(values[key]?.startsWith("/"), "absolute_paths_required");
   return { source: resolve(values["--source"]), base: values["--base-sha"], assets: resolve(values["--assets-root"]), output: resolve(values["--output"]), mode: values["--case"] ?? "smoke" };
 }
@@ -221,7 +221,7 @@ export async function run(args) {
   await mkdir(dirname(args.output),{recursive:true});
   await mkdir(args.output); // A fresh directory is mandatory; preserve every failed attempt.
   const approvedFolder=resolve(args.assets,".local/student-study-capture-2026-11-03/browser/test-folder");
-  const state = { status: "running", mode: args.mode, source: args.source, callerDeclaredBase: args.base, startedAt: new Date().toISOString(), limitations: ["Synthetic PNG-backed MediaStream; actual camera JPEG and A/WASM, no physical camera or accuracy approval", "Explicit1h lab lease/stream/profile; not default10m uninterrupted operation", "full mode alone requests the real16–17min experiment; smoke cannot claim its acceptance"] };
+  const state = { status: "running", mode: args.mode, source: args.source, callerDeclaredBase: args.base, startedAt: new Date().toISOString(), limitations: ["Synthetic PNG-backed MediaStream; actual camera JPEG and A/WASM, no physical camera or accuracy approval", "Explicit1h lab lease/stream/profile; not default10m uninterrupted operation", "full alone requests the real16–17min experiment; continuation checks only short capture plus remaining time/owner transitions"] };
   const save = async () => writeFile(resolve(args.output, "runner-result.json"), JSON.stringify(state, null, 2));
   await save();
   try {

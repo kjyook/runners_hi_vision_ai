@@ -18,7 +18,7 @@
 
 | 작업 | 요청 근거 | 도구·세션·역할 | 수정 영역 | 배정 상태·다음 행동 |
 | --- | --- | --- | --- | --- |
-| DEVICE-FIRST-SYNC-20261118 | 사용자: ADR-0008·SPEC-012 v1 개발·작업별 PR·독립검증/리뷰 후 순차 병합 | 부모 /root docs·Git·CUA; whole10 exact3동결/worker쓰기종료, reviewer·verifier에인계 | PR77~83 MERGED·actual940. 부하/변경02/retry PASS. full04 실제1000초/45·원양ACK통과·후반race FAIL보존. 09/P2의prelong0교정·other ACK→neverACK/main연속/online barrier/scoped2/선택test rerun | verifying. Java661f compile실행exit0·독립Node63PASS·정적P2해소확인→scoped2순차→freshfull→literal check/최종역할/gate/PR/merge. 제품정책0·기존proof보존 |
+| DEVICE-FIRST-SYNC-20261118 | 사용자: ADR-0008·SPEC-012 v1 개발·작업별 PR·독립검증/리뷰 후 순차 병합 | 부모 docs/Git/CUA·종단harness; interval_evidence_impl controller2/3사진fixture2 쓰기종료; verifier 실제검증·reviewer 읽기 | PR77~83 MERGED·actual940. 부하/재시도·full04촬영45·offline04 ACK·photo03 실제A18/3자산/hash 통과. 교사UI503 원실패 보존·순차읽기38회귀PASS | verifying. 3사진 actual UI/TTL→짧은continuation후반→literal check/최종역할/gate/PR/merge. 1000초 미반복·기존통과source명시인계, 새 계약/정책0 |
 | POLICY-HTTP-SERVER-20261104 | 승인SPEC007/008 v3 WI02 정책준비 실제경로 | policy_http_server implementer | 새CapturePlanPolicyController/Errors/BodyFilter/HttpPolicy/WorkBudget/Configuration·관련새Tests만 | 구현 반환·배정 종료. Java main140/test95 컴파일, 신규 경계14 포함 부분32 통과. 실제 HTTP/DB 미실행. |
 | POLICY-HTTP-CLIENT-20261104 | 승인SPEC007/008 v3 WI02 불변요청/응답연결 | policy_http_client implementer | 새frontend capture/plan-policy-transport/controller 및두Tests만 | 구현 반환·배정 종료. 주입형 테스트50(신규14), 서비스 TypeScript·변경 lint 통과. |
 | POLICY-WORKSPACE-20261104 | 전체목록목표·정책준비를실제촬영전단에연결 | 부모 /root | 기존workspace-controller/tsx/테스트·명시feature설정/env예시·공유docs/통합 | 연결 완료. source362, JVM283·순차 프론트520 통과. 실제 통합 및 실행 계획 저장·전송 후속. |

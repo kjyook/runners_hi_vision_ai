@@ -492,6 +492,68 @@ class IntervalEvidenceHttpMysqlTest {
    assertFalse(process.isAlive(),"WI06 native photo probe timed out");assertEquals(0,process.exitValue(),"Inspect WI06 native result.json/process.log");assertTrue(checked&&revoked);assertEquals("pass",object(json(Files.readString(output.resolve("result.json")))).get("status"));assertEquals(storedReport,canonical(reportDocument("student",1)));assertEquals(confirmation,canonical(jdbc.queryForMap("SELECT confirmation_id,confirmed_at_ms FROM rhv_report_confirmation WHERE report_id=? AND report_revision=1",target.get("reportId"))));assertEquals(1,support.rows("rhv_report_confirmation"));assertEquals(1,support.rows("rhv_study_interval_revision"));assertEquals(1,support.rows("rhv_study_recent_receipt"));support.rawZero();
   } finally {if(process!=null&&process.isAlive()){process.descendants().forEach(ProcessHandle::destroy);process.destroy();if(!process.waitFor(5,TimeUnit.SECONDS)){process.descendants().forEach(ProcessHandle::destroyForcibly);process.destroyForcibly();process.waitFor(5,TimeUnit.SECONDS);}}clock.offset=previousOffset;}
  }
+ /** Small actual-App read regression: synthetic compact input/JPEGs, not camera/A/OS-folder evidence. */
+ @Test @DirtiesContext(methodMode=DirtiesContext.MethodMode.AFTER_METHOD)
+ @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named="RHV_INTERVAL_EVIDENCE_THREE_CHROME",matches="1")
+ void nativeChromeThreeExactPhotosDecodeConfirmAndExpireWithoutRefundOrReportMutation()throws Exception {
+  long previousOffset=clock.offset;Process process=null;
+  try {
+   var output=Path.of(Objects.requireNonNull(System.getenv("RHV_INTERVAL_EVIDENCE_THREE_OUTPUT"))).toAbsolutePath().normalize();Files.createDirectories(output);
+   assertFalse(Files.exists(output.resolve("fixture.json")),"use a fresh output directory");
+   var configuration=new StudyIntervalPolicyRegistry(encode(registry())).forPeriod(StudyIntervalHttpMysqlTest.period()).report();
+   clock.advanceTo(ms(configuration.schedule().get("firstDataCutoff"))-600000);
+   var run=support.run(240000);var batch=StudyIntervalHttpMysqlTest.mutable(support.batch(run,"three-read",run.anchor(),run.anchor()+240000));
+   var prototype=records(batch.get("runs")).getFirst();var runs=new ArrayList<Map<String,Object>>();var candidates=new ArrayList<Map<String,Object>>();
+   var images=List.of(syntheticJpeg(0x2468a8,"PHONE"),syntheticJpeg(0xb86824,"ABSENT"),syntheticJpeg(0x24a868,"REST"));
+   assertEquals(3,images.stream().map(IntervalEvidenceHttpMysqlTest::digest).distinct().count());
+   var reasons=List.of("phone_interaction_observed","absence_observed","desk_resting_observed");
+   var wanted=List.of(map("person_visible","yes","phone_interaction","yes","head_down","no","reading_or_writing","no","desk_resting","no"),
+       map("person_visible","no","phone_interaction","no","head_down","no","reading_or_writing","no","desk_resting","no"),
+       map("person_visible","yes","phone_interaction","no","head_down","yes","reading_or_writing","no","desk_resting","yes"));
+   var scope=object(batch.get("scope"));
+   for(int i=0;i<3;i++){
+    var factors=wanted.get(i);long code=java.util.stream.LongStream.range(0,243).filter(n->StudyIntervalWire.factors(n).equals(factors)).findFirst().orElseThrow();
+    long ordinal=i*4L,at=run.anchor()+ordinal*20000;var segment=StudyIntervalHttpMysqlTest.mutable(prototype);
+    segment.putAll(map("firstAt",iso(at),"firstSlotOrdinal",ordinal,"count",4,"code",code,"contiguousToPrevious",i>0,"historyOriginKnown",i==0));runs.add(segment);
+    var image=images.get(i);assertTrue(image.length<=4096);candidates.add(map("captureId","three-capture-"+i,"evidenceId","three-evidence-"+i,"contentHash",digest(image),"capturedAt",iso(at),"reason",reasons.get(i),"episodeKey",StudyIntervalAggregation.episodeKey(scope,reasons.get(i),ordinal),"mimeType","image/jpeg","byteSize",image.length));
+   }
+   batch.put("runs",runs);batch.put("summary",IntervalEvidenceFixtureSummary.summarize(batch,runs));batch.put("candidates",candidates);batch=StudyIntervalWire.batch(batch);clock.advanceTo(run.anchor()+240100);
+   var accepted=support.post(run,"/api/study-intervals",batch);assertEquals(201,accepted.statusCode(),accepted.body());var summaryReceipt=object(http.body(accepted).get("receipt"));
+   var acks=new ArrayList<Map<String,Object>>();var descriptors=new ArrayList<EvidenceBlobStore.Descriptor>();
+   for(int i=0;i<3;i++){
+    var candidate=candidates.get(i);var selection=map("schemaVersion",1,"scope",pick(scope,"facilityId","studentId","deviceId"),"source",pick(summaryReceipt,"intervalId","revision","batchId","contentHash"),"evidenceId",candidate.get("evidenceId"));
+    var selected=http.post(run.active().client(),"/api/interval-evidence/select",selection);assertEquals(200,selected.statusCode(),selected.body());assertEquals("permitted",http.body(selected).get("status"));var permit=object(http.body(selected).get("permit"));
+    var uploaded=upload(new Selected(run,batch,selection,permit),permit,true,images.get(i));assertEquals(200,uploaded.statusCode(),new String(uploaded.body()));var ack=ack(uploaded);acks.add(ack);
+    var descriptor=blobs.inspect(map("facilityId","facility","studentId","student","deviceId",scope.get("deviceId"),"captureId",candidate.get("captureId"),"evidenceId",candidate.get("evidenceId"),"contentHash",candidate.get("contentHash")));assertNotNull(descriptor);assertEquals(EvidenceBlobStore.SEVEN_DAYS_MS,ms(ack.get("serverExpiresAt"))-ms(ack.get("storedAt")));assertFalse(blobs.deleteExpired(descriptor));descriptors.add(descriptor);
+   }
+   var teacher=assignedTeacher();var configured=new ReportJobRegistry("three-read-report-fixture-v1",List.of(map("jobId","three-read-report-fixture","facilityId","facility","serviceDate",StudyIntervalHttpMysqlTest.DATE.toString(),"policyHash",configuration.policyHash(),"validFrom",configuration.period().get("start"),"validUntil",iso(ms(configuration.period().get("end"))+86400000))));
+   var jobs=new ReportJobTransactions(jdbc,transactionManager,clock,()->configured);jobs.execute("facility",StudyIntervalHttpMysqlTest.DATE.toString(),ctx->{new MysqlRosterHistoryRepository(jdbc).anchorForJob(ctx);return null;});
+   var sources=new MysqlBoundedReportSources(jdbc,observations,intervals,new MysqlBoundedRosterHistory(jdbc,new MysqlBoundedRosterHistory.Limits(100,1000000,8000000,1000)),planEvents,new MysqlObservationRepository.BatchLimits(100,100,1000),(String)configuration.period().get("start"));var store=new MysqlBoundedReportStore(jdbc,jobs,sources,new BoundedReportPorts.Limits(2,10,2000000,2,5,60000));
+   clock.advanceTo(ms(configuration.schedule().get("firstDataCutoff")));assertEquals("published",new BoundedReportPublication(store).run(new BoundedReportPorts.Request("three-read-report-fixture",configuration,"first_22"),30).get("status"));
+   var target=reportTarget("student",1);String originalDocument=canonical(reportDocument("student",1));var refs=records(reportListing(teacher,target).get("refs"));assertEquals(3,refs.size());
+   Files.writeString(output.resolve("fixture.json"),encode(map("schemaVersion",1,"day",StudyIntervalHttpMysqlTest.DATE.toString(),"target",target,"refs",refs,"acks",acks,"clockOffsetMs",clock.offset,"readCapacity",2,"scope","Synthetic compact episodes and normal JPEGs; actual App/Spring/MySQL. No camera/A/OS-folder/full rehearsal claim.")));
+   var repo=Path.of("..").toAbsolutePath().normalize();var builder=new ProcessBuilder(Objects.requireNonNull(System.getenv("RHV_CHROME_NODE")),repo.resolve("backend/src/test/browser/interval-evidence-three-chrome.mjs").toString(),repo.resolve("frontend").toString(),Integer.toString(port),output.toString());builder.environment().put("RHV_BROWSER_FIXTURE_PASSWORD",CaptureClockHttpIntegrationTest.PASSWORD);builder.redirectErrorStream(true).redirectOutput(output.resolve("process.log").toFile());process=builder.start();
+   boolean expired=false;String originalConfirmation=null;long deadline=System.nanoTime()+Duration.ofMinutes(3).toNanos();
+   while(process.isAlive()&&System.nanoTime()<deadline){
+    if(!expired&&Files.exists(output.resolve("three-checked.json"))){
+     originalConfirmation=canonical(http.body(http.send(teacher,"GET",confirmation(target),null,null,null)));assertEquals(1,support.rows("rhv_report_confirmation"));assertEquals(originalDocument,canonical(reportDocument("student",1)));
+     long expiry=acks.stream().mapToLong(a->ms(a.get("serverExpiresAt"))).max().orElseThrow();clock.advanceTo(expiry+1);nativeControl(output,"expiry.json",map("serverNow",clock.instant().toEpochMilli(),"clockOffsetMs",clock.offset));expired=true;
+    }
+    Thread.sleep(25);
+   }
+   assertFalse(process.isAlive(),"three-image Chrome probe timed out; inspect its diagnostics");assertEquals(0,process.exitValue(),"inspect result.json/process.log");assertTrue(expired);assertEquals("pass",object(json(Files.readString(output.resolve("result.json")))).get("status"));
+   var fresh=http.login("teacher");futureTeacherSession();assertEquals(originalConfirmation,canonical(http.body(http.send(fresh,"GET",confirmation(target),null,null,null))));
+   assertEquals(originalDocument,canonical(reportDocument("student",1)));assertEquals(3,records(reportListing(fresh,target).get("refs")).size());
+   for(var ref:refs)assertEquals(410,binaryGet(fresh,reportAsset(target,ref)).statusCode());
+   for(var descriptor:descriptors){assertTrue(blobs.deleteExpired(descriptor));var deleted=blobs.inspect(descriptor.binding());assertEquals("deleted",deleted.state());assertEquals(descriptor.storedAt(),deleted.storedAt());assertEquals(descriptor.serverExpiresAt(),deleted.serverExpiresAt());assertFalse(Files.exists(root.resolve("photos").resolve(descriptor.storageKey()).resolve("image.bin")));}
+   assertEquals(3,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_interval_evidence_selection WHERE state='succeeded'",Integer.class));assertEquals(3,support.rows("rhv_evidence_asset"));assertEquals(originalDocument,canonical(reportDocument("student",1)));assertEquals(originalConfirmation,canonical(http.body(http.send(fresh,"GET",confirmation(target),null,null,null))));support.rawZero();
+   nativeControl(output,"server-result.json",map("status","pass","successQuota",3,"firstStoredAtAndSevenDayExpiryPreserved",true,"reportAndConfirmationUnchanged",true,"physicalDeletionMode","direct existing TTL-aware EvidenceBlobStore.deleteExpired for these three owned blobs; not the scheduled GC worker"));
+  } finally {
+   if(process!=null&&process.isAlive()){process.descendants().forEach(ProcessHandle::destroy);process.destroy();if(!process.waitFor(5,TimeUnit.SECONDS)){process.descendants().forEach(ProcessHandle::destroyForcibly);process.destroyForcibly();process.waitFor(5,TimeUnit.SECONDS);}}
+   clock.offset=previousOffset;
+  }
+ }
+
  record TeacherEvidenceFixture(ReportFixture report,byte[] jpeg,Map<String,Object> recent){}
  String teacherObservationPath(){return "/api/study-observations/facility/"+StudyIntervalHttpMysqlTest.DATE;}
  TeacherEvidenceFixture teacherEvidenceFixture(byte[] image)throws Exception {

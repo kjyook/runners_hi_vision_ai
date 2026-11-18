@@ -59,6 +59,7 @@ class DeviceFirstStudyRehearsalMysqlTest {
     static Path output(){return Path.of(Objects.requireNonNull(System.getenv("RHV_DEVICE_FIRST_REHEARSAL_OUTPUT"))).toAbsolutePath();}
     static Map<String,Object> input(){try{return object(json(Files.readString(output().resolve("fixture-input.json"))));}catch(Exception e){throw new IllegalStateException("missing_rehearsal_input",e);}}
     static boolean full(){return "full".equals(input().get("mode"));}
+    static boolean continuation(){return "continuation".equals(input().get("mode"));}
     static boolean photoTail(){return "photo-tail".equals(input().get("mode"));}
     static Map<String,Object> registry(){
         var doc=StudyIntervalHttpMysqlTest.mutable(full()||photoTail()?IntervalEvidenceHttpMysqlTest.registry():StudyIntervalHttpMysqlTest.registry());
@@ -155,10 +156,11 @@ class DeviceFirstStudyRehearsalMysqlTest {
             if(!full())assertTrue(rows("rhv_study_interval_revision")>0,"smoke must actually commit the default App summary");
             assertTrue(rows("rhv_capture_plan_event")>0,"App must obtain genuine online verified START");
             write("server-after-stop.json",map("intervalRevisions",rows("rhv_study_interval_revision"),"rawCaptures",rows("rhv_capture"),"rawAnalyses",rows("rhv_observation"),"planEvents",jdbc.queryForList("SELECT submission_json,receipt_json FROM rhv_capture_plan_event")));
-            if(full()){
-                var stopped=object(json(Files.readString(output().resolve("capture-stopped.json"))));storedWitness(object(stopped.get("quarterWitness")));
+            if(full()||continuation()){
+                var stopped=object(json(Files.readString(output().resolve("capture-stopped.json"))));if(full())storedWitness(object(stopped.get("quarterWitness")));
                 for(var warmup:records(stopped.get("warmupFrozen")))storedWitness(warmup);
                 var frozen=records(stopped.get("frozenCore"));assertFalse(frozen.isEmpty());var late=frozen.stream().filter(v->v.get("originalReceipt")==null).toList();assertFalse(late.isEmpty());
+                if(continuation()){assertEquals(frozen.size(),late.size());assertTrue(frozen.stream().allMatch(v->v.get("originalRecentReceipt")==null));assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_study_interval_revision WHERE student_id='student'",Integer.class));}
                 for(var pending:late)assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_study_interval_revision WHERE batch_id=?",Integer.class,pending.get("batchId")),"first-late must truly never have arrived before22");
                 clock.advance(FIRST.plusMillis(1000));var first=publication(1);String original=jdbc.queryForObject("SELECT record_json FROM rhv_report_student WHERE student_id='student' AND revision=1",String.class);
                 String unchangedOther=jdbc.queryForObject("SELECT record_json FROM rhv_report_student WHERE student_id='other' AND revision=1",String.class);
@@ -175,21 +177,21 @@ class DeviceFirstStudyRehearsalMysqlTest {
                 write("second-published.json",map("serverNow",clock.instant().toEpochMilli(),"report",second));awaitFile(child,"second-checked.json",120);
                 assertEquals(original,jdbc.queryForObject("SELECT record_json FROM rhv_report_student WHERE student_id='student' AND revision=1",String.class));
                 assertEquals(confirmation,encode(jdbc.queryForList("SELECT * FROM rhv_report_confirmation")));
-                assertEquals(3,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_interval_evidence_selection WHERE state='succeeded' AND facility_id='facility' AND student_id='student' AND service_date=?",Integer.class,DAY.toString()),"full functional case must actually secure three distinct photos; no fixture-created receipts");
+                assertEquals(continuation()?0:3,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_interval_evidence_selection WHERE state='succeeded' AND facility_id='facility' AND student_id='student' AND service_date=?",Integer.class,DAY.toString()),"continuation must not claim the separately verified three-photo capture");
                 var expiryRows=records(stopped.get("expiryFrozen"));assertFalse(expiryRows.isEmpty());
                 long deliveryExpiry=expiryRows.stream().mapToLong(row->((Number)row.get("deliveryExpiresAt")).longValue()).max().orElseThrow();
                 clock.advance(Instant.ofEpochMilli(deliveryExpiry+1));write("outbox-expiry.json",map("serverNow",clock.instant().toEpochMilli()));awaitFile(child,"outbox-expiry-checked.json",180);
                 for(var row:expiryRows)assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_study_interval_revision WHERE batch_id=?",Integer.class,row.get("batchId")),"never-ACKed expired source must not become a server contribution");
                 for(var row:frozen)storedWitness(row);
                 long localExpiry=((Number)stopped.get("lastLocalExpiry")).longValue();
-                long serverExpiry=jdbc.queryForObject("SELECT MAX(expires_at_ms) FROM rhv_evidence_asset",Long.class);
+                long serverExpiry=continuation()?0:jdbc.queryForObject("SELECT MAX(expires_at_ms) FROM rhv_evidence_asset",Long.class);
                 clock.advance(Instant.ofEpochMilli(Math.max(localExpiry,serverExpiry)+1));write("expiry.json",map("serverNow",clock.instant().toEpochMilli()));
                 awaitFile(child,"expiry-checked.json",180);
-                deleteOwnedExpiredPhotos();
+                if(full())deleteOwnedExpiredPhotos();
                 assertEquals(original,jdbc.queryForObject("SELECT record_json FROM rhv_report_student WHERE student_id='student' AND revision=1",String.class));
-                assertEquals(3,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_interval_evidence_selection WHERE state='succeeded' AND facility_id='facility' AND student_id='student' AND service_date=?",Integer.class,DAY.toString()));
+                assertEquals(continuation()?0:3,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_interval_evidence_selection WHERE state='succeeded' AND facility_id='facility' AND student_id='student' AND service_date=?",Integer.class,DAY.toString()));
                 assertEquals(confirmation,encode(jdbc.queryForList("SELECT * FROM rhv_report_confirmation")));
-                write("full-server-result.json",map("physicalDeletionMode","direct existing TTL-aware EvidenceBlobStore.deleteExpired on only three owned assets; not a scheduled GC worker run","originalReportUnchanged",true,"confirmationUnchanged",true,"successfulQuotaNotRefunded",true,"compactRevisions",rows("rhv_study_interval_revision"),"serverAssets",jdbc.queryForList("SELECT asset_id,expires_at_ms FROM rhv_evidence_asset")));
+                write(continuation()?"continuation-server-result.json":"full-server-result.json",map("continuationOnly",continuation(),"physicalDeletionMode",continuation()?"no server photos in short continuation; verified separately":"direct existing TTL-aware EvidenceBlobStore.deleteExpired on only three owned assets; not a scheduled GC worker run","originalReportUnchanged",true,"confirmationUnchanged",true,"successfulQuotaNotRefunded",full(),"compactRevisions",rows("rhv_study_interval_revision"),"serverAssets",jdbc.queryForList("SELECT asset_id,expires_at_ms FROM rhv_evidence_asset")));
             }else if(photoTail()){
                 var stopped=object(json(Files.readString(output().resolve("capture-stopped.json"))));for(var source:records(stopped.get("frozen")))storedWitness(source);
                 assertEquals(3,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_interval_evidence_selection WHERE state='succeeded' AND facility_id='facility' AND student_id='student' AND service_date=?",Integer.class,DAY.toString()));

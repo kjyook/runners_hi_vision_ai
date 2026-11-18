@@ -147,3 +147,9 @@ scoped `offline-resume`와340초의 `photo-tail`을새로분리했다. 후자는
 동결09의구문/공개26/ESLint/불변조건/Puregap검사는통과했다. 마지막rerun literal 뒤runner구문을확인했으며새Java타입컴파일/Chrome/MySQL/scoped/full은아직미실행이다. exact3 manifest SHA256은 `a5440ce94a35159675334db5a7f050f4d0a1c165d5d55323f2474fb993ba3315`다. 제품/공통계약/모델/임계값변경0, 기존load8·public26파일은그대로다.
 
 하네스10은사전리뷰의prelong빈outbox P2만교정했다. main사진0일때원폴더를재승인하는한호출은정확0을전후검증하고기본nonempty·실구간frozen/recoveryguard를유지한다. 소스09독립검증은literal Node63/63·실패/skip0·문서160/1090·1369파일전후동일이었다. 부모의Java661f compileTestJava는실제EXECUTED·exit0/4.997초(제품/resources UP-TO-DATE), test실행0이며잔존full04 XML을새검사로읽지않는다. 10은같은Java/runner와좁은browser변경을인계한다. 새scoped/full은정적해소확인전미실행이다. preserveForeign은실제로검사한원payload/hash/owner/TTL/receipt·상세/파일보존만주장하고모든retry메타데이터완전불변으로확대하지않는다.
+
+## 2026-11-19 사진 표시 실패 진단과 남은 검증
+
+source09411e6의 photo-tail03은 실제341409.714ms/339 active 표본·A18 성공·18 JPEG·고유3자산의 API refs/source/candidate/OS/서버 hash를 통과했다. 교사 DOM 세 번째 사진 대기는 실패했다. 원 JUnit에는 UI 이미지 GET 503이 남았으며 UI의3개 동시 읽기와 서버 읽기 한도2의 불일치를 확인했다. 진단용 직접 GET도 경쟁했다. API refs는3개였고, 초기 refs1 설명은 잘못되어 정정했다. 실패를 통과로 바꾸지 않는다.
+
+기존 AC11/14 복구로 controller 순차 읽기와 대기 중 취소/TTL 회귀를 배정했다. harness는 UI 완료 뒤 진단 GET을 보내고 교사 DOM/HTTP 실패 증거를 보존한다. 서버 한도·보안·시계 보호·모델/계약은 완화하지 않는다. 사용자의 검증 지연 피드백에 따라 영향 없는 실제촬영·A·ACK·저장/부하 근거는 재사용하고 미검증 표시·확인·만료 및 필수 통합 조건만 우선 실행한다. literal pnpm check·최종 독립 검증/리뷰·PR/병합은 아직 미수행이다.

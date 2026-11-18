@@ -5,6 +5,7 @@ const { Blob, structuredClone } = globalThis;
 const base = Date.parse("2026-11-18T01:00:00.000Z"), at = ms => new Date(base + ms).toISOString();
 const target = { facilityId: "facility", serviceDate: "2026-11-18", studentId: "student", facilityRevision: 2, reportId: "report", revision: 3 };
 const ref = { assetId: "asset", evidenceId: "evidence", contentHash: "a".repeat(64), capturedAt: at(-1_000), expiresAt: at(10_000) };
+const threeRefs = [ref, { ...ref, assetId: "asset-2", evidenceId: "evidence-2" }, { ...ref, assetId: "asset-3", evidenceId: "evidence-3" }];
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 function fixture() {
@@ -47,17 +48,18 @@ test("a changed directory proof invalidates old selection authorization even whe
 });
 test("permission revocation while an abort-ignoring image is pending aborts the request and ignores its eventual bytes", async () => {
   const f = fixture(), gate = deferred(); f.hooks.read = () => gate.promise;
-  f.hooks.list = async t => f.listCalls > 1 ? { status: "forbidden" } : { status: "available", target: t, directoryVersion: "directory-v2", refs: [ref] };
+  f.hooks.list = async t => f.listCalls > 1 ? { status: "forbidden" } : { status: "available", target: t, directoryVersion: "directory-v2", refs: threeRefs };
   const pending = f.controller.open(target, "account"); await flush(); await f.advance(5_000);
   assert.equal(f.denied, 1); assert.equal(f.reads[0].signal.aborted, true); gate.resolve({ status: "available", blob: new Blob(["late"]) }); await pending;
-  assert.equal(f.created.length, 0); assert.equal(f.controller.snapshot().status, "forbidden");
+  assert.equal(f.reads.length, 1); assert.equal(f.created.length, 0); assert.equal(f.controller.snapshot().status, "forbidden");
 });
 test("each photo expires at its first server TTL, aborts pending work and never displays late valid bytes", async () => {
   const f = fixture(), gate = deferred(); f.hooks.list = async t => ({ status: "available", target: t, directoryVersion: "directory-v2", refs: [ref, { ...ref, assetId: "asset-2", evidenceId: "evidence-2", expiresAt: at(20_000) }] });
   f.hooks.read = async (_t, r) => r.assetId === "asset" ? gate.promise : { status: "available", blob: new Blob(["longer-lived"]) };
   const pending = f.controller.open(target, "account"); await flush(); await f.advance(10_000);
-  assert.equal(f.reads[0].signal.aborted, true); assert.deepEqual(f.controller.snapshot().images.map(v => v.status), ["expired", "ready"]);
+  assert.equal(f.reads[0].signal.aborted, true); assert.deepEqual(f.controller.snapshot().images.map(v => v.status), ["expired", "loading"]);
   gate.resolve({ status: "available", blob: new Blob(["expired"]) }); await pending; assert.equal(f.created.length, 1);
+  assert.deepEqual(f.controller.snapshot().images.map(v => v.status), ["expired", "ready"]);
   await f.advance(10_000); assert.deepEqual(f.revoked, ["blob:fixture-1"]); assert.ok(f.controller.snapshot().images.every(v => v.status === "expired")); f.controller.close();
 });
 test("a metadata refresh cannot extend the original TTL or download the same expired asset again", async () => {
@@ -106,4 +108,56 @@ test("an old image error cannot revoke a replacement URL for the same physical r
   const f = fixture(); await f.controller.open(target, "account"); const old = f.controller.snapshot().images[0].url;
   await f.controller.open({ ...target, revision: 4, facilityRevision: 3 }, "account"); const current = f.controller.snapshot().images[0].url;
   f.controller.imageFailed(ref, old); assert.equal(f.controller.snapshot().images[0].url, current); assert.deepEqual(f.revoked, [old]); f.controller.close();
+});
+
+test("three selected photos all load through a capacity-one image source without concurrent reads", async () => {
+  const f = fixture(), gates = threeRefs.map(deferred); let active = 0, maxActive = 0;
+  f.hooks.list = async t => ({ status: "available", target: t, directoryVersion: "directory-v2", refs: threeRefs });
+  f.hooks.read = async (_t, r) => {
+    active++; maxActive = Math.max(maxActive, active);
+    try {
+      if (active > 1) return { status: "retryable_error" };
+      return await gates[threeRefs.findIndex(item => item.assetId === r.assetId)].promise;
+    } finally { active--; }
+  };
+  const pending = f.controller.open(target, "account"); await flush(); assert.equal(f.reads.length, 1);
+  for (let i = 0; i < gates.length; i++) {
+    gates[i].resolve({ status: "available", blob: new Blob([threeRefs[i].assetId]) }); await flush();
+    assert.equal(f.reads.length, Math.min(i + 2, 3));
+  }
+  await pending; assert.equal(maxActive, 1); assert.ok(f.controller.snapshot().images.every(image => image.status === "ready"));
+  assert.equal(f.created.length, 3); f.controller.close(); assert.deepEqual(f.revoked, f.created.map(item => item.url));
+});
+
+for (const change of ["close", "target", "caller"]) test(`queued photos from an old reader never start after ${change}`, async () => {
+  const f = fixture(), gate = deferred(); let calls = 0;
+  f.hooks.list = async t => ({ status: "available", target: t, directoryVersion: "directory-v2", refs: threeRefs });
+  f.hooks.read = async () => ++calls === 2 ? gate.promise : { status: "available", blob: new Blob(["current"]) };
+  const pending = f.controller.open(target, "account"); await flush();
+  assert.equal(f.reads.length, 2); assert.equal(f.created.length, 1);
+  if (change === "close") f.controller.close();
+  else await f.controller.open(change === "target" ? { ...target, studentId: "replacement" } : target, change === "caller" ? "replacement-account" : "account");
+  const count = f.reads.length, snapshot = f.controller.snapshot(); assert.equal(f.reads[1].signal.aborted, true);
+  assert.ok(f.revoked.includes("blob:fixture-1"));
+  gate.resolve({ status: "available", blob: new Blob(["old"]) }); await pending;
+  assert.equal(f.reads.length, count); assert.equal(count, change === "close" ? 2 : 5); assert.equal(f.controller.snapshot(), snapshot);
+  assert.equal(f.created.length, change === "close" ? 1 : 4); f.controller.close();
+});
+
+test("a queued photo's TTL is checked immediately before its read and does not block later live photos", async () => {
+  const f = fixture(), gate = deferred(), queued = [ref, { ...threeRefs[1], expiresAt: at(1_000) }, threeRefs[2]];
+  f.hooks.list = async t => ({ status: "available", target: t, directoryVersion: "directory-v2", refs: queued });
+  f.hooks.read = async (_t, r) => r.assetId === ref.assetId ? gate.promise : { status: "available", blob: new Blob([r.assetId]) };
+  const pending = f.controller.open(target, "account"); await flush(); assert.equal(f.reads.length, 1);
+  // Move the wall clock without firing the expiry timer: the queue must independently recheck TTL.
+  f.shiftWall(1_000); gate.resolve({ status: "available", blob: new Blob(["first"]) }); await pending;
+  assert.deepEqual(f.reads.map(read => read.ref.assetId), [ref.assetId, threeRefs[2].assetId]);
+  assert.deepEqual(f.controller.snapshot().images.map(image => image.status), ["ready", "expired", "ready"]); f.controller.close();
+});
+
+test("permission rejection of the active photo denies the reader before any queued photo is requested", async () => {
+  const f = fixture(); f.hooks.list = async t => ({ status: "available", target: t, directoryVersion: "directory-v2", refs: threeRefs });
+  f.hooks.read = async () => ({ status: "forbidden" }); await f.controller.open(target, "account");
+  assert.equal(f.reads.length, 1); assert.equal(f.denied, 1); assert.equal(f.controller.snapshot().status, "forbidden");
+  assert.equal(f.created.length, 0); assert.equal(f.timers.size, 0);
 });

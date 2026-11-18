@@ -82,21 +82,26 @@ export class SelectedIntervalEvidenceController<Target extends TeacherIntervalEv
       this.directory = result.directoryVersion; this.refs = refs;
       this.publish({ status: refs.length ? "available" : "empty", images: refs.map(ref => ({ ref, status: this.expired(ref) ? "expired" : "loading" })) });
       this.scheduleAccess(epoch); this.scheduleExpiry(epoch);
-      await Promise.all(refs.filter(ref => !this.expired(ref)).map(async ref => {
-        const id = key(ref), read = new AbortController(); this.reads.set(id, read);
+      // A controller needs only one image slot, including when the server's read capacity is one.
+      for (const ref of refs) {
+        if (!this.current(epoch)) return;
+        const id = key(ref);
+        if (this.expired(ref)) { this.replace(id, { ref, status: "expired" }); continue; }
+        const read = new AbortController(); this.reads.set(id, read);
         try {
           const image = await this.source.read(pinned, ref, result.directoryVersion, AbortSignal.any([request.signal, read.signal]));
-          if (!this.current(epoch) || read.signal.aborted) return;
+          if (!this.current(epoch)) return;
+          if (read.signal.aborted) continue;
           if (permissionFailure(image.status)) { this.fail(image.status as "forbidden" | "scope_changed"); return; }
-          if (this.expired(ref)) { this.replace(id, { ref, status: "expired" }); return; }
+          if (this.expired(ref)) { this.replace(id, { ref, status: "expired" }); continue; }
           if (image.status === "available") {
             const url = this.ports.createURL(image.blob);
-            if (!this.current(epoch) || this.expired(ref)) { this.ports.revokeURL(url); if (this.current(epoch)) this.replace(id, { ref, status: "expired" }); return; }
+            if (!this.current(epoch) || this.expired(ref)) { this.ports.revokeURL(url); if (this.current(epoch)) this.replace(id, { ref, status: "expired" }); continue; }
             this.replace(id, { ref, status: "ready", url });
           } else this.replace(id, { ref, status: image.status === "expired" ? "expired" : image.status === "unavailable" ? "unavailable" : "retryable_error" });
         } catch { if (this.current(epoch) && !read.signal.aborted) this.replace(id, { ref, status: "retryable_error" }); }
         finally { if (this.reads.get(id) === read) this.reads.delete(id); }
-      }));
+      }
     } catch { if (this.current(epoch)) this.fail("retryable_error"); }
   }
   private expired(ref: TeacherIntervalEvidenceRef) {
