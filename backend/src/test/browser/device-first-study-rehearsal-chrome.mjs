@@ -21,7 +21,7 @@ delete process.env.RHV_BROWSER_FIXTURE_PASSWORD;
 const { chromium } = await import(pathToFileURL(process.env.RHV_PLAYWRIGHT_MODULE));
 const { createServer } = await import(pathToFileURL(resolve(frontend, "node_modules/vite/dist/node/index.js")));
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
-let writeSequence=0;
+let writeSequence=0,permissionRound=0;
 const write = async (name,value) => {const path=resolve(output,name),temporary=path+"."+process.pid+"."+(++writeSequence)+".tmp";await writeFile(temporary,JSON.stringify(value,null,2));await rename(temporary,path);};
 const exists = async name => { try { await access(resolve(output, name)); return true; } catch { return false; } };
 async function control(name, timeout = 120000) {
@@ -94,7 +94,7 @@ async function launchStudent(serverNow, initialOffset, freshLogin=false) {
         if(mono-lastRecorded>=1000||Math.abs(delta)>10){camera.timeSamples.push({wall,mono,delta,visibility:document.visibilityState,focus:document.hasFocus(),readyState:track.readyState,muted:track.muted});if(camera.timeSamples.length>4096)camera.timeSamples.shift();lastRecorded=mono;}previous={wall,mono};
         const elapsed = camera.startedAt === null ? 0 : performance.now() - camera.startedAt;
         // Explicit test inputs; each actual JPEG label remains whatever the real A returns.
-        const sequence = [0, 2, 1, 2, 3, 2, 3, 4, 0, 3];
+        const sequence = [0, 2, 1, 2, 3, 2, 3, 4, 5, 3];
         const index = sequence[Math.min(sequence.length - 1, Math.floor(elapsed / 100000))];
         paint.drawImage(bitmaps[index], 0, 0);
         if (camera.sources.at(-1)?.index !== index) camera.sources.push({ index, url: images[index].url, pngHash: images[index].sha256, elapsed });
@@ -202,14 +202,21 @@ async function folderProof(page,owner){return page.evaluate(async owner=>{
 async function regrantOriginalFolder(owner,exercise=true){
   let proofs=await folderProof(student,owner);assert.equal(proofs.length,1);assert.equal(proofs[0].name,"test-folder");const original=proofs[0];
   if(original.permission==="granted"&&!exercise)return original;
+  const round=++permissionRound,revokeDone="native-revoke-done-"+round+".json",regrantGo="native-regrant-go-"+round+".json";
   if(original.permission==="granted"){
-    await student.bringToFront();await write("native-revoke-window-ready.json",{origin,profile,phase:"revoke-real-permission",owner,original,goFile:"native-revoke-done.json",action:"Root CUA in THIS owned CFT profile must revoke only the approved39722 folder grant through real Chrome site/file-editing UI, then return to exact App; do not edit IDB or emulate permissions"});
-    await control("native-revoke-done.json",Infinity);proofs=await folderProof(student,owner);assert.notEqual(proofs[0].permission,"granted","actual_native_permission_revocation_required");
+    await student.bringToFront();const expectedPayload={origin,owner,sequence:round,action:"revoke-completed"},ready={origin,profile,phase:"revoke-real-permission",owner,original,sequence:round,goFile:revokeDone,expectedPayload,action:"Root CUA in THIS owned CFT profile must revoke only the approved39722 folder grant through real Chrome site/file-editing UI, then return to exact App; do not edit IDB or emulate permissions"};await write("native-revoke-window-ready-"+round+".json",ready);await write("native-revoke-window-ready.json",ready);
+    assert.deepEqual(await control(revokeDone,Infinity),expectedPayload);proofs=await folderProof(student,owner);assert.notEqual(proofs[0].permission,"granted","actual_native_permission_revocation_required");
   }
   await student.reload();const capture=student.getByRole("region",{name:"내 학습 사진",exact:true});await capture.getByRole("button",{name:"폴더 권한 허용",exact:true}).waitFor();
-  await student.bringToFront();await write("native-regrant-window-ready.json",{origin,profile,phase:"regrant-original-handle",owner,original,goFile:"native-regrant-go.json",action:"Root CUA bind exactApp/39722 before go; after App 폴더 권한 허용 click allow only original test-folder native prompt"});
-  const go=await control("native-regrant-go.json",Infinity);assert.equal(go.origin,origin);await write("manual-waiting.json",{control:"native-regrant-result"});await capture.getByRole("button",{name:"폴더 권한 허용",exact:true}).click();
-  await capture.locator(".capture-checks > span").first().getByText("준비됨",{exact:true}).waitFor({timeout:0});await unlink(resolve(output,"manual-waiting.json"));proofs=await folderProof(student,owner);assert.equal(proofs.length,1);assert.equal(proofs[0].permission,"granted");assert.equal(proofs[0].folderId,original.folderId);assert.deepEqual(proofs[0].owner,original.owner);
+  await student.bringToFront();const expectedPayload={origin,owner,sequence:round,action:"regrant"},ready={origin,profile,phase:"regrant-original-handle",owner,original,sequence:round,goFile:regrantGo,expectedPayload,resultFile:"native-regrant-result-"+round+".json",denialPayload:{origin,owner,sequence:round,outcome:"denied or cancelled"},action:"Root CUA bind exactApp/39722 before go; allow only original test-folder; on real denial/cancel write resultFile with exact origin/owner/sequence and outcome denied or cancelled"};await write("native-regrant-window-ready-"+round+".json",ready);await write("native-regrant-window-ready.json",ready);
+  const go=await control(regrantGo,Infinity);assert.deepEqual(go,expectedPayload);await write("manual-waiting.json",{control:"native-regrant-result"});await capture.getByRole("button",{name:"폴더 권한 허용",exact:true}).click();
+  let waiting=true;const aborted=async()=>{while(waiting){
+    if(await exists("manual-abort.json"))throw Error("manual_native_gate_interrupted_by_parent");
+    const resultFile="native-regrant-result-"+round+".json";
+    if(await exists(resultFile)){const answer=JSON.parse(await readFile(resolve(output,resultFile),"utf8"));assert.equal(answer.origin,origin);assert.deepEqual(answer.owner,owner);assert.equal(answer.sequence,round);assert.ok(["denied","cancelled"].includes(answer.outcome));throw Error("actual_native_permission_"+answer.outcome);}
+    const current=await folderProof(student,owner);if(current[0]?.permission==="denied")throw Error("actual_native_permission_denied");await delay(100);
+  }};
+  try{await Promise.race([capture.locator(".capture-checks > span").first().getByText("준비됨",{exact:true}).waitFor({timeout:0}),aborted()]);}finally{waiting=false;await unlink(resolve(output,"manual-waiting.json")).catch(error=>{if(error.code!=="ENOENT")throw error;});}proofs=await folderProof(student,owner);assert.equal(proofs.length,1);assert.equal(proofs[0].permission,"granted");assert.equal(proofs[0].folderId,original.folderId);assert.deepEqual(proofs[0].owner,original.owner);
   preserveForeign(await snapshot(student));await write("native-regrant-complete.json",{before:original,after:proofs[0],ui:await capture.innerText()});
 }
 async function jsonGet(page,path){return page.evaluate(async path=>{const response=await fetch(path);return {status:response.status,proof:response.headers.get("X-RHV-Directory-Version"),body:await response.json()};},path);}
@@ -235,7 +242,7 @@ try {
   const prepared=await prepareOwner("student");let capture=prepared.capture;captureProfile=prepared.profile;
   const connection=apiStatuses.filter(r=>r.wireProof?.path.endsWith("/connect")&&r.wireProof.status===200).at(-1)?.wireProof;assert.ok(connection?.deviceId);
   const owner={accountId:"student",facilityId:"facility",studentId:"student",deviceId:connection.deviceId};
-  if(full){assert.notEqual(owner.deviceId,foreignWitness.outbox[0].owner.deviceId);preserveForeign(await snapshot(student));}
+  if(full){assert.notEqual(owner.deviceId,foreignWitness.outbox[0].owner.deviceId);const beforeMain=await snapshot(student);preserveForeign(beforeMain);assert.equal(detailRows(beforeMain).filter(row=>row.owner.accountId===owner.accountId&&row.owner.deviceId===owner.deviceId).length,0);assert.equal((await folderProof(student,owner)).length,0);assert.match(await capture.innerText(),/기기 상세 저장 0건/);await capture.locator(".capture-checks > span").first().getByText("선택 필요",{exact:true}).waitFor();}
   await write("pre-picker.json",{owner,profile:captureProfile,ui:await capture.innerText(),model:fixture.model,researchOnly:true,crossOriginIsolated:await student.evaluate(()=>globalThis.crossOriginIsolated)});
   await chooseNativeFolder(capture,"native-main-picker",!full);
   // Complete the short producer/STOP/ACK before manual observation: no ongoing capture is parked at a CUA gate.
