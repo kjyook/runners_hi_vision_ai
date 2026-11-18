@@ -1,0 +1,150 @@
+package com.runnershigh.service.observations;
+
+import com.runnershigh.service.reports.IntervalReportDevelopmentJob;
+import com.runnershigh.service.shared.ServiceTime;
+import com.runnershigh.service.roster.MysqlRosterHistoryRepository;
+import java.nio.file.*;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.sql.Timestamp;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.*;
+import org.springframework.boot.test.context.*;
+import org.springframework.context.annotation.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.test.context.*;
+import org.testcontainers.junit.jupiter.*;
+import org.testcontainers.mysql.MySQLContainer;
+import static com.runnershigh.service.observations.ObservationValues.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static com.runnershigh.service.aggregation.AggregationSupport.records;
+
+/** Actual default App/A/FSA experiment. Synthetic camera and policy provenance are explicit. */
+@Testcontainers
+@EnabledIfEnvironmentVariable(named="RHV_DEVICE_FIRST_REHEARSAL",matches="1")
+@ActiveProfiles("interval-report-development")
+@Import(DeviceFirstStudyRehearsalMysqlTest.Clocks.class)
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
+    "spring.datasource.hikari.maximum-pool-size=5","server.servlet.session.timeout=14d","server.servlet.session.cookie.secure=false","rhv.bootstrap.enabled=false",
+    "rhv.auth.login-max-attempts=10000","rhv.auth.login-window=1m","rhv.auth.login-max-tracked-origins=100","rhv.auth.login-max-concurrent=5",
+    "rhv.devices.connection-lease=1h","rhv.capture-streams.binding-ttl=1h","rhv.capture-clock.profile-validity=1h",
+    "rhv.capture-clock.max-round-trip-ms=10000","rhv.capture-clock.max-commit-delay-ms=10000","rhv.capture-clock.max-uncertainty-ms=10000",
+    "rhv.observation-intake.max-uncertainty-ms=20000","rhv.observation-intake.frame-timing-budget-ms=10",
+    "rhv.capture-plan-policies.enabled=true","rhv.capture-plan-policies.max-json-bytes=4096","rhv.capture-plan-policies.max-concurrent-requests=8",
+    "rhv.capture-plan-policies.request-timeout=5s","rhv.capture-plan-policies.max-policies=100","rhv.capture-plan-policies.max-requests=100",
+    "rhv.capture-plan-events.enabled=true","rhv.capture-plan-events.max-records=200","rhv.capture-plan-events.max-report-rows=200",
+    "rhv.study-intervals.enabled=true","rhv.study-intervals.max-json-bytes=1048576","rhv.study-intervals.max-concurrent-requests=8","rhv.study-intervals.request-timeout=5s",
+    "rhv.study-intervals.max-intervals-per-day=500","rhv.study-intervals.max-revisions-per-interval=20","rhv.study-intervals.max-stored-bytes-per-day=8000000",
+    "rhv.study-intervals.max-read-rows=500","rhv.study-intervals.max-read-bytes=8000000","rhv.study-intervals.max-recent-receipts-per-day=500",
+    "rhv.interval-evidence.enabled=true","rhv.evidence.enabled=true","rhv.evidence.max-image-bytes=524288","rhv.evidence.max-concurrent-uploads=2",
+    "rhv.evidence.request-timeout=5s","rhv.evidence.max-metadata-bytes=8192","rhv.evidence.max-concurrent-metadata-requests=4",
+    "rhv.evidence.server-retention-policy-version=wi07-lab-seven-days-v1","rhv.evidence.request-ttl=1h",
+    "rhv.interval-report-publication.enabled=true","rhv.interval-report-publication.poll-delay=1s"
+})
+class DeviceFirstStudyRehearsalMysqlTest {
+    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902")
+        .withCommand("--skip-log-bin").withDatabaseName("wi07_whole_flow").withUsername("test").withPassword("fixture-only")
+        .withUrlParam("connectionTimeZone","UTC").withUrlParam("forceConnectionTimeZoneToSession","true");
+    static final LocalDate DAY=LocalDate.now(ZoneOffset.UTC).plusDays(2);
+    static final ZoneOffset KST=ZoneOffset.ofHours(9);
+    static final Instant INITIAL=DAY.atTime(21,10).toInstant(KST),FIRST=DAY.atTime(22,0).toInstant(KST),SECOND=FIRST.plusSeconds(14400);
+    static Path output(){return Path.of(Objects.requireNonNull(System.getenv("RHV_DEVICE_FIRST_REHEARSAL_OUTPUT"))).toAbsolutePath();}
+    static Map<String,Object> input(){try{return object(json(Files.readString(output().resolve("fixture-input.json"))));}catch(Exception e){throw new IllegalStateException("missing_rehearsal_input",e);}}
+    static boolean full(){return "full".equals(input().get("mode"));}
+    static Map<String,Object> registry(){
+        var doc=StudyIntervalHttpMysqlTest.mutable(full()?IntervalEvidenceHttpMysqlTest.registry():StudyIntervalHttpMysqlTest.registry());
+        var entry=records(doc.get("entries")).getFirst();var p=object(object(entry.get("schedule")).get("period"));
+        p.put("serviceDate",DAY.toString());p.put("start",ServiceTime.format(INITIAL.minusSeconds(21*3600+10*60)));p.put("end",ServiceTime.format(FIRST));
+        object(entry.get("schedule")).put("firstDataCutoff",ServiceTime.format(FIRST));object(entry.get("schedule")).put("supplementDataCutoff",ServiceTime.format(SECOND));
+        return doc;
+    }
+    static Map<String,Object> jobs(){
+        var entry=records(registry().get("entries")).getFirst();
+        return map("schemaVersion",1,"version","wi07-lab-jobs-v1","limits",new IntervalReportSourceHttpMysqlTest().limits(),"entries",List.of(map(
+            "jobId","wi07-whole-flow-job","validFrom",ServiceTime.format(INITIAL.minusSeconds(3600)),"validUntil",ServiceTime.format(SECOND.plusSeconds(3600)),
+            "schedule",entry.get("schedule"),"aggregationPolicy",entry.get("aggregationPolicy"),"evidencePolicy",entry.get("evidencePolicy"),"sessionCatalogCompleteFrom",ServiceTime.format(INITIAL.minusSeconds(3600)))));
+    }
+    @DynamicPropertySource static void properties(DynamicPropertyRegistry p){
+        p.add("spring.datasource.url",MYSQL::getJdbcUrl);p.add("spring.datasource.username",MYSQL::getUsername);p.add("spring.datasource.password",MYSQL::getPassword);
+        p.add("rhv.study-intervals.policy-registry-json",()->encode(registry()));
+        p.add("rhv.observation-intake.model-registry-json",()->encode(map("schemaVersion",1,"registryVersion","wi07-exact-research-a-v1","entries",List.of(map("model",input().get("model"),"compatibility","compatible")))));
+        p.add("rhv.evidence.private-root",()->output().resolve("server-photos").toString());
+        p.add("rhv.interval-report-publication.jobs-json",()->encode(jobs()));
+    }
+    static final class RunningClock extends Clock {
+        private volatile Instant anchor=INITIAL;private volatile long nano=System.nanoTime();
+        public ZoneId getZone(){return ZoneOffset.UTC;}public Clock withZone(ZoneId zone){return this;}
+        public synchronized Instant instant(){return anchor.plusNanos(System.nanoTime()-nano);}
+        synchronized void advance(Instant at){if(at.isBefore(instant()))throw new IllegalArgumentException("clock_must_advance_after_stop");anchor=at;nano=System.nanoTime();}
+    }
+    @TestConfiguration(proxyBeanMethods=false) static class Clocks {@Bean @Primary RunningClock rehearsalClock(){return new RunningClock();}}
+    @Autowired JdbcTemplate jdbc;@Autowired PasswordEncoder encoder;@Autowired RunningClock clock;
+    @Autowired PlatformTransactionManager transactions;
+    @Autowired IntervalReportDevelopmentJob scheduledJob;
+    @Value("${local.server.port}")int port;
+    long rows(String table){return jdbc.queryForObject("SELECT COUNT(*) FROM "+table,Long.class);}
+    void write(String name,Object value)throws Exception{Path tmp=output().resolve(name+".tmp");Files.writeString(tmp,encode(value));Files.move(tmp,output().resolve(name),StandardCopyOption.ATOMIC_MOVE);}
+    void awaitFile(Process process,String name,long seconds)throws Exception{
+        long until=System.nanoTime()+Duration.ofSeconds(seconds).toNanos();boolean announced=false;
+        while(process.isAlive()&&!Files.exists(output().resolve(name))&&System.nanoTime()<until){
+            if(!announced&&Files.exists(output().resolve("native-picker-ready.json"))){System.out.println("WI07 NATIVE PICKER READY: "+output());announced=true;}
+            // Native picker is an explicitly authorized manual root-CUA handoff; exclude that wait from the deadline.
+            if(Files.exists(output().resolve("native-window-ready.json"))&&!Files.exists(output().resolve("native-picker-observed.json")))until=System.nanoTime()+Duration.ofSeconds(seconds).toNanos();
+            TimeUnit.MILLISECONDS.sleep(100);
+        }
+        assertTrue(Files.exists(output().resolve(name)),"Expected "+name+"; inspect browser-process.log and browser-result.json");
+    }
+    Map<String,Object> publication()throws Exception{
+        long until=System.nanoTime()+Duration.ofSeconds(45).toNanos();
+        while(rows("rhv_report_student")==0&&System.nanoTime()<until)TimeUnit.MILLISECONDS.sleep(100);
+        assertTrue(rows("rhv_report_student")>0,"actual profile scheduler did not publish");
+        return object(json(jdbc.queryForObject("SELECT record_json FROM rhv_report_student WHERE student_id='student' ORDER BY revision DESC LIMIT 1",String.class)));
+    }
+    @Test void defaultAppUsesActualAAndNativeSelectedFolderThenRetainsOriginalOwnershipAcrossRecovery()throws Exception{
+        assertNotNull(scheduledJob); // Genuine profile bean; no direct runDue masquerading as scheduling.
+        var helper=new CaptureClockHttpIntegrationTest();helper.jdbc=jdbc;helper.encoder=encoder;helper.port=port;helper.seed();
+        jdbc.update("INSERT INTO rhv_teacher_assignment VALUES('wi07-assignment','teacher','facility','student',?,NULL)",Timestamp.from(INITIAL.minusSeconds(60)));
+        new TransactionTemplate(transactions).executeWithoutResult(tx->new MysqlRosterHistoryRepository(jdbc).beforeMutation(1,INITIAL.minusSeconds(60)));
+        var fixture=new LinkedHashMap<>(input());fixture.putAll(map("day",DAY.toString(),"serverNow",clock.instant().toEpochMilli(),"wallOffsetMs",clock.instant().toEpochMilli()-System.currentTimeMillis(),"initial",INITIAL.toString(),"firstCutoff",ServiceTime.format(FIRST),"secondCutoff",ServiceTime.format(SECOND),"labTtlMs",3600000,"registry",registry()));
+        write("fixture.json",fixture);
+        var repo=Path.of("..").toAbsolutePath().normalize();
+        var builder=new ProcessBuilder(Objects.requireNonNull(System.getenv("RHV_CHROME_NODE")),repo.resolve("backend/src/test/browser/device-first-study-rehearsal-chrome.mjs").toString(),repo.resolve("frontend").toString(),Integer.toString(port),output().toString());
+        builder.environment().put("RHV_BROWSER_FIXTURE_PASSWORD",CaptureClockHttpIntegrationTest.PASSWORD);
+        builder.redirectErrorStream(true).redirectOutput(output().resolve("browser-process.log").toFile());
+        Process child=builder.start();
+        try{
+            awaitFile(child,"capture-stopped.json",full()?1800:600);
+            assertEquals(0,rows("rhv_capture"));assertEquals(0,rows("rhv_observation"));
+            if(!full())assertTrue(rows("rhv_study_interval_revision")>0,"smoke must actually commit the default App summary");
+            assertTrue(rows("rhv_capture_plan_event")>0,"App must obtain genuine online verified START");
+            write("server-after-stop.json",map("intervalRevisions",rows("rhv_study_interval_revision"),"rawCaptures",rows("rhv_capture"),"rawAnalyses",rows("rhv_observation"),"planEvents",jdbc.queryForList("SELECT record_json FROM rhv_capture_plan_event")));
+            if(full()){
+                clock.advance(FIRST.plusMillis(1000));var first=publication();String original=encode(first);
+                write("first-published.json",map("serverNow",clock.instant().toEpochMilli(),"report",first));awaitFile(child,"first-confirmed.json",120);
+                String confirmation=encode(jdbc.queryForList("SELECT * FROM rhv_report_confirmation"));assertEquals(1,rows("rhv_report_confirmation"));
+                clock.advance(SECOND.minusSeconds(60));write("reconnect.json",map("serverNow",clock.instant().toEpochMilli()));awaitFile(child,"recovered.json",180);
+                clock.advance(SECOND.plusMillis(1000));
+                long until=System.nanoTime()+Duration.ofSeconds(45).toNanos();while(rows("rhv_report_student")<3&&System.nanoTime()<until)TimeUnit.MILLISECONDS.sleep(100);
+                write("second-published.json",map("serverNow",clock.instant().toEpochMilli(),"report",publication()));awaitFile(child,"second-checked.json",120);
+                assertEquals(original,jdbc.queryForObject("SELECT record_json FROM rhv_report_student WHERE student_id='student' AND revision=1",String.class));
+                assertEquals(confirmation,encode(jdbc.queryForList("SELECT * FROM rhv_report_confirmation")));
+                assertEquals(3,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_interval_evidence_selection WHERE state='succeeded'",Integer.class),"full functional case must actually secure three distinct photos; no fixture-created receipts");
+                var stopped=object(json(Files.readString(output().resolve("capture-stopped.json"))));
+                long localExpiry=((Number)stopped.get("lastLocalExpiry")).longValue();
+                long serverExpiry=jdbc.queryForObject("SELECT MAX(expires_at_ms) FROM rhv_evidence_asset",Long.class);
+                clock.advance(Instant.ofEpochMilli(Math.max(localExpiry,serverExpiry)+1));write("expiry.json",map("serverNow",clock.instant().toEpochMilli()));
+                awaitFile(child,"expiry-checked.json",180);
+                assertEquals(original,jdbc.queryForObject("SELECT record_json FROM rhv_report_student WHERE student_id='student' AND revision=1",String.class));
+                assertEquals(3,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_interval_evidence_selection WHERE state='succeeded'",Integer.class));
+                write("full-server-result.json",map("originalReportUnchanged",true,"confirmationUnchanged",true,"successfulQuotaNotRefunded",true,"compactRevisions",rows("rhv_study_interval_revision"),"serverAssets",jdbc.queryForList("SELECT asset_id,expires_at_ms FROM rhv_evidence_asset")));
+            }
+            assertTrue(child.waitFor(60,TimeUnit.SECONDS),"browser did not finish/clean up");assertEquals(0,child.exitValue(),"See browser result/process log");
+            assertEquals("pass",object(json(Files.readString(output().resolve("browser-result.json")))).get("status"));
+        }finally{if(child.isAlive()){child.destroy();if(!child.waitFor(10,TimeUnit.SECONDS))child.destroyForcibly().waitFor(10,TimeUnit.SECONDS);}}
+    }
+}
