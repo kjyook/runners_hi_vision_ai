@@ -59,8 +59,9 @@ class DeviceFirstStudyRehearsalMysqlTest {
     static Path output(){return Path.of(Objects.requireNonNull(System.getenv("RHV_DEVICE_FIRST_REHEARSAL_OUTPUT"))).toAbsolutePath();}
     static Map<String,Object> input(){try{return object(json(Files.readString(output().resolve("fixture-input.json"))));}catch(Exception e){throw new IllegalStateException("missing_rehearsal_input",e);}}
     static boolean full(){return "full".equals(input().get("mode"));}
+    static boolean photoTail(){return "photo-tail".equals(input().get("mode"));}
     static Map<String,Object> registry(){
-        var doc=StudyIntervalHttpMysqlTest.mutable(full()?IntervalEvidenceHttpMysqlTest.registry():StudyIntervalHttpMysqlTest.registry());
+        var doc=StudyIntervalHttpMysqlTest.mutable(full()||photoTail()?IntervalEvidenceHttpMysqlTest.registry():StudyIntervalHttpMysqlTest.registry());
         var entry=records(doc.get("entries")).getFirst();var p=object(object(entry.get("schedule")).get("period"));
         p.put("serviceDate",DAY.toString());p.put("start",ServiceTime.format(DAY.atStartOfDay().toInstant(KST)));p.put("end",ServiceTime.format(FIRST));
         object(entry.get("schedule")).put("firstDataCutoff",ServiceTime.format(FIRST));object(entry.get("schedule")).put("supplementDataCutoff",ServiceTime.format(SECOND));
@@ -129,6 +130,11 @@ class DeviceFirstStudyRehearsalMysqlTest {
         if(wanted.get("owner")!=null)assertEquals(object(wanted.get("owner")).get("accountId"),row.get("account_id"));
         if(wanted.get("originalReceipt")!=null)assertEquals(object(wanted.get("originalReceipt")).get("receivedAt"),ServiceTime.format(Instant.ofEpochMilli(((Number)row.get("received_at_ms")).longValue())));
     }
+    void deleteOwnedExpiredPhotos()throws Exception{
+        var selected=jdbc.queryForList("SELECT * FROM rhv_interval_evidence_selection WHERE state='succeeded' AND facility_id='facility' AND student_id='student' AND service_date=?",DAY.toString());
+        assertEquals(3,selected.size());
+        for(var asset:selected){var binding=map("facilityId",asset.get("facility_id"),"studentId",asset.get("student_id"),"deviceId",asset.get("device_id"),"captureId",asset.get("capture_id"),"evidenceId",asset.get("evidence_id"),"contentHash",asset.get("content_hash"));var receipt=blobs.inspect(binding);assertNotNull(receipt);assertTrue(blobs.deleteExpired(receipt));assertEquals("deleted",blobs.inspect(binding).state());assertFalse(Files.exists(output().resolve("server-photos").resolve(receipt.storageKey()).resolve("image.bin")));}
+    }
     @Test void defaultAppUsesActualAAndNativeSelectedFolderThenRetainsOriginalOwnershipAcrossRecovery()throws Exception{
         assertNotNull(scheduledJob); // Genuine profile bean; no direct runDue masquerading as scheduling.
         assertEquals(Duration.ofHours(1),streamPolicy.bindingTtl());assertEquals(Duration.ofHours(1),clockPolicy.profileValidity());assertEquals(Duration.ofHours(1),devicePolicy.connectionLease());
@@ -144,7 +150,7 @@ class DeviceFirstStudyRehearsalMysqlTest {
         builder.redirectErrorStream(true).redirectOutput(output().resolve("browser-process.log").toFile());
         Process child=builder.start();
         try{
-            awaitFile(child,"capture-stopped.json",full()?2400:600);
+            awaitFile(child,"capture-stopped.json",full()?3600:photoTail()?900:600);
             assertEquals(0,rows("rhv_capture"));assertEquals(0,rows("rhv_observation"));
             if(!full())assertTrue(rows("rhv_study_interval_revision")>0,"smoke must actually commit the default App summary");
             assertTrue(rows("rhv_capture_plan_event")>0,"App must obtain genuine online verified START");
@@ -179,12 +185,22 @@ class DeviceFirstStudyRehearsalMysqlTest {
                 long serverExpiry=jdbc.queryForObject("SELECT MAX(expires_at_ms) FROM rhv_evidence_asset",Long.class);
                 clock.advance(Instant.ofEpochMilli(Math.max(localExpiry,serverExpiry)+1));write("expiry.json",map("serverNow",clock.instant().toEpochMilli()));
                 awaitFile(child,"expiry-checked.json",180);
-                var selectedAssets=jdbc.queryForList("SELECT * FROM rhv_interval_evidence_selection WHERE state='succeeded' AND facility_id='facility' AND student_id='student' AND service_date=?",DAY.toString());
-                for(var asset:selectedAssets){var binding=map("facilityId",asset.get("facility_id"),"studentId",asset.get("student_id"),"deviceId",asset.get("device_id"),"captureId",asset.get("capture_id"),"evidenceId",asset.get("evidence_id"),"contentHash",asset.get("content_hash"));var receipt=blobs.inspect(binding);assertNotNull(receipt);assertTrue(blobs.deleteExpired(receipt));assertEquals("deleted",blobs.inspect(binding).state());assertFalse(Files.exists(output().resolve("server-photos").resolve(receipt.storageKey()).resolve("image.bin")));}
+                deleteOwnedExpiredPhotos();
                 assertEquals(original,jdbc.queryForObject("SELECT record_json FROM rhv_report_student WHERE student_id='student' AND revision=1",String.class));
                 assertEquals(3,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_interval_evidence_selection WHERE state='succeeded' AND facility_id='facility' AND student_id='student' AND service_date=?",Integer.class,DAY.toString()));
                 assertEquals(confirmation,encode(jdbc.queryForList("SELECT * FROM rhv_report_confirmation")));
                 write("full-server-result.json",map("physicalDeletionMode","direct existing TTL-aware EvidenceBlobStore.deleteExpired on only three owned assets; not a scheduled GC worker run","originalReportUnchanged",true,"confirmationUnchanged",true,"successfulQuotaNotRefunded",true,"compactRevisions",rows("rhv_study_interval_revision"),"serverAssets",jdbc.queryForList("SELECT asset_id,expires_at_ms FROM rhv_evidence_asset")));
+            }else if(photoTail()){
+                var stopped=object(json(Files.readString(output().resolve("capture-stopped.json"))));for(var source:records(stopped.get("frozen")))storedWitness(source);
+                assertEquals(3,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_interval_evidence_selection WHERE state='succeeded' AND facility_id='facility' AND student_id='student' AND service_date=?",Integer.class,DAY.toString()));
+                assertEquals(3,jdbc.queryForObject("SELECT COUNT(DISTINCT content_hash) FROM rhv_interval_evidence_selection WHERE state='succeeded' AND facility_id='facility' AND student_id='student' AND service_date=?",Integer.class,DAY.toString()));
+                clock.advance(FIRST.plusMillis(1000));var first=publication(1);String original=jdbc.queryForObject("SELECT record_json FROM rhv_report_student WHERE student_id='student' AND revision=1",String.class);
+                write("photo-tail-published.json",map("serverNow",clock.instant().toEpochMilli(),"report",first));awaitFile(child,"photo-tail-checked.json",180);
+                assertEquals(1,rows("rhv_report_confirmation"));String confirmation=encode(jdbc.queryForList("SELECT * FROM rhv_report_confirmation"));assertEquals(original,jdbc.queryForObject("SELECT record_json FROM rhv_report_student WHERE student_id='student' AND revision=1",String.class));
+                long localExpiry=((Number)stopped.get("lastLocalExpiry")).longValue(),serverExpiry=jdbc.queryForObject("SELECT MAX(expires_at_ms) FROM rhv_evidence_asset",Long.class);
+                clock.advance(Instant.ofEpochMilli(Math.max(localExpiry,serverExpiry)+1));write("expiry.json",map("serverNow",clock.instant().toEpochMilli()));awaitFile(child,"expiry-checked.json",180);deleteOwnedExpiredPhotos();
+                assertEquals(original,jdbc.queryForObject("SELECT record_json FROM rhv_report_student WHERE student_id='student' AND revision=1",String.class));assertEquals(confirmation,encode(jdbc.queryForList("SELECT * FROM rhv_report_confirmation")));assertEquals(3,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_interval_evidence_selection WHERE state='succeeded' AND facility_id='facility' AND student_id='student' AND service_date=?",Integer.class,DAY.toString()));
+                write("photo-tail-server-result.json",map("scopedOnly",true,"notFullQuarterOrChanged02",true,"threeActualAssets",true,"originalReportUnchanged",true,"confirmationUnchanged",true,"successfulQuotaNotRefunded",true,"physicalDeletionMode","direct existing TTL-aware method on only three owned assets; not scheduled GC worker"));
             }
             assertTrue(child.waitFor(60,TimeUnit.SECONDS),"browser did not finish/clean up");assertEquals(0,child.exitValue(),"See browser result/process log");
             assertEquals("pass",object(json(Files.readString(output().resolve("browser-result.json")))).get("status"));

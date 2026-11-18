@@ -135,3 +135,13 @@ source `24a6f32e4e0958c5b5dc6f194f4a0d694607e501` / fetched base `94098e77b19fad
 그 다음 offline STOP은 기기 journal과 실제서버201에 남았고 상세main52/foreign1도 보존됐다. online 이벤트 뒤 계정/기기 재확인 중 즉시 촬영준비를 클릭한 후 새stream/clock응답을 기다리다90초timeout이 발생했다. Java의40분 상한도 겹쳤다. 시험 준비 race인지 현재직접분리중이며 전체성공/제품장애로 단정하지 않는다. 기본App의 공개 준비/현재writer 확인을 사용해 재검증한다.
 
 1369소스 전후동일, 기존OS파일10개 SHA불변·이번JPEG53개보존, 소유PID/컨테이너2/39722종료를 확인했다. 후반보고/사진/7일 시험과 literal pnpm check·최종독립승인·PR은 미완료다. 원closed-quarter-witness/IDB/HTML/요청응답/로그/XML은 실행별Git제외경로에 보존했다.
+
+## 하네스09 재접속·소유자별 만료 경계
+
+준비 중 클릭 race는 online 전에 공개auth/connect/studyread 응답을 대기하고 원owner/device/currentwriter를 검증한 뒤 새protocol을 준비하도록 교정했다. 원full04를 순수 재계산하면 warmup과long의공백 때문에품질limited/interval_gap/후보0이었다. 같은plan 연속부분만의반사실진단에서 실제JPEG3후보가 확인됐으며 이필터를제품입력에적용하지는않았다.
+
+새full은other의ACK-loss warmup을먼저양ACK로확정한뒤별도neverACKplan을만들고, main은사진0의END/reload/새START후원1000초입력만연속촬영한다. main의별도expiry촬영0이다. D+1실제other로그인으로미수신만료/원본문/서버기여0을확인한뒤main의원양ACK를확인한다. D+7otherACK는만료된자료의물리보존이며현재유효성주장이아니다. expiry의lastError/lease/docrevision변화와payload/owner/TTL/receipt불변을구분한다.
+
+scoped `offline-resume`와340초의 `photo-tail`을새로분리했다. 후자는실제A·3사진·보고/확인·7일의연결시험이며full45/changed02/firstlate완료가아니다. 실제실행은사전리뷰후순차수행한다. full기술budget60분은촬영조건1000초/45·halflease/clock실경과를바꾸지않는다. 선택Gradle test는매번 `--rerun`으로실행하여다른mode/output의UP-TO-DATE/XML재사용을막는다.
+
+동결09의구문/공개26/ESLint/불변조건/Puregap검사는통과했다. 마지막rerun literal 뒤runner구문을확인했으며새Java타입컴파일/Chrome/MySQL/scoped/full은아직미실행이다. exact3 manifest SHA256은 `a5440ce94a35159675334db5a7f050f4d0a1c165d5d55323f2474fb993ba3315`다. 제품/공통계약/모델/임계값변경0, 기존load8·public26파일은그대로다.

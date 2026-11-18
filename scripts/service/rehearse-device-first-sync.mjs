@@ -187,7 +187,7 @@ export function parseArgs(argv) {
     values[name] = argv[i + 1];
   }
   assert.match(values["--base-sha"] ?? "", /^[a-f0-9]{40}$/);
-  assert.ok(["smoke", "full"].includes(values["--case"] ?? "smoke"));
+  assert.ok(["smoke", "full", "offline-resume", "photo-tail"].includes(values["--case"] ?? "smoke"));
   for (const key of ["--source", "--assets-root", "--output"]) assert.ok(values[key]?.startsWith("/"), "absolute_paths_required");
   return { source: resolve(values["--source"]), base: values["--base-sha"], assets: resolve(values["--assets-root"]), output: resolve(values["--output"]), mode: values["--case"] ?? "smoke" };
 }
@@ -267,7 +267,7 @@ export async function run(args) {
     await save();
     await command(["pnpm", "--filter", "@runners-high/contracts", "build"], args.source, env, resolve(args.output, "contracts"));
     try {
-      await command(["./gradlew", "--offline", "--no-daemon", "test", "--tests", "*DeviceFirstStudyRehearsalMysqlTest"], resolve(args.source, "backend"), env, resolve(args.output, "gradle"));
+      await command(["./gradlew", "--offline", "--no-daemon", "test", "--rerun", "--tests", "*DeviceFirstStudyRehearsalMysqlTest"], resolve(args.source, "backend"), env, resolve(args.output, "gradle"));
     } finally {
       const xml = resolve(args.source, "backend/build/test-results/test/TEST-com.runnershigh.service.observations.DeviceFirstStudyRehearsalMysqlTest.xml");
       try { await copyFile(xml, resolve(args.output, "junit.xml")); } catch (error) { if (error.code !== "ENOENT") state.xmlCopyError = error.message; }

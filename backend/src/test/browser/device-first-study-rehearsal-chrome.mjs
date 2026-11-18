@@ -11,9 +11,9 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const [frontend, springPort, output] = process.argv.slice(2);
 const fixture = JSON.parse(await readFile(resolve(output, "fixture.json"), "utf8"));
-const full = fixture.mode === "full", origin = "http://127.0.0.1:39722";
+const full = fixture.mode === "full", scoped = ["offline-resume","photo-tail"].includes(fixture.mode), photoTail=fixture.mode==="photo-tail", origin = "http://127.0.0.1:39722";
 // Full entry remains disabled until the complete boundary draft is frozen/reviewed.
-assert.ok(!full||process.env.RHV_WI07_REVIEWED_FULL==="1","full_native_boundary_cases_under_review_run_smoke_only");
+assert.ok(!(full||scoped)||process.env.RHV_WI07_REVIEWED_FULL==="1","reviewed_native_boundary_source_required");
 const contract=createRequire(pathToFileURL(resolve(frontend,"package.json")))("@runners-high/contracts");
 const password = process.env.RHV_BROWSER_FIXTURE_PASSWORD;
 assert.ok(password && process.env.RHV_PLAYWRIGHT_MODULE && process.env.RHV_CHROME_PATH);
@@ -33,7 +33,7 @@ async function control(name, timeout = 120000) {
 const checks = [], requests = [], responses = [], errors = [], apiStatuses=[];
 const heldBatchIds=new Set(),heldPlanIds=new Set();
 const result = { status: "running", mode: fixture.mode, app: "frontend/src/App.tsx", checks, limitations: ["Synthetic PNG-backed camera only; actual default camera JPEG/A/WASM; no accuracy/physical camera claim", "1h explicit isolated lab TTL, native elapsed time; no operating defaults changed", "No product runtime DI, fake picker, fake storage persist, synthetic A output or fake report/job/context"] };
-let studentContext, teacherBrowser, teacherContext, student, teacher, server, dropSummary = full, offline = false,quarterWitness,captureProfile,frozenCore=null,mainPlanId,foreignWitness=null,expiryFrozen=null,currentStudyCommand=null;
+let studentContext, teacherBrowser, teacherContext, student, teacher, server, dropSummary = full, offline = false,quarterWitness,captureProfile,frozenCore=null,mainPlanId,foreignWitness=null,foreignAckWitness=null,foreignAckPlanId=null,foreignAckOwner=null,expiryFrozen=null,currentStudyCommand=null,currentAccount=null;
 const profile = resolve(output, "chrome-profile");
 const redact = value => String(value).replaceAll(password, "[password-redacted]");
 const snapshot = page => page.evaluate(async () => {
@@ -67,7 +67,7 @@ async function launchStudent(serverNow, initialOffset, freshLogin=false) {
   studentContext = await chromium.launchPersistentContext(profile, { executablePath: process.env.RHV_CHROME_PATH, headless: false, viewport: { width: 1440, height: 1100 }, args: ["--disable-background-networking", "--disable-component-update", "--no-proxy-server"] });
   result.browser={actualVersion:studentContext.browser().version(),executablePath:process.env.RHV_CHROME_PATH,headless:false,profile,args:["--disable-background-networking","--disable-component-update","--no-proxy-server"],defaultPlaywrightFlags:"Recorded by DEBUG=pw:browser; no OS picker/permission flags"};
   studentContext.on("close", () => console.info("WI07 student context closed"));
-  await studentContext.addInitScript(({ wallOffset, images }) => {
+  await studentContext.addInitScript(({ wallOffset, images, photoTail }) => {
     // One initial offset before calibration; Date constructors and Date.now agree. Native timers run normally.
     const NativeDate = Date;
     globalThis.Date = new Proxy(NativeDate, { construct(target, args) { return Reflect.construct(target, args.length ? args : [target.now() + wallOffset]); }, apply(target) { return new target(target.now() + wallOffset).toString(); }, get(target, key) { return key === "now" ? () => target.now() + wallOffset : Reflect.get(target, key); } });
@@ -95,17 +95,19 @@ async function launchStudent(serverNow, initialOffset, freshLogin=false) {
         const elapsed = camera.startedAt === null ? 0 : performance.now() - camera.startedAt;
         // Explicit test inputs; each actual JPEG label remains whatever the real A returns.
         const sequence = [0, 2, 1, 2, 3, 2, 3, 4, 5, 3];
-        const index = sequence[Math.min(sequence.length - 1, Math.floor(elapsed / 100000))];
+        const index = photoTail ? elapsed<100000?0:elapsed<120000?2:elapsed<220000?1:elapsed<240000?2:elapsed<340000?3:2
+          : sequence[Math.min(sequence.length - 1, Math.floor(elapsed / 100000))];
         paint.drawImage(bitmaps[index], 0, 0);
         if (camera.sources.at(-1)?.index !== index) camera.sources.push({ index, url: images[index].url, pngHash: images[index].sha256, elapsed });
       };
       draw();const timer = setInterval(() => { if (track.readyState === "ended") { clearInterval(timer); for (const b of bitmaps) b.close(); } else draw(); }, 60);
       return stream;
     } });
-  }, { wallOffset, images: fixture.images });
+  }, { wallOffset, images: fixture.images,photoTail });
   await studentContext.route("**/api/study-intervals/sync", async route => {
     const body = route.request().postData(), parsed = JSON.parse(body); requests.push({ path: "/api/study-intervals/sync", body, sha256: sha(body), batchId: parsed.batch.batchId, revision: parsed.batch.revision });
-    if(offline||parsed.batch.scope.studentId==="other"||heldBatchIds.has(parsed.batch.batchId)||heldPlanIds.has(parsed.batch.scope.planId)){await route.abort("internetdisconnected");return;}
+    const allowedForeign=parsed.batch.scope.planId===foreignAckPlanId&&currentAccount===foreignAckOwner?.accountId&&["facilityId","studentId","deviceId"].every(key=>parsed.batch.scope[key]===foreignAckOwner?.[key]);
+    if(offline||parsed.batch.scope.studentId==="other"&&!allowedForeign||heldBatchIds.has(parsed.batch.batchId)||heldPlanIds.has(parsed.batch.scope.planId)){await route.abort("internetdisconnected");return;}
     const response = await route.fetch(); const text = await response.text(); responses.push({ batchId: parsed.batch.batchId, status: response.status(), body: JSON.parse(text) });
     if (dropSummary && response.ok()) { dropSummary = false; checks.push("actual_committed_summary_reply_dropped"); await write("lost-summary-reply.json", { request: parsed, response: JSON.parse(text), status: response.status() }); await route.abort("failed"); }
     else await route.fulfill({ response, body: text });
@@ -114,7 +116,7 @@ async function launchStudent(serverNow, initialOffset, freshLogin=false) {
   student = studentContext.pages()[0] ?? await studentContext.newPage(); student.setDefaultTimeout(90000);
   student.on("pageerror", error => errors.push(redact(error.message)));
   student.on("close", () => console.info("WI07 student page closed")); student.on("crash", () => console.info("WI07 student page crashed"));
-  student.on("response",async response=>{const path=new URL(response.url()).pathname;if(["/api/auth/session","/api/student-devices/register","/api/observations/capture-streams","/api/observations/clock/commit","/api/observations/capture-plan-policies"].includes(path)||path.endsWith("/connect")){try{const body=await response.json(),value=body.measurement??body.binding??body.policy??body;const proof={path,status:response.status(),at:Date.now()};for(const key of ["issuedAt","authenticatedAt","checkedAt","registeredAt","connectedAt","expiresAt","validFrom","validUntil","deviceId","captureStreamId","clockSyncId","connectionRevision","registrationRevision","uncertaintyMs","maxDriftPpm","clientInstanceId","sessionId","sessionRevision"])if(Object.hasOwn(value,key))proof[key]=value[key];apiStatuses.push({wireProof:proof});await write("actual-wire-expiries.json",apiStatuses.filter(x=>x.wireProof));}catch{/* Non-200 has no valid expiry proof. */}}});
+  student.on("response",async response=>{const path=new URL(response.url()).pathname;if(["/api/auth/session","/api/student-devices/register","/api/observations/capture-streams","/api/observations/clock/commit","/api/observations/capture-plan-policies"].includes(path)||path.endsWith("/connect")){try{const body=await response.json(),value=body.measurement??body.binding??body.policy??body;const proof={path,status:response.status(),at:Date.now()};for(const key of ["issuedAt","authenticatedAt","checkedAt","registeredAt","connectedAt","expiresAt","validFrom","validUntil","facilityId","studentId","deviceId","captureStreamId","clockSyncId","connectionRevision","registrationRevision","uncertaintyMs","maxDriftPpm","clientInstanceId","sessionId","sessionRevision"])if(Object.hasOwn(value,key))proof[key]=value[key];apiStatuses.push({wireProof:proof});await write("actual-wire-expiries.json",apiStatuses.filter(x=>x.wireProof));}catch{/* Non-200 has no valid expiry proof. */}}});
   student.on("response", async response => { const path = new URL(response.url()).pathname; if(path.startsWith("/api/"))apiStatuses.push({path,status:response.status(),at:Date.now()}); if (path === "/api/observations/capture-plan-events") { try { const body = await response.json(),event=response.request().postDataJSON(); responses.push({ path, kind:event.kind,planId:event.planId,status: response.status(), body }); } catch { /* cancelled request is separate */ } } });
   if(freshLogin)await studentContext.clearCookies({name:"SESSION"});
   await student.goto(origin); await student.bringToFront(); console.info("WI07 App loaded");
@@ -127,6 +129,7 @@ async function login(page, account) {
   await write("auth-session-" + account + "-" + Date.now() + ".json", { ...session, url: page.url(), headings: await page.getByRole("heading").allTextContents() });
   assert.equal(session.status,200,"genuine session must survive the explicitly aligned lab clock");
   const publicSession=contract.parseLoginSession(session.body);assert.ok(publicSession);assert.equal(publicSession.accountId,account);
+  if(page===student)currentAccount=publicSession.accountId;
   await page.getByRole("heading", { name: "반갑습니다.", exact: true }).waitFor();
 }
 async function compareFiles(state,plan=null) {
@@ -145,9 +148,11 @@ async function compareFiles(state,plan=null) {
   assert.ok(files.length); return files;
 }
 function preserveForeign(state){
-  if(!foreignWitness)return;
-  const actual=outboxRows(state);for(const frozen of foreignWitness.outbox){const row=actual.find(row=>row.id===frozen.batchId);assert.ok(row);assert.deepEqual(row.owner,frozen.owner);assert.equal(contract.canonicalStudyInterval(row.value.submission),frozen.canonicalBody);assert.equal(row.value.batchReceipt,null);}
-  assert.deepEqual(planDetails(state,foreignWitness.planId),foreignWitness.details,"current_main_owner_must_not_rewrite_or_delete_foreign_native_details");
+  const actual=outboxRows(state);
+  for(const witness of [foreignAckWitness,foreignWitness].filter(Boolean)){
+    for(const frozen of witness.outbox){const row=actual.find(row=>row.id===frozen.batchId),original=outboxRows(witness.state).find(row=>row.id===frozen.batchId);assert.ok(row&&original);assert.deepEqual(row.owner,frozen.owner);assert.equal(contract.canonicalStudyInterval(row.value.submission),frozen.canonicalBody);for(const key of ["firstSavedAt","expiresAt"])assert.equal(row[key],original[key]);for(const key of ["bodyHash","batchContentHash","recentContentHash","deliveryExpiresAt"])assert.equal(row.value[key],original.value[key]);assert.deepEqual(row.value.batchReceipt,frozen.originalReceipt);assert.deepEqual(row.value.recentReceipt,frozen.originalRecentReceipt);}
+    assert.deepEqual(planDetails(state,witness.planId),witness.details,"current_main_owner_must_not_rewrite_or_delete_foreign_native_details");
+  }
 }
 async function verifiedCaptureStart(page,capture){
   const received=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/observations/capture-plan-events"&&r.request().method()==="POST"&&r.request().postDataJSON().kind==="start");
@@ -189,6 +194,43 @@ async function prepareCapture(capture){
   const committed=student.waitForResponse(r=>new URL(r.url()).pathname==="/api/observations/clock/commit"&&r.request().method()==="POST");await capture.getByRole("button",{name:"촬영 준비",exact:true}).click();const response=await committed;assert.equal(response.status(),200);const measurement=(await response.json()).measurement;
   await capture.locator(".capture-checks > span").nth(3).getByText("준비됨",{exact:true}).waitFor();return measurement;
 }
+async function resumeOnline(owner,expectedStudy){
+  // Register every waiter before the online event starts App auth revalidation and study reconnect.
+  const authReply=student.waitForResponse(r=>new URL(r.url()).pathname==="/api/auth/session"&&r.request().method()==="GET");
+  const connectionReply=student.waitForResponse(r=>new URL(r.url()).pathname===`/api/student-devices/${owner.deviceId}/connect`&&r.request().method()==="POST");
+  const studyReply=student.waitForResponse(r=>new URL(r.url()).pathname==="/api/study/session/read"&&r.request().method()==="POST");
+  offline=false;await studentContext.setOffline(false);
+  const [a,c,s]=await Promise.all([authReply,connectionReply,studyReply]);assert.equal(a.status(),200);assert.equal(c.status(),200);assert.equal(s.status(),200);
+  const auth=contract.parseLoginSession(await a.json()),connection=contract.parseDeviceConnectionView(await c.json()),request=s.request().postDataJSON(),read=await s.json();
+  assert.ok(auth&&connection);assert.equal(auth.accountId,owner.accountId);assert.equal(connection.status,"connected");
+  for(const key of ["facilityId","studentId","deviceId"])assert.equal(connection[key],owner[key]);
+  assert.ok(contract.validateStudySessionQuery(request).ok&&contract.validateStudySessionReadResult(read).ok);assert.equal(read.status,"ok");
+  const session=read.snapshot.session;assert.ok(session);assert.equal(session.state,"active");assert.equal(session.sessionId,expectedStudy.result.sessionId);assert.equal(session.deviceId,owner.deviceId);
+  assert.equal(request.clientInstanceId,expectedStudy.request.clientInstanceId);assert.equal(session.writerInstanceId,request.clientInstanceId);
+  for(const key of ["facilityId","studentId"]){assert.equal(request[key],owner[key]);assert.equal(read.snapshot[key],owner[key]);}
+  const study=student.getByRole("region",{name:"내 학습 시간",exact:true});await study.locator(".student-study-status .ready").waitFor();await study.locator(".student-study-status").getByText("학습 중",{exact:true}).waitFor();assert.equal(await study.getByText(/다른 탭이나 기기에서 시작한 학습입니다/).count(),0);
+  const capture=student.getByRole("region",{name:"내 학습 사진",exact:true});await student.waitForFunction(()=>[...document.querySelectorAll("button")].some(button=>button.textContent==="카메라 준비"&&!button.disabled));
+  await write("online-authority-ready.json",{owner,auth,connection,request,read,heldBatchIds:[...heldBatchIds],heldPlanIds:[...heldPlanIds],ui:await study.innerText()});
+  return capture;
+}
+function preparedWireProof(owner,expectedStudy,profile){
+  const stream=apiStatuses.filter(row=>row.wireProof?.path==="/api/observations/capture-streams"&&row.wireProof.status===200).at(-1)?.wireProof;assert.ok(stream);
+  for(const key of ["facilityId","studentId","deviceId"])assert.equal(stream[key],owner[key]);
+  assert.equal(stream.sessionId,expectedStudy.result.sessionId);assert.equal(stream.clientInstanceId,expectedStudy.request.clientInstanceId);assert.equal(stream.sessionRevision,expectedStudy.result.snapshot.revision);assert.equal(stream.captureStreamId,profile.captureStreamId);assert.ok(contract.isServiceId(profile.clockSyncId));return {owner,stream,profile};
+}
+function storedPhotoClaims(state,owner){
+  const result=[];
+  for(const [name,db]of Object.entries(state))if(name.startsWith("rhv-interval-evidence-v1-"))for(const progress of db.progress??[]){
+    const permit=contract.validateIntervalEvidencePermit(progress.permit);assert.ok(permit.ok);const p=permit.value;
+    if(!["facilityId","studentId","deviceId"].every(key=>p[key]===owner[key])||progress.ack===null)continue;
+    const ack=contract.validateIntervalEvidenceAck(progress.ack);assert.ok(ack.ok);assert.equal(ack.value.permitId,p.permitId);assert.equal(ack.value.evidenceId,p.evidenceId);assert.equal(ack.value.contentHash,p.contentHash);
+    const sources=outboxRows(state).filter(row=>contract.canonicalStudyInterval(row.owner)===contract.canonicalStudyInterval(owner)&&hasCompleteIntervalAck(row,contract));
+    const source=sources.find(row=>row.id===p.source.batchId&&row.value.batchContentHash===p.source.contentHash&&row.value.submission.batch.intervalId===p.source.intervalId&&row.value.submission.batch.revision===p.source.revision);assert.ok(source);
+    assert.ok(source.value.submission.batch.candidates.some(candidate=>["captureId","evidenceId","contentHash","capturedAt","reason","episodeKey","mimeType","byteSize"].every(key=>candidate[key]===p[key])));
+    result.push({permit:p,ack:ack.value});
+  }
+  assert.equal(new Set(result.map(row=>row.ack.assetId)).size,result.length);assert.equal(new Set(result.map(row=>row.ack.contentHash)).size,result.length);return result;
+}
 const localPlan=(state,id)=>Object.entries(state).filter(([name])=>name.startsWith("rhv-study-details-v1-")).flatMap(([,value])=>value.plans??[]).find(row=>row.start.planId===id);
 async function finishPlan(capture,id,{ack=false,strictActive=false}={}){
   const stop=capture.getByRole("button",{name:"촬영 중지",exact:true});
@@ -199,14 +241,22 @@ async function finishPlan(capture,id,{ack=false,strictActive=false}={}){
   if(ack)state=await waitState(student,s=>planOutbox(s,id).length>0&&planOutbox(s,id).every(row=>hasCompleteIntervalAck(row,contract)),150000);
   preserveForeign(state);return state;
 }
-async function shortPlan(capture,hold=false){
+async function shortPlan(capture,hold=false,ackOther=false){
   await capture.getByRole("button",{name:"카메라 준비",exact:true}).click();await student.evaluate(()=>{globalThis.__wi07SyntheticCamera.startedAt=performance.now();});
-  const plan=await verifiedCaptureStart(student,capture);if(hold)heldPlanIds.add(plan);
+  const plan=await verifiedCaptureStart(student,capture);if(hold)heldPlanIds.add(plan);else if(ackOther){foreignAckPlanId=plan;foreignAckOwner={accountId:currentAccount,...expectedFolderOwner(currentStudyCommand.request)};}
   let state=await waitState(student,s=>planDetails(s,plan).some(row=>row.analysis?.submission.inferenceStatus==="success"),120000);assertActualAnalysis(planDetails(state,plan).find(row=>row.analysis?.submission.inferenceStatus==="success"),fixture.model,contract);
-  state=await finishPlan(capture,plan,{ack:!hold&&planDetails(state,plan)[0].owner.studentId!=="other"});
+  state=await finishPlan(capture,plan,{ack:!hold&&(ackOther||planDetails(state,plan)[0].owner.studentId!=="other")});
   return {planId:plan,details:planDetails(state,plan),outbox:freezeOutbox(planOutbox(state,plan),contract),files:await compareFiles(state,plan),state};
 }
 async function logout(){const response=student.waitForResponse(r=>new URL(r.url()).pathname==="/api/auth/logout"&&r.request().method()==="POST");await student.getByRole("button",{name:"로그아웃",exact:true}).click();assert.equal((await response).status(),204);await student.getByLabel("아이디",{exact:true}).waitFor();}
+async function loginRecoveryOwner(account,owner){
+  const from=apiStatuses.length,registered=student.waitForResponse(r=>new URL(r.url()).pathname==="/api/student-devices/register"&&r.request().method()==="POST"),connected=student.waitForResponse(r=>new URL(r.url()).pathname===`/api/student-devices/${owner.deviceId}/connect`&&r.request().method()==="POST");
+  await login(student,account);const [r,c]=await Promise.all([registered,connected]);assert.ok([200,201].includes(r.status()));assert.equal(c.status(),200);
+  const registration=contract.parseDeviceRegistrationView(await r.json()),connection=contract.parseDeviceConnectionView(await c.json());assert.ok(registration&&connection);assert.equal(registration.status,"active");assert.equal(connection.status,"connected");
+  for(const key of ["facilityId","studentId","deviceId"]){assert.equal(registration[key],owner[key]);assert.equal(connection[key],owner[key]);}
+  assert.equal(apiStatuses.slice(from).filter(row=>row.path==="/api/study/session/commands").length,0);assert.equal(await student.evaluate(()=>globalThis.__wi07SyntheticCamera.calls),0);
+  await write("recovery-owner-"+account+"-"+Date.now()+".json",{owner,registration,connection,newStudyCommands:0,cameraCalls:0});
+}
 async function folderProof(page,owner){return page.evaluate(async owner=>{
   const proofs=[];for(const {name}of await indexedDB.databases()){if(!name.startsWith("rhv-photos-v1-"))continue;const db=await new Promise((done,reject)=>{const q=indexedDB.open(name);q.onsuccess=()=>done(q.result);q.onerror=()=>reject(q.error);});
     const rows=await new Promise((done,reject)=>{const tx=db.transaction(["folders"],"readonly"),q=tx.objectStore("folders").getAll();q.onsuccess=()=>done(q.result);q.onerror=()=>reject(q.error);});db.close();
@@ -265,13 +315,49 @@ async function teacherAt(phase, revision) {
   await daily.getByRole("button", { name: new RegExp(`^Student · 발행본 ${revision} · 15분 구간 자료`) }).click();
   return daily.getByRole("region", { name: "학생 보고", exact: true });
 }
+async function reportPhotos(phase,revision,files,state){
+  const detail=await teacherAt(phase,revision),target=phase.report.target;let photos;const deadline=performance.now()+150000;
+  do{photos=await jsonGet(teacher,contract.reportIntervalEvidenceListPath(target));assert.equal(photos.status,200);if(photos.body.refs.length===3)break;assert.ok(performance.now()<deadline,"three_actual_successful_selected_assets_required");await delay(500);}while(photos.body.refs.length!==3);
+  assert.ok(contract.validateReportIntervalEvidenceList(photos.body).ok);assert.deepEqual(photos.body.target,target);assert.equal(photos.body.refs.length,3);
+  const selected=phase.report.sourceManifest.selected,bodies=outboxRows(state).map(row=>row.value.submission.batch),eligible=bodies.filter(batch=>selected.some(source=>source.batchId===batch.batchId&&source.contentHash===sha(contract.canonicalStudyInterval(batch)))).flatMap(batch=>batch.candidates);
+  for(const ref of photos.body.refs){const file=files.find(file=>file.ref.evidenceId===ref.evidenceId&&file.hash===ref.contentHash&&file.ref.capturedAt===ref.capturedAt);assert.ok(file);assert.ok(eligible.some(c=>c.evidenceId===ref.evidenceId&&c.contentHash===ref.contentHash&&c.capturedAt===ref.capturedAt&&c.byteSize===file.bytes));const bytes=await binaryGet(teacher,contract.reportIntervalEvidenceAssetPath(target,ref));assert.equal(bytes.status,200);assert.equal(bytes.mime,"image/jpeg");assert.equal(bytes.hash,file.hash);assert.equal(bytes.bytes,file.bytes);}
+  const images=detail.getByRole("img",{name:"선정된 관찰 근거 사진",exact:true});await images.first().waitFor();assert.equal(await images.count(),3);const hashes=[];
+  for(let i=0;i<3;i++){await images.nth(i).evaluate(img=>img.decode());hashes.push((await binaryGet(teacher,await images.nth(i).getAttribute("src"))).hash);}assert.deepEqual(hashes.sort(),photos.body.refs.map(ref=>ref.contentHash).sort());
+  return {detail,target,refs:photos.body.refs,imageHashes:hashes};
+}
+async function scopedFlow(){
+  const prepared=await prepareOwner("student");let capture=prepared.capture;const owner={accountId:"student",...expectedFolderOwner(prepared.studyStart.request)};
+  await chooseNativeFolder(capture,"native-main-picker",false);await write("native-folder-ready.json",{owner,photos:0,scoped:fixture.mode,approvedFolder:fixture.approvedFolder,ui:await capture.innerText()});await student.screenshot({path:resolve(output,"native-folder-ready.png"),fullPage:true});assert.equal((await control("native-folder-observed.json",Infinity)).observed,true);
+  await capture.getByRole("button",{name:"카메라 준비",exact:true}).click();await student.evaluate(()=>{globalThis.__wi07SyntheticCamera.startedAt=performance.now();});const elapsedStart=performance.now(),plan=await verifiedCaptureStart(student,capture);let state;
+  if(!photoTail){
+    state=await waitState(student,s=>planDetails(s,plan).some(row=>row.analysis?.submission.inferenceStatus==="success"),120000);for(const row of planDetails(state,plan))if(row.analysis)assertActualAnalysis(row,fixture.model,contract);
+    offline=true;await studentContext.setOffline(true);state=await finishPlan(capture,plan);const original=freezeOutbox(planOutbox(state,plan),contract),details=planDetails(state,plan),files=await compareFiles(state,plan);assert.ok(original.some(row=>row.originalReceipt===null));
+    capture=await resumeOnline(owner,prepared.studyStart);const profile=await prepareCapture(capture);assert.notEqual(profile.clockSyncId,prepared.profile.clockSyncId);await write("online-protocol-ready.json",preparedWireProof(owner,prepared.studyStart,profile));const cameraCalls=await student.evaluate(()=>globalThis.__wi07SyntheticCamera.calls);assert.equal(cameraCalls,1);
+    state=await waitState(student,s=>original.every(old=>outboxRows(s).some(row=>row.id===old.batchId&&hasCompleteIntervalAck(row,contract))),150000);assert.deepEqual(planDetails(state,plan),details);
+    for(const old of original){const row=outboxRows(state).find(row=>row.id===old.batchId);assert.deepEqual(row.owner,old.owner);assert.equal(contract.canonicalStudyInterval(row.value.submission),old.canonicalBody);}
+    await write("scoped-offline-resume.json",{owner,original,outbox:planOutbox(state,plan),details,files,oldProfile:prepared.profile,newProfile:profile,ui:await capture.innerText()});await write("capture-stopped.json",{mode:fixture.mode,owner,planId:plan,files,outbox:planOutbox(state,plan)});checks.push("scoped_actual_offline_STOP_online_authority_then_public_prepare_and_original_ACK");return;
+  }
+  const trace=[];while(performance.now()-elapsedStart<340000){const label=await capture.locator(".capture-pill").innerText();trace.push({elapsedMs:performance.now()-elapsedStart,label});assert.equal(label,"촬영 중","scoped_photo_tail_requires_continuous_real_capture");await delay(1000);}
+  state=await finishPlan(capture,plan,{ack:true,strictActive:true});for(const row of planDetails(state,plan))assertActualAnalysis(row,fixture.model,contract);
+  state=await waitState(student,s=>storedPhotoClaims(s,owner).length===3,150000);const files=await compareFiles(state,plan),details=planDetails(state,plan),claims=storedPhotoClaims(state,owner),frozen=freezeOutbox(planOutbox(state,plan),contract);assert.equal(new Set(claims.map(row=>row.ack.contentHash)).size,3);
+  await write("capture-stopped.json",{mode:fixture.mode,owner,planId:plan,files,details,frozen,claims,trace,elapsedMs:performance.now()-elapsedStart,lastLocalExpiry:Math.max(...details.map(row=>row.expiresAt),...files.map(file=>Date.parse(file.ref.localExpiresAt)))});
+  const published=await control("photo-tail-published.json"),proof=await reportPhotos(published,1,files,state);await proof.detail.getByRole("button",{name:"이 발행본 확인",exact:true}).click();await proof.detail.getByText(/내 확인 완료/).waitFor();await studentContext.close();studentContext=null;await write("photo-tail-checked.json",{target:proof.target,refs:proof.refs,imageHashes:proof.imageHashes,firstConfirmation:true});
+  const retention=await control("expiry.json");await launchStudent(retention.serverNow,undefined,true);await loginRecoveryOwner("student",owner);await regrantOriginalFolder(owner,false);await student.getByRole("button",{name:"지난 사진 정리 다시 확인",exact:true}).click();
+  state=await waitState(student,s=>detailRows(s).filter(row=>row.owner.accountId===owner.accountId).length===0,90000);for(const file of files)assert.equal(await access(resolve(fixture.approvedFolder,file.filename)).then(()=>true,()=>false),false);
+  const detail=await teacherAt(retention,1);for(const ref of proof.refs)assert.equal((await binaryGet(teacher,contract.reportIntervalEvidenceAssetPath(proof.target,ref))).status,410);
+  await write("expiry-checked.json",{scoped:true,mainDetails:0,refs:proof.refs,expiredGET410:true,state,reportText:await detail.innerText()});checks.push("scoped_real_repeated_A_candidates_three_OS_asset_report_images_confirmation_and_seven_day_expiry");
+}
 try {
   process.env.VITE_STUDENT_INTERVAL_SYNC="true";process.env.VITE_STUDY_MODEL_MANIFEST_URL=fixture.manifestUrl;
   server=await createServer({root:frontend,configFile:resolve(frontend,"vite.config.ts"),publicDir:fixture.publicRoot,cacheDir:resolve(output,"vite-cache"),server:{host:"127.0.0.1",port:39722,strictPort:true,hmr:false,proxy:{"/api":{target:`http://127.0.0.1:${springPort}`,changeOrigin:false}}}});
   await server.listen();await launchStudent(fixture.serverNow,fixture.wallOffsetMs);
+  if(scoped)await scopedFlow();else{
   if(full){
     const other=await prepareOwner("other");await chooseNativeFolder(other.capture,"native-foreign-picker",true);
-    foreignWitness=await shortPlan(other.capture,true);assert.ok(foreignWitness.outbox.every(row=>row.originalReceipt===null));await write("foreign-owner-witness.json",foreignWitness);
+    foreignAckWitness=await shortPlan(other.capture,false,true);assert.ok(foreignAckWitness.outbox.every(row=>row.originalReceipt&&row.originalRecentReceipt));
+    const lost=await control("lost-summary-reply.json");assert.equal(lost.request.batch.scope.planId,foreignAckWitness.planId);const recovered=planOutbox(foreignAckWitness.state,foreignAckWitness.planId).find(row=>row.id===lost.request.batch.batchId);assert.ok(recovered);assert.deepEqual(recovered.value.batchReceipt,lost.response.batch.receipt);assert.deepEqual(recovered.value.recentReceipt,lost.response.recentState.receipt);
+    const retries=requests.filter(row=>row.batchId===recovered.id);assert.ok(retries.length>=2);assert.ok(retries.every(row=>row.body===retries[0].body));const duplicate=responses.find(row=>row.batchId===recovered.id&&row.status===200&&row.body.batch.status==="duplicate"&&row.body.recentState.status==="duplicate");assert.ok(duplicate);assert.deepEqual(duplicate.body.batch.receipt,lost.response.batch.receipt);assert.deepEqual(duplicate.body.recentState.receipt,lost.response.recentState.receipt);await write("foreign-ack-loss-witness.json",foreignAckWitness);
+    foreignWitness=await shortPlan(other.capture,true);assert.notEqual(foreignWitness.planId,foreignAckWitness.planId);assert.ok(foreignWitness.outbox.every(row=>row.originalReceipt===null&&row.originalRecentReceipt===null));for(const row of foreignWitness.outbox)assert.deepEqual(row.owner,foreignAckOwner);await write("foreign-owner-witness.json",foreignWitness);
     await logout();preserveForeign(await snapshot(student));checks.push("real_other_account_device_native_index_and_JPEG_created_without_ACK");
   }
   const prepared=await prepareOwner("student");let capture=prepared.capture;captureProfile=prepared.profile;
@@ -281,18 +367,20 @@ try {
   await write("pre-picker.json",{owner,profile:captureProfile,ui:await capture.innerText(),model:fixture.model,researchOnly:true,crossOriginIsolated:await student.evaluate(()=>globalThis.crossOriginIsolated)});
   await chooseNativeFolder(capture,"native-main-picker",!full);
   // Complete the short producer/STOP/ACK before manual observation: no ongoing capture is parked at a CUA gate.
+  if(!full){
   const warmup=await shortPlan(capture);await write("first-native-jpeg.json",{files:warmup.files,details:warmup.details,planId:warmup.planId,stop:localPlan(warmup.state,warmup.planId).stop,outbox:warmup.outbox,ui:await capture.innerText(),camera:await student.evaluate(()=>globalThis.__wi07SyntheticCamera)});
   await student.screenshot({path:resolve(output,"first-native-jpeg.png"),fullPage:true});checks.push("actual_default_App_A_success_exact_JPEG_nativeIDB_and_real_STOP_ACK");
   assert.equal((await control("native-picker-observed.json",Infinity)).observed,true);
-  if(!full){
     assert.ok(planOutbox(warmup.state,warmup.planId).every(row=>row.value.submission.batch.candidates.length===0));
     await write("native-after-stop.json",warmup.state);await write("capture-stopped.json",{offline:false,detailCount:warmup.details.length,files:warmup.files,outbox:warmup.outbox,planId:warmup.planId,stop:localPlan(warmup.state,warmup.planId).stop,actualCamera:await student.evaluate(()=>globalThis.__wi07SyntheticCamera)});
     checks.push("research_unverified_no_auto_photo_focus_or_B_promotion");
   }else{
-    // Capture STOP does not END the study. End with the original writer before reload creates a new instance.
-    const originalFolder=(await folderProof(student,owner))[0];assert.ok(originalFolder);assert.deepEqual(originalFolder.owner,expectedFolderOwner(owner));for(const row of warmup.outbox)assert.deepEqual(row.owner,owner);
+    // End the observation-free main study before reload; no main warmup batch or alignment gap is created.
+    const beforeLong=await snapshot(student);assert.equal(detailRows(beforeLong).filter(row=>row.owner.accountId===owner.accountId).length,0);assert.equal(outboxRows(beforeLong).filter(row=>row.owner.accountId===owner.accountId).length,0);
+    await write("native-folder-ready.json",{owner,photos:0,approvedFolder:fixture.approvedFolder,ui:await capture.innerText()});await student.screenshot({path:resolve(output,"native-folder-ready.png"),fullPage:true});assert.equal((await control("native-folder-observed.json",Infinity)).observed,true);
+    const originalFolder=(await folderProof(student,owner))[0];assert.ok(originalFolder);assert.deepEqual(originalFolder.owner,expectedFolderOwner(owner));
     const ended=await studyCommand("end");assert.equal(ended.request.clientInstanceId,prepared.studyStart.request.clientInstanceId);assert.equal(ended.result.sessionId,prepared.studyStart.result.sessionId);
-    assert.equal(warmup.details[0].capture.sessionId,ended.result.sessionId);await write("warmup-study-ended.json",{ended,originalFolder,ui:await student.getByRole("region",{name:"내 학습 시간",exact:true}).innerText()});
+    await write("warmup-study-ended.json",{ended,originalFolder,mainCaptureCount:0,ui:await student.getByRole("region",{name:"내 학습 시간",exact:true}).innerText()});
     // Wait naturally, then obtain a genuinely renewed connection/stream/profile before calibration and START.
     // No wall clock is changed during either short or long capture.
     const current=await student.evaluate(()=>Date.now()),nextQuarter=Math.ceil((current+90000)/900000)*900000,startAt=nextQuarter-15000;assert.ok(startAt+1000000<Date.parse(fixture.firstCutoff),"too_late_for_full_quarter_recreate_fixture_before_long_START");
@@ -315,22 +403,27 @@ try {
     assert.ok(startAt+1000000<Date.parse(activeConnection.checkedAt)+(Date.parse(activeConnection.expiresAt)-Date.parse(activeConnection.checkedAt))/2,"full_run_must_fit_before_real_half_lease_renewal");
     assert.ok(await student.evaluate(()=>Date.now())<startAt,"fresh_preparation_missed_alignment_do_not_backdate_START");while(await student.evaluate(()=>Date.now())<startAt)await delay(100);
     await student.evaluate(()=>{globalThis.__wi07SyntheticCamera.startedAt=performance.now();});const elapsedStart=performance.now();mainPlanId=await verifiedCaptureStart(student,capture);
-    const activeTrace=[];
-    while(performance.now()-elapsedStart<1000000){const label=await capture.locator(".capture-pill").innerText();activeTrace.push({elapsedMs:performance.now()-elapsedStart,label});if(label!=="촬영 중"){await write("full-early-stop.json",{activeTrace,state:await snapshot(student),camera:await student.evaluate(()=>globalThis.__wi07SyntheticCamera),ui:await capture.innerText()});throw Error("full_capture_early_STOP_is_not_a_completed_quarter");}await delay(1000);}
-    let state=await snapshot(student);const fullQuarter=planOutbox(state,mainPlanId).find(row=>Date.parse(row.value.submission.batch.window.end)-Date.parse(row.value.submission.batch.window.start)===900000);assert.ok(fullQuarter);
-    quarterWitness=assertClosedQuarter(fullQuarter,planDetails(state,mainPlanId),fixture.model,contract);await write("closed-quarter-witness.json",{...quarterWitness,activeTrace,elapsedMs:performance.now()-elapsedStart});
+    const activeTrace=[];let firstJpeg=false,lastNative=null,secured=null,securedAt=null,lastScan=-Infinity;
+    while(performance.now()-elapsedStart<1000000){const elapsedMs=performance.now()-elapsedStart,label=await capture.locator(".capture-pill").innerText();activeTrace.push({elapsedMs,label});if(label!=="촬영 중"){await write("full-early-stop.json",{activeTrace,state:await snapshot(student),camera:await student.evaluate(()=>globalThis.__wi07SyntheticCamera),ui:await capture.innerText()});throw Error("full_capture_early_STOP_is_not_a_completed_quarter");}
+      if(!firstJpeg||elapsedMs-lastScan>=5000){lastNative=await snapshot(student);lastScan=elapsedMs;const rows=planDetails(lastNative,mainPlanId);if(!firstJpeg&&rows.some(row=>row.analysis)){const first=rows.slice().sort((a,b)=>a.slotOrdinal-b.slotOrdinal)[0];assertActualAnalysis(first,fixture.model,contract);await write("first-main-long-jpeg.json",{detail:first,files:await compareFiles(lastNative,mainPlanId),elapsedMs});await student.screenshot({path:resolve(output,"first-main-long-jpeg.png"),fullPage:true});firstJpeg=true;checks.push("actual_first_main_JPEG_A_success_nativeIDB_OS_hash_during_continuous_long");}const claims=storedPhotoClaims(lastNative,owner);if(claims.length===3&&secured===null){secured=claims;securedAt=performance.now()-elapsedStart;assert.ok(securedAt<1000000);await write("three-assets-before-offline.json",{owner,claims,elapsedMs:securedAt});}}
+      await delay(1000);
+    }
+    assert.ok(firstJpeg);assert.ok(secured&&secured.length===3&&securedAt<1000000,"three_real_successful_photo_ACKs_required_within_the_actual_capture_budget_no_extra_wait");
+    let state=lastNative;const fullQuarter=planOutbox(state,mainPlanId).find(row=>Date.parse(row.value.submission.batch.window.end)-Date.parse(row.value.submission.batch.window.start)===900000);assert.ok(fullQuarter);
+    assert.equal(fullQuarter.value.submission.batch.candidates.length,3);for(const claim of secured)assert.ok(fullQuarter.value.submission.batch.candidates.some(c=>c.evidenceId===claim.ack.evidenceId&&c.contentHash===claim.ack.contentHash));
+    quarterWitness=assertClosedQuarter(fullQuarter,planDetails(state,mainPlanId),fixture.model,contract);const tailLabel=await capture.locator(".capture-pill").innerText();activeTrace.push({elapsedMs:performance.now()-elapsedStart,label:tailLabel,finalBeforeOffline:true});assert.equal(tailLabel,"촬영 중");const actualNow=await student.evaluate(()=>Date.now());assert.ok(actualNow<Date.parse(captureProfile.validUntil)&&actualNow<Date.parse(stream.validUntil)&&actualNow<Date.parse(activeConnection.checkedAt)+(Date.parse(activeConnection.expiresAt)-Date.parse(activeConnection.checkedAt))/2&&actualNow<Date.parse(fixture.firstCutoff));await write("closed-quarter-witness.json",{...quarterWitness,activeTrace,elapsedMs:performance.now()-elapsedStart,securedAt,photoClaims:secured});
     offline=true;await studentContext.setOffline(true);state=await finishPlan(capture,mainPlanId);
     frozenCore=freezeOutbox(planOutbox(state,mainPlanId),contract);assert.ok(frozenCore.some(row=>row.originalReceipt===null));for(const row of frozenCore.filter(r=>r.originalReceipt===null))heldBatchIds.add(row.batchId);
     const coreFiles=await compareFiles(state,mainPlanId),coreDetails=planDetails(state,mainPlanId),coreStop=localPlan(state,mainPlanId).stop;
-    // A separate real short plan is never allowed to reach intake; it witnesses the delivery-expiry boundary.
-    offline=false;await studentContext.setOffline(false);await capture.getByRole("button",{name:"촬영 준비",exact:true}).waitFor();await prepareCapture(capture);
-    const expiry=await shortPlan(capture,true);expiryFrozen=expiry.outbox;assert.ok(expiryFrozen.length>0&&expiryFrozen.every(row=>row.originalReceipt===null));
-    frozenCore=freezeOutbox(planOutbox(expiry.state,mainPlanId),contract);for(const row of frozenCore.filter(r=>r.originalReceipt===null))heldBatchIds.add(row.batchId);
-    const ownedFiles=[...warmup.files,...coreFiles,...expiry.files],allDetails=[...warmup.details,...coreDetails,...expiry.details];
-    preserveForeign(await snapshot(student));await write("capture-stopped.json",{owner,mainPlanId,quarterWitness,frozenCore,warmupFrozen:warmup.outbox,expiryFrozen,captureProfile,coreStop,detailCount:coreDetails.length,files:ownedFiles,lastLocalExpiry:Math.max(...allDetails.map(r=>r.expiresAt),...ownedFiles.map(r=>Date.parse(r.ref.localExpiresAt))),elapsedMs:performance.now()-elapsedStart,camera:await student.evaluate(()=>globalThis.__wi07SyntheticCamera)});
+    // Reconnect authority and protocol without creating a second main plan or a gap in its source history.
+    capture=await resumeOnline(owner,restarted);const resumedProfile=await prepareCapture(capture);assert.notEqual(resumedProfile.clockSyncId,captureProfile.clockSyncId);await write("online-protocol-ready.json",preparedWireProof(owner,restarted,resumedProfile));
+    expiryFrozen=foreignWitness.outbox;assert.ok(expiryFrozen.length>0&&expiryFrozen.every(row=>row.originalReceipt===null&&row.originalRecentReceipt===null));
+    const restored=await snapshot(student);assert.deepEqual(planDetails(restored,mainPlanId),coreDetails);preserveForeign(restored);
+    const ownedFiles=coreFiles,allDetails=coreDetails;
+    preserveForeign(await snapshot(student));await write("capture-stopped.json",{owner,mainPlanId,quarterWitness,frozenCore,warmupFrozen:foreignAckWitness.outbox,expiryFrozen,captureProfile,resumedProfile,coreStop,detailCount:coreDetails.length,files:ownedFiles,lastLocalExpiry:Math.max(...allDetails.map(r=>r.expiresAt),...ownedFiles.map(r=>Date.parse(r.ref.localExpiresAt))),elapsedMs:performance.now()-elapsedStart,camera:await student.evaluate(()=>globalThis.__wi07SyntheticCamera)});
     await studentContext.close();studentContext=null;
     const first=await control("first-published.json"),firstDetail=await teacherAt(first,1);await firstDetail.getByRole("button",{name:"이 발행본 확인",exact:true}).click();await firstDetail.getByText(/내 확인 완료/).waitFor();await write("first-confirmed.json",{target:first.report.target,text:await firstDetail.innerText()});
-    const reconnect=await control("reconnect.json");assert.ok(reconnect.serverNow>Date.parse(captureProfile.validUntil));heldBatchIds.clear();offline=false;await launchStudent(reconnect.serverNow,undefined,true);await login(student,"student");
+    const reconnect=await control("reconnect.json");assert.ok(reconnect.serverNow>Date.parse(captureProfile.validUntil));for(const old of frozenCore.filter(row=>row.originalReceipt===null))heldBatchIds.delete(old.batchId);assert.ok(heldPlanIds.has(foreignWitness.planId));offline=false;await launchStudent(reconnect.serverNow,undefined,true);await loginRecoveryOwner("student",owner);
     state=await waitState(student,s=>frozenCore.length>0&&frozenCore.every(old=>outboxRows(s).some(row=>row.id===old.batchId&&hasCompleteIntervalAck(row,contract))),150000);
     const lost=await control("lost-summary-reply.json");assertFrozenRecovery(frozenCore,outboxRows(state),{firstCutoff:fixture.firstCutoff,secondCutoff:fixture.secondCutoff,profileValidUntil:captureProfile.validUntil,lost,requests},contract);
     assert.equal(await student.evaluate(()=>globalThis.__wi07SyntheticCamera.calls),0);preserveForeign(state);await write("recovered.json",{state,original:frozenCore,outbox:outboxRows(state),responses,requests});
@@ -343,17 +436,19 @@ try {
     for(const ref of photos.body.refs){const local=ownedFiles.find(file=>file.ref.evidenceId===ref.evidenceId&&file.hash===ref.contentHash&&file.ref.capturedAt===ref.capturedAt);assert.ok(local,"exact_report_asset_must_be_one_original_OS_JPEG");assert.ok(eligible.some(candidate=>candidate.evidenceId===ref.evidenceId&&candidate.contentHash===ref.contentHash&&candidate.capturedAt===ref.capturedAt&&candidate.byteSize===local.bytes));const bytes=await binaryGet(teacher,contract.reportIntervalEvidenceAssetPath(target,ref));assert.equal(bytes.status,200);assert.equal(bytes.hash,local.hash);assert.equal(bytes.bytes,local.bytes);}
     const images=secondDetail.getByRole("img",{name:"선정된 관찰 근거 사진",exact:true});await images.first().waitFor();assert.equal(await images.count(),3);const hashes=[];for(let i=0;i<3;i++){await images.nth(i).evaluate(img=>img.decode());const src=await images.nth(i).getAttribute("src");hashes.push((await binaryGet(teacher,src)).hash);}assert.deepEqual(hashes.sort(),photos.body.refs.map(ref=>ref.contentHash).sort());
     await write("second-checked.json",{target,refs:photos.body.refs,imageHashes:hashes,exactOSCandidateAssetIntersection:true});await studentContext.close();studentContext=null;
-    const expiryTime=await control("outbox-expiry.json");await launchStudent(expiryTime.serverNow,undefined,true);await login(student,"student");
+    const expiryTime=await control("outbox-expiry.json");await launchStudent(expiryTime.serverNow,undefined,true);await loginRecoveryOwner("other",foreignWitness.outbox[0].owner);
     state=await waitState(student,s=>expiryFrozen.every(old=>outboxRows(s).some(row=>row.id===old.batchId&&row.value.state==="expired"&&row.value.batchReceipt===null)),90000);
     for(const old of frozenCore){const row=outboxRows(state).find(row=>row.id===old.batchId);assert.ok(row);assert.equal(contract.canonicalStudyInterval(row.value.submission),old.canonicalBody);assert.ok(hasCompleteIntervalAck(row,contract));if(old.originalReceipt)assert.deepEqual(row.value.batchReceipt,old.originalReceipt);if(old.originalRecentReceipt)assert.deepEqual(row.value.recentReceipt,old.originalRecentReceipt);}preserveForeign(state);
-    assert.match(await student.getByRole("region",{name:"내 학습 사진",exact:true}).innerText(),/기한 종료 [1-9]/);await write("outbox-expiry-checked.json",{state,neverACK:expiryFrozen,ui:await student.getByRole("region",{name:"내 학습 사진",exact:true}).innerText()});await studentContext.close();studentContext=null;
-    const retention=await control("expiry.json");await launchStudent(retention.serverNow,undefined,true);await login(student,"student");
+    assert.match(await student.getByRole("region",{name:"내 학습 사진",exact:true}).innerText(),/기한 종료 [1-9]/);const expiredOtherUi=await student.getByRole("region",{name:"내 학습 사진",exact:true}).innerText();assert.equal(await student.evaluate(()=>globalThis.__wi07SyntheticCamera.calls),0);await studentContext.close();studentContext=null;
+    await launchStudent(expiryTime.serverNow,undefined,true);await loginRecoveryOwner("student",owner);state=await waitState(student,s=>frozenCore.every(old=>outboxRows(s).some(row=>row.id===old.batchId&&hasCompleteIntervalAck(row,contract))),90000);assert.equal(await student.evaluate(()=>globalThis.__wi07SyntheticCamera.calls),0);preserveForeign(state);await write("outbox-expiry-checked.json",{state,neverACK:expiryFrozen,expiredOtherUi,returnedMainWithoutCapture:true});await studentContext.close();studentContext=null;
+    const retention=await control("expiry.json");await launchStudent(retention.serverNow,undefined,true);await loginRecoveryOwner("student",owner);
     await regrantOriginalFolder(owner,false);await student.getByRole("button",{name:"지난 사진 정리 다시 확인",exact:true}).click();
     state=await waitState(student,s=>detailRows(s).filter(row=>row.owner.accountId==="student").length===0,90000);preserveForeign(state);
     for(const file of ownedFiles)assert.equal(await access(resolve(fixture.approvedFolder,file.filename)).then(()=>true,()=>false),false);
-    for(const file of foreignWitness.files){const bytes=await readFile(resolve(fixture.approvedFolder,file.filename));assert.equal(sha(bytes),file.hash);}
+    for(const file of [...foreignAckWitness.files,...foreignWitness.files]){const bytes=await readFile(resolve(fixture.approvedFolder,file.filename));assert.equal(sha(bytes),file.hash);}
     const retainedDetail=await teacherAt(retention,2);for(const ref of photos.body.refs)assert.equal((await binaryGet(teacher,contract.reportIntervalEvidenceAssetPath(target,ref))).status,410);
     await write("expiry-checked.json",{mainDetails:0,foreignPreserved:true,expiredServerGET410:true,refs:photos.body.refs,state,reportText:await retainedDetail.innerText()});checks.push("full_real_quarter_original_scope_firstlate_exact_report_three_photos_native_owner_expiry");
+  }
   }
   result.status="pass";
 } catch (error) {
