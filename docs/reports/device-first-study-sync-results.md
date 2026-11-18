@@ -36,7 +36,7 @@ WI06 최종 검증 source는 `ee207c8c8cf746a3f07939da62c27f51b9cab50a`이고 �
 | AC11 교사 조회 | 현재 권한·15분축·최근 비가산·2160 episode/129기간·조회 경쟁·실제 Chrome | 자동 A 입력을 받은 조회·보고·사진의 같은 학생 귀속 | 기존 범위 통과, 새 연결 전 |
 | AC12 상세·큐·사진 정리 | native IDB 상세47→0·outbox/ACK/server 보존과 단위 오류 주입 | 실제 OS 폴더 만료/다른 파일 보존·핸들 복구·기본 App 유지보수 | 기존 범위 통과, 새 연결 전 |
 | AC13 raw 공존·전환·기존 보고 | 실제 migration/HTTP·mode guard·기존 보고/확인 화면 | 새 전체 실행과 연결한 공존 회귀 | 기존 범위 통과, 새 연결 전 |
-| AC14 실제 학생 흐름 전체 | 개별 흐름의 검증을 전체 성공으로 대신하지 않음 | 기본 React App→실제 A→OS 폴더/IDB→15분→22/02→사진/확인/만료 | 미실행 |
+| AC14 실제 학생 흐름 전체 | 실제16분40초·정확45관찰/원양ACK 확보 | 이후 offline→online 준비 race를 교정하고 보고/사진/만료 연결 | 부분 통과·전체 실패 |
 | AC15 용량·부하·전후 비교 | 전건1만명×8시간의 두 간격 직렬화, 1학생8시간/10학생15분 실제 paired HTTP/DB와 변경02 확보 | 재시도30HTTP200/원ACK·기여불변 확보, 최종 독립 검증·범위 대조 | 실측 확보, 최종 판정 대기 |
 
 기존 범위는 각 WI의 원 source·명령·판정을 유지한다. 새 source에서 영향이 없는 검사를 합산해 새 실행이라고 표시하지 않는다. 원본 AC 매핑과21개 시험 파일 지문은 `.local/preflight-device-first-rehearsal/ac-existing-evidence-map.json`에 보존했다.
@@ -127,3 +127,11 @@ full07는 새학습 START 뒤 원폴더 권한이 없는 분기도 현재 writer
 full08에서는 공개 `/api/auth/session` 응답의 검증기를 공식 `parseLoginSession`으로 맞췄다. 내부 sessionId/issuedAt/revokedAt DTO 검사기를 사용하던 시험2곳을 교정했고 원full03의 공개other/student 응답으로 RED→GREEN을 직접 확인했다. 별도 읽기전용 audit에서 촬영stream·clock·학습query/command·보고target/sourceManifest·사진refs·folder3/outbox4의 다른 wire shape 불일치는 발견하지 못했다. 새 실제실행의 성공을 뜻하지 않는다.
 
 엄격 관찰·ACK 회귀26개를 공개 `scripts/device-first-rehearsal.test.mjs`로 옮겨 표준 검사에서 실행한다. 모델/사진·원실행JSON·개인절대경로는 필요없고 contracts를 각시험의 독립임시 ESM 출력에 컴파일한다. worker의 표준wildcard57/57과 storage6+새26 병렬32/32가 통과했고 기존공용dist128 지문은 같았다. 정본은공개1파일을더한1369파일로동결해후속독립검증하며 기존부하8소스/실측귀속은바꾸지않았다.
+
+## 독립 전체04의 실제 촬영과 재접속 실패
+
+source `24a6f32e4e0958c5b5dc6f194f4a0d694607e501` / fetched base `94098e77b19fada79cc42e6ca03c160305eca21d`에서2417.234초·JUnit1FAIL이었다. 실제1000904.787ms 촬영과 닫힌15분의45관찰/원batch·recent ACK는 통과했다. 모든 A 추론이success였으나 재석판독known39/unknown6을 구분했고 phone14·desk_rest10·reading15의 분모39를 유지했다. activeTrace997회가 모두촬영중이었다.
+
+그 다음 offline STOP은 기기 journal과 실제서버201에 남았고 상세main52/foreign1도 보존됐다. online 이벤트 뒤 계정/기기 재확인 중 즉시 촬영준비를 클릭한 후 새stream/clock응답을 기다리다90초timeout이 발생했다. Java의40분 상한도 겹쳤다. 시험 준비 race인지 현재직접분리중이며 전체성공/제품장애로 단정하지 않는다. 기본App의 공개 준비/현재writer 확인을 사용해 재검증한다.
+
+1369소스 전후동일, 기존OS파일10개 SHA불변·이번JPEG53개보존, 소유PID/컨테이너2/39722종료를 확인했다. 후반보고/사진/7일 시험과 literal pnpm check·최종독립승인·PR은 미완료다. 원closed-quarter-witness/IDB/HTML/요청응답/로그/XML은 실행별Git제외경로에 보존했다.
