@@ -121,3 +121,5 @@ node scripts/service/measure-device-first-storage.mjs --run --students 10000 --h
 full03은 source2902에서1,248.472초·JUnit1FAIL이었다. 초기 actualJPEG/A·동일 본문의 양원ACK복구·큐1일과문서/상세/사진7일은 확인했으나, 자연정렬뒤 reload가 이전 writer의 학습세션을 그대로 이어가려 해 정상 소유권 경계에 막혔다. 실제 DOM의 다른 탭/기기 안내와 새stream/clock0을 보존했고, 긴 촬영은 미착수였다. 1368 source전후/기존8파일 불변·신규JPEG2 보존·소유PID/컨테이너/포트 정리를 확인했다.
 
 full06 하네스는 warmup 촬영STOP/양ACK 뒤 실제 학습 END200·종료UI를 확인하고, reload 후 실제 START200·새clientInstanceId/새SID·현재writer/학습중을 확인한 다음 새stream/clock을 준비한다. 같은 계정·학생·기기·폴더를 유지하며 원 소유권 보호·제품 코드는 바꾸지 않았다. 시험 초기시각만20:23으로 바꿔 다음30분 경계 전7분의 준비여유를 두었다. 실제1000000ms 촬영·정확45관찰·halflease/22시cutoff와 촬영중clockjump금지는 그대로다. Node26/26과 원실패DOM/순서 확인을 통과했으며 새 Java/전체 실행은 독립 검증 전이다.
+
+full07는 새학습 START 뒤 원폴더 권한이 없는 분기도 현재 writer를 유지해 재승인한다. 이 분기에는 reload·UI 상태refresh를 사용하지 않으며 실제 auth/session200·CSRF/cookie의 study read·현재 SID/client/revision·stream/clock·documentTimeOrigin으로 전후를 대조한다. 원 폴더 owner는 실제3필드(facility/student/device)로 검증하고 account는 auth/study/outbox4필드로 별도 확인한다. 이전 full06의 추가reload 분기와 없는accountId를folder에서 요구하던 시험 전제를 교정한 것이며 제품 계약/권한은 바꾸지 않는다. 뒤쪽 실제 revoke→reload→regrant 흐름은 유지한다. Node26/26과 실제원folder raw 대조만 수행했고 새전체실행 전이다.

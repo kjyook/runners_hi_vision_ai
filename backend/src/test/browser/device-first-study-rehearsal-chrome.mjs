@@ -33,7 +33,7 @@ async function control(name, timeout = 120000) {
 const checks = [], requests = [], responses = [], errors = [], apiStatuses=[];
 const heldBatchIds=new Set(),heldPlanIds=new Set();
 const result = { status: "running", mode: fixture.mode, app: "frontend/src/App.tsx", checks, limitations: ["Synthetic PNG-backed camera only; actual default camera JPEG/A/WASM; no accuracy/physical camera claim", "1h explicit isolated lab TTL, native elapsed time; no operating defaults changed", "No product runtime DI, fake picker, fake storage persist, synthetic A output or fake report/job/context"] };
-let studentContext, teacherBrowser, teacherContext, student, teacher, server, dropSummary = full, offline = false,quarterWitness,captureProfile,frozenCore=null,mainPlanId,foreignWitness=null,expiryFrozen=null;
+let studentContext, teacherBrowser, teacherContext, student, teacher, server, dropSummary = full, offline = false,quarterWitness,captureProfile,frozenCore=null,mainPlanId,foreignWitness=null,expiryFrozen=null,currentStudyCommand=null;
 const profile = resolve(output, "chrome-profile");
 const redact = value => String(value).replaceAll(password, "[password-redacted]");
 const snapshot = page => page.evaluate(async () => {
@@ -126,6 +126,7 @@ async function login(page, account) {
   const session = await page.evaluate(async () => { const response = await fetch("/api/auth/session"); return { status: response.status, body: await response.json() }; });
   await write("auth-session-" + account + "-" + Date.now() + ".json", { ...session, url: page.url(), headings: await page.getByRole("heading").allTextContents() });
   assert.equal(session.status,200,"genuine session must survive the explicitly aligned lab clock");
+  assert.ok(contract.validateServiceAuthSession(session.body).ok);assert.equal(session.body.accountId,account);
   await page.getByRole("heading", { name: "반갑습니다.", exact: true }).waitFor();
 }
 async function compareFiles(state,plan=null) {
@@ -164,7 +165,7 @@ async function studyCommand(kind){
   assert.equal(session.state,kind==="start"?"active":"ended");if(kind==="start")assert.equal(request.sessionId,null);else assert.equal(request.sessionId,session.sessionId);
   await study.locator(".student-study-status").getByText(kind==="start"?"학습 중":"학습 종료",{exact:true}).waitFor();
   assert.equal(await study.getByText(/다른 탭이나 기기에서 시작한 학습입니다/).count(),0,"command_must_belong_to_the_current_instance");
-  return {status:response.status(),request,result};
+  currentStudyCommand={status:response.status(),request,result};return currentStudyCommand;
 }
 async function prepareOwner(account){
   await login(student,account);const capture=student.getByRole("region",{name:"내 학습 사진",exact:true}),studyStart=await studyCommand("start");
@@ -212,15 +213,35 @@ async function folderProof(page,owner){return page.evaluate(async owner=>{
     for(const row of rows)if(["facilityId","studentId","deviceId"].every(k=>row.owner[k]===owner[k]))proofs.push({folderId:row.folderId,owner:row.owner,name:row.handle.name,kind:row.handle.kind,permission:await row.handle.queryPermission({mode:"readwrite"})});
   }return proofs;
 },owner);}
-async function regrantOriginalFolder(owner,exercise=true){
+const expectedFolderOwner=owner=>Object.fromEntries(["facilityId","studentId","deviceId"].map(key=>[key,owner[key]]));
+async function currentWriterProof(owner){
+  assert.equal(currentStudyCommand?.request.kind,"start");const request=Object.fromEntries(["facilityId","studentId","deviceId","clientInstanceId"].map(key=>[key,currentStudyCommand.request[key]]));
+  const read=await student.evaluate(async query=>{const csrf=await fetch("/api/auth/csrf"),token=await csrf.json();const response=await fetch("/api/study/session/read",{method:"POST",headers:{"Content-Type":"application/json",[token.headerName]:token.token},body:JSON.stringify(query)});return {csrfStatus:csrf.status,status:response.status,result:await response.json()};},request),result=read.result;
+  assert.equal(read.csrfStatus,200);assert.equal(read.status,200);assert.ok(contract.validateStudySessionQuery(request).ok&&contract.validateStudySessionReadResult(result).ok);assert.equal(result.status,"ok");
+  const session=result.snapshot.session;assert.ok(session);assert.equal(session.state,"active");assert.equal(session.writerInstanceId,request.clientInstanceId);
+  for(const key of ["facilityId","studentId","deviceId"])assert.equal(request[key],owner[key]);
+  for(const key of ["facilityId","studentId"])assert.equal(result.snapshot[key],owner[key]);assert.equal(session.deviceId,owner.deviceId);assert.equal(session.sessionId,currentStudyCommand.result.sessionId);
+  const study=student.getByRole("region",{name:"내 학습 시간",exact:true});await study.locator(".student-study-status").getByText("학습 중",{exact:true}).waitFor();assert.equal(await study.getByText(/다른 탭이나 기기에서 시작한 학습입니다/).count(),0);
+  await student.getByRole("region",{name:"내 학습 사진",exact:true}).locator(".capture-checks > span").nth(2).getByText("준비됨",{exact:true}).waitFor();
+  const auth=await student.evaluate(async()=>{const r=await fetch("/api/auth/session");return {status:r.status,body:await r.json()};});assert.equal(auth.status,200);assert.ok(contract.validateServiceAuthSession(auth.body).ok);assert.equal(auth.body.accountId,owner.accountId);
+  const rows=outboxRows(await snapshot(student)).filter(row=>["facilityId","studentId","deviceId"].every(key=>row.owner[key]===owner[key]));assert.ok(rows.length);for(const row of rows)assert.deepEqual(row.owner,owner);
+  const stream=apiStatuses.filter(r=>r.wireProof?.path==="/api/observations/capture-streams"&&r.wireProof.status===200).at(-1)?.wireProof,clock=apiStatuses.filter(r=>r.wireProof?.path==="/api/observations/clock/commit"&&r.wireProof.status===200).at(-1)?.wireProof;
+  assert.ok(stream&&clock);assert.equal(stream.sessionId,session.sessionId);assert.equal(stream.clientInstanceId,request.clientInstanceId);assert.equal(stream.sessionRevision,result.snapshot.revision);assert.equal(clock.captureStreamId,stream.captureStreamId);
+  return {identity:{...owner,documentTimeOrigin:await student.evaluate(()=>performance.timeOrigin),clientInstanceId:request.clientInstanceId,sessionId:session.sessionId,sessionRevision:result.snapshot.revision,captureStreamId:stream.captureStreamId,clockSyncId:clock.clockSyncId},auth,request,result,stream,clock,outboxOwners:rows.map(row=>({id:row.id,owner:row.owner}))};
+}
+async function regrantOriginalFolder(owner,exercise=true,{preserveWriter=false}={}){
   let proofs=await folderProof(student,owner);assert.equal(proofs.length,1);assert.equal(proofs[0].name,"test-folder");const original=proofs[0];
+  assert.deepEqual(original.owner,expectedFolderOwner(owner));
   if(original.permission==="granted"&&!exercise)return original;
+  let beforeWriter=null;if(preserveWriter){assert.equal(exercise,false);assert.notEqual(original.permission,"granted");beforeWriter=await currentWriterProof(owner);}
   const round=++permissionRound,revokeDone="native-revoke-done-"+round+".json",regrantGo="native-regrant-go-"+round+".json";
   if(original.permission==="granted"){
     await student.bringToFront();const expectedPayload={origin,owner,sequence:round,action:"revoke-completed"},ready={origin,profile,phase:"revoke-real-permission",owner,original,sequence:round,goFile:revokeDone,expectedPayload,action:"Root CUA in THIS owned CFT profile must revoke only the approved39722 folder grant through real Chrome site/file-editing UI, then return to exact App; do not edit IDB or emulate permissions"};await write("native-revoke-window-ready-"+round+".json",ready);await write("native-revoke-window-ready.json",ready);
     assert.deepEqual(await control(revokeDone,Infinity),expectedPayload);proofs=await folderProof(student,owner);assert.notEqual(proofs[0].permission,"granted","actual_native_permission_revocation_required");
   }
-  await student.reload();const capture=student.getByRole("region",{name:"내 학습 사진",exact:true});await capture.getByRole("button",{name:"폴더 권한 허용",exact:true}).waitFor();
+  if(!preserveWriter)await student.reload();const capture=student.getByRole("region",{name:"내 학습 사진",exact:true});
+  if(preserveWriter)await capture.locator(".capture-checks > span").first().getByText("권한 필요",{exact:true}).waitFor();
+  await capture.getByRole("button",{name:"폴더 권한 허용",exact:true}).waitFor();
   await student.bringToFront();const expectedPayload={origin,owner,sequence:round,action:"regrant"},ready={origin,profile,phase:"regrant-original-handle",owner,original,sequence:round,goFile:regrantGo,expectedPayload,resultFile:"native-regrant-result-"+round+".json",denialPayload:{origin,owner,sequence:round,outcome:"denied"},action:"Root CUA bind exactApp/39722 before go; allow only original test-folder; on real denial/cancel write resultFile with exact origin/owner/sequence and outcome denied or cancelled"};await write("native-regrant-window-ready-"+round+".json",ready);await write("native-regrant-window-ready.json",ready);
   const go=await control(regrantGo,Infinity);assert.deepEqual(go,expectedPayload);await write("manual-waiting.json",{control:"native-regrant-result"});await capture.getByRole("button",{name:"폴더 권한 허용",exact:true}).click();
   let waiting=true;const aborted=async()=>{while(waiting){
@@ -230,6 +251,7 @@ async function regrantOriginalFolder(owner,exercise=true){
     const current=await folderProof(student,owner);if(current[0]?.permission==="denied")throw Error("actual_native_permission_denied");await delay(100);
   }};
   try{await Promise.race([capture.locator(".capture-checks > span").first().getByText("준비됨",{exact:true}).waitFor({timeout:0}),aborted()]);}finally{waiting=false;await unlink(resolve(output,"manual-waiting.json")).catch(error=>{if(error.code!=="ENOENT")throw error;});}proofs=await folderProof(student,owner);assert.equal(proofs.length,1);assert.equal(proofs[0].permission,"granted");assert.equal(proofs[0].folderId,original.folderId);assert.deepEqual(proofs[0].owner,original.owner);
+  if(preserveWriter){const afterWriter=await currentWriterProof(owner);assert.deepEqual(afterWriter.identity,beforeWriter.identity,"prelong_regrant_must_preserve_current_writer_session_stream_and_clock");await write("native-preserved-writer-"+round+".json",{before:beforeWriter,after:afterWriter,originalFolder:original,restoredFolder:proofs[0]});}
   preserveForeign(await snapshot(student));await write("native-regrant-complete.json",{before:original,after:proofs[0],ui:await capture.innerText()});
 }
 async function jsonGet(page,path){return page.evaluate(async path=>{const response=await fetch(path);return {status:response.status,proof:response.headers.get("X-RHV-Directory-Version"),body:await response.json()};},path);}
@@ -268,7 +290,7 @@ try {
     checks.push("research_unverified_no_auto_photo_focus_or_B_promotion");
   }else{
     // Capture STOP does not END the study. End with the original writer before reload creates a new instance.
-    const originalFolder=(await folderProof(student,owner))[0];assert.ok(originalFolder);assert.deepEqual(originalFolder.owner,owner);
+    const originalFolder=(await folderProof(student,owner))[0];assert.ok(originalFolder);assert.deepEqual(originalFolder.owner,expectedFolderOwner(owner));for(const row of warmup.outbox)assert.deepEqual(row.owner,owner);
     const ended=await studyCommand("end");assert.equal(ended.request.clientInstanceId,prepared.studyStart.request.clientInstanceId);assert.equal(ended.result.sessionId,prepared.studyStart.result.sessionId);
     assert.equal(warmup.details[0].capture.sessionId,ended.result.sessionId);await write("warmup-study-ended.json",{ended,originalFolder,ui:await student.getByRole("region",{name:"내 학습 시간",exact:true}).innerText()});
     // Wait naturally, then obtain a genuinely renewed connection/stream/profile before calibration and START.
@@ -281,7 +303,8 @@ try {
     for(const key of ["facilityId","studentId","deviceId"])assert.equal(restarted.request[key],owner[key]);
     await write("long-study-restarted.json",{ended,restarted,owner,ui:await student.getByRole("region",{name:"내 학습 시간",exact:true}).innerText()});
     await capture.getByRole("button",{name:"촬영 준비",exact:true}).waitFor();captureProfile=await prepareCapture(capture);
-    let folder=await folderProof(student,owner);assert.equal(folder.length,1);assert.equal(folder[0].folderId,originalFolder.folderId);assert.deepEqual(folder[0].owner,owner);if(folder[0].permission!=="granted")await regrantOriginalFolder(owner);
+    let folder=await folderProof(student,owner);assert.equal(folder.length,1);assert.equal(folder[0].folderId,originalFolder.folderId);assert.deepEqual(folder[0].owner,expectedFolderOwner(owner));
+    if(folder[0].permission!=="granted"){await regrantOriginalFolder(owner,false,{preserveWriter:true});folder=await folderProof(student,owner);assert.equal(folder.length,1);assert.equal(folder[0].permission,"granted");}
     await capture.getByRole("button",{name:"카메라 준비",exact:true}).click();
     const activeConnection=apiStatuses.filter(r=>r.wireProof?.path.endsWith("/connect")&&r.wireProof.status===200).at(-1).wireProof;
     const stream=apiStatuses.filter(r=>r.wireProof?.path==="/api/observations/capture-streams"&&r.wireProof.status===200).at(-1).wireProof;
