@@ -142,7 +142,7 @@ final class CapturePlanEventReportMysqlFixture {
                 "receipt", map("commandId", commandId, "appliedRevision", rev, "sessionId", session.id(), "eventId", eventId)));
         jdbc.update("INSERT INTO rhv_session_event_identity VALUES (?,?,?,?,?,?, 'study_command')", eventId, session.id(),
                 event.get("sequence"), s.facility(), s.student(), s.device());
-        jdbc.update("INSERT INTO rhv_session_event_revision VALUES (?,1,?,?,?)", eventId, epoch(occurred), epoch(received), encode(event));
+        jdbc.update("INSERT INTO rhv_session_event_revision (event_id,event_revision,occurred_at_ms,received_at_ms,record_json) VALUES (?,1,?,?,?)", eventId, epoch(occurred), epoch(received), encode(event));
         jdbc.update("INSERT INTO rhv_study_command VALUES (?,'student',?,?,?,?,?,1,?)", commandId, s.facility(), s.student(), s.device(), rev, eventId, encode(stored));
     }
 
@@ -162,7 +162,7 @@ final class CapturePlanEventReportMysqlFixture {
         String receipt = plan + "-" + kind;
         var ack = CapturePlanEventWire.receipt(map("schemaVersion", 1, "kind", kind, "planId", plan, "receiptId", receipt,
                 "receivedAt", at, "verification", "verified", "occurredAt", at));
-        jdbc.update("INSERT INTO rhv_capture_plan_event VALUES (?,?,?,'student',?,?,?,?,?,?,?,?,?)",
+        jdbc.update("INSERT INTO rhv_capture_plan_event (plan_id,event_kind,receipt_id,account_id,facility_id,student_id,device_id,session_id,capture_stream_id,received_at_ms,occurred_at_ms,submission_json,receipt_json) VALUES (?,?,?,'student',?,?,?,?,?,?,?,?,?)",
                 plan, kind, receipt, s.facility(), s.student(), s.device(), session.id(), session.stream(), epoch(at), epoch(at),
                 encode(CapturePlanEventWire.submission(event)), encode(ack));
     }
