@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate, setTimeout as delay } from "node:timers/promises";
+import { performance } from "node:perf_hooks";
 import { StudentAnalysisPipeline, StudentAnalysisError } from "./analysis-pipeline.ts";
 import { validateCaptureSubmission, validateObservationEnvelope } from "@runners-high/contracts";
 import { openDeliveryStore } from "./delivery-store.ts";
