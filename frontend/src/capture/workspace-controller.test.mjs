@@ -982,20 +982,44 @@ test("interval workspace fails closed when a custom producer cannot attest its s
   assert.equal(sends.length,0);assert.equal(idb.rows.get("documents").size>0,true);assert.equal(f.controller.getSnapshot().interval.phase,"ready");
  }finally{f.controller.destroy();await turn();}
 });
-test("interval logout drains the original producer before final local seal and closes its detail/journal stores without sending",async()=>{
- const idb=createDeliveryIdbFixture(),sends=[],drain=deferred(),runtime=recordingIntervalRuntime(idb,sends);let detailsClosed=0,plansClosed=0,settled=false;
- const openDetails=runtime.openStudyDetails,openPlans=runtime.openPlans;
- runtime.openStudyDetails=async name=>{const store=await openDetails(name),close=store.close.bind(store);store.close=()=>{detailsClosed++;close();};return store;};
- runtime.openPlans=async()=>({...await openPlans(),close(){plansClosed++;}});
- const f=fixture(runtime,{intervalSync:true});lifecycleProducer(f,{drain,proof:()=>settled});
- try{
-  assert.equal(await f.controller.prepare(),true);assert.equal(await f.controller.chooseFolder(),true);assert.equal(await f.controller.prepareCamera(),true);assert.equal(await f.controller.start(),true);
-  f.auth.set({...f.auth.state,phase:"signed_out",session:null});await f.producer.whenPlanSettled();await turn();
-  assert.equal(detailsClosed,0);assert.equal(plansClosed,0);assert.equal(sends.length,0);assert.equal(f.controller.getSnapshot().visible,false);
-  settled=true;drain.resolve();for(let i=0;i<200&&detailsClosed===0;i++)await turn();
-  assert.equal(detailsClosed,1);assert.equal(plansClosed,1);assert.equal(sends.length,0);
-  assert.ok([...idb.rows.get("documents").values()].some(row=>row.namespace==="interval-outbox"),"the old owner retains its unsent terminal partial");
- }finally{drain.resolve();f.controller.destroy();await turn();}
+test("interval logout drains the original producer before final local seal and closes its detail/journal stores without sending",{timeout:5_000},async t=>{
+ for(const delayFinalSeal of [false,true])await t.test(delayFinalSeal?"delayed terminal persistence":"normal terminal persistence",async()=>{
+  const idb=createDeliveryIdbFixture(),sends=[],drain=deferred(),sealEntered=deferred(),persistSeal=deferred();
+  const detailCloseCompleted=deferred(),planCloseCompleted=deferred(),runtime=recordingIntervalRuntime(idb,sends);
+  let detailsClosed=0,plansClosed=0,settled=false;
+  const openDetails=runtime.openStudyDetails,openPlans=runtime.openPlans;
+  runtime.openStudyDetails=async name=>{
+   const store=await openDetails(name),close=store.close.bind(store),put=store.putDocument.bind(store);
+   store.putDocument=async(...args)=>{
+    if(delayFinalSeal&&args[1]==="interval-outbox"){sealEntered.resolve();await persistSeal.promise;}
+    return put(...args);
+   };
+   store.close=()=>{close();detailsClosed++;detailCloseCompleted.resolve();};
+   return store;
+  };
+  runtime.openPlans=async()=>{
+   const store=await openPlans(),close=store.close.bind(store);
+   store.close=()=>{close();plansClosed++;planCloseCompleted.resolve();};
+   return store;
+  };
+  const f=fixture(runtime,{intervalSync:true});lifecycleProducer(f,{drain,proof:()=>settled});
+  try{
+   assert.equal(await f.controller.prepare(),true);assert.equal(await f.controller.chooseFolder(),true);assert.equal(await f.controller.prepareCamera(),true);assert.equal(await f.controller.start(),true);
+   f.auth.set({...f.auth.state,phase:"signed_out",session:null});await f.producer.whenPlanSettled();await turn();
+   assert.equal(detailsClosed,0);assert.equal(plansClosed,0);assert.equal(sends.length,0);assert.equal(f.controller.getSnapshot().visible,false);
+   settled=true;drain.resolve();
+   if(delayFinalSeal){
+    await sealEntered.promise;
+    assert.equal(detailsClosed,0,"details must remain open until the terminal outbox write completes");
+    assert.equal(plansClosed,0,"the plan journal must remain open until the terminal outbox write completes");
+    assert.equal(sends.length,0);persistSeal.resolve();
+   }
+   // IDB and WebCrypto completion are independent of the number of setImmediate turns.
+   await Promise.all([detailCloseCompleted.promise,planCloseCompleted.promise]);
+   assert.equal(detailsClosed,1);assert.equal(plansClosed,1);assert.equal(sends.length,0);
+   assert.ok([...idb.rows.get("documents").values()].some(row=>row.namespace==="interval-outbox"),"the old owner retains its unsent terminal partial");
+  }finally{persistSeal.resolve();drain.resolve();f.controller.destroy();await turn();}
+ });
 });
 
 

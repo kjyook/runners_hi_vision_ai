@@ -15,16 +15,28 @@ export const member=(v:unknown,...choices:readonly string[])=>typeof v === "stri
 export const ms=(v:string)=>Date.parse(v);
 export function utf8(v:string):number {let count=0;for(const c of v){const p=c.codePointAt(0)!;count+=p<128?1:p<2048?2:p<65536?3:4;}return count;}
 /** Detached JSON snapshot before any schema access; accessors, hidden fields, sparse arrays and cycles are rejected. */
+export interface ScopedSnapshotLimits {
+ readonly maxBytes: number;
+ /** Trusted schema paths only; all other arrays retain the generic 2048 limit. */
+ readonly arrayLimit: (path: readonly (string | number)[]) => number;
+}
 export function snapshot(v:unknown,depth=0,budget={nodes:0}):unknown {
+ return snapshotValue(v,depth,budget,[],undefined,{bytes:0});
+}
+export function scopedSnapshot(v:unknown,limits:ScopedSnapshotLimits):unknown {
+ need(integer(limits.maxBytes,1));return snapshotValue(v,0,{nodes:0},[],limits,{bytes:0});
+}
+function snapshotValue(v:unknown,depth:number,budget:{nodes:number},path:readonly (string|number)[],limits:ScopedSnapshotLimits|undefined,size:{bytes:number}):unknown {
+ const charge=(bytes:number)=>{if(limits)need((size.bytes+=bytes)<=limits.maxBytes);};
  need(++budget.nodes<=500000&&depth<=24);
- if(v===null||typeof v==="boolean")return v;
- if(typeof v==="number"){need(Number.isFinite(v));return v;}
- if(typeof v==="string") {need(v.length<=2048);for(let i=0;i<v.length;i++){const c=v.charCodeAt(i);if(c>=0xd800&&c<=0xdbff){const low=v.charCodeAt(++i);need(low>=0xdc00&&low<=0xdfff);}else need(c<0xdc00||c>0xdfff);}return v;}
+ if(v===null||typeof v==="boolean"){charge(v===null||v===true?4:5);return v;}
+ if(typeof v==="number"){need(Number.isFinite(v));if(limits)charge(JSON.stringify(v).length);return v;}
+ if(typeof v==="string") {need(v.length<=2048);for(let i=0;i<v.length;i++){const c=v.charCodeAt(i);if(c>=0xd800&&c<=0xdbff){const low=v.charCodeAt(++i);need(low>=0xdc00&&low<=0xdfff);}else need(c<0xdc00||c>0xdfff);}if(limits)charge(utf8(JSON.stringify(v)));return v;}
  need(typeof v==="object"&&v!==null);const proto=Object.getPrototypeOf(v);
- if(Array.isArray(v)){need(proto===Array.prototype&&v.length<=2048&&Reflect.ownKeys(v).length===v.length+1);const out=[];
-  for(let i=0;i<v.length;i++){const d=Object.getOwnPropertyDescriptor(v,String(i));need(d&&d.enumerable&&"value" in d);out.push(snapshot(d.value,depth+1,budget));}return Object.freeze(out);}
+ if(Array.isArray(v)){const max=limits?.arrayLimit(path)??2048;need(integer(max,0)&&proto===Array.prototype&&v.length<=max&&Reflect.ownKeys(v).length===v.length+1);charge(2+Math.max(0,v.length-1));const out=[];
+  for(let i=0;i<v.length;i++){const d=Object.getOwnPropertyDescriptor(v,String(i));need(d&&d.enumerable&&"value" in d);out.push(snapshotValue(d.value,depth+1,budget,limits?[...path,i]:path,limits,size));}return Object.freeze(out);}
  need(proto===Object.prototype||proto===null);const keys=Reflect.ownKeys(v);need(keys.length<=128);const out:Record<string,unknown>=Object.create(null) as Record<string,unknown>;
- for(const key of keys){const d=Object.getOwnPropertyDescriptor(v,key);need(typeof key==="string"&&d&&d.enumerable&&"value" in d);out[key]=snapshot(d.value,depth+1,budget);}return Object.freeze({...out});
+ charge(2+Math.max(0,keys.length-1));for(const key of keys){const d=Object.getOwnPropertyDescriptor(v,key);need(typeof key==="string"&&d&&d.enumerable&&"value" in d);if(limits)charge(utf8(JSON.stringify(key))+1);out[key]=snapshotValue(d.value,depth+1,budget,limits?[...path,key]:path,limits,size);}return Object.freeze({...out});
 }
 export function strings(v:unknown,max:number,check:(v:unknown)=>boolean=version):string[]{need(Array.isArray(v)&&v.length<=max&&v.every(check));const values=v as string[];need(new Set(values).size===values.length&&values.every((x,i)=>i===0||values[i-1]!<x));return values;}
 export function scope(v:unknown){const r=exact(v,["facilityId","studentId","deviceId"]);need(Object.values(r).every(isServiceId));return r;}
@@ -42,7 +54,7 @@ export function analysisPolicy(v:unknown):void {
  }
 }
 function metricMap(v:unknown){const r=exact(v,studyFactorKeys);for(const k of studyFactorKeys)ratio(r[k]);return r;}
-export function summary(v:unknown,serviceDate:string):void {
+export function summary(v:unknown,serviceDate:string,maxPeriods:number=STUDY_SYNC_LIMITS.maxPeriods):void {
  const r=exact(v,["counts","metrics","captureCoverage","presenceCoverage","absenceRatio","jointStudyObservation","headWithReading","headWithResting","factorUnknownCounts","exclusionCounts","periodMetrics"]);
  const c=exact(r.counts,["capturesReceived","observationsReceived","targetCaptures","presenceKnown","seated","absent","unknownPresence","failed","skipped","pending","missingExpected","excluded","inconsistent"]);for(const k of Object.keys(c))n(c,k);
  need(n(c,"observationsReceived")<=n(c,"capturesReceived")&&n(c,"targetCaptures")<=n(c,"capturesReceived")&&n(c,"presenceKnown")<=Math.min(n(c,"targetCaptures"),n(c,"observationsReceived"))&&n(c,"seated")+n(c,"absent")===n(c,"presenceKnown")&&n(c,"capturesReceived")+n(c,"missingExpected")<=200000);
@@ -55,7 +67,7 @@ export function summary(v:unknown,serviceDate:string):void {
  for(const k of ["jointStudyObservation","headWithReading","headWithResting"])need(ratio(r[k]).denominator<=n(c,"seated"));
  if(r.captureCoverage===null)need(r.presenceCoverage===null);else {const a=ratio(r.captureCoverage,262144),b=ratio(r.presenceCoverage,262144);need(a.denominator===b.denominator&&b.numerator<=a.numerator);}
  const exclusions=object(r.exclusionCounts);need(Object.keys(exclusions).length<=STUDY_SYNC_LIMITS.maxExclusionKeys);for(const k of Object.keys(exclusions)){need(version(k));n(exclusions,k,400000);}
- need(Array.isArray(r.periodMetrics)&&r.periodMetrics.length<=STUDY_SYNC_LIMITS.maxPeriods);
+ need(Array.isArray(r.periodMetrics)&&r.periodMetrics.length<=maxPeriods);
  const sums=Object.fromEntries(studyFactorKeys.map(k=>[k,[0,0]])) as Record<string,[number,number]>;let known=0,positive=0,prior=-1;
  for(const entry of r.periodMetrics){const p=exact(entry,["periodKey","metrics","presenceKnown","positiveStudyObservations"]),key=str(p.periodKey),prefix=serviceDate+":period:";
   const ordinal=periodIndex(key);need(key.startsWith(prefix)&&ordinal>prior&&ordinal<=2879);prior=ordinal;
