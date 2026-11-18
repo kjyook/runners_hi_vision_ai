@@ -5,6 +5,9 @@ import { behaviorV15Model } from "./behavior-v15-policy.ts";
 import { createLocalPhotoStore } from "../../lib/capture/photo-store.ts";
 import { createCaptureTimeSource } from "../../lib/capture/capture-time.ts";
 import { StudyCaptureProducer } from "../../lib/capture/scheduler.ts";
+import { openStudyDetailStore } from "./study-detail-store.ts";
+import { createDeliveryIdbFixture, deliveryIdbKeyRanges } from "./test-support/delivery-idb-fixture.mjs";
+import { studyReady, studyHash, studyModel } from "./test-support/study-interval-fixture.mjs";
 const { structuredClone, setImmediate, Blob, AbortController, File, DOMException, Buffer, crypto } = globalThis;
 const now=Date.parse("2026-11-04T03:00:00.000Z");
 const owner={accountId:"account",facilityId:"facility",studentId:"student",deviceId:"device"};
@@ -57,6 +60,43 @@ function fixture(overrides={}, options={}){
  return{controller,auth,host,calls,runtime,photoIndex,delivery,folder,camera,producer,protocol,dispatch,behavior,timers,setBinding(v){currentBinding=v;host.set({...host.state});},setPermission(v){permission=v;},setStreamId(value){streamId=value;},advance(ms){mono+=ms;for(const [id,t] of [...timers]){timers.delete(id);t.cb();}}};
 }
 const turn=()=>new Promise(resolve=>setImmediate(resolve));
+function intervalRuntime(idb, hooks = {}) {
+ return {
+  openStudyDetails:name=>openStudyDetailStore({name,clock:{now:()=>now},factory:idb.factory,ranges:deliveryIdbKeyRanges}),
+  inspectStudyStorage:async()=>({persistence:"denied",estimate:"available",usageBytes:5,quotaBytes:10}),
+  openPlans:async()=>({start:async()=>{},stop:async()=>{},pending:async()=>[],markQueued:async()=>{},close(){}}),
+  createTransport:()=>({plan:async()=>{},issue:async()=>{},probe:async()=>{},commit:async()=>{},capture:async()=>{throw Error("raw_capture_forbidden");},analysis:async()=>{throw Error("raw_analysis_forbidden");},cancelPending(){}}),
+  createEvidenceTransport:()=>{throw Error("legacy_evidence_poll_forbidden");},
+  createPlanPolicyTransport:()=>({prepare:async q=>({status:"ready",requestId:q.requestId,usable:true,observedAt:new Date(now).toISOString(),
+   policy:{...binding,schemaVersion:1,policyReceiptId:"policy-receipt",captureStreamId:q.captureStreamId,bindingRevision:"binding-v1",settingsVersion:"settings-v1",capture:settings.capture,policyHash:"a".repeat(64),issuedAt:new Date(now).toISOString(),validUntil:new Date(now+300000).toISOString()}}),cancelPending(){}}),
+  createIntervalTransport:()=>({prepare:async request=>{
+   if(hooks.prepare)return hooks.prepare(request);
+   const ready=await studyReady();ready.policy.model=request.model;ready.policy.modelCompatibility=request.model?"compatible":"unverified";
+   ready.policy.period={...ready.policy.period,serviceDate:"2026-11-04",start:new Date(now).toISOString(),end:new Date(now+46800000).toISOString()};
+   ready.policyHash=await studyHash(ready.policy);return ready;
+  },sync:async()=>{throw Error("unexpected_sync");},cancelPending(){}}),
+  createBehaviorModel:()=>({getSnapshot:()=>({phase:"ready",model:studyModel,issue:null}),subscribe:()=>()=>{},prepare:async()=>true,
+   analyze:async captureId=>({status:"success",captureId,model:studyModel,factors:{person_visible:"yes",phone_interaction:"no",head_down:"yes",reading_or_writing:"yes",desk_resting:"no"}}),stop(){},destroy(){}}),
+ };
+}
+test("interval workspace stores detail/A locally, uses separate control DB, and never enqueues raw HTTP or legacy evidence polls",async()=>{
+ const idb=createDeliveryIdbFixture(),f=fixture(intervalRuntime(idb),{intervalSync:true,deliverEvidence:true});
+ try{
+  assert.equal(await f.controller.prepare(),true);assert.ok(f.calls.dbNames.some(name=>name.startsWith("rhv-interval-control-v1-")));
+  await f.calls.producerPorts.consume(await producedFixture({status:"failed",reason:"storage_full",ref:null}),new AbortController().signal);
+  assert.deepEqual(f.calls.enqueues,[]);assert.equal(idb.rows.get("details").size,1);
+  const detail=[...idb.rows.get("details").values()][0];assert.equal(detail.analysis.submission.inferenceStatus,"success");
+  assert.equal(f.controller.getSnapshot().interval.detailSaved,1);assert.equal(f.controller.getSnapshot().interval.analysisSaved,1);
+  assert.equal(f.controller.getSnapshot().interval.storage.persistence,"denied");
+ }finally{f.controller.destroy();await turn();}
+});
+test("interval prepare failure remains blocked with no per-photo/raw fallback",async()=>{
+ const idb=createDeliveryIdbFixture(),f=fixture(intervalRuntime(idb,{prepare:async()=>({status:"rejected",reason:"policy_unavailable"})}),{intervalSync:true});
+ try{
+  assert.equal(await f.controller.prepare(),false);assert.equal(f.controller.getSnapshot().interval.phase,"blocked");
+  assert.equal(f.controller.getSnapshot().canCapture,false);assert.deepEqual(f.calls.enqueues,[]);
+ }finally{f.controller.destroy();await turn();}
+});
 async function producedFixture(local={status:"stored",ref:null}){
  const image=new Blob(["synthetic-frame"],{type:"image/jpeg"});const hash=Buffer.from(await crypto.subtle.digest("SHA-256",await image.arrayBuffer())).toString("hex");
  const capture={schemaVersion:1,facilityId:"facility",studentId:"student",deviceId:"device",sessionId:"session",captureId:"capture",captureSequence:1,capturedAt:new Date(now).toISOString(),captureStreamId:"stream",capturePurpose:"study_analysis",samplingPolicyVersion:settings.capture.version,analysisScheduleVersion:settings.capture.analysisScheduleVersion,analysisSlotId:"slot_0",analysisEligibility:"eligible",clockSyncId:null,clockUncertaintyMs:null,targetScope:"assigned_study_place",imageRef:{evidenceId:"evidence",contentHash:hash}};
