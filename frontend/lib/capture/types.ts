@@ -97,6 +97,18 @@ export interface CleanupPhotoResult {
 export type ReadLocalPhotoResult =
   | { readonly status: "consumed" }
   | { readonly status: "failed"; readonly reason: LocalPhotoFailure };
+/** A genuine server permit is converted to these exact file selectors, without report/job identities. */
+export interface LocalPhotoSelection extends CaptureOwner {
+  readonly selectionId: string;
+  readonly captureId: string;
+  readonly evidenceId: string;
+  readonly expectedHash: string;
+  readonly capturedAt: string;
+  readonly mimeType: EvidenceImageMimeType;
+  readonly byteSize: number;
+  readonly requestedAt: string;
+  readonly expiresAt: string;
+}
 export interface LocalPhotoStorePorts {
   readonly index: LocalPhotoIndex;
   readonly locks: CaptureLocks;
@@ -104,6 +116,8 @@ export interface LocalPhotoStorePorts {
   readonly currentOwner: () => CaptureOwner | null;
   /** Authenticated request channel/owner decision, not request.requesterScope as a credential. */
   readonly authorizeRequest: (request: EvidenceFetchRequest) => Promise<boolean>;
+  /** Separate permit authority; absence denies the minimal selector path. */
+  readonly authorizeSelection?: (selection: LocalPhotoSelection) => Promise<boolean>;
   /** Selected-folder disk capacity, or null if this platform cannot measure it. */
   readonly freeBytes: (folder: LocalFolderRecord) => Promise<number | null>;
 }
@@ -111,7 +125,7 @@ export interface LocalPhotoStore {
   save(input: SaveLocalPhoto, signal?: AbortSignal): Promise<SaveLocalPhotoResult>;
   cleanup(signal?: AbortSignal): Promise<readonly CleanupPhotoResult[]>;
   /** Exact bytes are available only inside a bounded lease; beforeRead runs after taking it. */
-  read(request: EvidenceFetchRequest,
+  read(request: EvidenceFetchRequest | LocalPhotoSelection,
     consume: (bytes: Uint8Array, signal: AbortSignal) => Promise<void>,
     signal?: AbortSignal, beforeRead?: (leaseSignal: AbortSignal) => Promise<boolean>): Promise<ReadLocalPhotoResult>;
 }

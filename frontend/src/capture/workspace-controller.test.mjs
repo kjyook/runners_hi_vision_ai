@@ -997,3 +997,32 @@ test("interval logout drains the original producer before final local seal and c
   assert.ok([...idb.rows.get("documents").values()].some(row=>row.namespace==="interval-outbox"),"the old owner retains its unsent terminal partial");
  }finally{drain.resolve();f.controller.destroy();await turn();}
 });
+
+
+test("interval photo runtime requires real folder/owner authority and drains before closing journal/index",async()=>{
+ const idb=createDeliveryIdbFixture(),busy=deferred();let journalClosed=0,cancelled=0,photoOptions,selected=true;const journal={get:async()=>null,put:async()=>{},pending:async()=>[],close(){journalClosed++;}};
+ const runtime={...intervalRuntime(idb),openIntervalEvidenceJournal:async name=>{assert.match(name,/^rhv-interval-evidence-v1-/);return journal;},createIntervalEvidenceTransport:()=>({cancelPending(){}}),createIntervalEvidenceCoordinator:options=>{photoOptions=options;return {resumePending:async()=>busy.promise,afterAcknowledged:async()=>[],cancelPending(){cancelled++;},authorizeSelection:async()=>selected&&photoOptions.currentGrant()!==null};}};
+ const f=fixture(runtime,{intervalSync:true});try{
+  assert.equal(await f.controller.prepare(),true);await turn();assert.ok(photoOptions);assert.equal(await f.calls.storePorts.authorizeSelection({}),false);
+  await f.controller.chooseFolder();assert.equal(await f.calls.storePorts.authorizeSelection({}),true);selected=false;assert.equal(await f.calls.storePorts.authorizeSelection({}),false);selected=true;
+  f.setPermission("denied");assert.equal(await f.calls.storePorts.authorizeSelection({}),false);f.setPermission("granted");
+  const oldPorts=f.calls.storePorts;f.producer.whenPlanSettled=async()=>{throw Error("STOP drain failed");};f.auth.set({phase:"signed_out",session:null});await turn();assert.equal(await oldPorts.authorizeSelection({}),false);assert.ok(cancelled>0);assert.equal(journalClosed,0);assert.equal(f.calls.closedPhotos,0);
+  busy.resolve([]);for(let i=0;i<8&&journalClosed===0;i++)await turn();assert.equal(journalClosed,1);assert.equal(f.calls.closedPhotos,1);
+ }finally{busy.resolve([]);f.controller.destroy();await turn();}
+});
+test("interval photo journal or factory failure is visible but never blocks summary preparation",async()=>{
+ for(const factoryFailure of [false,true]){const idb=createDeliveryIdbFixture();let closed=0;const f=fixture({...intervalRuntime(idb),openIntervalEvidenceJournal:async()=>{if(!factoryFailure)throw Error("journal blocked");return {get:async()=>null,put:async()=>{},pending:async()=>[],close(){closed++;}};},createIntervalEvidenceTransport:()=>{throw Error("photo factory unavailable");}},{intervalSync:true});
+  try{assert.equal(await f.controller.prepare(),true);assert.equal(f.controller.getSnapshot().interval.phase,"ready");assert.equal(f.controller.getSnapshot().interval.photos.phase,"failed");assert.equal(f.controller.getSnapshot().interval.photos.issue,"interval_evidence_storage_unavailable");assert.deepEqual(f.calls.enqueues,[]);if(factoryFailure)assert.equal(closed,1);}finally{f.controller.destroy();await turn();}}
+});
+
+
+test("rebased logout waits for both the real producer work barrier and photo pass even after STOP journal failure",async()=>{
+ const idb=createDeliveryIdbFixture(),producerDrain=deferred(),photoDrain=deferred();let journalClosed=0,cancelled=0;
+ const f=fixture({...intervalRuntime(idb),openIntervalEvidenceJournal:async()=>({get:async()=>null,put:async()=>{},pending:async()=>[],close(){journalClosed++;}}),createIntervalEvidenceTransport:()=>({cancelPending(){}}),createIntervalEvidenceCoordinator:()=>({resumePending:async()=>photoDrain.promise,afterAcknowledged:async()=>[],cancelPending(){cancelled++;},authorizeSelection:async()=>false})},{intervalSync:true});
+ try{
+  assert.equal(await f.controller.prepare(),true);await turn();f.producer.whenPlanSettled=async()=>{throw Error("STOP journal failed");};f.producer.whenWorkSettled=()=>producerDrain.promise;
+  f.auth.set({phase:"signed_out",session:null});await turn();assert.ok(cancelled>0);assert.equal(journalClosed,0);assert.equal(f.calls.closedPhotos,0);
+  photoDrain.resolve([]);for(let i=0;i<8;i++)await turn();assert.equal(journalClosed,0,"photo settlement cannot skip the original producer file/consume barrier");assert.equal(f.calls.closedPhotos,0);
+  producerDrain.resolve();for(let i=0;i<100&&journalClosed===0;i++)await turn();assert.equal(journalClosed,1);assert.equal(f.calls.closedPhotos,1);assert.deepEqual(f.calls.enqueues,[]);
+ }finally{photoDrain.resolve([]);producerDrain.resolve();f.controller.destroy();await turn();}
+});

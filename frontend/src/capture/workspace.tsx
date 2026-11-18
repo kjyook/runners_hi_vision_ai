@@ -67,6 +67,7 @@ function CaptureControls({ controller }: {controller: CaptureWorkspaceController
       <p className="capture-caption">기기 저장 보호 {({ checking: "확인 중", granted: "요청 승인", denied: "요청 미승인", unsupported: "지원 안 됨", failed: "확인 실패" } as const)[state.interval.storage.persistence]}
         {state.interval.storage.estimate === "available" ? ` · 브라우저 저장 사용량 ${Math.ceil(state.interval.storage.usageBytes! / 1024 / 1024)}MB / 할당량 ${Math.floor(state.interval.storage.quotaBytes! / 1024 / 1024)}MB` : state.interval.storage.estimate === "failed" ? " · 사용량 확인 실패" : " · 사용량 확인 미지원"}. 상세 판독은 최초 저장부터 7일간 보관합니다. 기기 데이터 삭제나 기기 유실은 복구하지 못할 수 있습니다.</p>
       <p className="capture-caption">마지막 구간 수신 {state.interval.latestBatchReceiptAt ?? "확인 전"} · 최근 상태 수신 {state.interval.latestRecentReceiptAt ?? "확인 전"}</p>
+      {state.interval.photos&&<p className="capture-caption" role="status" aria-label="선정 사진 전달">선정 사진 {({idle:"확인 대기",sending:"별도 전달 중",pending:"재확인 대기",stored:"서버 확보 확인",folder_required:"저장 폴더 권한 필요",failed:"전달 실패·재확인 필요",quota:"일부 운영일의 확보 한도 도달"} as const)[state.interval.photos.phase]} · 확보 확인 {state.interval.photos.stored}장 · 대기 {state.interval.photos.pending}장 · 실패 {state.interval.photos.failed}장. 사진 전달 상태는 학습 구간 수신 확인과 별개입니다.</p>}
     </div>}
     <p className="capture-caption">원본은 7일이 지난 뒤 로그인한 학생의 기기가 확인되거나 화면으로 돌아올 때 정리합니다. 앱이 닫혀 있거나 폴더 권한이 없으면 삭제가 미뤄집니다.</p>
   </div>;
