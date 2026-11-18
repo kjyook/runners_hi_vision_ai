@@ -58,7 +58,12 @@ public final class ObservationModelRegistry {
      */
     public Decision assess(Object input) {
         var submission = ObservationWire.observation(input);
-        var model = object(submission.get("model"));
+        return assessModel(submission.get("model"));
+    }
+
+    /** Same provenance lookup for compact batches, without constructing a raw observation. */
+    public Decision assessModel(Object input) {
+        var model = ObservationWire.model(input);
         return new Decision(registryVersion, decisions.getOrDefault(model, "unverified"));
     }
 

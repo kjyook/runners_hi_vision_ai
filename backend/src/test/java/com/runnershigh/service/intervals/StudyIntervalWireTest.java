@@ -20,7 +20,7 @@ class StudyIntervalWireTest {
         case "canonical"->canonical(c.get("input"));
         default->throw new IllegalArgumentException("unsupported_golden_kind");};}
     @Test void allCommonContractAndActualAOracleGoldenCasesAgree() throws Exception {
-        var cases=records(corpus().get("cases"));assertEquals(86,cases.size());var failures=new ArrayList<String>();
+        var cases=records(corpus().get("cases"));assertEquals(105,cases.size());var failures=new ArrayList<String>();
         for(var c:cases){
             try {var actual=invoke(c);
                 if(Boolean.TRUE.equals(c.get("invalid"))||c.containsKey("error")){failures.add(c.get("name")+" should reject");continue;}
@@ -30,6 +30,14 @@ class StudyIntervalWireTest {
                 else if(!Boolean.TRUE.equals(c.get("invalid")))failures.add(c.get("name")+" unexpected "+invalid.getClass().getSimpleName()+":"+invalid.getMessage());}
         }
         assertTrue(failures.isEmpty(),()->String.join("\n",failures.stream().map(s->s.substring(0,Math.min(s.length(),8000))).limit(5).toList()));
+    }
+    @Test void optionalSlotProofRecoversCoverageAndAbsenceAcrossActualBoundaries() throws Exception {
+        var cases=records(corpus().get("cases"));var whole=cases.stream().filter(c->Objects.equals(c.get("name"),"proof-base-and-five-minute-profile-boundaries")).findFirst().orElseThrow();
+        var merged=StudyIntervalAggregation.merge(whole.get("input"),whole.get("policy"));var summary=object(merged.get("summary"));
+        assertEquals(60,countValue(object(summary.get("captureCoverage")).get("numerator")));assertEquals(60,countValue(object(summary.get("captureCoverage")).get("denominator")));assertEquals(1,records(merged.get("episodes")).size());
+        assertEquals(46,countValue(object(merged.get("absence")).get("grace")));assertEquals(14,countValue(object(merged.get("absence")).get("charged")));
+        var missing=cases.stream().filter(c->Objects.equals(c.get("name"),"proof-missing-boundary-slot-stays-missing")).findFirst().orElseThrow();var lost=StudyIntervalAggregation.merge(missing.get("input"),missing.get("policy"));
+        assertEquals(2,records(lost.get("episodes")).size());assertEquals(1,countValue(object(object(lost.get("summary")).get("counts")).get("missingExpected")));assertEquals(0,countValue(object(lost.get("absence")).get("charged")));assertEquals(14,countValue(object(lost.get("absence")).get("unknown")));
     }
     @Test void checkedBodiesAndMergedResultsAreDetachedAndFrozen() throws Exception {
         var source=records(corpus().get("cases")).stream().filter(c->Objects.equals(c.get("name"),"normal")).findFirst().orElseThrow();

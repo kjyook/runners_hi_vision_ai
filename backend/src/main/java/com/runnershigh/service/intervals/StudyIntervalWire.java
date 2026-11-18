@@ -100,12 +100,16 @@ public final class StudyIntervalWire {
         require(keys(clock,"clockSyncId","clockUncertaintyMs")&&(clock.get("clockSyncId")==null
                 ?clock.get("clockUncertaintyMs")==null:id(clock.get("clockSyncId"))&&number(clock.get("clockUncertaintyMs"),0,INTERVAL_MS)));
         var coverage=object(value.get("coverage"));
-        require(keys(coverage,"expectedObservations","expectedCapturedObservations","coveredPresenceObservations")
+        require((keys(coverage,"expectedObservations","expectedCapturedObservations","coveredPresenceObservations")
+                ||keys(coverage,"expectedObservations","expectedCapturedObservations","coveredPresenceObservations","expectedFirstSlotOrdinal"))
                 &&(coverage.get("expectedObservations")==null||integer(coverage.get("expectedObservations"),0,MAX_SAMPLES))
                 &&integer(coverage.get("expectedCapturedObservations"),0,MAX_SAMPLES)
                 &&integer(coverage.get("coveredPresenceObservations"),0,MAX_SAMPLES)
                 &&n(coverage,"coveredPresenceObservations")<=n(coverage,"expectedCapturedObservations")
                 &&(coverage.get("expectedObservations")==null||n(coverage,"expectedCapturedObservations")<=n(coverage,"expectedObservations")));
+        if(coverage.containsKey("expectedFirstSlotOrdinal"))require(coverage.get("expectedObservations")!=null
+                &&count(coverage.get("expectedFirstSlotOrdinal"),0)
+                &&n(coverage,"expectedFirstSlotOrdinal")<=MAX-Math.max(0,n(coverage,"expectedObservations")-1));
         require(member(value.get("sessionState"),"observed","not_started","end_unknown","unresolved")&&value.get("candidates") instanceof List<?>);
         require(value.get("limitations") instanceof List<?>);var limitations=strings(value.get("limitations"));
         require(limitations.size()<=32&&new HashSet<>(limitations).size()==limitations.size()

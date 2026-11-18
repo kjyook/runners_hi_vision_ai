@@ -50,6 +50,12 @@ public final class SessionBoundTransactions {
         return execute(principal, session, action, facilityId, studentId, false, callback);
     }
 
+    /** Shares only the directory snapshot; session/domain locks and final validators remain unchanged. */
+    public <T> T executeConcurrent(AccountPrincipal principal, HttpSession session, String action,
+            String facilityId, String studentId, Function<Context, T> callback) {
+        return execute(principal, session, action, facilityId, studentId, false, true, callback);
+    }
+
     /** Authorizes an exact student through the caller's current teacher membership and assignment. */
     public <T> T executeForAssignedTeacher(AccountPrincipal principal, HttpSession session, String action,
             String facilityId, String studentId, Function<Context, T> callback) {
@@ -58,22 +64,30 @@ public final class SessionBoundTransactions {
 
     private <T> T execute(AccountPrincipal principal, HttpSession session, String action,
             String facilityId, String studentId, boolean requireAssignedTeacher, Function<Context, T> callback) {
+        return execute(principal, session, action, facilityId, studentId, requireAssignedTeacher, false, callback);
+    }
+
+    private <T> T execute(AccountPrincipal principal, HttpSession session, String action,
+            String facilityId, String studentId, boolean requireAssignedTeacher, boolean concurrent,
+            Function<Context, T> callback) {
         String sessionId = sessionId(session);
-        return directory.read(principal, action, facilityId, studentId, ignored -> {
-            Validation initial = validate(principal, session, sessionId, action, facilityId, studentId, requireAssignedTeacher);
+        Function<DirectoryTransactions.Context, T> operation = ignored -> {
+            Validation initial = validate(principal, session, sessionId, action, facilityId, studentId, requireAssignedTeacher, concurrent);
             var context = new Context(ignored, hash(sessionId), action, initial);
             try {
                 T result = Objects.requireNonNull(callback).apply(context);
                 context.acceptingValidators = false;
                 for (Runnable validator : List.copyOf(context.validators)) validator.run();
                 // Last check occurs after user/domain validators, which may themselves consume time.
-                Validation last = validate(principal, session, sessionId, action, facilityId, studentId, requireAssignedTeacher);
+                Validation last = validate(principal, session, sessionId, action, facilityId, studentId, requireAssignedTeacher, concurrent);
                 if (!initial.authorization().scope().equals(last.authorization().scope()))
                     throw new AccessDeniedException("forbidden");
                 context.expiresAt = last.expiresAt();
                 return result;
             } finally { context.active = false; }
-        });
+        };
+        return concurrent ? directory.concurrentRead(principal, action, facilityId, studentId, operation)
+                : directory.read(principal, action, facilityId, studentId, operation);
     }
 
     /** This object is an internal capability, not a DTO or a value accepted from client JSON. */
@@ -127,7 +141,7 @@ public final class SessionBoundTransactions {
     }
 
     private Validation validate(AccountPrincipal principal, HttpSession session, String sessionId,
-            String action, String facilityId, String studentId, boolean requireAssignedTeacher) {
+            String action, String facilityId, String studentId, boolean requireAssignedTeacher, boolean concurrent) {
         if (!sessionId.equals(sessionId(session)) || principal == null) throw unauthenticated();
         var rows = jdbc.query("SELECT PRINCIPAL_NAME, EXPIRY_TIME FROM SPRING_SESSION WHERE SESSION_ID=? FOR UPDATE",
                 (row, index) -> new SessionRow(row.getString(1), row.getLong(2)), sessionId);
@@ -142,6 +156,7 @@ public final class SessionBoundTransactions {
         if (!now.isBefore(expiresAt)) throw unauthenticated();
         var decision = requireAssignedTeacher
                 ? access.authorizeLocked(principal.accountId(), action, facilityId, studentId, now, true)
+                : concurrent ? access.authorizeConcurrentLocked(principal.accountId(), action, facilityId, studentId, now)
                 : access.authorizeLocked(principal.accountId(), action, facilityId, studentId, now);
         if (!(decision instanceof AccessDecision.Allowed allowed))
             throw new AccessDeniedException("forbidden");

@@ -33,7 +33,7 @@ function addGeneralCapture(input,minute) {
  observation.revision.submission.focus.captureId=captureId;
  input.captures.push(capture);input.observations.push(observation);
 }
-export function normalizePrepared(prepared,input,cuts=[]) {
+export function normalizePrepared(prepared,input,cuts=[],withProof=false) {
  const rows=prepared.rows.filter(r=>r.inWindow).sort((a,b)=>a.at.localeCompare(b.at)||a.key.localeCompare(b.key));
  const output=[], start=Date.parse(prepared.window.start), end=Date.parse(prepared.window.end), anchor=Date.parse(prepared.period.start);
  for(let from=start;from<end;){
@@ -42,13 +42,13 @@ export function normalizePrepared(prepared,input,cuts=[]) {
   assert.equal(matchingPlans.length,1,"fixture_requires_one_plan_for_each_partial_window");const plan=matchingPlans[0];
   const selected=rows.filter(r=>Date.parse(r.at)>=from&&Date.parse(r.at)<to);
   const keys=new Set(prepared.expectedSlotIdsInWindow.filter(k=>{if(!k.startsWith(plan.planId+":"))return false;const ordinal=Number(k.slice(k.lastIndexOf(":")+1));const at=Date.parse(plan.anchorAt)+ordinal*plan.cadenceMs;return at>=from&&at<to;}));
-  const captured=new Set(prepared.rows.filter(r=>r.capture!==null&&r.targetEligible&&keys.has(r.expectedSlotId)).map(r=>r.expectedSlotId)).size;
-  const presence=new Set(prepared.rows.filter(r=>valid(r)&&["yes","no"].includes(r.factors.person_visible)&&keys.has(r.expectedSlotId)).map(r=>r.expectedSlotId)).size;
+  const captured=new Set((withProof?selected:prepared.rows).filter(r=>r.capture!==null&&r.targetEligible&&keys.has(r.expectedSlotId)).map(r=>r.expectedSlotId)).size;
+  const presence=new Set((withProof?selected:prepared.rows).filter(r=>valid(r)&&["yes","no"].includes(r.factors.person_visible)&&keys.has(r.expectedSlotId)).map(r=>r.expectedSlotId)).size;
   const model=prepared.rows.find(r=>r.revision?.submission.model)?.revision.submission.model??null;
   const scope={facilityId:prepared.period.facilityId,studentId:prepared.studentId,deviceId:plan.deviceId,sessionId:plan.sessionId,captureStreamId:plan.captureStreamId,planId:plan.planId,policyReceiptId:"fixture-policy-receipt"};
   const header={schemaVersion:1,mode:"interval-v1",batchId:"oracle-batch-"+from,intervalId:"oracle-interval-"+from,revision:1,previousRevisionHash:null,scope,period:prepared.period,
    window:{start:new Date(from).toISOString(),end:new Date(to).toISOString()},policy:{aggregationVersion:prepared.policy.version,samplingPolicyVersion:plan.samplingPolicyVersion,analysisScheduleVersion:plan.analysisScheduleVersion,cadenceMs:plan.cadenceMs,qualityPeriodMinutes:prepared.policy.periodMinutes,model},
-   clock:{clockSyncId:"fixture-clock-a",clockUncertaintyMs:0},coverage:{expectedObservations:prepared.expectedObservations===null?null:keys.size,expectedCapturedObservations:captured,coveredPresenceObservations:presence},
+   clock:{clockSyncId:"fixture-clock-a",clockUncertaintyMs:0},coverage:{expectedObservations:prepared.expectedObservations===null?null:keys.size,expectedCapturedObservations:captured,coveredPresenceObservations:presence,...(withProof?{expectedFirstSlotOrdinal:Math.max(0,Math.ceil((from-Date.parse(plan.anchorAt))/plan.cadenceMs))}:{})},
    sessionState:prepared.sessionState,candidates:[],limitations:prepared.limitations};
   output.push(summarizeStudyInterval(header,selected.map(r=>({at:r.at,slotOrdinal:scheduledOrdinal(r),status:r.status,factors:r.factors,captured:r.capture!==null,
    received:r.hasReceivedObservation,targetEligible:r.targetEligible,compatible:r.revision?.compatibility==="compatible",authorizedPhoneStudy:r.authorizedPhoneStudy,
@@ -113,7 +113,7 @@ export function preparedCases(){
 function episodeView(e){return {reason:e.reason,sessionId:e.sessionId,firstObservedAt:e.firstObservedAt,lastObservedAt:e.lastObservedAt,observationCount:e.observationCount??e.captureIds.length,maxObservedGapMs:e.maxObservedGapMs,status:e.status};}
 function findingView(e){return {reason:e.reason,kind:e.kind,periodKeys:e.periodKeys};}
 export function compareToPreservedSource(item){
- const {prepared,input}=item, sourceEpisodes=analyzeEpisodes(prepared), source=aggregateStudentMetrics(prepared,sourceEpisodes),batches=normalizePrepared(prepared,input,item.cuts),policy=policyFor(prepared),merged=mergeStudyIntervals(batches,policy);
+ const {prepared,input}=item, sourceEpisodes=analyzeEpisodes(prepared), source=aggregateStudentMetrics(prepared,sourceEpisodes),batches=normalizePrepared(prepared,input,item.cuts,item.withProof),policy=policyFor(prepared),merged=mergeStudyIntervals(batches,policy);
  const shared=["counts","captureCoverage","presenceCoverage","absenceRatio","jointStudyObservation","headWithReading","headWithResting","factorUnknownCounts","exclusionCounts"];
  for(const key of shared)assert.deepEqual(merged.summary[key],source[key],item.name+":"+key);
  assert.deepEqual(merged.summary.metrics,source.facts.metrics,item.name+":metrics");
@@ -139,4 +139,27 @@ export function compareSparseClaimsToSource(item) {
  // Omitted missing rows are not synthesized into raw row counters; expected-slot coverage and ordinal gaps remain explicit.
  assert.equal(batch.summary.counts.missingExpected,0);assert.equal(prepared.rows.filter(r=>r.kind==="missing").length,43);
  return {batch,policy,merged};
+}
+
+/** Real plan START 100ms before a base boundary; actual capture is 200ms after each scheduled instant. */
+export function boundaryProofCases(){
+ const shift=899900,origin=Date.parse(at(0));
+ const shifted=value=>Array.isArray(value)?value.map(shifted):value!==null&&typeof value==="object"?Object.fromEntries(Object.entries(value).map(([k,v])=>[k,shifted(v)])):
+  typeof value==="string"&&/^2026-11-03T/.test(value)?new Date(Date.parse(value)+shift).toISOString():value;
+ const make=(name,mutation=()=>{})=>{
+  const input=shifted(twentySecond(aggregationFixture(Array(60).fill("no"))));input.period.start=at(0);
+  for(const capture of input.captures)capture.submission.capturedAt=new Date(Date.parse(capture.submission.capturedAt)+200).toISOString();
+  mutation(input);const cuts=Array.from({length:3},(_,i)=>origin+shift+(i+1)*300000);
+  return {name,input,prepared:prepareStudent(input,"student-a"),cuts,withProof:true};
+ };
+ return [make("proof-base-and-five-minute-profile-boundaries"),
+  make("proof-confirmed-prefix-excludes-external-actual",input=>{
+   const cutoff=new Date(origin+900000).toISOString();input.window.end=cutoff;
+   input.captures=input.captures.filter(v=>v.submission.capturedAt<cutoff);const known=new Set(input.captures.map(v=>v.submission.captureId));input.observations=input.observations.filter(v=>known.has(v.revision.submission.captureId));
+  }),
+  make("proof-recent-start-excludes-previous-scheduled-slot",input=>{input.window.start=new Date(origin+900000).toISOString();}),
+  make("proof-missing-boundary-slot-stays-missing",input=>{input.captures=input.captures.filter(v=>v.submission.captureSequence!==45);input.observations=input.observations.filter(v=>v.revision.submission.captureId!=="capture-45");}),
+  make("proof-unknown-boundary-slot-stays-unknown",input=>{input.observations[45].revision.submission.factors=Object.fromEntries(Object.keys(yes).map(k=>[k,"unknown"]));}),
+  make("proof-failed-boundary-slot-has-capture-only",input=>{const s=input.observations[45].revision.submission;s.inferenceStatus="failed";s.factors=null;s.focus=null;}),
+  make("proof-pending-boundary-slot-has-capture-only",input=>{input.observations=input.observations.filter(v=>v.revision.submission.captureId!=="capture-45");})];
 }
