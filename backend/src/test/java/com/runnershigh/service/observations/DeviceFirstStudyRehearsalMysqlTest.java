@@ -55,7 +55,7 @@ class DeviceFirstStudyRehearsalMysqlTest {
         .withUrlParam("connectionTimeZone","UTC").withUrlParam("forceConnectionTimeZoneToSession","true");
     static final LocalDate DAY=LocalDate.now(ZoneOffset.UTC).plusDays(2);
     static final ZoneOffset KST=ZoneOffset.ofHours(9);
-    static final Instant INITIAL=DAY.atTime(20,10).toInstant(KST),FIRST=DAY.atTime(22,0).toInstant(KST),SECOND=FIRST.plusSeconds(14400);
+    static final Instant INITIAL=DAY.atTime(20,23).toInstant(KST),FIRST=DAY.atTime(22,0).toInstant(KST),SECOND=FIRST.plusSeconds(14400);
     static Path output(){return Path.of(Objects.requireNonNull(System.getenv("RHV_DEVICE_FIRST_REHEARSAL_OUTPUT"))).toAbsolutePath();}
     static Map<String,Object> input(){try{return object(json(Files.readString(output().resolve("fixture-input.json"))));}catch(Exception e){throw new IllegalStateException("missing_rehearsal_input",e);}}
     static boolean full(){return "full".equals(input().get("mode"));}

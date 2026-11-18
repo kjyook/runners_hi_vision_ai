@@ -1,6 +1,6 @@
 # 단말 15분 동기화와 학습관 요약 검증
 
-이 문서는 [SPEC-012 v1](../spec/012-device-first-study-sync/spec.md)과 [ADR-0008](../adr/0008-device-first-aggregation-and-batched-sync.md)의 개발 결과를 모은다. 2026-11-18 현재 WI01~06은 develop에 병합됐고, [WI07 전체 검증](../spec/012-device-first-study-sync/workitem/wi-07.md)은 구현 중이다. 새 전체 종단과 부하 측정은 미완료다. 작은 준비 실행과 본 측정을 구분하며 아래 계획을 통과 결과로 읽지 않는다.
+이 문서는 [SPEC-012 v1](../spec/012-device-first-study-sync/spec.md)과 [ADR-0008](../adr/0008-device-first-aggregation-and-batched-sync.md)의 개발 결과를 모은다. WI01~06은 develop에 병합됐고, [WI07 전체 검증](../spec/012-device-first-study-sync/workitem/wi-07.md)은 구현 중이다. 부하 실측은 확보했으며 전체 종단과 최종 독립 판정은 진행 중이다. 작은 준비 실행과 본 측정을 구분하며 아래 계획을 통과 결과로 읽지 않는다.
 
 ## 구현한 흐름
 
@@ -113,3 +113,11 @@ node scripts/service/measure-device-first-storage.mjs --run --students 10000 --h
 새 frozen8 manifest `8be24631000427833c24c5588bdd5fdd53a10e8a341981109ca7d8e59717156e`는 위88 source에서 opt-in 재시도 시험만 추가했다.10학생·15분·20초·최대4병렬의 마지막 원 envelope를 그대로3회씩 보내30개의 HTTP200을 받았다. 원 batch/recent 수신 확인을 shared strict codec으로 정규화해 모두 동일함을 확인했고, root20/revision20/day10/receipt20/latest10의 입력 원장 hash는 전후 같았다. 재시도 구간 실제0.557초·본문326,454bytes·JDBC execute2,550회·최대 동시HTTP4이며 새관찰 기여는 늘지 않았다. 재시도는 최초 intake/STOP 후22시 전 별도 phase로 측정해 이전 paired 수신 시간과 섞지 않았다.
 
 첫재시도는 같은 JSON 숫자의 Java Integer/Long 자료형 차이를 시험이 그대로 비교해 실패했다. 원 HTTP20010개와 XML/소스a55/원본문을 보존하고 양쪽 ACK를 같은 strict wire codec으로 정규화한 후 새 source/출력 경로에서 재실행했다. 서버 실패나 원ACK 값 변화로 기록하지 않는다. 전체부하 source/실행별 원 proof를 보존하고 소유 Node1·DB실행7의 Java/컨테이너14/포트7 종료를 확인했다.
+
+## 독립 전체 재실행의 준비 교정
+
+실제 full02는 Mac 잠금 때문에 첫 native go 이전에 중단했다. UI 조작/신규 JPEG0이며 기존8파일과 소유자원 정리를 확인했다. 사용자가 직접 잠금을 해제한 뒤 같은 source로 full03을 새 경로에서 실행했다.
+
+full03은 source2902에서1,248.472초·JUnit1FAIL이었다. 초기 actualJPEG/A·동일 본문의 양원ACK복구·큐1일과문서/상세/사진7일은 확인했으나, 자연정렬뒤 reload가 이전 writer의 학습세션을 그대로 이어가려 해 정상 소유권 경계에 막혔다. 실제 DOM의 다른 탭/기기 안내와 새stream/clock0을 보존했고, 긴 촬영은 미착수였다. 1368 source전후/기존8파일 불변·신규JPEG2 보존·소유PID/컨테이너/포트 정리를 확인했다.
+
+full06 하네스는 warmup 촬영STOP/양ACK 뒤 실제 학습 END200·종료UI를 확인하고, reload 후 실제 START200·새clientInstanceId/새SID·현재writer/학습중을 확인한 다음 새stream/clock을 준비한다. 같은 계정·학생·기기·폴더를 유지하며 원 소유권 보호·제품 코드는 바꾸지 않았다. 시험 초기시각만20:23으로 바꿔 다음30분 경계 전7분의 준비여유를 두었다. 실제1000000ms 촬영·정확45관찰·halflease/22시cutoff와 촬영중clockjump금지는 그대로다. Node26/26과 원실패DOM/순서 확인을 통과했으며 새 Java/전체 실행은 독립 검증 전이다.

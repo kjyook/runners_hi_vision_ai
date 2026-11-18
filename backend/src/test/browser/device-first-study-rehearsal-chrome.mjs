@@ -114,7 +114,7 @@ async function launchStudent(serverNow, initialOffset, freshLogin=false) {
   student = studentContext.pages()[0] ?? await studentContext.newPage(); student.setDefaultTimeout(90000);
   student.on("pageerror", error => errors.push(redact(error.message)));
   student.on("close", () => console.info("WI07 student page closed")); student.on("crash", () => console.info("WI07 student page crashed"));
-  student.on("response",async response=>{const path=new URL(response.url()).pathname;if(["/api/auth/session","/api/student-devices/register","/api/observations/capture-streams","/api/observations/clock/commit","/api/observations/capture-plan-policies"].includes(path)||path.endsWith("/connect")){try{const body=await response.json(),value=body.measurement??body.binding??body.policy??body;const proof={path,status:response.status(),at:Date.now()};for(const key of ["issuedAt","authenticatedAt","checkedAt","registeredAt","connectedAt","expiresAt","validFrom","validUntil","deviceId","captureStreamId","clockSyncId","connectionRevision","registrationRevision","uncertaintyMs","maxDriftPpm"])if(Object.hasOwn(value,key))proof[key]=value[key];apiStatuses.push({wireProof:proof});await write("actual-wire-expiries.json",apiStatuses.filter(x=>x.wireProof));}catch{/* Non-200 has no valid expiry proof. */}}});
+  student.on("response",async response=>{const path=new URL(response.url()).pathname;if(["/api/auth/session","/api/student-devices/register","/api/observations/capture-streams","/api/observations/clock/commit","/api/observations/capture-plan-policies"].includes(path)||path.endsWith("/connect")){try{const body=await response.json(),value=body.measurement??body.binding??body.policy??body;const proof={path,status:response.status(),at:Date.now()};for(const key of ["issuedAt","authenticatedAt","checkedAt","registeredAt","connectedAt","expiresAt","validFrom","validUntil","deviceId","captureStreamId","clockSyncId","connectionRevision","registrationRevision","uncertaintyMs","maxDriftPpm","clientInstanceId","sessionId","sessionRevision"])if(Object.hasOwn(value,key))proof[key]=value[key];apiStatuses.push({wireProof:proof});await write("actual-wire-expiries.json",apiStatuses.filter(x=>x.wireProof));}catch{/* Non-200 has no valid expiry proof. */}}});
   student.on("response", async response => { const path = new URL(response.url()).pathname; if(path.startsWith("/api/"))apiStatuses.push({path,status:response.status(),at:Date.now()}); if (path === "/api/observations/capture-plan-events") { try { const body = await response.json(),event=response.request().postDataJSON(); responses.push({ path, kind:event.kind,planId:event.planId,status: response.status(), body }); } catch { /* cancelled request is separate */ } } });
   if(freshLogin)await studentContext.clearCookies({name:"SESSION"});
   await student.goto(origin); await student.bringToFront(); console.info("WI07 App loaded");
@@ -152,10 +152,23 @@ async function verifiedCaptureStart(page,capture){
   const received=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/observations/capture-plan-events"&&r.request().method()==="POST"&&r.request().postDataJSON().kind==="start");
   await capture.getByRole("button",{name:"사진 촬영 시작",exact:true}).click();const response=await received;assert.equal(response.status(),201);const body=await response.json();assert.equal(body.receipt.verification,"verified");return response.request().postDataJSON().planId;
 }
+async function studyCommand(kind){
+  const study=student.getByRole("region",{name:"내 학습 시간",exact:true});
+  const received=student.waitForResponse(r=>new URL(r.url()).pathname==="/api/study/session/commands"&&r.request().method()==="POST"&&r.request().postDataJSON().kind===kind);
+  await study.getByRole("button",{name:kind==="start"?"학습 시작":"학습 종료",exact:true}).click();
+  const response=await received,request=response.request().postDataJSON(),result=await response.json();
+  assert.equal(response.status(),200);assert.ok(contract.validateStudySessionCommand(request).ok&&contract.validateStudySessionCommandResult(result).ok);
+  assert.ok(result.status==="applied"||result.status==="duplicate");assert.equal(result.commandId,request.commandId);assert.equal(result.appliedRevision,request.expectedRevision+1);assert.equal(result.snapshot.revision,result.appliedRevision);
+  const session=result.snapshot.session;assert.ok(session);assert.equal(result.sessionId,session.sessionId);assert.equal(session.deviceId,request.deviceId);assert.equal(session.writerInstanceId,request.clientInstanceId);
+  for(const key of ["facilityId","studentId"])assert.equal(result.snapshot[key],request[key]);
+  assert.equal(session.state,kind==="start"?"active":"ended");if(kind==="start")assert.equal(request.sessionId,null);else assert.equal(request.sessionId,session.sessionId);
+  await study.locator(".student-study-status").getByText(kind==="start"?"학습 중":"학습 종료",{exact:true}).waitFor();
+  assert.equal(await study.getByText(/다른 탭이나 기기에서 시작한 학습입니다/).count(),0,"command_must_belong_to_the_current_instance");
+  return {status:response.status(),request,result};
+}
 async function prepareOwner(account){
-  await login(student,account);const study=student.getByRole("region",{name:"내 학습 시간",exact:true}),capture=student.getByRole("region",{name:"내 학습 사진",exact:true});
-  const started=student.waitForResponse(r=>new URL(r.url()).pathname==="/api/study/session/commands"&&r.request().method()==="POST");await study.getByRole("button",{name:"학습 시작",exact:true}).click();assert.equal((await started).status(),200);await study.getByText("학습 중",{exact:true}).waitFor();
-  const profile=await prepareCapture(capture);return {capture,profile};
+  await login(student,account);const capture=student.getByRole("region",{name:"내 학습 사진",exact:true}),studyStart=await studyCommand("start");
+  const profile=await prepareCapture(capture);return {capture,profile,studyStart};
 }
 async function chooseNativeFolder(capture,prefix,allowCancel){
   for(let attempt=1;attempt<= (allowCancel?2:1);attempt++){
@@ -254,16 +267,27 @@ try {
     await write("native-after-stop.json",warmup.state);await write("capture-stopped.json",{offline:false,detailCount:warmup.details.length,files:warmup.files,outbox:warmup.outbox,planId:warmup.planId,stop:localPlan(warmup.state,warmup.planId).stop,actualCamera:await student.evaluate(()=>globalThis.__wi07SyntheticCamera)});
     checks.push("research_unverified_no_auto_photo_focus_or_B_promotion");
   }else{
+    // Capture STOP does not END the study. End with the original writer before reload creates a new instance.
+    const originalFolder=(await folderProof(student,owner))[0];assert.ok(originalFolder);assert.deepEqual(originalFolder.owner,owner);
+    const ended=await studyCommand("end");assert.equal(ended.request.clientInstanceId,prepared.studyStart.request.clientInstanceId);assert.equal(ended.result.sessionId,prepared.studyStart.result.sessionId);
+    assert.equal(warmup.details[0].capture.sessionId,ended.result.sessionId);await write("warmup-study-ended.json",{ended,originalFolder,ui:await student.getByRole("region",{name:"내 학습 시간",exact:true}).innerText()});
     // Wait naturally, then obtain a genuinely renewed connection/stream/profile before calibration and START.
     // No wall clock is changed during either short or long capture.
     const current=await student.evaluate(()=>Date.now()),nextQuarter=Math.ceil((current+90000)/900000)*900000,startAt=nextQuarter-15000;assert.ok(startAt+1000000<Date.parse(fixture.firstCutoff),"too_late_for_full_quarter_recreate_fixture_before_long_START");
     while(await student.evaluate(()=>Date.now())<startAt-60000)await delay(200);
     await student.reload();await student.getByRole("heading",{name:"반갑습니다.",exact:true}).waitFor();capture=student.getByRole("region",{name:"내 학습 사진",exact:true});
+    await student.getByRole("region",{name:"내 학습 시간",exact:true}).getByRole("button",{name:"학습 시작",exact:true}).waitFor();
+    const restarted=await studyCommand("start");assert.notEqual(restarted.request.clientInstanceId,ended.request.clientInstanceId);assert.notEqual(restarted.result.sessionId,ended.result.sessionId);
+    for(const key of ["facilityId","studentId","deviceId"])assert.equal(restarted.request[key],owner[key]);
+    await write("long-study-restarted.json",{ended,restarted,owner,ui:await student.getByRole("region",{name:"내 학습 시간",exact:true}).innerText()});
     await capture.getByRole("button",{name:"촬영 준비",exact:true}).waitFor();captureProfile=await prepareCapture(capture);
-    let folder=await folderProof(student,owner);assert.equal(folder.length,1);if(folder[0].permission!=="granted")await regrantOriginalFolder(owner);
+    let folder=await folderProof(student,owner);assert.equal(folder.length,1);assert.equal(folder[0].folderId,originalFolder.folderId);assert.deepEqual(folder[0].owner,owner);if(folder[0].permission!=="granted")await regrantOriginalFolder(owner);
     await capture.getByRole("button",{name:"카메라 준비",exact:true}).click();
     const activeConnection=apiStatuses.filter(r=>r.wireProof?.path.endsWith("/connect")&&r.wireProof.status===200).at(-1).wireProof;
     const stream=apiStatuses.filter(r=>r.wireProof?.path==="/api/observations/capture-streams"&&r.wireProof.status===200).at(-1).wireProof;
+    assert.equal(stream.sessionId,restarted.result.sessionId);assert.equal(stream.clientInstanceId,restarted.request.clientInstanceId);assert.equal(stream.sessionRevision,restarted.result.snapshot.revision);assert.equal(stream.captureStreamId,captureProfile.captureStreamId);
+    assert.notEqual(stream.captureStreamId,prepared.profile.captureStreamId);assert.notEqual(captureProfile.clockSyncId,prepared.profile.clockSyncId);
+    await write("long-current-binding-ready.json",{owner,restarted,stream,captureProfile,folder:folder[0],activeConnection});
     assert.equal(activeConnection.deviceId,owner.deviceId);assert.ok(startAt+1000000<Date.parse(captureProfile.validUntil));assert.ok(startAt+1000000<Date.parse(stream.validUntil));
     assert.ok(startAt+1000000<Date.parse(activeConnection.checkedAt)+(Date.parse(activeConnection.expiresAt)-Date.parse(activeConnection.checkedAt))/2,"full_run_must_fit_before_real_half_lease_renewal");
     assert.ok(await student.evaluate(()=>Date.now())<startAt,"fresh_preparation_missed_alignment_do_not_backdate_START");while(await student.evaluate(()=>Date.now())<startAt)await delay(100);
