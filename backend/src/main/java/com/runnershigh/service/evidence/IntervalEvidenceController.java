@@ -7,6 +7,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
+@LegacyPhotoTransferFixtureOnly
 @ConditionalOnProperty(prefix="rhv.interval-evidence",name="enabled",havingValue="true")
 public final class IntervalEvidenceController {
     private final StudyIntervalEvidenceService service;private final IntervalEvidenceAdmission admission;private final IntervalEvidenceUploadBodyFilter upload;

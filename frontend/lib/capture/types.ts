@@ -94,6 +94,9 @@ export interface CleanupPhotoResult {
   readonly status: "deleted" | "missing" | "skipped" | "failed";
   readonly reason: LocalPhotoFailure | null;
 }
+export type FindLocalPhotoResult =
+  | { readonly status: "found"; readonly fileName: string }
+  | { readonly status: "failed"; readonly reason: LocalPhotoFailure };
 export type ReadLocalPhotoResult =
   | { readonly status: "consumed" }
   | { readonly status: "failed"; readonly reason: LocalPhotoFailure };
@@ -124,6 +127,7 @@ export interface LocalPhotoStorePorts {
 export interface LocalPhotoStore {
   save(input: SaveLocalPhoto, signal?: AbortSignal): Promise<SaveLocalPhotoResult>;
   cleanup(signal?: AbortSignal): Promise<readonly CleanupPhotoResult[]>;
+  find(evidenceId: string, signal?: AbortSignal): Promise<FindLocalPhotoResult>;
   /** Exact bytes are available only inside a bounded lease; beforeRead runs after taking it. */
   read(request: EvidenceFetchRequest | LocalPhotoSelection,
     consume: (bytes: Uint8Array, signal: AbortSignal) => Promise<void>,

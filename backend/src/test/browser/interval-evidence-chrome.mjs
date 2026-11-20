@@ -21,7 +21,7 @@ const { createServer } = await import(pathToFileURL(resolve(frontend, "node_modu
 await mkdir(output, { recursive: true });
 const fixture = JSON.parse(await readFile(resolve(output, "fixture.json"), "utf8"));
 const origin = "http://127.0.0.1:39945";
-const server = await createServer({ root: frontend, configFile: resolve(frontend, "vite.config.ts"), cacheDir: resolve(output, "vite-cache"),
+const server = await createServer({ mode: "legacy-photo-transfer-test", root: frontend, configFile: resolve(frontend, "vite.config.ts"), cacheDir: resolve(output, "vite-cache"),
   plugins: [{ name: "wi05-native-module-fixture", configureServer(vite) {
     vite.middlewares.use("/__wi05-native-modules", (_request, response) => { response.setHeader("Content-Type", "text/html"); response.end("<!doctype html><title>Explicit native module fixture</title><p>Production modules, synthetic input; no StudentWorkspace/camera/picker claim.</p>"); });
   } }], server: { host: "127.0.0.1", port: 39945, strictPort: true, hmr: false,

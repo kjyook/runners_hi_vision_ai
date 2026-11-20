@@ -23,7 +23,7 @@ async function produced(id="capture") {
   scheduledAt:new Date(base).toISOString(),image,local:{status:"failed",reason:"storage_full",ref:null}};
 }
 async function imageInput(id){const p=await produced(id);delete p.capture.sessionRevision;delete p.capture.clientInstanceId;return p;}
-function fixture({focus=null,configured=true}={}) {
+function fixture({focus=null,configured=true,omitRawPhotoReferences=false}={}) {
  let authority={owner:clone(owner),binding:clone(binding),epoch:"epoch1"},now=base,id=0;
  const timers=new Map(),events=[],entries=[],hooks={},listeners=new Set();
  const calls={a:0,b:0,prepare:0,stopA:0,stopB:0,destroyA:0,destroyB:0,images:[],captureQueued:0,ids:0};
@@ -41,7 +41,7 @@ function fixture({focus=null,configured=true}={}) {
    const entry={key:`${kind}-${key}`,kind,owner:ownCopy,body:stable,revision:1,createdAt:now,updatedAt:now,expiresAt:now+50000,payloadBytes:JSON.stringify(stable).length,attempts:0,nextAttemptAt:now,state:"queued",leaseToken:null,leaseUntil:null,lastError:null,acknowledgedAt:null,receipt:null};entries.push(entry);return{status:"enqueued",entry:clone(entry)};},
   async list(){if(hooks.list)await hooks.list();return clone(entries);},claim:async()=>null,settle:async()=>false,pruneAcknowledged:async()=>0,close(){} };
  const timer={now:()=>now,set:(cb,delay)=>{const key=++id;timers.set(key,{cb,at:now+delay});return key;},clear:key=>timers.delete(key)};
- const options={behavior,focus,store,currentAuthority:()=>authority,nextId:()=>{calls.ids++;return`observation-${calls.ids}`;},timer,analysisTimeoutMs:1000,onCaptureQueued:value=>{events.push("capture-callback");calls.captureQueued++;if(hooks.callback)hooks.callback(value);}};
+ const options={behavior,focus,store,omitRawPhotoReferences,currentAuthority:()=>authority,nextId:()=>{calls.ids++;return`observation-${calls.ids}`;},timer,analysisTimeoutMs:1000,onCaptureQueued:value=>{events.push("capture-callback");calls.captureQueued++;if(hooks.callback)hooks.callback(value);}};
  const pipeline=new StudentAnalysisPipeline(options);
  return{pipeline,options,behavior,store,events,entries,hooks,calls,timers,listeners,
   setAuthority:a=>{authority=a;},get authority(){return authority;},setBehavior:value=>{behaviorState=value;for(const fn of listeners)fn();},
@@ -222,4 +222,17 @@ test("stop suppresses reentrant consume while model stop publishes a final snaps
 test("deadline firing before action microtask does not start metadata mutation afterward",async()=>{
  const f=fixture();f.options.timer.set=cb=>{cb();return 1;};
  try{await failure(f.pipeline.consume(await imageInput(),signal().signal),"resource_limit");await setImmediate();assert.equal(f.entries.length,0);assert.equal(f.events.length,0);}finally{f.pipeline.destroy();}
+});
+
+
+test("local-only raw delivery enqueues no photo pointer and still runs A on the local image",async()=>{
+ const f=fixture({omitRawPhotoReferences:true}),p=await imageInput();let localPointer;
+ f.hooks.callback=value=>{localPointer=value.capture.imageRef;};
+ try {
+  await f.pipeline.consume(p,signal().signal);
+  assert.equal(f.entries.find(entry=>entry.kind==="capture").body.imageRef,null);
+  assert.deepEqual(localPointer,p.capture.imageRef);
+  assert.equal(f.calls.images[0],p.image);
+  assert.deepEqual(f.analysis()[0].submission.factors,factors);
+ } finally {f.pipeline.destroy();}
 });

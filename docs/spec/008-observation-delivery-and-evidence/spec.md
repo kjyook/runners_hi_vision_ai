@@ -1,5 +1,7 @@
 # SPEC-008: 관찰의 안정적 전달·근거 사진 보관과 열람
 
+2026-11-20 서버 원본 요청·업로드·보관을 전제로 한 부분은 [ADR-0009](../../adr/0009-local-photo-references-only.md)와 [SPEC-013](../013-local-photo-references/spec.md)의 로컬 원본·서버 참조 정책으로 대체한다. 아래 내용은 기존 승인·구현 이력이다.
+
 2026-11-18 후속: [SPEC-012 v1](../012-device-first-study-sync/spec.md)이 [ADR-0008](../../adr/0008-device-first-aggregation-and-batched-sync.md)의 15분 단말 동기화·서버 구간/행동 보관·하루 보고·최대3장과 개발 검증을 소유한다. 이 문서의 기존 버전·승인·완료 결과는 당시 raw 경로로 보존하며 새 경로 구현 완료로 간주하지 않는다.
 
 ## 기본 정보

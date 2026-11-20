@@ -1,5 +1,7 @@
 # 로컬 실행과 검증
 
+사진 원본은 학생 촬영 단말 폴더에 보관한다. 기존 서버 사진 정책을 담은 raw 보고의 예약 발행을 전환할 때는 새 운영일부터 적용한다. 기존 보고의 정책 해시는 그대로 보존한다. 현재 앱은 구간·보고의 선택 근거 ID를 표시하고 촬영 단말의 사진 찾기에서 파일명을 확인한다. 이전 사진 업로드·다운로드 설정은 서비스 실행에서 활성화되지 않는다. [사진 저장 결정](../adr/0009-local-photo-references-only.md)
+
 계정 서비스는 [ADR-0007](../adr/0007-service-stack-and-account-auth.md)의 React·Vite / Java·Spring Boot·Gradle / MySQL을 사용한다. 실행과 시험용 환경 설정은 [계정 서비스 실행 안내](service-auth.md)를 따른다. 아래 Next.js/NestJS 명령은 기존 웹 Vision 연구 환경을 재현할 때 사용한다.
 
 ## 런타임과 설치

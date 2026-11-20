@@ -7,6 +7,8 @@ import type { BoundedPageQuery, BoundedReportSource } from "./bounded-transport.
 import type { ConfirmationAssignment } from "./confirmation-access.ts";
 import type { DayReport, TeacherReportSource, ReadFailure } from "./contract.ts";
 import { BoundedReportContent, ReportAt } from "./BoundedReportContent.tsx";
+import { LocalPhotoReferences } from "./LocalPhotoReferences.tsx";
+import { reportLocalPhotoReferences } from "./local-photo-references.ts";
 import "./teacher-report.css";
 export type BoundedEvidenceRenderer=(target:BoundedReportTarget,document:BoundedReportDetail["document"],deny:()=>void)=>ReactNode;
 interface Props {
@@ -51,7 +53,7 @@ function ReportHost({props,target,navigate}:{props:Props;target:BoundedPageQuery
         <p>보고 범위 <ReportAt at={detail.value.document.header.period.start}/> ~ <ReportAt at={detail.value.document.header.period.end}/> · 수신 자료 cutoff <ReportAt at={detail.value.document.header.dataCutoff}/></p>
         {detail.value.document.supersedes&&<button type="button" onClick={()=>void controller.previousStudent()}>이전 학생 발행본 보기</button>}
         <BoundedReportContent document={detail.value.document.document}/>
-        <section aria-label="선정 근거 사진"><h4>선정 근거 사진</h4>{props.renderEvidence?props.renderEvidence(detail.value.document.target,detail.value.document.document,controller.deny):<p>이 발행본의 사진 확보 상태를 확인하지 못했습니다. 사진이 없어도 저장된 보고·통계를 조회할 수 있습니다.</p>}</section>
+        <section aria-label="선정 근거 사진"><h4>선정 근거 사진</h4>{props.renderEvidence?props.renderEvidence(detail.value.document.target,detail.value.document.document,controller.deny):<LocalPhotoReferences references={reportLocalPhotoReferences(detail.value.document)}/>}</section>
         <h4>보고 확인</h4><div aria-live="polite">
           {detail.value.confirmation.status==="loading"&&<p>이 학생 발행본의 내 확인 상태를 불러오는 중입니다.</p>}
           {detail.value.confirmation.status==="saving"&&<p>이 학생 발행본 확인을 기록하는 중입니다.</p>}

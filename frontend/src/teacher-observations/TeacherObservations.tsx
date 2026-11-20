@@ -4,6 +4,8 @@ import { TeacherObservationsController } from "./controller.ts";
 import type { ObservationTarget, TeacherObservationSource } from "./transport.ts";
 import { ObservationEvidence } from "./ObservationEvidence.tsx";
 import type { TeacherObservationEvidencePort } from "./ObservationEvidence.tsx";
+import { LocalPhotoReferences } from "../teacher-report/LocalPhotoReferences.tsx";
+import { selectLocalPhotoReferences } from "../teacher-report/local-photo-references.ts";
 import "./teacher-observations.css";
 const failures:Record<TeacherObservationFailure,string>={forbidden:"현재 관찰 자료를 열람할 권한이 없습니다.",invalid_request:"학습관과 운영일을 확인해 주세요.",not_found:"학생 명부를 찾을 수 없습니다.",policy_unavailable:"이 운영일의 관찰 조회 정책이 준비되지 않았습니다.",scope_changed:"담당 범위나 명부가 변경되었습니다. 다시 조회해 주세요.",retryable_error:"관찰 자료를 불러오지 못했습니다. 다시 시도해 주세요."};
 const factors={person_visible:"재석",phone_interaction:"휴대전화 상호작용",head_down:"머리 숙임",reading_or_writing:"읽기·필기",desk_resting:"엎드린 모습"};
@@ -52,7 +54,13 @@ function Detail({value,controller,evidencePort,evidenceCallerIdentity}:{value:Te
       </li>)}</ol>
     </section>
     {o.analysis&&<section aria-label="전체 수신 범위 관찰"><h4>전체 수신 범위의 관찰·사유</h4><p>기본 구간만 합산합니다. 최근 30분 요약을 다시 더하지 않습니다. 같은 행동 구간은 15분 경계에서 나누어 세지 않습니다.</p><Analysis value={o.analysis}/></section>}
-    <ObservationEvidence key={JSON.stringify([value.directoryVersion,value.queryAt,target])} port={evidencePort} target={target} directoryVersion={value.directoryVersion} callerIdentity={evidenceCallerIdentity} onForbidden={forbidden}/>
+    {evidencePort
+      ? <ObservationEvidence key={JSON.stringify([value.directoryVersion,value.queryAt,target])} port={evidencePort} target={target} directoryVersion={value.directoryVersion} callerIdentity={evidenceCallerIdentity} onForbidden={forbidden}/>
+      : <section aria-label="선정 근거 사진"><h4>선정 근거 사진</h4>
+        <LocalPhotoReferences references={selectLocalPhotoReferences(
+          o.buckets.flatMap(bucket => bucket.parts.flatMap(part => part.candidates)), value.period.start,
+        )}/>
+      </section>}
   </article>;
 }
 function ObservationDay({source,target,evidencePort,evidenceCallerIdentity}:{source:TeacherObservationSource;target:ObservationTarget;evidencePort?:TeacherObservationEvidencePort;evidenceCallerIdentity:string}) {

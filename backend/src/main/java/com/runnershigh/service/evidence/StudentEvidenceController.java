@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
 import static com.runnershigh.service.observations.ObservationValues.*;
 
 @RestController
+@LegacyPhotoTransferFixtureOnly
 @ConditionalOnProperty(prefix="rhv.evidence", name="enabled", havingValue="true")
 public final class StudentEvidenceController {
     private final SessionEvidenceService service;

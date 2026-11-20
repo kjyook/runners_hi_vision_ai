@@ -19,7 +19,7 @@ const server = await createServer({
     proxy: { "/api": { target: `http://127.0.0.1:${springPort}`, changeOrigin: false } } },
 });
 let browser, page;
-const errors = [], checks = [];
+const errors = [], checks = [], photoTransferRequests = [];
 const report = { status: "running", browser: "native Google Chrome", app: "frontend/src/App.tsx", checks };
 const exists = async (path) => { try { await access(path); return true; } catch { return false; } };
 const waitFile = async (file) => {
@@ -35,6 +35,10 @@ try {
   page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
   page.setDefaultTimeout(20000);
   page.on("pageerror", (error) => errors.push(error.message));
+  page.on("request", (request) => {
+    const path = new globalThis.URL(request.url()).pathname;
+    if (path.startsWith("/api/") && /(?:^|\/)(?:evidence|interval-evidence)(?:\/|$)/.test(path)) photoTransferRequests.push(path);
+  });
   await page.goto("http://127.0.0.1:39944/");
   await page.getByLabel("아이디", { exact: true }).fill("teacher.login");
   await page.getByLabel("비밀번호", { exact: true }).fill(password);
@@ -70,6 +74,12 @@ try {
   const second = await confirm(2);
   await detail.getByRole("button", { name: "이전 학생 발행본 보기", exact: true }).click();
   await detail.getByRole("heading", { name: "구간 이름 · 학생 발행본 1", exact: true }).waitFor();
+  const references = detail.getByRole("region", { name: "선정 근거 사진", exact: true });
+  await references.getByText("chrome-local-photo-reference", { exact: true }).waitFor();
+  assert.equal(await references.getByRole("img").count(), 0);
+  assert.equal(await references.getByRole("link").count(), 0);
+  assert.deepEqual(photoTransferRequests, []);
+  checks.push("the exact published report shows the stored local reference with no image or photo API request");
   const first = await confirm(1);
   assert.notEqual(first.confirmationId, second.confirmationId);
   await daily.getByRole("button", { name: "이전 학습관 발행본 보기", exact: true }).click();
@@ -92,9 +102,16 @@ try {
     daily.getByRole("button", { name: "보고 조회", exact: true }).click(),
   ]);
   assert.equal(legacyIndex.status(), 200);
-  assert.equal((await legacyIndex.json()).status, "legacy");
   assert.equal(legacyDayResponse.status(), 200);
-  assert.equal((await legacyDayResponse.json()).status, "available");
+  const legacyStatus = await page.evaluate(async (root) => {
+    const statuses = [];
+    for (const path of [root + "/index", root]) {
+      const response = await fetch(path, { cache: "no-store" });
+      statuses.push([response.status, (await response.json()).status]);
+    }
+    return statuses;
+  }, legacyRoot);
+  assert.deepEqual(legacyStatus, [[200, "legacy"], [200, "available"]]);
   const legacy = daily.getByRole("region", { name: "기존 발행 보고", exact: true });
   const legacyDetail = legacy.getByRole("region", { name: "학생 보고", exact: true });
   const legacyPath = `${legacyRoot}/students/${legacyTarget.studentId}/${legacyTarget.reportId}/revisions/${legacyTarget.revision}`;
@@ -103,7 +120,11 @@ try {
     legacy.getByRole("button", { name: "구간 이름 · 발행본 1", exact: true }).click(),
   ]);
   assert.equal(legacyExact.status(), 200);
-  const legacyDocument = (await legacyExact.json()).report.reports[0];
+  const legacyDocument = await page.evaluate(async (path) => {
+    const response = await fetch(path, { cache: "no-store" });
+    return response.status === 200 ? (await response.json()).report.reports[0] : null;
+  }, legacyPath);
+  assert.ok(legacyDocument);
   assert.equal(legacyDocument.reportId, legacyTarget.reportId);
   assert.equal(legacyDocument.revision, legacyTarget.revision);
   assert.notEqual(legacyDocument.reportId, first.target.reportId);
@@ -162,6 +183,7 @@ try {
   checks.push("journaled assignment revocation revalidates actual directory version and clears DOM; exact confirmation GET/POST denied403");
   await page.screenshot({ path: resolve(output, "revoked.png"), fullPage: true });
   assert.deepEqual(errors, []);
+  assert.deepEqual(photoTransferRequests, []);
   Object.assign(report, { status: "pass", confirmations: { first, second }, denied, errors,
     limits: ["Legacy raw-full-v1 storage/UI/confirmation uses an explicit empty synthetic raw aggregation fixture, not historical raw ingestion or a photo/model end-to-end claim", "Synthetic labels and accounts; no student/model accuracy claim"] });
 } catch (error) {

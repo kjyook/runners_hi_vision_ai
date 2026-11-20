@@ -1,3 +1,5 @@
+import { LocalPhotoReferences } from "./LocalPhotoReferences.tsx";
+import { legacyLocalPhotoReferences } from "./local-photo-references.ts";
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import type {
@@ -125,7 +127,7 @@ function StudentObservations({ document, evidence, target, renderEvidence, readE
     !document.content.highlightedFindingIds.includes(finding.findingId))];
   const actions = [...new Set((document.content.sentences ?? [])
     .filter((sentence) => sentence.kind === "action").map((sentence) => sentence.text))];
-  const evidenceLinks = (refs: TeacherStudentReport["evidenceRefs"]) => evidence?.map((photo, index) =>
+  const evidenceLinks = (refs: TeacherStudentReport["evidenceRefs"]) => (readEvidence || renderEvidence) && evidence?.map((photo, index) =>
     refs.some((ref) => ref.evidenceId === photo.evidenceId && ref.contentHash === photo.contentHash)
       && <button key={`${photo.evidenceId}:${photo.contentHash}`} type="button" onClick={() => photos.current[index]?.focus()}>
         근거 {index + 1}로 이동
@@ -163,7 +165,8 @@ function StudentObservations({ document, evidence, target, renderEvidence, readE
       <ul>{actions.map((action) => <li key={action}>{action}</li>)}</ul>
     </section>}
     <h4>선정 근거 사진</h4>
-    {evidence === undefined ? <p>이 발행본의 선정 근거 상태를 확인할 수 없습니다.</p>
+    {!readEvidence && !renderEvidence ? <LocalPhotoReferences references={legacyLocalPhotoReferences(document.evidenceRefs)}/>
+      : evidence === undefined ? <p>이 발행본의 선정 근거 상태를 확인할 수 없습니다.</p>
       : evidence.length === 0 ? <p>이 발행본에 표시할 선정 근거가 없습니다.</p>
         : <ol>{evidence.map((photo, index) => <li key={`${photo.evidenceId}:${photo.contentHash}`} tabIndex={-1}
           ref={(node) => { photos.current[index] = node; }}>

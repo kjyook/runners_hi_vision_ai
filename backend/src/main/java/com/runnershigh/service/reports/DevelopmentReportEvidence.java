@@ -1,5 +1,6 @@
 package com.runnershigh.service.reports;
 
+import com.runnershigh.service.evidence.LegacyPhotoTransferFixtureOnly;
 import com.runnershigh.service.evidence.EvidenceBlobStore;
 import com.runnershigh.service.evidence.EvidencePolicy;
 import com.runnershigh.service.evidence.JobEvidenceService;
@@ -15,6 +16,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 @Profile("report-publication-development & !report-development")
+@LegacyPhotoTransferFixtureOnly
 @ConditionalOnProperty(prefix = "rhv.evidence", name = "enabled", havingValue = "true")
 final class DevelopmentReportEvidence {
     private final MysqlEvidenceRepository evidence;
