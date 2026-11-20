@@ -21,6 +21,7 @@ import static com.runnershigh.service.observations.ObservationValues.*;
 /** Current pre-report observations/assets. This route does not authorize an immutable report's evidence. */
 @RestController
 @RequestMapping(TeacherIntervalEvidenceController.ROOT)
+@LegacyPhotoTransferFixtureOnly
 @ConditionalOnProperty(prefix="rhv.interval-evidence",name="enabled",havingValue="true")
 public final class TeacherIntervalEvidenceController implements WebMvcConfigurer {
     static final String ROOT="/api/interval-evidence/{facilityId}/{serviceDate}/students/{studentId}";

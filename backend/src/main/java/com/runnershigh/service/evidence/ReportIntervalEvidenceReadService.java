@@ -16,6 +16,7 @@ import static com.runnershigh.service.aggregation.AggregationSupport.*;
 
 /** Exact frozen report provenance intersected with sparse successful assets, never latest day photos. */
 @Service
+@LegacyPhotoTransferFixtureOnly
 @ConditionalOnProperty(prefix="rhv.interval-evidence",name="enabled",havingValue="true")
 public final class ReportIntervalEvidenceReadService {
     private final SessionBoundTransactions transactions;private final SessionBoundedReportReadService reports;

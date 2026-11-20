@@ -16,6 +16,7 @@ import static com.runnershigh.service.aggregation.AggregationSupport.records;
 import static com.runnershigh.service.observations.ObservationValues.*;
 
 @Service
+@LegacyPhotoTransferFixtureOnly
 @ConditionalOnProperty(prefix="rhv.evidence",name="enabled",havingValue="true")
 final class TeacherEvidenceReadService {
     private final SessionReportReadService reports;

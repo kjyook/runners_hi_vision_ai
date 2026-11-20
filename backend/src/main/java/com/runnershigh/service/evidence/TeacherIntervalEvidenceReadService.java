@@ -14,6 +14,7 @@ import static com.runnershigh.service.aggregation.AggregationSupport.*;
 
 /** Pre-report observation photos only. Immutable report/source-manifest authorization is a separate adapter. */
 @Service
+@LegacyPhotoTransferFixtureOnly
 @ConditionalOnProperty(prefix="rhv.interval-evidence",name="enabled",havingValue="true")
 public final class TeacherIntervalEvidenceReadService {
     static final String PROOF_HEADER="X-RHV-Directory-Version";

@@ -21,6 +21,7 @@ import org.springframework.core.Ordered;
 import static com.runnershigh.service.observations.ObservationValues.*;
 
 @Configuration(proxyBeanMethods=false)
+@LegacyPhotoTransferFixtureOnly
 @ConditionalOnProperty(prefix="rhv.evidence", name="enabled", havingValue="true")
 public class StudentEvidenceConfiguration {
     @Bean SessionEvidenceService sessionEvidenceService(SessionBoundTransactions transactions, DeviceService devices,

@@ -283,7 +283,7 @@ class ReportDevelopmentPublicationJobIntegrationTest {
     }
 
     private ReportDevelopmentPublicationJob researchJob(Map<String,Object> config, Environment profiles) {
-        return new ReportDevelopmentPublicationJob(jdbc, transactions, observations, evidenceProvider,
+        return new ReportDevelopmentPublicationJob(jdbc, transactions, observations, Optional.of(evidenceProvider),
                 auxiliarySource, clock, profiles, encode(config), Duration.ofSeconds(1));
     }
 
@@ -295,6 +295,27 @@ class ReportDevelopmentPublicationJobIntegrationTest {
         var content = object(records(report.get("reports")).getFirst().get("content"));
         return (String) records(content.get("sentences")).stream().filter(row -> "focus".equals(row.get("kind")))
                 .findFirst().orElseThrow().get("text");
+    }
+
+    @Test void localOnlySchedulerPublishesAndRetriesWithoutAnyLegacyEvidenceBeans() throws Exception {
+        seedInputs(true);
+        var localOnly = new ReportDevelopmentPublicationJob(jdbc, transactions, observations, Optional.empty(),
+                auxiliarySource, clock, environment,
+                environment.getRequiredProperty("rhv.report-publication-development.job-json"), Duration.ofSeconds(1));
+
+        clock.at = FIRST;
+        assertEquals("published", localOnly.runDue().get("status"));
+        assertEquals("duplicate", localOnly.runDue().get("status"));
+        var original = savedReport();
+
+        clock.at = SECOND;
+        assertEquals("published", localOnly.runDue().get("status"));
+        assertEquals("duplicate", localOnly.runDue().get("status"));
+        assertEquals(2, rows("rhv_report_bundle"));
+        assertEquals(original, savedReport());
+        assertEquals(0, rows("rhv_evidence_request"));
+        assertEquals(0, rows("rhv_evidence_asset"));
+        assertEquals(0, rows("rhv_report_evidence_intent"));
     }
 
     @Test void firstIsAtomicUnderConcurrentJobsAndUnchangedSupplementAddsNoRevision() throws Exception {
@@ -515,7 +536,7 @@ class ReportDevelopmentPublicationJobIntegrationTest {
         String firstRequest = jdbc.queryForObject("SELECT request_id FROM rhv_evidence_request", String.class);
         var firstRequester = requestRecord(firstRequest).get("requesterScope");
         var config = object(json(environment.getRequiredProperty("rhv.report-publication-development.job-json")));
-        var replacement = new ReportDevelopmentPublicationJob(jdbc, transactions, observations, evidenceProvider,
+        var replacement = new ReportDevelopmentPublicationJob(jdbc, transactions, observations, Optional.of(evidenceProvider),
                 auxiliarySource, clock, environment, encode(change(config, "jobId", "replacement-report-job")), Duration.ofSeconds(1));
         replacement.runScheduled();
         scheduler.retry.run();
@@ -672,7 +693,7 @@ class ReportDevelopmentPublicationJobIntegrationTest {
         assertEquals("requested", previous.get("status"));
         assertNull(previous.get("assetId"));
         var config = object(json(environment.getRequiredProperty("rhv.report-publication-development.job-json")));
-        var replacement = new ReportDevelopmentPublicationJob(jdbc, transactions, observations, evidenceProvider,
+        var replacement = new ReportDevelopmentPublicationJob(jdbc, transactions, observations, Optional.of(evidenceProvider),
                 auxiliarySource, clock, environment, encode(change(config, "jobId", "replacement-report-job")), Duration.ofSeconds(1));
         replacement.runScheduled();
         replacement.runScheduled();

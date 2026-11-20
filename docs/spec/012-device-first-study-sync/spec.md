@@ -1,5 +1,7 @@
 # SPEC-012: 단말 15분 동기화와 학습관 요약 서비스
 
+2026-11-20 사진 서버 사본과 그 보관에 관한 v1 정책은 [ADR-0009](../../adr/0009-local-photo-references-only.md)와 [SPEC-013](../013-local-photo-references/spec.md)으로 대체한다. 아래 v1 본문과 WI는 승인·검증 이력이다.
+
 ## 기본 정보
 
 | 항목 | 값 |

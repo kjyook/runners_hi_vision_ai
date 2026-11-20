@@ -7,6 +7,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -41,7 +42,7 @@ class ReportDevelopmentPublicationJob {
     private final ReportPublicationEngine.Evidence evidence;
 
     ReportDevelopmentPublicationJob(JdbcTemplate jdbc, PlatformTransactionManager transactions,
-            MysqlObservationRepository observations, DevelopmentReportEvidence evidenceProvider,
+            MysqlObservationRepository observations, Optional<DevelopmentReportEvidence> evidenceProvider,
             ObjectProvider<MysqlReportInput.AuxiliarySource> auxiliarySource, Clock clock, Environment environment,
             @Value("${rhv.report-publication-development.job-json}") String raw,
             @Value("${rhv.report-publication-development.retry-delay}") Duration retryDelay) {
@@ -51,8 +52,8 @@ class ReportDevelopmentPublicationJob {
         }
         this.clock = clock;
         var config = configuration(raw, environment.acceptsProfiles(Profiles.of("report-focus-research")));
-        inputConfig = new ReportInputConfiguration(config.get("schedule"), config.get("aggregationPolicy"),
-                config.get("evidencePolicy"));
+        var evidencePolicy = evidenceProvider.isPresent() ? config.get("evidencePolicy") : null;
+        inputConfig = new ReportInputConfiguration(config.get("schedule"), config.get("aggregationPolicy"), evidencePolicy);
         facility = (String) inputConfig.period().get("facilityId");
         date = (String) inputConfig.period().get("serviceDate");
         registry = new ReportJobRegistry("report-publication-development-v1", List.of(map(
@@ -67,7 +68,8 @@ class ReportDevelopmentPublicationJob {
                 auxiliarySource.getIfAvailable(() -> (ctx, period, cutoff) ->
                         new MysqlReportInput.AuxiliarySnapshot(null, List.of(), null, List.of())));
 
-        evidence = evidenceProvider.forReport(facility, date, jobs, observations, repository);
+        evidence = evidencePolicy == null ? ReportDevelopmentCommand.NO_EVIDENCE
+                : evidenceProvider.orElseThrow().forReport(facility, date, jobs, observations, repository);
     }
 
     @Scheduled(cron = "0 0 2,22 * * *", zone = "Asia/Seoul")
@@ -105,7 +107,7 @@ class ReportDevelopmentPublicationJob {
                     return map("status", "policy_change_requires_command");
                 }
                 var policy = inputConfig.evidencePolicy();
-                engine.dispatchPending(facility, date, countValue(policy.get("dispatchTimeoutMs")), true);
+                if (policy != null) engine.dispatchPending(facility, date, countValue(policy.get("dispatchTimeoutMs")), true);
                 return map("status", "unchanged".equals(completed.get("outcome")) ? "unchanged" : "duplicate");
             }
             return engine.run(map("schedule", schedule, "slot", slot, "evidencePolicy", inputConfig.evidencePolicy()));
@@ -117,8 +119,7 @@ class ReportDevelopmentPublicationJob {
             var config = object(json(raw));
             if (!keys(config, "schedule", "aggregationPolicy", "evidencePolicy", "jobId", "validFrom", "validUntil",
                     "maxCaptureBindings", "maxSessionIds", "maxJdbcRows")
-                    || !keys(config.get("schedule"), "period", "firstDataCutoff", "supplementDataCutoff")
-                    || config.get("evidencePolicy") == null) {
+                    || !keys(config.get("schedule"), "period", "firstDataCutoff", "supplementDataCutoff")) {
                 throw new IllegalArgumentException();
             }
             var policy = object(config.get("aggregationPolicy"));

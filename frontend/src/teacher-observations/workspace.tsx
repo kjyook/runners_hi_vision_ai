@@ -3,6 +3,7 @@ import type { LoginSessionView } from "@runners-high/contracts";
 import { TeacherObservations } from "./TeacherObservations";
 import { createTeacherObservationSource } from "./transport";
 import { createTeacherIntervalEvidenceSource } from "../interval-evidence-read/transport";
+import { legacyPhotoFixture } from "../legacy-photo-fixture";
 import type { TeacherObservationEvidencePort } from "./ObservationEvidence";
 
 export function TeacherObservationsWorkspace({ session, evidencePort }: {
@@ -15,10 +16,10 @@ export function TeacherObservationsWorkspace({ session, evidencePort }: {
   const generation = JSON.stringify([session.accountId, session.authenticatedAt,
     memberships.map(m => [m.membershipId, m.facilityId, m.role]).sort()]);
   currentCaller.current = memberships.length ? generation : null;
-  const evidenceSource = useMemo(() => createTeacherIntervalEvidenceSource({
+  const evidenceSource = useMemo(() => legacyPhotoFixture ? createTeacherIntervalEvidenceSource({
     currentCaller: () => currentCaller.current,
-  }), [generation]);
-  useLayoutEffect(() => () => evidenceSource.cancelPending(), [evidenceSource]);
+  }) : undefined, [generation]);
+  useLayoutEffect(() => () => evidenceSource?.cancelPending(), [evidenceSource]);
   if (memberships.length === 0) return null;
   const facilities = [...new Map(memberships.map(m =>
     [m.facilityId, { id: m.facilityId, label: m.facilityName }])).values()];

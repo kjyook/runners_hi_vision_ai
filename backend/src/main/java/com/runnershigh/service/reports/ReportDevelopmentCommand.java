@@ -47,6 +47,15 @@ final class ReportDevelopmentCommand implements ApplicationRunner {
         LoggerFactory.getLogger(ReportDevelopmentCommand.class).info("Development report result: {}", status);
     }
 
+    static final ReportPublicationEngine.Evidence NO_EVIDENCE = new ReportPublicationEngine.Evidence() {
+        public Object resolveMetadata(List<Map<String,Object>> candidates, ReportEvidenceCalls.Cancellation token) {
+            throw new IllegalStateException("development_evidence_unconfigured");
+        }
+        public Object dispatch(List<Map<String,Object>> intents, ReportEvidenceCalls.Cancellation token) {
+            throw new IllegalStateException("development_evidence_unconfigured");
+        }
+    };
+
     Map<String,Object> execute(String slot, String jsonConfig) {
         if (!member(slot, "first_22", "supplement_02")) throw new IllegalArgumentException("invalid_report_slot");
         var config = configuration(jsonConfig);
@@ -63,16 +72,8 @@ final class ReportDevelopmentCommand implements ApplicationRunner {
         var input = new MysqlReportInput(jobs, new MysqlRosterHistoryRepository(jdbc), observations, inputConfig, limits,
                 // Missing auxiliary producers stay unknown. Only persisted roster and intake rows are read.
                 (context, day, cutoff) -> new MysqlReportInput.AuxiliarySnapshot(null, List.of(), null, List.of()));
-        var noEvidence = new ReportPublicationEngine.Evidence() {
-            public Object resolveMetadata(List<Map<String,Object>> candidates, ReportEvidenceCalls.Cancellation token) {
-                throw new IllegalStateException("development_evidence_unconfigured");
-            }
-            public Object dispatch(List<Map<String,Object>> intents, ReportEvidenceCalls.Cancellation token) {
-                throw new IllegalStateException("development_evidence_unconfigured");
-            }
-        };
         try (var calls = new ReportEvidenceCalls(1)) {
-            var engine = new ReportPublicationEngine(new ReportPublicationEngine.Ports(clock, input, repository, noEvidence), calls);
+            var engine = new ReportPublicationEngine(new ReportPublicationEngine.Ports(clock, input, repository, NO_EVIDENCE), calls);
             return engine.run(map("schedule", inputConfig.schedule(), "slot", slot, "evidencePolicy", null));
         }
     }

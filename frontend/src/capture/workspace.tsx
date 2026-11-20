@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import type { FindLocalPhotoResult } from "../../lib/capture/types.ts";
 import type { AuthController } from "../auth/controller.ts";
 import type { StudyWorkspaceController } from "../study/controller.ts";
 import { CaptureWorkspaceController } from "./workspace-controller.ts";
@@ -33,7 +34,7 @@ const issues: Readonly<Record<string, string>> = {
   store_corrupt: "기기에 저장된 학습 기록을 확인하지 못했습니다. 선생님에게 문의해 주세요.",
   schema_mismatch: "기기에 저장된 학습 기록의 버전을 확인하지 못했습니다.",
 };
-function CaptureControls({ controller }: {controller: CaptureWorkspaceController}) {
+function CaptureControls({ controller, photoLookupKey }: {controller: CaptureWorkspaceController; photoLookupKey: string}) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   if (!state.visible) return null;
   const busy = state.phase === "preparing" || state.planPolicy === "preparing";
@@ -43,7 +44,7 @@ function CaptureControls({ controller }: {controller: CaptureWorkspaceController
   return <div className="capture-controls">
     <div className="capture-heading"><div><span className="eyebrow">사진 기록</span><h2 id="student-capture-title">내 학습 사진</h2></div>
       <span className={state.producer.phase === "running" ? "capture-pill active" : "capture-pill"}>{state.producer.phase === "running" ? "촬영 중" : running || state.phase === "preparing" ? "준비 중" : "촬영 대기"}</span></div>
-    <p className="capture-note">{state.interval ? "사진은 선택한 폴더에, 상세 판독은 이 기기에 보관합니다. 15분마다 학습 구간 요약을 보내며 촬영 시작·종료는 바로 확인합니다." : "사진은 이 기기의 선택한 폴더에 저장합니다. 촬영 기록과 준비된 모델의 판독 결과를 자동 전송하며, 근거 사진은 필요한 경우에 요청합니다."}</p>
+    <p className="capture-note">{state.interval ? "사진은 선택한 폴더에, 상세 판독은 이 기기에 보관합니다. 15분마다 학습 구간 요약을 보내며 촬영 시작·종료는 바로 확인합니다." : "사진은 이 기기의 선택한 폴더에 저장합니다. 촬영 기록과 준비된 모델의 판독 결과를 자동 전송하며, 사진 참조를 이용해 저장 폴더에서 원본을 찾을 수 있습니다."}</p>
     <div className="capture-checks"><span>저장 폴더 <strong>{state.folder === "ready" ? "준비됨" : state.folder === "permission_required" ? "권한 필요" : state.folder === "choosing" ? "선택 중" : "선택 필요"}</strong></span>
       <span>카메라 <strong>{state.camera === "ready" ? "준비됨" : state.camera === "starting" ? "준비 중" : "준비 필요"}</strong></span>
       <span>촬영 연결 <strong>{state.protocol.phase === "ready" ? "준비됨" : state.protocol.phase === "uncertain" ? "확인 필요" : "준비 필요"}</strong></span>
@@ -67,10 +68,40 @@ function CaptureControls({ controller }: {controller: CaptureWorkspaceController
       <p className="capture-caption">기기 저장 보호 {({ checking: "확인 중", granted: "요청 승인", denied: "요청 미승인", unsupported: "지원 안 됨", failed: "확인 실패" } as const)[state.interval.storage.persistence]}
         {state.interval.storage.estimate === "available" ? ` · 브라우저 저장 사용량 ${Math.ceil(state.interval.storage.usageBytes! / 1024 / 1024)}MB / 할당량 ${Math.floor(state.interval.storage.quotaBytes! / 1024 / 1024)}MB` : state.interval.storage.estimate === "failed" ? " · 사용량 확인 실패" : " · 사용량 확인 미지원"}. 상세 판독은 최초 저장부터 7일간 보관합니다. 기기 데이터 삭제나 기기 유실은 복구하지 못할 수 있습니다.</p>
       <p className="capture-caption">마지막 구간 수신 {state.interval.latestBatchReceiptAt ?? "확인 전"} · 최근 상태 수신 {state.interval.latestRecentReceiptAt ?? "확인 전"}</p>
-      {state.interval.photos&&<p className="capture-caption" role="status" aria-label="선정 사진 전달">선정 사진 {({idle:"확인 대기",sending:"별도 전달 중",pending:"재확인 대기",stored:"서버 확보 확인",folder_required:"저장 폴더 권한 필요",failed:"전달 실패·재확인 필요",quota:"일부 운영일의 확보 한도 도달"} as const)[state.interval.photos.phase]} · 확보 확인 {state.interval.photos.stored}장 · 대기 {state.interval.photos.pending}장 · 실패 {state.interval.photos.failed}장. 사진 전달 상태는 학습 구간 수신 확인과 별개입니다.</p>}
     </div>}
+    {state.phase === "ready" && <LocalPhotoLookup key={photoLookupKey} controller={controller}/>}
     <p className="capture-caption">원본은 7일이 지난 뒤 로그인한 학생의 기기가 확인되거나 화면으로 돌아올 때 정리합니다. 앱이 닫혀 있거나 폴더 권한이 없으면 삭제가 미뤄집니다.</p>
   </div>;
+}
+function LocalPhotoLookup({ controller }: { controller: CaptureWorkspaceController }) {
+  const [reference, setReference] = useState("");
+  const [pending, setPending] = useState(false);
+  const [result, setResult] = useState<FindLocalPhotoResult>();
+  async function find(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPending(true);
+    setResult(undefined);
+    try {
+      setResult(await controller.findLocalPhoto(reference.trim()));
+    } finally {
+      setPending(false);
+    }
+  }
+  return <details>
+    <summary>이 기기의 근거 사진 찾기</summary>
+    <form onSubmit={event => void find(event)}>
+      <label>사진 참조 ID <input value={reference} onChange={event => {
+        setReference(event.target.value);
+        setResult(undefined);
+      }} required disabled={pending} maxLength={128} autoComplete="off" /></label>
+      <button type="submit" disabled={pending}>{pending ? "확인 중…" : "사진 찾기"}</button>
+    </form>
+    {result && <p role="status">{result.status === "found"
+      ? <>저장 폴더에서 이 파일을 여세요. <code>{result.fileName}</code></>
+      : result.reason === "permission_required" ? "저장 폴더 권한을 확인해 주세요."
+        : result.reason === "expired" ? "사진 보관 기간이 지났습니다."
+          : "이 기기에서 해당 사진을 찾을 수 없습니다."}</p>}
+  </details>;
 }
 function PhotoRetentionStatus({ controller }: {controller: PhotoRetentionController}) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
@@ -96,7 +127,6 @@ export function StudentCaptureWorkspace({ auth, study }: {auth: AuthController; 
     const cleanup = new PhotoRetentionController({ auth, study }); setRetention(cleanup);
     const owned = new CaptureWorkspaceController({ auth, study, video: video.current,
       requirePlanPolicy: import.meta.env?.VITE_CAPTURE_PLAN_POLICY_REQUIRED === "true",
-      deliverEvidence: import.meta.env?.VITE_STUDENT_EVIDENCE_DELIVERY === "true",
       intervalSync: import.meta.env?.VITE_STUDENT_INTERVAL_SYNC === "true",
       deliverPlanEvents: import.meta.env?.VITE_CAPTURE_PLAN_EVENT_DELIVERY === "true" });
     setController(owned);
@@ -106,6 +136,6 @@ export function StudentCaptureWorkspace({ auth, study }: {auth: AuthController; 
   return <section className="student-capture-workspace" aria-labelledby="student-capture-title" hidden={!visible}>
     <video ref={video} autoPlay muted playsInline className="capture-preview" aria-label="카메라 미리보기" />
     {retention && <PhotoRetentionStatus controller={retention} />}
-    {controller && <CaptureControls controller={controller} />}
+    {controller && <CaptureControls controller={controller} photoLookupKey={JSON.stringify([session.session?.accountId, session.session?.authenticatedAt, host.selectedMembershipId, host.connection?.deviceId])} />}
   </section>;
 }

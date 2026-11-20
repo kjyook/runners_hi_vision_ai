@@ -5,7 +5,7 @@ import {
 } from "@runners-high/contracts";
 import { isCaptureOwner, isLocalPhotoRecord, isStoragePolicy, sameOwner } from "./policy.ts";
 import type {
-  CaptureOwner, CleanupPhotoResult, ExclusiveLease, LocalFolderRecord, LocalPhotoFailure,
+  CaptureOwner, CleanupPhotoResult, ExclusiveLease, FindLocalPhotoResult, LocalFolderRecord, LocalPhotoFailure,
   LocalPhotoRecord, LocalPhotoSelection, LocalPhotoStore, LocalPhotoStorePorts, PhotoFileHandle,
   ReadLocalPhotoResult, SaveLocalPhoto, SaveLocalPhotoResult,
 } from "./types.ts";
@@ -535,5 +535,37 @@ export function createLocalPhotoStore(ports: LocalPhotoStorePorts): LocalPhotoSt
       held.lease?.release();
     }
   }
-  return { save, cleanup, read };
+  async function find(evidenceId: string, signal?: AbortSignal): Promise<FindLocalPhotoResult> {
+    let lease: ExclusiveLease | undefined;
+    try {
+      if (!isServiceId(evidenceId)) fail("invalid_input");
+      const owner = ports.currentOwner();
+      if (!isCaptureOwner(owner)) fail("unauthorized");
+      owned(owner, signal);
+      lease = await acquire(photoLock(evidenceId), signal);
+      const row = await get(evidenceId);
+      owned(owner, signal);
+      if (!row || !sameOwner(owner, row.ref)) fail("missing");
+      const check = () => {
+        owned(owner, signal);
+        if (currentTime() >= Date.parse(row.ref.localExpiresAt)) fail("expired");
+        if (row.ref.localState !== "stored") fail("missing");
+      };
+      check();
+      const directory = await folder(row.folderId, owner);
+      await permission(directory);
+      check();
+      const handle = await file(directory, row.fileName);
+      if (!handle) fail("missing");
+      await checkedBytes(handle, row.ref);
+      await permission(directory);
+      check();
+      return { status: "found", fileName: row.fileName };
+    } catch (error) {
+      return { status: "failed", reason: reasonOf(error) };
+    } finally {
+      lease?.release();
+    }
+  }
+  return { save, cleanup, find, read };
 }

@@ -666,3 +666,44 @@ test("cleanup abort during native removal retains the lease until I/O settles an
   assert.deepEqual(await pending, [{ evidenceId: "evidence-a", status: "skipped", reason: "cancelled" }]);
   assert.equal(h.rows.get("evidence-a").ref.localState, "deleting"); assert.equal(h.locks.size, 0);
 });
+
+test("finds an existing local file by its report reference without changing the file or its retention", async () => {
+  const h = harness();
+  assert.equal((await h.store.save(await input())).status, "stored");
+  const row = structuredClone(h.rows.get("evidence-a"));
+  const lookup = await h.store.find(row.ref.evidenceId);
+  assert.deepEqual(lookup, { status: "found", fileName: row.fileName });
+  assert.deepEqual(h.rows.get(row.ref.evidenceId), row);
+  assert.deepEqual(h.files.get(row.fileName), PNG);
+  assert.equal(h.writes, 1);
+  assert.deepEqual(h.deletes, []);
+  assert.equal(h.authorizeCalls, 0);
+  assert.equal(h.locks.size, 0);
+});
+
+test("local reference lookup hides unavailable, modified, expired and foreign files", async () => {
+  const h = harness();
+  assert.equal((await h.store.save(await input())).status, "stored");
+  const { fileName } = h.rows.get("evidence-a");
+  h.owner = { ...owner, studentId: "student-b" };
+  assert.deepEqual(await h.store.find("evidence-a"), { status: "failed", reason: "missing" });
+  h.owner = { ...owner };
+  h.permission = "denied";
+  assert.deepEqual(await h.store.find("evidence-a"), { status: "failed", reason: "permission_required" });
+  h.permission = "granted";
+  h.files.set(fileName, new Uint8Array(PNG.length));
+  assert.deepEqual(await h.store.find("evidence-a"), { status: "failed", reason: "file_conflict" });
+  h.files.delete(fileName);
+  assert.deepEqual(await h.store.find("evidence-a"), { status: "failed", reason: "missing" });
+  h.now = START + 7 * DAY;
+  assert.deepEqual(await h.store.find("evidence-a"), { status: "failed", reason: "expired" });
+  assert.equal(h.locks.size, 0);
+});
+
+test("does not return a local file name when the authenticated owner changes during lookup", async () => {
+  const h = harness();
+  assert.equal((await h.store.save(await input())).status, "stored");
+  h.hooks.getFile = () => { h.owner = { ...owner, deviceId: "device-b" }; };
+  assert.deepEqual(await h.store.find("evidence-a"), { status: "failed", reason: "unauthorized" });
+  assert.equal(h.locks.size, 0);
+});

@@ -1,5 +1,6 @@
 package com.runnershigh.service.observations;
 
+import com.runnershigh.service.evidence.LegacyPhotoTransferFixtureOnly;
 import com.runnershigh.service.access.AccessDecision;
 import com.runnershigh.service.access.SessionBoundTransactions;
 import com.runnershigh.service.evidence.IntervalEvidenceWire;
@@ -15,6 +16,7 @@ import static com.runnershigh.service.aggregation.AggregationSupport.*;
 /** Bounded historical proof for reusing an older successful photo in one exact frozen interval revision.
  * No latest/day scan, writes, new authority, duplicate codec or mutable receipt/retention is involved. */
 @Component
+@LegacyPhotoTransferFixtureOnly
 @ConditionalOnProperty(prefix="rhv.interval-evidence",name="enabled",havingValue="true")
 public final class IntervalEvidenceLineageReader {
     public record Proof(Map<String,Object> selection,Map<String,Object> frozenSource,Map<String,Object> candidate) {

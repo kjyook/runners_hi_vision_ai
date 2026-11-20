@@ -14,6 +14,7 @@ import static com.runnershigh.service.observations.ObservationValues.*;
 
 @RestController
 @RequestMapping(ReportIntervalEvidenceController.ROOT)
+@LegacyPhotoTransferFixtureOnly
 @ConditionalOnProperty(prefix="rhv.interval-evidence",name="enabled",havingValue="true")
 public final class ReportIntervalEvidenceController {
     static final String ROOT="/api/reports/{facilityId}/{serviceDate}/students/{studentId}/{reportId}/revisions/{revision}/evidence";

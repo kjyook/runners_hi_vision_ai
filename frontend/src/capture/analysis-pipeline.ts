@@ -40,6 +40,7 @@ interface Options {
   readonly nextId: () => string;
   readonly timer: DeliveryTimer;
   readonly analysisTimeoutMs: number;
+  readonly omitRawPhotoReferences?: boolean;
   readonly onCaptureQueued?: (produced: ProducedCapture) => void;
 }
 interface Flight {
@@ -280,7 +281,10 @@ export class StudentAnalysisPipeline {
       return Math.min(this.options.analysisTimeoutMs, usable);
     };
     try {
-      const captureQueued = await this.enqueue(f, "capture", produced.capture, produced, model);
+      const captureForQueue = this.options.omitRawPhotoReferences && !this.options.store.enqueueProduced
+        ? { ...produced.capture, imageRef: null }
+        : produced.capture;
+      const captureQueued = await this.enqueue(f, "capture", captureForQueue, produced, model);
       this.check(f);
       try { if (captureQueued === "enqueued") this.options.onCaptureQueued?.(produced); } catch { /* A notification error cannot erase an already queued capture or A result. */ }
       this.check(f);

@@ -18,7 +18,7 @@ const { chromium } = await import(pathToFileURL(process.env.RHV_PLAYWRIGHT_MODUL
 const { createServer } = await import(pathToFileURL(resolve(frontend, "node_modules/vite/dist/node/index.js")));
 await mkdir(output, { recursive: true });
 const fixture = JSON.parse(await readFile(resolve(output, "fixture.json"), "utf8")), origin = "http://127.0.0.1:39946";
-const server = await createServer({ root: frontend, configFile: resolve(frontend, "vite.config.ts"), cacheDir: resolve(output, "vite-cache"),
+const server = await createServer({ mode: "legacy-photo-transfer-test", root: frontend, configFile: resolve(frontend, "vite.config.ts"), cacheDir: resolve(output, "vite-cache"),
   plugins: [{ name: "wi06-native-module-fixture", configureServer(vite) { vite.middlewares.use("/__wi06-native-modules", (_request, response) => { response.setHeader("Content-Type", "text/html"); response.end("<!doctype html><title>Explicit WI06 native module fixture</title><p>Synthetic OPFS/module test. No camera, OS picker or StudentWorkspace producer claim.</p>"); }); } }],
   server: { host: "127.0.0.1", port: 39946, strictPort: true, hmr: false, proxy: { "/api": { target: `http://127.0.0.1:${springPort}`, changeOrigin: false } } } });
 const exists = async file => { try { await access(resolve(output, file)); return true; } catch { return false; } };

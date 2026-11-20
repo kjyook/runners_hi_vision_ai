@@ -17,6 +17,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Opt-in alongside genuine interval intake and the existing private file store/retention configuration. */
 @Configuration(proxyBeanMethods=false)
+@LegacyPhotoTransferFixtureOnly
 @ConditionalOnProperty(prefix="rhv.interval-evidence",name="enabled",havingValue="true")
 public class IntervalEvidenceConfiguration {
     @Bean MysqlIntervalEvidenceRepository intervalEvidenceRepository(JdbcTemplate jdbc){return new MysqlIntervalEvidenceRepository(jdbc);}

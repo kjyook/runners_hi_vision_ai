@@ -9,7 +9,7 @@ import { createLocalPhotoStore } from "../../lib/capture/photo-store.ts";
 import { startPhotoMaintenance, type PhotoMaintenance } from "../../lib/capture/maintenance.ts";
 import { StudyCaptureProducer, type CaptureProducerState, type CaptureProducerPorts } from "../../lib/capture/scheduler.ts";
 import { sameBinding, sameOwner } from "../../lib/capture/policy.ts";
-import type { LocalPhotoIndex, LocalPhotoStore, LocalPhotoStorePorts, LocalPhotoRecord, LocalFolderRecord, CaptureSessionBinding, PhotoDirectoryHandle, CaptureProducerEvent } from "../../lib/capture/types.ts";
+import type { FindLocalPhotoResult, LocalPhotoIndex, LocalPhotoStore, LocalPhotoStorePorts, LocalPhotoRecord, LocalFolderRecord, CaptureSessionBinding, PhotoDirectoryHandle, CaptureProducerEvent } from "../../lib/capture/types.ts";
 import { CaptureProtocolController, type CaptureProtocolSnapshot } from "./protocol-controller.ts";
 import { createCaptureCookieTransport, type CaptureApiTransport } from "./transport.ts";
 import { openDeliveryStore } from "./delivery-store.ts";
@@ -23,15 +23,15 @@ import { createStudentCaptureSettingsTransport, type StudentCaptureSettingsTrans
 import { CapturePlanPolicyController, type CapturePlanPolicyControllerOptions, type CapturePlanPolicySnapshot } from "./plan-policy-controller.ts";
 import { createCapturePlanPolicyTransport, type CapturePlanPolicyTransport } from "./plan-policy-transport.ts";
 import { openCapturePlanJournal, type CapturePlanJournal, type CapturePlanStart } from "./plan-journal.ts";
-import { createStudentEvidenceTransport, type StudentEvidenceTransport } from "./evidence-transport.ts";
+import type { StudentEvidenceTransport } from "./evidence-transport.ts";
 import { StudentEvidenceWorkspace } from "./student-evidence-workspace.ts";
 import { openStudyDetailStore, type StudyDetailStore } from "./study-detail-store.ts";
 import { createStudyDetailPersistence } from "./study-detail-adapter.ts";
 import { StudentIntervalController, type StudentIntervalSnapshot } from "./study-interval-controller.ts";
 import { createStudyIntervalTransport, type StudyIntervalTransport } from "./study-interval-transport.ts";
 import type { StudyStorageStatus } from "./study-storage-status.ts";
-import { openIntervalEvidenceJournal, type IntervalEvidenceJournal } from "./interval-evidence-store.ts";
-import { createIntervalEvidenceTransport, type IntervalEvidenceTransport } from "./interval-evidence-transport.ts";
+import type { IntervalEvidenceJournal } from "./interval-evidence-store.ts";
+import type { IntervalEvidenceTransport } from "./interval-evidence-transport.ts";
 import { IntervalEvidenceCoordinator, type IntervalEvidenceCoordinatorOptions } from "./interval-evidence-coordinator.ts";
 import { withIntervalEvidenceCandidates } from "./interval-evidence-candidates.ts";
 import { AcknowledgedIntervalPhotoPass, type IntervalPhotoCoordinator } from "./study-interval-evidence-pass.ts";
@@ -101,17 +101,8 @@ function browserRuntime(): CaptureWorkspaceRuntime {
     openPlans: openCapturePlanJournal,
     openStudyDetails: name => openStudyDetailStore({ name, clock: browserTimer }),
     createIntervalTransport: createStudyIntervalTransport,
-    openIntervalEvidenceJournal: name=>openIntervalEvidenceJournal(globalThis.indexedDB,name),
-    createIntervalEvidenceTransport,
-    createIntervalEvidenceCoordinator: options=>new IntervalEvidenceCoordinator(options),
     intervalEvidenceCandidates: withIntervalEvidenceCandidates,
     createTransport: () => createCaptureCookieTransport(), createPlanPolicyTransport: createCapturePlanPolicyTransport, createTime: createCaptureTimeSource,
-    createEvidenceTransport: createStudentEvidenceTransport,
-    evidenceStorage: {
-      getItem: key => globalThis.sessionStorage.getItem(key),
-      setItem: (key, value) => globalThis.sessionStorage.setItem(key, value),
-      removeItem: key => globalThis.sessionStorage.removeItem(key),
-    },
     createProtocol: options => new CaptureProtocolController(options), createCamera: createBrowserCamera,
     createStore: createLocalPhotoStore, createLocks: createBrowserCaptureLocks,
     createProducer: ports => new StudyCaptureProducer(ports), createBehaviorModel: () => createBrowserBehaviorModelRunner(), createDispatcher: options => new DeliveryDispatcher(options), maintenance: startPhotoMaintenance,
@@ -254,6 +245,17 @@ export class CaptureWorkspaceController {
       });
     }
     this.synchronize();
+  }
+  async findLocalPhoto(evidenceId: string): Promise<FindLocalPhotoResult> {
+    const resources = this.resources;
+    if (!resources || !this.resourceCurrent(resources) || !this.grant() || !this.currentPhotoOwner(resources.owner)) {
+      return { status: "failed", reason: "unauthorized" };
+    }
+    const signal = resources.grantAbort.signal;
+    const result = await resources.store.find(evidenceId, signal);
+    return !signal.aborted && this.resourceCurrent(resources) && this.grant() && this.currentPhotoOwner(resources.owner)
+      ? result
+      : { status: "failed", reason: "cancelled" };
   }
   getSnapshot = (): CaptureWorkspaceSnapshot => this.state;
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
@@ -568,6 +570,7 @@ export class CaptureWorkspaceController {
     if (interval) rollback.push(() => { void interval.close(); });
     const analysis = new StudentAnalysisPipeline({ behavior, focus: null, store: details ? createStudyDetailPersistence(details) : delivery, timer: runtime.timer,
       analysisTimeoutMs: settings.capture.processingTimeoutMs, nextId: () => this.nextId(),
+      omitRawPhotoReferences: !this.options.deliverEvidence,
       currentAuthority: () => {
         const grant = this.grant(), binding = this.binding(), stream = protocol.activeBinding();
         return this.resourceCurrent(r) && grant && binding && stream && sameBinding(binding, stream)

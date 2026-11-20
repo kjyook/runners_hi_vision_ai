@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.*;
 import static com.runnershigh.service.observations.ObservationValues.map;
 
 @RestControllerAdvice(assignableTypes=IntervalEvidenceController.class)
+@LegacyPhotoTransferFixtureOnly
 @ConditionalOnProperty(prefix="rhv.interval-evidence",name="enabled",havingValue="true")
 public final class IntervalEvidenceErrors {
     @ExceptionHandler(ObservationFailure.class) public ResponseEntity<?> invalid(){return error(400,"invalid_payload");}

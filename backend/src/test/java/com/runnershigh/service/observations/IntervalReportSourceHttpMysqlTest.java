@@ -350,7 +350,13 @@ class IntervalReportSourceHttpMysqlTest {
         // This new isolated database starts empty; this case explicitly declares full operating-day
         // catalog completeness. The default six cases retain their later partial-history anchor.
         String fullCatalog=(String)period().get("start");
-        var r=run();var prepared=prepare(r,MODEL);var b=batch(r,"chrome",r.anchor,r.anchor+2000);clock.advanceTo(r.anchor+2500);sync(r,envelope(r,b,List.of(b),prepared,"chrome-recent"),201);raw(run("other"));anchor();clock.advanceTo(FIRST+1000);
+        var r=run();var prepared=prepare(r,MODEL);
+        var candidateBatch=StudyIntervalHttpMysqlTest.mutable(batch(r,"chrome",r.anchor,r.anchor+2000));
+        candidateBatch.put("candidates",List.of(map(
+                "evidenceId","chrome-local-photo-reference","captureId","chrome-local-capture",
+                "contentHash","d".repeat(64),"mimeType","image/jpeg","byteSize",100,
+                "capturedAt",iso(r.anchor),"reason","phone_interaction_observed","episodeKey","chrome-fixture-reference")));
+        var b=StudyIntervalWire.batch(candidateBatch);clock.advanceTo(r.anchor+2500);sync(r,envelope(r,b,List.of(b),prepared,"chrome-recent"),201);raw(run("other"));anchor();clock.advanceTo(FIRST+1000);
         assertEquals("published",developmentJob(fullCatalog).runDue().getFirst().get("status"));
         var next=revision(b,"chrome-r2");next.put("sessionState","end_unknown");accepted(r,StudyIntervalWire.batch(next));clock.advanceTo(SECOND+1000);assertEquals("published",developmentJob(fullCatalog).runDue().getFirst().get("status"));
         var teacher=http.login("teacher");var quiet=object(object(detail(teacher,target(index(teacher),"quiet")).get("document")).get("facts"));assertEquals("no_data",quiet.get("quality"));assertEquals("not_started",quiet.get("sessionState"));assertFalse(strings(quiet.get("limitations")).contains("incomplete_session_history"));
@@ -365,7 +371,7 @@ class IntervalReportSourceHttpMysqlTest {
                 if(!revoked&&java.nio.file.Files.exists(output.resolve("revoke-request"))){new TransactionTemplate(transactions).executeWithoutResult(tx->{long rev=jdbc.queryForObject("SELECT revision FROM rhv_directory_version FOR UPDATE",Long.class);var history=new MysqlRosterHistoryRepository(jdbc);history.beforeMutation(rev,clock.instant());assertEquals(1,jdbc.update("DELETE FROM rhv_teacher_assignment WHERE assignment_id='assignment-student'"));jdbc.update("UPDATE rhv_directory_version SET revision=revision+1");history.afterMutation(rev+1,clock.instant());});revoked=true;java.nio.file.Files.writeString(output.resolve("revoke-complete"),"committed\n");}
                 Thread.sleep(50);
             }
-            assertFalse(process.isAlive(),"native Chrome probe timed out");assertEquals(0,process.exitValue(),"See native Chrome result.json/process.log under requested output directory");assertTrue(revoked);assertEquals("pass",object(json(java.nio.file.Files.readString(output.resolve("result.json")))).get("status"));assertEquals(3,rows("rhv_report_confirmation"));assertEquals(legacyStored,jdbc.queryForObject("SELECT record_json FROM rhv_report_bundle WHERE facility_id='facility' AND service_date=?",String.class,legacyDate));
+            assertFalse(process.isAlive(),"native Chrome probe timed out");assertEquals(0,process.exitValue(),"See native Chrome result.json/process.log under requested output directory");assertTrue(revoked);assertEquals("pass",object(json(java.nio.file.Files.readString(output.resolve("result.json")))).get("status"));assertEquals(3,rows("rhv_report_confirmation"));assertEquals(0,rows("rhv_evidence_asset"));assertEquals(0,rows("rhv_interval_evidence_selection"));assertEquals(legacyStored,jdbc.queryForObject("SELECT record_json FROM rhv_report_bundle WHERE facility_id='facility' AND service_date=?",String.class,legacyDate));
         } finally {if(process.isAlive()){process.destroy();if(!process.waitFor(5,java.util.concurrent.TimeUnit.SECONDS))process.destroyForcibly();}}
     }
 }
