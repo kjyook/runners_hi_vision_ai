@@ -31,7 +31,18 @@ class IntervalEvidenceMysqlTest {
     static final byte[] IMAGE={(byte)255,(byte)216,(byte)255,(byte)255,(byte)217};
     @TempDir Path root;
     MutableClock clock;SessionBoundTransactions transactions;MysqlIntervalEvidenceRepository store;
-    static class MutableClock extends Clock {volatile Instant value=NOW;public ZoneId getZone(){return ZoneOffset.UTC;}public Clock withZone(ZoneId zone){return this;}public Instant instant(){return value;}}
+    static class MutableClock extends Clock {
+        volatile Instant value = NOW;
+        boolean advanceOnRead;
+
+        public ZoneId getZone() { return ZoneOffset.UTC; }
+        public Clock withZone(ZoneId zone) { return this; }
+        public Instant instant() {
+            var current = value;
+            if (advanceOnRead) value = current.plusMillis(1);
+            return current;
+        }
+    }
     @BeforeAll static void setup(){var config=new HikariConfig();config.setJdbcUrl(MYSQL.getJdbcUrl());config.setUsername(MYSQL.getUsername());config.setPassword(MYSQL.getPassword());config.setMaximumPoolSize(8);ds=new HikariDataSource(config);Flyway.configure().dataSource(ds).load().migrate();jdbc=new JdbcTemplate(ds);manager=new DataSourceTransactionManager(ds);}
     @AfterAll static void close(){if(ds!=null)ds.close();}
     @BeforeEach void seed(){
@@ -59,6 +70,15 @@ class IntervalEvidenceMysqlTest {
         var duplicate=candidate(2,"phone_interaction_observed","episode-1");assertEquals("episode_selected",call(tx->tx.reserve(List.of(duplicate),"e2","permit2")).get("reason"));
         var phone=candidate(3);var rest=candidate(4,"desk_resting_observed","episode-4");
         assertEquals("other_candidate_preferred",call(tx->tx.reserve(List.of(phone,rest),"e3","permit3")).get("reason"));assertEquals("permitted",call(tx->tx.reserve(List.of(phone,rest),"e4","permit4")).get("status"));
+    }
+    @Test void reservationUsesOneClockInstantWhenTimeAdvancesDuringCreation() {
+        clock.advanceOnRead = true;
+
+        var result = reserve(1, 1);
+        assertEquals("permitted", result.get("status"));
+        var permit = object(result.get("permit"));
+        assertEquals(IntervalEvidenceWire.RESERVATION_MS, ms(permit.get("expiresAt")) - ms(permit.get("requestedAt")));
+        assertEquals(result, reserve(1, 1));
     }
     @Test void fixedExpiryFencesLateUploaderAndReleasesUnfinishedReservation(){
         var permit=object(reserve(1,1).get("permit"));var command=StudyIntervalEvidenceService.commandFor(permit);
