@@ -1,6 +1,6 @@
 # 서비스 개요
 
-2026-11-22 서버 관찰 통계·상세 타임라인은 30일, 일일 보고와 교사 확인은 90일로 확정했다. 출시 후보는 예전 감독 화면과 JPEG 업로드 경로를 제외한다. 저장 분리·운영 적용은 별도 단계이며 실제 태블릿·교사 정보는 미정이다. [보관·출시 결정](../adr/0010-retention-and-release-scope.md) · [파일럿·출시 준비](../setup/local-photo-pilot-release.md)
+2026-11-22 서버 관찰 통계·상세 타임라인은 30일, 일일 보고와 교사 확인은 90일로 확정했다. 출시 후보는 예전 감독 화면과 JPEG 업로드 경로를 제외한다. 저장 분리와 정리 로직은 [SPEC-014](../spec/014-study-report-retention/spec.md)에서 검증했다. 운영 적용은 별도이며 실제 태블릿·교사 정보는 미정이다. [보관·출시 결정](../adr/0010-retention-and-release-scope.md) · [파일럿·출시 준비](../setup/local-photo-pilot-release.md)
 
 2026-11-20 학습관 요구로 모든 사진을 학생 촬영 단말에 저장하고 서버에는 필요한 사진의 참조 ID만 남기기로 변경했다. 원본은 기존 7일 정책에 따라 학생 단말에서 정리한다. 교사는 보고와 관찰 화면에서 참조를 확인하고 원본은 촬영 단말에서 찾는다. [ADR-0009](../adr/0009-local-photo-references-only.md)와 [SPEC-013](../spec/013-local-photo-references/spec.md)이 현재 사진 정책의 기준이다.
 

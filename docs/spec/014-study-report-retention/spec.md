@@ -57,9 +57,9 @@
 ## 기능 전체 완료 기록
 
 - 마지막 통합 workitem과 검증·리뷰 결과 링크: [WI-01](workitem/wi-01.md).
-- 모든 workitem 완료 확인: 구현 중.
-- 기능 AC별 최종 충족 여부·남은 제한: 검증 전.
-- 부모 세션의 완료 판단·일시·공유 위치: 결과 확인 후 기록.
+- 모든 workitem 완료 확인: WI-01 독립 검증, 리뷰, [CI](https://github.com/kjyook/runners_hi_vision_ai/actions/runs/45018825915) 통과 및 [#91](https://github.com/kjyook/runners_hi_vision_ai/pull/91) 병합.
+- 기능 AC별 최종 충족 여부·남은 제한: AC-01~03 통과. 운영 활성화·백업·대규모 보관 처리량은 별도다.
+- 부모 세션의 완료 판단·일시·공유 위치: 2026-11-22 21:09 KST, develop `3ccd147ad10e6cd0e956f4bc1c8f2debe3747590`.
 
 ## 변경 영향과 승인
 
