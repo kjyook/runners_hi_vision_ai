@@ -64,9 +64,9 @@
 ## 기능 전체 완료 기록
 
 - 마지막 통합 workitem과 검증·리뷰 결과 링크: [WI-01](workitem/wi-01.md#검증-결과)의 v1 결과를 보존하고 v2는 [WI-02](workitem/wi-02.md#검증-결과)에 기록한다.
-- 모든 workitem 완료 확인: WI-01 개발 검증과 리뷰 통과. [#84](https://github.com/kjyook/runners_hi_vision_ai/pull/84) develop 병합. WI-02 검증 진행.
-- 기능 AC별 최종 충족 여부·남은 제한: AC-01~03 개발 검증 통과. 운영 현장 검증과 기존 서버 사진 사본 정리는 별도
-- 부모 세션의 완료 판단·일시·공유 위치: 2026-11-20 16:24 KST, develop `aee445595d70ad2b2875b35fe70017658244f8b8`
+- 모든 workitem 완료 확인: WI-01 개발 검증과 리뷰 통과. [#84](https://github.com/kjyook/runners_hi_vision_ai/pull/84) develop 병합. WI-02도 개발 종단 검증·리뷰 통과 및 [#86](https://github.com/kjyook/runners_hi_vision_ai/pull/86) develop 병합.
+- 기능 AC별 최종 충족 여부·남은 제한: v1 AC-01~03을 승계했고 v2 AC-04~07 개발 종단 검증이 통과했다. 운영 현장 검증과 예전 서버 사본 정리는 별도
+- 부모 세션의 완료 판단·일시·공유 위치: v1 develop `aee445595d70ad2b2875b35fe70017658244f8b8`. v2 2026-11-22 16:02 KST, develop `00001427f6fd29bcbadc834e2f7b40a98c93eaa8`
 
 ## 변경 영향과 승인
 
