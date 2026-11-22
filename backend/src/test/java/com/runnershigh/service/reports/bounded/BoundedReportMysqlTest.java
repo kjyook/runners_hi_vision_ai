@@ -12,6 +12,7 @@ import org.junit.jupiter.api.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.*;
 import org.testcontainers.mysql.MySQLContainer;
 import com.runnershigh.service.access.*;
@@ -19,6 +20,7 @@ import com.runnershigh.service.auth.*;
 import com.runnershigh.service.intervals.StudyIntervalWire;
 import com.runnershigh.service.observations.MysqlStudyIntervalRepository;
 import com.runnershigh.service.reports.*;
+import com.runnershigh.service.retention.StudyRetentionPolicy;
 import static org.junit.jupiter.api.Assertions.*;
 import static com.runnershigh.service.observations.ObservationValues.*;
 import static com.runnershigh.service.aggregation.AggregationSupport.*;
@@ -47,7 +49,7 @@ class BoundedReportMysqlTest {
         var registry=new ReportJobRegistry("bounded-fixture-v1",List.of(map("jobId","configured-job","facilityId","facility-a","serviceDate","2026-11-03","policyHash",configuration.policyHash(),"validFrom","2026-11-03T00:00:00.000Z","validUntil","2026-11-04T00:00:00.000Z")));jobs=new ReportJobTransactions(jdbc,manager,clock,()->registry);store=new MysqlBoundedReportStore(jdbc,jobs,sources,new Limits(2,10,2_000_000,2,5,1000));queries=new MysqlBoundedReportQueries(jdbc,new MysqlBoundedReportQueries.Limits(2,200,2_000_000,100,10000));var access=new AccessService(jdbc,manager);var accounts=new AuthAccountRepository(jdbc);var policy=new AuthPolicy(Duration.ofHours(12),10,Duration.ofMinutes(1),100,2);sessions=new SessionBoundTransactions(new DirectoryTransactions(jdbc,access,accounts,policy,clock,manager),access,accounts,policy,jdbc,clock);
     }
     static String uuid(int i){return "00000000-0000-0000-0000-"+String.format("%012d",i);}
-    <T>T read(String account,String student,java.util.function.Function<SessionBoundTransactions.Context,T> operation){int i=List.of("admin","teacher","empty").indexOf(account);return sessions.executeConcurrent(new AccountPrincipal(account,account,1,START.minusSeconds(1)),new MockHttpSession(null,uuid(i*2+2)),"report.read","facility-a",student,operation);}
+    <T>T read(String account,String student,java.util.function.Function<SessionBoundTransactions.Context,T> operation){int i=List.of("admin","teacher","empty").indexOf(account);return sessions.executeConcurrent(new AccountPrincipal(account,account,1,clock.instant().minusSeconds(1)),new MockHttpSession(null,uuid(i*2+2)),"report.read","facility-a",student,operation);}
     Request request(String slot){return new Request("configured-job",configuration,slot);}
     Map<String,Object> run(String slot){return new BoundedReportPublication(store).run(request(slot),30);}
     Map<String,Object> index(String account,Long revision,String after){return read(account,null,c->queries.index(c,"facility-a","2026-11-03",revision,after,2));}
@@ -71,5 +73,87 @@ class BoundedReportMysqlTest {
     @Test void rawMetadataMarkerDoesNotLoadTheLargeLegacyBody(){String opaque=encode(map("legacyFixture","x".repeat(100000)));String report=BoundedReportPreparation.reportId("facility-a","2026-11-03","student-i");jdbc.update("INSERT INTO rhv_report_day(facility_id,service_date,latest_revision) VALUES('facility-a','2026-11-03',1)");jdbc.update("INSERT INTO rhv_report_bundle(facility_id,service_date,revision,facility_report_id,policy_hash,semantic_hash,data_cutoff_ms,published_at_ms,record_json) VALUES('facility-a','2026-11-03',1,?,?,?,?,?,?)",BoundedReportPreparation.reportId("facility-a","2026-11-03",null),configuration.policyHash(),"a".repeat(64),START.toEpochMilli(),START.toEpochMilli(),opaque);jdbc.update("INSERT INTO rhv_report_student(report_id,revision,facility_id,service_date,facility_revision,student_id,record_json) VALUES(?,1,'facility-a','2026-11-03',1,'student-i',?)",report,opaque);var tiny=new MysqlBoundedReportQueries(jdbc,new MysqlBoundedReportQueries.Limits(2,10,1,100,10000));assertEquals("legacy",read("admin",null,c->tiny.index(c,"facility-a","2026-11-03",null,null,2)).get("status"));assertEquals("legacy",read("teacher","student-i",c->tiny.detail(c,"facility-a","2026-11-03","student-i",report,1)).get("status"));}
     @Test void concurrentClaimsHaveOneOwnerAndOneFrozenSnapshot()throws Exception{try(var executor=Executors.newFixedThreadPool(2)){var a=executor.submit(()->store.claim(request("first_22"),"worker-a"));var b=executor.submit(()->store.claim(request("first_22"),"worker-b"));var results=List.of(a.get(20,TimeUnit.SECONDS),b.get(20,TimeUnit.SECONDS));assertEquals(1,results.stream().filter(c->c.lease()!=null).count());assertEquals(1,results.stream().filter(c->Objects.equals(c.status(),"busy")).count());assertEquals(1,sources.freezes.get());assertEquals(1L,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_report_publication_job",Long.class));}}
     @Test void finishRejectsCorruptedTerminalIndexWithoutPublishingAnyRevision(){var lease=store.claim(request("first_22"),"worker").lease();stageAll(lease);jdbc.update("UPDATE rhv_report_publication_member SET roster_json=JSON_SET(roster_json,'$.displayName','tampered') WHERE job_id=? AND student_id='student-i'",lease.snapshot().jobId());assertThrows(RuntimeException.class,()->store.finish(lease));assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_report_bundle WHERE publication_state='committed'",Long.class));assertEquals(0L,jdbc.queryForObject("SELECT latest_revision FROM rhv_report_day WHERE facility_id='facility-a' AND service_date='2026-11-03'",Long.class));assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_report_slot",Long.class));}
+
+    @Test void backfillPreservesEveryPublishedDocumentAndExistingConfirmation() {
+        assertEquals("published",run("first_22").get("status"));
+        String reportId = BoundedReportPreparation.reportId("facility-a","2026-11-03","student-i");
+        var target = new MysqlReportConfirmationRepository.Target("facility-a","student-i",reportId,1);
+        var confirmations = new MysqlReportConfirmationRepository(jdbc);
+        var confirmation = sessions.executeForAssignedTeacher(
+                new AccountPrincipal("teacher","teacher",1,START.minusSeconds(1)),new MockHttpSession(null,uuid(4)),
+                "review.write","facility-a","student-i", c -> confirmations.confirm(c,target));
+        var hashes = jdbc.queryForList("SELECT student_id,revision,payload_hash FROM rhv_report_student ORDER BY student_id");
+        var original = new LinkedHashMap<String,Map<String,Object>>();
+        for (String student : List.of("student-a","student-i","student-n")) {
+            var document = detail("admin",student,1);
+            assertEquals("available",document.get("status"));
+            original.put(student,document);
+        }
+        var storage = new BoundedReportDetailStorage(jdbc);
+        var tx = new TransactionTemplate(manager);
+        assertThrows(IllegalStateException.class, () -> storage.splitExisting(2));
+        assertEquals(2,tx.execute(status -> storage.splitExisting(2)).intValue());
+        assertEquals(1,tx.execute(status -> storage.splitExisting(2)).intValue());
+        assertEquals(0,tx.execute(status -> storage.splitExisting(2)).intValue());
+        assertEquals(3L,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_report_student_detail",Long.class));
+        assertEquals(hashes,jdbc.queryForList("SELECT student_id,revision,payload_hash FROM rhv_report_student ORDER BY student_id"));
+        original.forEach((student,document) -> assertEquals(document,detail("admin",student,1)));
+        assertEquals(confirmation,read("teacher","student-i", c -> confirmations.read(c,target)));
+    }
+
+    @Test void publishedSplitProtectsBothHashesAndExpiresDetailsBeforeReports() {
+        var retention = new StudyRetentionPolicy(true);
+        store = new MysqlBoundedReportStore(jdbc,jobs,sources,new Limits(2,10,2_000_000,2,5,1000),retention);
+        queries = new MysqlBoundedReportQueries(jdbc,new MysqlBoundedReportQueries.Limits(2,200,2_000_000,100,10000),retention);
+        assertEquals("published",run("first_22").get("status"));
+        String reportId = BoundedReportPreparation.reportId("facility-a","2026-11-03","student-i");
+        var original = detail("teacher","student-i",1);
+        assertEquals("available",original.get("status"));
+        var originalDocument = object(original.get("document"));
+        assertFalse(records(object(originalDocument.get("timeline")).get("entries")).isEmpty());
+        var stored = jdbc.queryForMap("""
+                SELECT s.record_json, s.summary_hash, s.detail_hash, d.detail_json
+                FROM rhv_report_student s JOIN rhv_report_student_detail d USING (report_id,revision)
+                WHERE report_id=? AND revision=1
+                """,reportId);
+        assertTrue(hash(stored.get("summary_hash")));
+        assertTrue(hash(stored.get("detail_hash")));
+        jdbc.update("UPDATE rhv_report_student SET record_json=JSON_SET(record_json,'$.content.summary','tampered') WHERE report_id=?",reportId);
+        assertThrows(IllegalStateException.class, () -> detail("teacher","student-i",1));
+        jdbc.update("UPDATE rhv_report_student SET record_json=? WHERE report_id=?",stored.get("record_json"),reportId);
+        jdbc.update("UPDATE rhv_report_student_detail SET detail_json=JSON_SET(detail_json,'$.schemaVersion',42) WHERE report_id=?",reportId);
+        assertThrows(IllegalStateException.class, () -> detail("teacher","student-i",1));
+        jdbc.update("DELETE FROM rhv_report_student_detail WHERE report_id=?",reportId);
+        assertThrows(IllegalStateException.class, () -> detail("teacher","student-i",1));
+        jdbc.update("INSERT INTO rhv_report_student_detail(report_id,revision,detail_json) VALUES (?,1,?)",reportId,stored.get("detail_json"));
+
+        var operationsClose = Instant.parse("2026-11-03T17:00:00.000Z");
+        var detailDeadline = operationsClose.plus(Duration.ofDays(30));
+        moveClock(detailDeadline.minusMillis(1));
+        assertEquals(original,detail("teacher","student-i",1));
+        moveClock(detailDeadline);
+        jdbc.update("DELETE FROM rhv_report_student_detail WHERE report_id=?",reportId);
+        var summary = detail("teacher","student-i",1);
+        var summaryDocument = object(summary.get("document"));
+        assertEquals(original.get("target"),summary.get("target"));
+        assertEquals(originalDocument.get("content"),summaryDocument.get("content"));
+        assertNull(summaryDocument.get("timeline"));
+        assertEquals("expired",summaryDocument.get("timelineStatus"));
+        assertEquals(List.of(),object(summaryDocument.get("facts")).get("intervalRefs"));
+        assertEquals(List.of(),object(object(summaryDocument.get("facts")).get("summary")).get("periodMetrics"));
+        assertEquals("available",index("teacher",1L,null).get("status"));
+
+        var reportDeadline = operationsClose.plus(Duration.ofDays(90));
+        moveClock(reportDeadline.minusMillis(1));
+        assertEquals(summary,detail("teacher","student-i",1));
+        moveClock(reportDeadline);
+        assertEquals("not_found",detail("teacher","student-i",1).get("status"));
+        assertEquals("not_found",index("teacher",null,null).get("status"));
+    }
+
+    private void moveClock(Instant at) {
+        clock.value = at;
+        jdbc.update("UPDATE SPRING_SESSION SET EXPIRY_TIME=?",at.plus(Duration.ofHours(1)).toEpochMilli());
+    }
 
 }

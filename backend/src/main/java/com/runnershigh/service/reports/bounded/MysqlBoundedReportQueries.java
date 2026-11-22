@@ -6,6 +6,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import com.runnershigh.service.access.*;
 import com.runnershigh.service.reports.ReportRecords;
+import com.runnershigh.service.retention.StudyRetentionPolicy;
 import static com.runnershigh.service.observations.ObservationValues.*;
 import static com.runnershigh.service.aggregation.AggregationSupport.*;
 
@@ -14,8 +15,20 @@ public final class MysqlBoundedReportQueries {
     public record Limits(int maxPageSize,int maxRows,long maxReadBytes,int maxScopeIds,int maxScopeBytes){
         public Limits {if(maxPageSize<1||maxPageSize>100||maxRows<1||maxReadBytes<1||maxScopeIds<1||maxScopeBytes<1)throw new IllegalArgumentException("invalid_bounded_report_query_limits");}
     }
-    private final JdbcTemplate jdbc;private final Limits limits;
-    public MysqlBoundedReportQueries(JdbcTemplate jdbc,Limits limits){this.jdbc=Objects.requireNonNull(jdbc);this.limits=Objects.requireNonNull(limits);}
+    private static final StudyRetentionPolicy APPLIED_RETENTION = new StudyRetentionPolicy(true);
+    private final JdbcTemplate jdbc;
+    private final Limits limits;
+    private final StudyRetentionPolicy retention;
+
+    public MysqlBoundedReportQueries(JdbcTemplate jdbc, Limits limits) {
+        this(jdbc, limits, StudyRetentionPolicy.disabled());
+    }
+
+    public MysqlBoundedReportQueries(JdbcTemplate jdbc, Limits limits, StudyRetentionPolicy retention) {
+        this.jdbc = Objects.requireNonNull(jdbc);
+        this.limits = Objects.requireNonNull(limits);
+        this.retention = Objects.requireNonNull(retention);
+    }
     private static void require(boolean ok){if(!ok)throw new IllegalStateException("bounded_report_query_dependency");}
     private static long n(Map<String,Object> r,String k){require(count(r.get(k),0));return countValue(r.get(k));}
     private static boolean flag(Map<String,Object> r,String k){Object v=r.get(k);return Boolean.TRUE.equals(v)||v instanceof Number x&&x.intValue()==1;}
@@ -74,7 +87,9 @@ public final class MysqlBoundedReportQueries {
     }
     private static boolean valid(String facility,String date){return id(facility)&&date!=null&&date.matches("\\d{4}-\\d{2}-\\d{2}")&&instant(date+"T00:00:00.000Z");}
     public Map<String,Object> index(SessionBoundTransactions.Context c,String facility,String date,Long facilityRevision,String afterStudentId,int limit){var scope=scope(c,facility);try{
-        if(!valid(facility,date)||(facilityRevision!=null&&!count(facilityRevision,1))||limit<1||limit>limits.maxPageSize()||afterStudentId!=null&&(!id(afterStudentId)||facilityRevision==null))return map("status","invalid_request");var budget=new Budget(c);long revision;
+        if(!valid(facility,date)||(facilityRevision!=null&&!count(facilityRevision,1))||limit<1||limit>limits.maxPageSize()||afterStudentId!=null&&(!id(afterStudentId)||facilityRevision==null))return map("status","invalid_request");
+        if (retention.reportExpired(date, c.now())) return map("status","not_found");
+        var budget=new Budget(c);long revision;
         if(facilityRevision==null){var day=budget.query("SELECT latest_revision,roster_unavailable FROM rhv_report_day WHERE facility_id=? AND service_date=?",facility,date);if(day.isEmpty())return map("status","not_found");require(day.size()==1);revision=n(day.getFirst(),"latest_revision");if(revision==0)return map("status",flag(day.getFirst(),"roster_unavailable")?"roster_unavailable":"not_found");}else revision=facilityRevision;
         var parent=parent(budget,facility,date,revision);if(parent==null)return map("status","not_found");if(parent.header()==null)return map("status","legacy");var h=parent.header();Object jobId=h.get("jobId");
         if(afterStudentId!=null){var cursor=budget.query("SELECT m.student_id"+MEMBER_JOIN+" WHERE m.job_id=? AND m.student_id=? AND "+VISIBLE,jobId,afterStudentId,scope.all()?1:0,scope.json());if(cursor.size()!=1)return map("status","invalid_request");}
@@ -83,13 +98,120 @@ public final class MysqlBoundedReportQueries {
             for(var m:members){String student=text(m,"student_id");require(scan==null||scan.compareTo(student)<0);scan=student;tally.add(m);if(wholeDigest!=null)wholeDigest.add(student,text(m,"semantic_hash"));
                 if(afterStudentId==null||student.compareTo(afterStudentId)>0){if(items.size()<limit)items.add(indexItem(m,facility,date,revision));else more=true;}}
         }
-        var counts=tally.counts();if(wholeDigest!=null)require(Objects.equals(wholeDigest.finish(counts),h.get("inputSemanticHash")));return map("schemaVersion",1,"status","available","header",visibleHeader(h,counts,true),"counts",counts,"items",items,"nextCursor",more?items.getLast().get("studentId"):null);
+        var counts=tally.counts();if(wholeDigest!=null)require(Objects.equals(wholeDigest.finish(counts),h.get("inputSemanticHash")));
+        if (retention.reportExpired(date, c.now())) return map("status","not_found");
+        return map("schemaVersion",1,"status","available","header",visibleHeader(h,counts,true),"counts",counts,"items",items,"nextCursor",more?items.getLast().get("studentId"):null);
     }finally{c.requireJdbc(jdbc);c.now();}}
-    public Map<String,Object> detail(SessionBoundTransactions.Context c,String facility,String date,String student,String reportId,long revision){var scope=scope(c,facility);try{
-        if(!valid(facility,date)||!id(student)||!id(reportId)||!count(revision,1))return map("status","invalid_request");if(!scope.permits(student))throw new AccessDeniedException("forbidden");var budget=new Budget(c);
-        var found=budget.query("SELECT r.facility_revision,r.payload_schema,r.source_kind,r.payload_hash,OCTET_LENGTH(r.record_json) payload_bytes,b.storage_kind FROM rhv_report_student r JOIN rhv_report_bundle b ON b.facility_id=r.facility_id AND b.service_date=r.service_date AND b.revision=r.facility_revision AND b.publication_state='committed' WHERE r.report_id=? AND r.revision=? AND r.facility_id=? AND r.service_date=? AND r.student_id=?",reportId,revision,facility,date,student);if(found.isEmpty())return map("status","not_found");require(found.size()==1);var metadata=found.getFirst();if(Objects.equals(metadata.get("storage_kind"),"raw-full-v1"))return map("status","legacy");require(Objects.equals(metadata.get("storage_kind"),"bounded-manifest-v1"));var parent=parent(budget,facility,date,n(metadata,"facility_revision"));require(parent!=null&&parent.header()!=null);var h=parent.header();
-        var memberMeta=budget.one("SELECT OCTET_LENGTH(m.roster_json) roster_bytes,OCTET_LENGTH(m.finding_reasons) reason_bytes,OCTET_LENGTH(m.supersedes_json) supersedes_bytes"+MEMBER_JOIN+" WHERE m.job_id=? AND m.student_id=? AND m.report_id=? AND m.report_revision=?",h.get("jobId"),student,reportId,revision);budget.reserve(n(memberMeta,"roster_bytes"));if(memberMeta.get("reason_bytes")!=null)budget.reserve(n(memberMeta,"reason_bytes"));if(memberMeta.get("supersedes_bytes")!=null)budget.reserve(n(memberMeta,"supersedes_bytes"));var m=budget.one("SELECT "+MEMBER_COLUMNS+MEMBER_JOIN+" WHERE m.job_id=? AND m.student_id=? AND m.report_id=? AND m.report_revision=?",h.get("jobId"),student,reportId,revision);verifyIndex(budget,m,memberMeta,facility,date,n(metadata,"facility_revision"));var target=memberTarget(m,facility,date,n(metadata,"facility_revision"));binding(m,target);require(Objects.equals(m.get("actual_schema"),metadata.get("payload_schema"))&&Objects.equals(m.get("actual_source_kind"),metadata.get("source_kind"))&&Objects.equals(m.get("actual_hash"),metadata.get("payload_hash")));
-        long size=n(metadata,"payload_bytes");budget.reserve(size);var stored=budget.one("SELECT r.record_json FROM rhv_report_student r JOIN rhv_report_bundle b ON b.facility_id=r.facility_id AND b.service_date=r.service_date AND b.revision=r.facility_revision AND b.publication_state='committed' WHERE r.report_id=? AND r.revision=? AND r.facility_id=? AND r.service_date=? AND r.student_id=?",reportId,revision,facility,date,student);var p=BoundedReportRecords.payload(budget.body(stored,"record_json",size));require(Objects.equals(p.get("ruleVersion"),parent.snapshot().aggregationPolicy().get("attention")==null?null:object(parent.snapshot().aggregationPolicy().get("attention")).get("version"))&&reasons(m).equals(MysqlBoundedReportStore.findingReasons(p))&&manifestHash(p).equals(metadata.get("payload_hash"))&&Objects.equals(p.get("sourceKind"),metadata.get("source_kind"))&&canonical(p.get("target")).equals(canonical(target))&&Objects.equals(p.get("supersedes"),m.get("supersedes_json")==null?null:copy(parsed(m.get("supersedes_json"))))&&flag(m,"limited")==!Objects.equals(object(p.get("facts")).get("quality"),"sufficient")&&flag(m,"no_data")==Objects.equals(object(p.get("facts")).get("quality"),"no_data"));
-        return BoundedReportRecords.detail(visibleHeader(h,singleCounts(m),false),p);
-    }finally{c.requireJdbc(jdbc);c.now();}}
+    private static final String STUDENT_REPORT = """
+             FROM rhv_report_student r
+             JOIN rhv_report_bundle b ON b.facility_id=r.facility_id AND b.service_date=r.service_date
+                 AND b.revision=r.facility_revision AND b.publication_state='committed'
+             WHERE r.report_id=? AND r.revision=? AND r.facility_id=? AND r.service_date=? AND r.student_id=?
+            """;
+
+    public Map<String,Object> detail(SessionBoundTransactions.Context c, String facility, String date,
+                                    String student, String reportId, long revision) {
+        var scope = scope(c, facility);
+        try {
+            if (!valid(facility,date) || !id(student) || !id(reportId) || !count(revision,1)) {
+                return map("status","invalid_request");
+            }
+            if (!scope.permits(student)) throw new AccessDeniedException("forbidden");
+            if (retention.reportExpired(date, c.now())) return map("status","not_found");
+
+            var budget = new Budget(c);
+            Object[] studentKey = {reportId,revision,facility,date,student};
+            var found = budget.query("""
+                    SELECT r.facility_revision,r.payload_schema,r.source_kind,r.payload_hash,r.summary_hash,
+                           r.detail_hash,OCTET_LENGTH(r.record_json) payload_bytes,b.storage_kind
+                    """ + STUDENT_REPORT + " FOR SHARE", studentKey);
+            if (found.isEmpty()) return map("status","not_found");
+            require(found.size() == 1);
+            var metadata = found.getFirst();
+            if (Objects.equals(metadata.get("storage_kind"),"raw-full-v1")) return map("status","legacy");
+            require(Objects.equals(metadata.get("storage_kind"),"bounded-manifest-v1"));
+            long facilityRevision = n(metadata,"facility_revision");
+            var parent = parent(budget,facility,date,facilityRevision);
+            require(parent != null && parent.header() != null);
+            var h = parent.header();
+
+            Object[] memberKey = {h.get("jobId"),student,reportId,revision};
+            String memberPredicate = MEMBER_JOIN + " WHERE m.job_id=? AND m.student_id=? AND m.report_id=? AND m.report_revision=?";
+            var memberMeta = budget.one("""
+                    SELECT OCTET_LENGTH(m.roster_json) roster_bytes,
+                           OCTET_LENGTH(m.finding_reasons) reason_bytes,OCTET_LENGTH(m.supersedes_json) supersedes_bytes
+                    """ + memberPredicate, memberKey);
+            budget.reserve(n(memberMeta,"roster_bytes"));
+            if (memberMeta.get("reason_bytes") != null) budget.reserve(n(memberMeta,"reason_bytes"));
+            if (memberMeta.get("supersedes_bytes") != null) budget.reserve(n(memberMeta,"supersedes_bytes"));
+            var member = budget.one("SELECT " + MEMBER_COLUMNS + memberPredicate, memberKey);
+            verifyIndex(budget,member,memberMeta,facility,date,facilityRevision);
+            var target = memberTarget(member,facility,date,facilityRevision);
+            binding(member,target);
+            require(Objects.equals(member.get("actual_schema"),metadata.get("payload_schema"))
+                    && Objects.equals(member.get("actual_source_kind"),metadata.get("source_kind"))
+                    && Objects.equals(member.get("actual_hash"),metadata.get("payload_hash")));
+
+            boolean split = metadata.get("summary_hash") != null;
+            require(split ? hash(metadata.get("summary_hash")) && hash(metadata.get("detail_hash"))
+                    : metadata.get("detail_hash") == null);
+            var applicableRetention = split ? APPLIED_RETENTION : retention;
+            var now = c.now();
+            if (applicableRetention.reportExpired(date, now)) return map("status","not_found");
+            boolean expired = applicableRetention.detailExpired(date, now);
+            long size = n(metadata,"payload_bytes");
+            budget.reserve(size);
+            var stored = budget.one("SELECT r.record_json" + STUDENT_REPORT, studentKey);
+            var storedPayload = budget.body(stored,"record_json",size);
+            require(manifestHash(storedPayload).equals(metadata.get(split ? "summary_hash" : "payload_hash")));
+            var payload = BoundedReportRecords.payload(storedPayload);
+            boolean hasDetailedPayload = !split;
+            if (split && !expired) {
+                var restored = restore(budget,reportId,revision,payload,metadata);
+                if (restored != null) {
+                    payload = restored;
+                    hasDetailedPayload = true;
+                } else {
+                    // Cleanup may have crossed its deadline while this read waited for the sidecar lock.
+                    require(applicableRetention.detailExpired(date, c.now()));
+                }
+            }
+            now = c.now();
+            if (applicableRetention.reportExpired(date, now)) return map("status","not_found");
+            boolean reachedCutoff = applicableRetention.detailExpired(date, now);
+            if (reachedCutoff && hasDetailedPayload) payload = BoundedReportDetailStorage.split(payload).summary();
+
+            var attention = parent.snapshot().aggregationPolicy().get("attention");
+            var quality = object(payload.get("facts")).get("quality");
+            require(Objects.equals(payload.get("ruleVersion"),attention == null ? null : object(attention).get("version"))
+                    && reasons(member).equals(MysqlBoundedReportStore.findingReasons(payload))
+                    && Objects.equals(payload.get("sourceKind"),metadata.get("source_kind"))
+                    && canonical(payload.get("target")).equals(canonical(target))
+                    && Objects.equals(payload.get("supersedes"),member.get("supersedes_json") == null ? null
+                            : copy(parsed(member.get("supersedes_json"))))
+                    && flag(member,"limited") == !Objects.equals(quality,"sufficient")
+                    && flag(member,"no_data") == Objects.equals(quality,"no_data"));
+            return BoundedReportRecords.detail(visibleHeader(h,singleCounts(member),false),payload,reachedCutoff);
+        } finally {
+            c.requireJdbc(jdbc);
+            c.now();
+        }
+    }
+
+    private Map<String,Object> restore(Budget budget, String reportId, long revision, Map<String,Object> summary,
+                                       Map<String,Object> metadata) {
+        var matches = budget.query("""
+                SELECT OCTET_LENGTH(detail_json) detail_bytes FROM rhv_report_student_detail
+                WHERE report_id=? AND revision=? FOR SHARE
+                """,reportId,revision);
+        if (matches.isEmpty()) return null;
+        require(matches.size() == 1);
+        long size = n(matches.getFirst(),"detail_bytes");
+        budget.reserve(size);
+        var stored = budget.one("SELECT detail_json FROM rhv_report_student_detail WHERE report_id=? AND revision=?",
+                reportId,revision);
+        var detail = budget.body(stored,"detail_json",size);
+        require(manifestHash(detail).equals(metadata.get("detail_hash")));
+        return BoundedReportDetailStorage.restore(summary,detail,text(metadata,"payload_hash"));
+    }
 }

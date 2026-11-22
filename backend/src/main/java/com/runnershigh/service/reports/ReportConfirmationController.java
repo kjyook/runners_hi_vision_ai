@@ -2,6 +2,7 @@ package com.runnershigh.service.reports;
 
 import com.runnershigh.service.access.SessionBoundTransactions;
 import com.runnershigh.service.auth.AccountPrincipal;
+import com.runnershigh.service.retention.StudyRetentionPolicy;
 import com.runnershigh.service.reports.MysqlReportConfirmationRepository.Confirmed;
 import com.runnershigh.service.reports.MysqlReportConfirmationRepository.Missing;
 import com.runnershigh.service.reports.MysqlReportConfirmationRepository.Target;
@@ -24,9 +25,9 @@ public final class ReportConfirmationController {
     private final SessionBoundTransactions sessions;
     private final MysqlReportConfirmationRepository confirmations;
 
-    public ReportConfirmationController(SessionBoundTransactions sessions, JdbcTemplate jdbc) {
+    public ReportConfirmationController(SessionBoundTransactions sessions, JdbcTemplate jdbc, StudyRetentionPolicy retention) {
         this.sessions = sessions;
-        this.confirmations = new MysqlReportConfirmationRepository(jdbc);
+        this.confirmations = new MysqlReportConfirmationRepository(jdbc, retention);
     }
 
     @RequestMapping(method = {RequestMethod.GET, RequestMethod.POST})

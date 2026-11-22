@@ -1,6 +1,7 @@
 package com.runnershigh.service.observations;
 
 import com.runnershigh.service.access.AccessDecision;
+import com.runnershigh.service.retention.StudyRetentionPolicy;
 import com.runnershigh.service.access.SessionBoundTransactions;
 import com.runnershigh.service.aggregation.AggregationSupport;
 import com.runnershigh.service.aggregation.StudyReadModels;
@@ -41,7 +42,16 @@ public final class MysqlStudyIntervalRepository {
     private final Limits limits;
     private final StudyInputModeGuard modes;
     public MysqlStudyIntervalRepository(JdbcTemplate jdbc,Limits limits){this(jdbc,limits,new StudyInputModeGuard(jdbc));}
-    public MysqlStudyIntervalRepository(JdbcTemplate jdbc,Limits limits,StudyInputModeGuard modes){this.jdbc=Objects.requireNonNull(jdbc);this.limits=Objects.requireNonNull(limits);this.modes=Objects.requireNonNull(modes);}
+    private final StudyRetentionPolicy retention;
+
+    public MysqlStudyIntervalRepository(JdbcTemplate jdbc,Limits limits,StudyInputModeGuard modes){
+        this(jdbc, limits, modes, StudyRetentionPolicy.disabled());
+    }
+
+    public MysqlStudyIntervalRepository(JdbcTemplate jdbc,Limits limits,StudyInputModeGuard modes,StudyRetentionPolicy retention){
+        this.jdbc=Objects.requireNonNull(jdbc);this.limits=Objects.requireNonNull(limits);this.modes=Objects.requireNonNull(modes);
+        this.retention=Objects.requireNonNull(retention);
+    }
     private static void require(boolean ok){if(!ok)throw new IllegalStateException("study_interval_dependency");}
     private static String s(Map<String,Object> value,String key){require(value.get(key) instanceof String);return (String)value.get(key);}
     private static long n(Map<String,Object> value,String key){require(count(value.get(key),0));return countValue(value.get(key));}
@@ -147,7 +157,9 @@ public final class MysqlStudyIntervalRepository {
         try{batch=StudyIntervalWire.batch(raw);}catch(ObservationFailure invalid){return response("rejected","invalid_payload");}
         var scope=object(batch.get("scope"));writeScope(context,scope);var period=object(batch.get("period"));var window=object(batch.get("window"));String account=context.authorization().accountId();
         try(var bound=ObservationJdbcBoundary.capture(jdbc)){try{
-            gate(s(scope,"facilityId"),false);var counters=day(period,s(scope,"studentId"));var packed=StudyIntervalPayload.pack(batch,StudyIntervalWire.MAX_BYTES);
+            gate(s(scope,"facilityId"),false);
+            if (retention.detailExpired(date(period), context.now())) return response("rejected", "unsupported_policy");
+            var counters=day(period,s(scope,"studentId"));var packed=StudyIntervalPayload.pack(batch,StudyIntervalWire.MAX_BYTES);
             var duplicates=batchRows(s(batch,"batchId"));if(!duplicates.isEmpty())return duplicate(duplicates.getFirst(),batch,packed.hash(),account);
             var roots=jdbc.queryForList("SELECT * FROM rhv_study_interval_root WHERE interval_id=? FOR UPDATE",batch.get("intervalId"));require(roots.size()<=1);var root=roots.isEmpty()?null:roots.getFirst();long revision=countValue(batch.get("revision"));
             if(root!=null&&(!scopeEquals(root,scope)||!Objects.equals(root.get("account_id"),account)||!Objects.equals(root.get("identity_hash"),identity(batch))))return response("conflict","identity_conflict");
@@ -241,7 +253,9 @@ public final class MysqlStudyIntervalRepository {
         context.requireJdbc(jdbc);final Map<String,Object> snapshot;try{snapshot=StudyIntervalSyncWire.recent(raw);}catch(ObservationFailure invalid){return recentResponse("rejected","invalid_payload");}
         var scope=object(snapshot.get("scope"));writeScope(context,scope);var p=object(snapshot.get("period"));var w=object(snapshot.get("window"));
         try(var bound=ObservationJdbcBoundary.capture(jdbc)){try{
-            gate(s(scope,"facilityId"),false);var counters=day(p,s(scope,"studentId"));var packed=StudyIntervalPayload.pack(snapshot,RECENT_MAX);
+            gate(s(scope,"facilityId"),false);
+            if (retention.detailExpired(date(p), context.now())) return recentResponse("rejected", "policy_mismatch");
+            var counters=day(p,s(scope,"studentId"));var packed=StudyIntervalPayload.pack(snapshot,RECENT_MAX);
             var retry=recentRetry(context,snapshot,packed.hash());if(retry!=null)return retry;
             var sourceFailure=currentSources(snapshot);if(sourceFailure!=null)return sourceFailure;
             Long confirmedEnd=jdbc.queryForObject("SELECT MAX(window_end_ms) FROM rhv_study_interval_root WHERE facility_id=? AND student_id=? AND service_date=?",Long.class,scope.get("facilityId"),scope.get("studentId"),date(p));require(confirmedEnd!=null&&confirmedEnd>=ms(snapshot.get("asOf")));boolean stale=confirmedEnd>ms(snapshot.get("asOf"));

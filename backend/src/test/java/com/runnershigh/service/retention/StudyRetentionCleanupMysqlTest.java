@@ -1,0 +1,227 @@
+package com.runnershigh.service.retention;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.function.IntSupplier;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.mysql.MySQLContainer;
+
+@Testcontainers
+class StudyRetentionCleanupMysqlTest {
+    private static final String OLD_DAY = "2026-10-01";
+    private static final String NEXT_DAY = "2026-10-02";
+    private static final String HASH = "0".repeat(64);
+    private static final StudyRetentionPolicy POLICY = new StudyRetentionPolicy(true);
+    private static final Instant DETAIL_EXPIRY = Instant.parse("2026-10-31T17:00:00Z");
+    private static final Instant REPORT_EXPIRY = Instant.parse("2026-12-30T17:00:00Z");
+
+    @Container
+    static final MySQLContainer MYSQL = new MySQLContainer(
+            "mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902")
+            .withCommand("--skip-log-bin").withDatabaseName("retention_cleanup")
+            .withUsername("test").withPassword("test-only");
+
+    private static JdbcTemplate jdbc;
+    private static StudyRetentionCleanup cleanup;
+
+    @BeforeAll
+    static void createDatabase() {
+        var data = new DriverManagerDataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
+        Flyway.configure().dataSource(data).load().migrate();
+        jdbc = new JdbcTemplate(data);
+        cleanup = new StudyRetentionCleanup(jdbc, new DataSourceTransactionManager(data), 1);
+        jdbc.update("INSERT INTO rhv_facility VALUES ('facility','Fixture','active')");
+        jdbc.update("INSERT INTO rhv_student VALUES ('student','facility','Fixture','active')");
+        jdbc.update("INSERT INTO rhv_account VALUES ('account','account','unused','active',1,'2026-09-01 00:00:00.000')");
+    }
+
+    @Test
+    void retainsReportIdentityAndConfirmationAfterDetailExpiresThenDrainsForeignKeys() {
+        report("old", OLD_DAY);
+        report("next", NEXT_DAY);
+
+        assertEquals(0, cleanup.expireReportDetails(POLICY.detailCutoff(DETAIL_EXPIRY.minusMillis(1))));
+        assertEquals(1, cleanup.expireReportDetails(POLICY.detailCutoff(DETAIL_EXPIRY)));
+        assertEquals(0, cleanup.expireReportDetails(POLICY.detailCutoff(DETAIL_EXPIRY)));
+        assertEquals(2, count("rhv_report_confirmation"));
+        assertEquals(2, count("rhv_report_student"));
+        assertEquals(1, count("rhv_report_student_detail"));
+
+        assertEquals(0, cleanup.expireReports(POLICY.reportCutoff(REPORT_EXPIRY.minusMillis(1))));
+        String cutoff = POLICY.reportCutoff(REPORT_EXPIRY);
+        assertEquals(1, cleanup.expireReports(cutoff));
+        assertEquals(1, count("rhv_report_confirmation"));
+        assertEquals(2, count("rhv_report_student"));
+        drain(() -> cleanup.expireReports(cutoff), 1);
+        for (var table : List.of("rhv_report_day", "rhv_report_bundle", "rhv_report_student",
+                "rhv_report_slot", "rhv_report_publication_job", "rhv_report_publication_member",
+                "rhv_report_evidence_selection", "rhv_report_evidence_intent", "rhv_report_confirmation",
+                "rhv_report_student_detail")) {
+            assertEquals(1, count(table), table);
+        }
+        assertEquals("next", jdbc.queryForObject("SELECT report_id FROM rhv_report_student", String.class));
+        assertEquals("account", jdbc.queryForObject("SELECT confirmed_by_account_id FROM rhv_report_confirmation",
+                String.class));
+    }
+
+    @Test
+    void expiresOnlyTheEligibleCompactDayAndAllItsChildTables() {
+        interval("old", OLD_DAY);
+        interval("next", NEXT_DAY);
+        assertEquals(0, cleanup.expireIntervalStats(POLICY.detailCutoff(DETAIL_EXPIRY.minusMillis(1))));
+        drain(() -> cleanup.expireIntervalStats(POLICY.detailCutoff(DETAIL_EXPIRY)), 1);
+        for (var table : List.of("rhv_study_interval_student_day", "rhv_study_interval_root",
+                "rhv_study_interval_revision", "rhv_study_recent_receipt", "rhv_study_recent_projection")) {
+            assertEquals(NEXT_DAY, jdbc.queryForObject("SELECT service_date FROM " + table, String.class), table);
+        }
+        assertEquals(1, count("rhv_study_interval_facility_gate"));
+    }
+
+    @Test
+    void removesAgedRawCaptureAndLinkedAuditStateAndAliasesAndAgedAnalysisWithoutCapture() {
+        jdbc.update("""
+                INSERT INTO rhv_device_enrollment VALUES
+                    ('enrollment',?,'2026-09-01 00:00:00.000','2026-12-01 00:00:00.000',NULL)
+                """, HASH);
+        jdbc.update("""
+                INSERT INTO rhv_device_registration VALUES
+                    ('device','enrollment','account','facility','student','registration',1,
+                    '2026-09-01 00:00:00.000','2026-12-01 00:00:00.000',NULL)
+                """);
+        var limit = POLICY.detailEventLimit(DETAIL_EXPIRY);
+        long received = limit.plusSeconds(3_600).toEpochMilli();
+        capture("old-capture", "2026-10-01T14:59:59.999Z", received);
+        capture("new-capture", "2026-10-01T15:00:00.000Z", received);
+        capture("early-receipt", "2026-10-01T15:00:00.000Z", limit.minusMillis(1).toEpochMilli());
+        observation("linked", "old-capture", "2026-10-02T10:00:00.000Z", received);
+        observation("orphan", "missing", "2026-10-01T14:59:59.999Z", received);
+        observation("receipt-only", "receipt-only", null, limit.minusMillis(1).toEpochMilli());
+        observation("current", "new-capture", "2026-10-02T10:00:00.000Z", received);
+        observation("current-orphan", "missing-current", "2026-10-01T15:00:00.000Z", limit.minusMillis(1).toEpochMilli());
+        jdbc.update("INSERT INTO rhv_observation_key VALUES ('alias','old-capture','alias')");
+        jdbc.update("INSERT INTO rhv_observation_alias VALUES ('alias','linked',1)");
+
+        var previousLimit = POLICY.detailEventLimit(DETAIL_EXPIRY.minusMillis(1));
+        assertEquals(0, cleanup.expireRawCaptures(previousLimit));
+        assertEquals(0, cleanup.expireOrphanObservations(previousLimit));
+        drain(() -> cleanup.expireRawCaptures(limit), 5);
+        drain(() -> cleanup.expireOrphanObservations(limit), 5);
+        for (var table : List.of("rhv_capture", "rhv_capture_assessment_audit")) {
+            assertEquals(List.of("early-receipt", "new-capture"),
+                    jdbc.queryForList("SELECT capture_id FROM " + table + " ORDER BY capture_id", String.class), table);
+        }
+        for (var table : List.of("rhv_observation", "rhv_observation_state", "rhv_observation_key",
+                "rhv_observation_assessment_audit")) {
+            assertEquals(List.of("current", "current-orphan"),
+                    jdbc.queryForList("SELECT observation_id FROM " + table + " ORDER BY observation_id", String.class), table);
+        }
+        assertEquals(0, count("rhv_observation_alias"));
+        assertEquals(1, count("rhv_device_registration"));
+    }
+
+    private static void report(String id, String date) {
+        jdbc.update("INSERT INTO rhv_report_day(facility_id,service_date,latest_revision) VALUES ('facility',?,1)", date);
+        jdbc.update("""
+                INSERT INTO rhv_report_bundle(facility_id,service_date,revision,facility_report_id,policy_hash,
+                    semantic_hash,data_cutoff_ms,published_at_ms,record_json) VALUES ('facility',?,1,?,?,?,1,1,'{}')
+                """, date, id, HASH, HASH);
+        jdbc.update("""
+                INSERT INTO rhv_report_student(report_id,revision,facility_id,service_date,facility_revision,student_id,
+                    record_json,summary_hash) VALUES (?,1,'facility',?,1,'student','{}',?)
+                """, id, date, HASH);
+        jdbc.update("INSERT INTO rhv_report_student_detail VALUES (?,1,'{}')", id);
+        jdbc.update("INSERT INTO rhv_report_confirmation VALUES (?,1,'account',?,1)", id, id + "-confirmation");
+        jdbc.update("INSERT INTO rhv_report_slot VALUES ('facility',?,'first_22',1,'{}')", date);
+        jdbc.update("INSERT INTO rhv_report_evidence_selection VALUES (?,'facility',?,1,'{}')", id, date);
+        jdbc.update("""
+                INSERT INTO rhv_report_evidence_intent(intent_id,facility_id,service_date,facility_revision,report_id,
+                    report_revision,student_id,device_id,capture_id,evidence_id,content_hash,record_json)
+                VALUES (?,'facility',?,1,?,1,'student','device','capture','evidence',?,'{}')
+                """, id, date, id, HASH);
+        jdbc.update("""
+                INSERT INTO rhv_report_publication_job(job_id,facility_id,service_date,slot,candidate_revision,
+                    snapshot_json,status) VALUES (?,'facility',?,'first_22',1,'{}','completed')
+                """, id, date);
+        jdbc.update("""
+                INSERT INTO rhv_report_publication_member(job_id,student_id,roster_json,report_id,report_revision,
+                    member_state,stored_report_id,stored_revision,payload_hash,semantic_hash,index_hash)
+                VALUES (?,'student','{}',?,1,'staged',?,1,?,?,?)
+                """, id, id, id, HASH, HASH, HASH);
+    }
+
+    private static void interval(String id, String date) {
+        jdbc.update("INSERT IGNORE INTO rhv_study_interval_facility_gate VALUES ('facility')");
+        jdbc.update("""
+                INSERT INTO rhv_study_interval_student_day VALUES ('facility','student',?,1,1,1,1)
+                """, date);
+        jdbc.update("""
+                INSERT INTO rhv_study_interval_root(interval_id,account_id,facility_id,student_id,device_id,session_id,
+                    capture_stream_id,plan_id,service_date,window_start_ms,window_end_ms,identity_hash,latest_revision)
+                VALUES (?,'account','facility','student','device','session','stream','plan',?,1,2,?,1)
+                """, id, date, HASH);
+        jdbc.update("""
+                INSERT INTO rhv_study_interval_revision(interval_id,interval_revision,batch_id,account_id,facility_id,
+                    student_id,device_id,capture_stream_id,service_date,window_start_ms,window_end_ms,received_at_ms,
+                    content_hash,server_policy_hash,model_registry_version,canonical_bytes,packed_payload)
+                VALUES (?,1,?,'account','facility','student','device','stream',?,1,2,3,?,?,'fixture',1,X'00')
+                """, id, id, date, HASH, HASH);
+        jdbc.update("""
+                INSERT INTO rhv_study_recent_receipt VALUES (?,'account','facility','student','device',?,?,3)
+                """, id, date, HASH);
+        jdbc.update("""
+                INSERT INTO rhv_study_recent_projection VALUES ('facility','student',?,?,2,1,2,1,X'00',FALSE)
+                """, date, id);
+    }
+
+    private static void capture(String id, String at, long received) {
+        jdbc.update("""
+                INSERT INTO rhv_capture(capture_id,account_id,facility_id,student_id,device_id,received_at_ms,
+                    commit_revision,record_json)
+                VALUES (?,'account','facility','student','device',?,1,JSON_OBJECT('submission',JSON_OBJECT('capturedAt',?)))
+                """, id, received, at);
+        jdbc.update("""
+                INSERT INTO rhv_capture_assessment_audit(capture_id,account_id,facility_id,student_id,device_id,
+                    assessed_at_ms,assessment_policy_version,record_json)
+                VALUES (?,'account','facility','student','device',1,'fixture','{}')
+                """, id);
+    }
+
+    private static void observation(String id, String capture, String at, long received) {
+        jdbc.update("INSERT INTO rhv_observation_key VALUES (?,?,'canonical')", id, capture);
+        jdbc.update("""
+                INSERT INTO rhv_observation(observation_id,capture_id,analysis_revision,account_id,facility_id,student_id,
+                    device_id,received_at_ms,commit_revision,record_json,latest_state_revision,latest_state_order,state_count)
+                VALUES (?, ?, 1, 'account','facility','student','device',?,1,
+                    JSON_OBJECT('revision',JSON_OBJECT('submission',JSON_OBJECT('analyzedAt',?))),1,1,1)
+                """, id, capture, received, at);
+        jdbc.update("INSERT INTO rhv_observation_state VALUES (?,1,1,1,'pending_capture',NULL)", id);
+        jdbc.update("""
+                INSERT INTO rhv_observation_assessment_audit(observation_id,account_id,facility_id,student_id,device_id,
+                    assessed_at_ms,assessment_policy_version,model_registry_version,record_json)
+                VALUES (?,'account','facility','student','device',1,'fixture','fixture','{}')
+                """, id);
+    }
+
+    private static long count(String table) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Long.class);
+    }
+
+    private static void drain(IntSupplier batch, int rowLimit) {
+        for (int poll = 0; poll < 20; poll++) {
+            int deleted = batch.getAsInt();
+            if (deleted == 0) return;
+            assertTrue(deleted > 0 && deleted <= rowLimit);
+        }
+        throw new AssertionError("retention did not finish within the expected number of batches");
+    }
+}

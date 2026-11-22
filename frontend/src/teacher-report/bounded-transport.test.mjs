@@ -15,3 +15,22 @@ test("request bounds and byte stream are checked; forbidden doesn't need a JSON 
 test("tampered immutable source hash is rejected on the detail boundary",async()=>{const d=structuredClone(detail());d.document.sourceManifest.manifestHash="0".repeat(64);const source=createBoundedReportSource(async()=>json(d));assert.equal((await source.readDetail(d.target,signal())).status,"retryable_error");});
 
 test("error responses retain authentic directory proof so a revoked keyset can recover",async()=>{const source=createBoundedReportSource(async()=>json({status:"invalid_request"},400,{"X-RHV-Directory-Version":"directory-v2"}));const result=await source.readIndex({...query(),facilityRevision:1,afterStudentId:"student-a"},signal());assert.equal(result.status,"invalid_request");assert.equal(result.directoryVersion,"directory-v2");});
+
+test("an expired timeline keeps the exact report available without exposing timeline data", async () => {
+  const published = detail();
+  const expired = {
+    ...published,
+    document: { ...published.document, timeline: null, timelineStatus: "expired" },
+  };
+  const source = createBoundedReportSource(async () => json(expired));
+  const result = await source.readDetail(expired.target, signal());
+  assert.equal(result.status, "available");
+  assert.deepEqual(result.detail.target, published.target);
+  assert.deepEqual(result.detail.document.content, published.document.content);
+  assert.equal(result.detail.document.timelineStatus, "expired");
+  assert.equal(result.detail.document.timeline, null);
+
+  const invalid = { ...expired, document: { ...expired.document, timeline: published.document.timeline } };
+  const invalidSource = createBoundedReportSource(async () => json(invalid));
+  assert.equal((await invalidSource.readDetail(invalid.target, signal())).status, "retryable_error");
+});

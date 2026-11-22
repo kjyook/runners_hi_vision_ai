@@ -85,8 +85,23 @@ public final class SessionReportReadService {
         if(!allowed)throw new AccessDeniedException("forbidden");
     }
     static Map<String,Object> project(Object rawBundle,AccessDecision.Allowed grant,Map<String,Object> query){
+        var expired = new HashSet<Object>();
         final Map<String,Object> bundle;
-        try{bundle=ReportRecords.bundle(rawBundle);}catch(RuntimeException invalid){return map("status","retryable_error","reason","invalid_stored_report");}
+        try {
+            var candidate = object(rawBundle);
+            var documents = records(candidate.get("reports")).stream().map(report -> {
+                if (!LegacyReportDetailStorage.expiredMarker(report.get("timeline"))) return report;
+                expired.add(report.get("reportId"));
+                var summary = new LinkedHashMap<>(report);
+                summary.remove("timeline");
+                return copy(summary);
+            }).toList();
+            var summaryBundle = new LinkedHashMap<>(candidate);
+            summaryBundle.put("reports",documents);
+            bundle = ReportRecords.bundle(summaryBundle);
+        } catch (RuntimeException invalid) {
+            return map("status","retryable_error","reason","invalid_stored_report");
+        }
         var facility=object(bundle.get("facility"));
         var roster=object(facility.get("roster"));
         var period=object(roster.get("period"));
@@ -122,7 +137,8 @@ public final class SessionReportReadService {
         var documents = reports.stream().map(report -> {
             if (report.containsKey("timeline")) return report;
             var legacy = new LinkedHashMap<>(report);
-            legacy.put("timeline",map("schemaVersion",1,"status","not_stored"));
+            legacy.put("timeline",expired.contains(report.get("reportId"))
+                    ? LegacyReportDetailStorage.expiredTimeline() : map("schemaVersion",1,"status","not_stored"));
             return copy(legacy);
         }).toList();
         return map("status", "available", "report", map(

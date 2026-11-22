@@ -2,8 +2,10 @@ package com.runnershigh.service.reports.bounded;
 
 import java.util.*;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import org.springframework.jdbc.core.JdbcTemplate;
 import com.runnershigh.service.reports.*;
+import com.runnershigh.service.retention.StudyRetentionPolicy;
 import static com.runnershigh.service.observations.ObservationValues.*;
 import static com.runnershigh.service.aggregation.AggregationSupport.*;
 import static com.runnershigh.service.reports.bounded.BoundedReportPorts.*;
@@ -14,7 +16,22 @@ public final class MysqlBoundedReportStore {
     private final ReportJobTransactions transactions;
     private final SourcePort source;
     private final Limits limits;
-    public MysqlBoundedReportStore(JdbcTemplate jdbc,ReportJobTransactions transactions,SourcePort source,Limits limits){this.jdbc=Objects.requireNonNull(jdbc);this.transactions=Objects.requireNonNull(transactions);this.source=Objects.requireNonNull(source);this.limits=Objects.requireNonNull(limits);}
+    private final StudyRetentionPolicy retention;
+    private final BoundedReportDetailStorage detailStorage;
+
+    public MysqlBoundedReportStore(JdbcTemplate jdbc, ReportJobTransactions transactions, SourcePort source, Limits limits) {
+        this(jdbc, transactions, source, limits, StudyRetentionPolicy.disabled());
+    }
+
+    public MysqlBoundedReportStore(JdbcTemplate jdbc, ReportJobTransactions transactions, SourcePort source,
+            Limits limits, StudyRetentionPolicy retention) {
+        this.jdbc = Objects.requireNonNull(jdbc);
+        this.transactions = Objects.requireNonNull(transactions);
+        this.source = Objects.requireNonNull(source);
+        this.limits = Objects.requireNonNull(limits);
+        this.retention = Objects.requireNonNull(retention);
+        this.detailStorage = new BoundedReportDetailStorage(jdbc);
+    }
     private static void require(boolean ok){if(!ok)throw new IllegalStateException("bounded_report_dependency");}
     private static long n(Map<String,Object> row,String key){require(count(row.get(key),0));return countValue(row.get(key));}
     private static String s(Map<String,Object> row,String key){require(row.get(key) instanceof String);return (String)row.get(key);}
@@ -26,7 +43,13 @@ public final class MysqlBoundedReportStore {
     private long until(ReportJobTransactions.Context c){long result=Math.addExact(ms(c.now()),limits.leaseMs());require(result<=MAX);return result;}
     private static void authority(ReportJobTransactions.Context c,JobSnapshot j){require(c.facilityId().equals(j.facilityId())&&c.serviceDate().equals(j.serviceDate())&&c.jobId().equals(j.configuredJobId())&&c.policyHash().equals(j.policyHash())&&c.registryVersion().equals(j.registryVersion())&&compare(c.now(),j.snapshotAt())>=0);}
     private static void configured(ReportJobTransactions.Context c,Request r){require(c.jobId().equals(r.configuredJobId())&&c.policyHash().equals(r.configuration().policyHash()));}
-    private Map<String,Object> locked(ReportJobTransactions.Context c,Lease lease){c.requireJdbc(jdbc);authority(c,lease.snapshot());var row=one("SELECT * FROM rhv_report_publication_job WHERE job_id=? FOR UPDATE",lease.snapshot().jobId());require(s(row,"owner_token").equals(lease.owner())&&n(row,"fence")==lease.fence()&&n(row,"lease_until_ms")>ms(c.now())&&Set.of("snapshotting","running","finishing").contains(row.get("status"))&&snapshot(row).equals(lease.snapshot()));return row;}
+    private void keepWithinRetention(ReportJobTransactions.Context c) {
+        if (retention.enabled()) {
+            require(!retention.detailExpired(c.serviceDate(), Instant.parse(c.now())));
+            c.beforeCommit(() -> require(!retention.detailExpired(c.serviceDate(), Instant.parse(c.now()))));
+        }
+    }
+    private Map<String,Object> locked(ReportJobTransactions.Context c,Lease lease){c.requireJdbc(jdbc);authority(c,lease.snapshot());keepWithinRetention(c);var row=one("SELECT * FROM rhv_report_publication_job WHERE job_id=? FOR UPDATE",lease.snapshot().jobId());require(s(row,"owner_token").equals(lease.owner())&&n(row,"fence")==lease.fence()&&n(row,"lease_until_ms")>ms(c.now())&&Set.of("snapshotting","running","finishing").contains(row.get("status"))&&snapshot(row).equals(lease.snapshot()));return row;}
     private static Lease lease(JobSnapshot j,Map<String,Object> row){return new Lease(j,s(row,"owner_token"),n(row,"fence"),n(row,"lease_until_ms"));}
     private static Map<String,Object> encodeSnapshot(JobSnapshot j){var f=j.input();return map("jobId",j.jobId(),"configuredJobId",j.configuredJobId(),"registryVersion",j.registryVersion(),"facilityId",j.facilityId(),"serviceDate",j.serviceDate(),"slot",j.slot(),"policyHash",j.policyHash(),"dataCutoff",j.dataCutoff(),"scheduledAt",j.scheduledAt(),"snapshotAt",j.snapshotAt(),"schedule",j.schedule(),"aggregationPolicy",j.aggregationPolicy(),"evidencePolicy",j.evidencePolicy(),"input",map("rawWatermark",f.rawWatermark(),"intervalMaxRowId",f.intervalMaxRowId(),"eventMaxSeq",f.eventMaxSeq(),"planEventMaxSeq",f.planEventMaxSeq(),"rosterSource",f.rosterSource()),"expectedLatestRevision",j.expectedLatestRevision(),"candidateRevision",j.candidateRevision());}
     public static JobSnapshot snapshot(Map<String,Object> row){var j=jsonColumn(row,"snapshot_json");var f=object(j.get("input"));require(keys(j,"jobId","configuredJobId","registryVersion","facilityId","serviceDate","slot","policyHash","dataCutoff","scheduledAt","snapshotAt","schedule","aggregationPolicy","evidencePolicy","input","expectedLatestRevision","candidateRevision")&&keys(f,"rawWatermark","intervalMaxRowId","eventMaxSeq","planEventMaxSeq","rosterSource"));var config=new ReportInputConfiguration(j.get("schedule"),j.get("aggregationPolicy"),j.get("evidencePolicy"));require(config.policyHash().equals(j.get("policyHash"))&&config.aggregationPolicy().get("focus")==null&&Objects.equals(config.period().get("facilityId"),j.get("facilityId"))&&Objects.equals(config.period().get("serviceDate"),j.get("serviceDate"))&&id(j.get("jobId"))&&id(j.get("configuredJobId"))&&version(j.get("registryVersion"))&&instant(j.get("snapshotAt"))&&instant(j.get("dataCutoff"))&&instant(j.get("scheduledAt"))&&count(j.get("expectedLatestRevision"),0)&&n(j,"candidateRevision")==n(j,"expectedLatestRevision")+1);var plan=ReportSchedule.plan(config.schedule(),j.get("slot"),j.get("snapshotAt"));require(Objects.equals(plan.get("status"),"due")&&Objects.equals(plan.get("scheduledAt"),j.get("scheduledAt"))&&Objects.equals(plan.get("dataCutoff"),j.get("dataCutoff")));
@@ -34,7 +57,10 @@ public final class MysqlBoundedReportStore {
         return new JobSnapshot(s(j,"jobId"),s(j,"configuredJobId"),s(j,"registryVersion"),s(j,"facilityId"),s(j,"serviceDate"),s(j,"slot"),s(j,"policyHash"),s(j,"dataCutoff"),s(j,"scheduledAt"),s(j,"snapshotAt"),config.schedule(),config.aggregationPolicy(),config.evidencePolicy(),new FrozenInput(n(f,"rawWatermark"),n(f,"intervalMaxRowId"),n(f,"eventMaxSeq"),n(f,"planEventMaxSeq"),object(f.get("rosterSource"))),n(j,"expectedLatestRevision"),n(j,"candidateRevision"));
     }
     public Claim claim(Request request,String owner){if(!id(owner))throw new IllegalArgumentException("invalid_report_owner");var period=request.configuration().period();String facility=(String)period.get("facilityId"),date=(String)period.get("serviceDate");
-        return transactions.execute(facility,date,c->{configured(c,request);c.requireJdbc(jdbc);var plan=ReportSchedule.plan(request.configuration().schedule(),request.slot(),c.now());if(!Objects.equals(plan.get("status"),"due"))return new Claim((String)plan.get("status"),null,null);
+        return transactions.execute(facility,date,c->{configured(c,request);c.requireJdbc(jdbc);
+            if (retention.detailExpired(date, Instant.parse(c.now()))) return new Claim("retention_expired", null, null);
+            keepWithinRetention(c);
+            var plan=ReportSchedule.plan(request.configuration().schedule(),request.slot(),c.now());if(!Objects.equals(plan.get("status"),"due"))return new Claim((String)plan.get("status"),null,null);
             var completed=rows("SELECT record_json FROM rhv_report_slot WHERE facility_id=? AND service_date=? AND slot=?",facility,date,request.slot());if(!completed.isEmpty()){var slot=ReportRecords.slot(jsonColumn(completed.getFirst(),"record_json"));if(!Objects.equals(slot.get("policyHash"),c.policyHash()))return new Claim("policy_change_requires_command",null,null);return new Claim(Objects.equals(slot.get("outcome"),"unchanged")?"unchanged":"duplicate",null,n(slot,"facilityRevision"));}
             var prior=rows("SELECT * FROM rhv_report_publication_job WHERE facility_id=? AND service_date=? AND slot=?",facility,date,request.slot());
             // Acquire immutable source watermarks before the facility/day lock, in the documented lock order.
@@ -78,7 +104,25 @@ public final class MysqlBoundedReportStore {
     public StudentSources read(Lease lease,Member member){var j=lease.snapshot();return transactions.executeBounded(j.facilityId(),j.serviceDate(),c->{locked(c,lease);var row=one("SELECT * FROM rhv_report_publication_member WHERE job_id=? AND student_id=?",j.jobId(),member.studentId());require(Objects.equals(row.get("member_state"),"working")&&n(row,"work_fence")==lease.fence()&&memberRow(row).equals(member));return source.student(c,j,member.roster());});}
     public void stage(Lease lease,Member member,Prepared prepared){var j=lease.snapshot();transactions.executeBounded(j.facilityId(),j.serviceDate(),c->{var job=locked(c,lease);require(Objects.equals(job.get("status"),"running"));var row=one("SELECT * FROM rhv_report_publication_member WHERE job_id=? AND student_id=? FOR UPDATE",j.jobId(),member.studentId());require(memberRow(row).equals(member));if(Objects.equals(row.get("member_state"),"staged")){require(Objects.equals(row.get("payload_hash"),prepared.payloadHash())&&Objects.equals(row.get("semantic_hash"),prepared.semanticHash()));return null;}
             require(Objects.equals(row.get("member_state"),"working")&&n(row,"work_fence")==lease.fence());var p=BoundedReportRecords.payload(prepared.payload());var t=object(p.get("target"));var facts=object(p.get("facts"));require(Objects.equals(p.get("ruleVersion"),j.aggregationPolicy().get("attention")==null?null:object(j.aggregationPolicy().get("attention")).get("version"))&&prepared.limited()==!Objects.equals(facts.get("quality"),"sufficient")&&prepared.noData()==Objects.equals(facts.get("quality"),"no_data")&&Objects.equals(t.get("facilityId"),j.facilityId())&&Objects.equals(t.get("serviceDate"),j.serviceDate())&&Objects.equals(t.get("studentId"),member.studentId())&&Objects.equals(t.get("reportId"),member.reportId())&&n(t,"revision")==member.revision()&&n(t,"facilityRevision")==j.candidateRevision()&&Objects.equals(p.get("supersedes"),member.supersedes())&&Objects.equals(object(p.get("sourceManifest")).get("dataCutoff"),j.dataCutoff()));String encoded=encode(p);require(encoded.getBytes(StandardCharsets.UTF_8).length<=limits.payloadBytes()&&manifestHash(p).equals(prepared.payloadHash()));
-            require(jdbc.update("INSERT INTO rhv_report_student(report_id,revision,facility_id,service_date,facility_revision,student_id,record_json,payload_schema,source_kind,payload_hash) VALUES(?,?,?,?,?,?,?,?,?,?)",member.reportId(),member.revision(),j.facilityId(),j.serviceDate(),j.candidateRevision(),member.studentId(),encoded,BoundedReportPreparation.PAYLOAD_SCHEMA,p.get("sourceKind"),prepared.payloadHash())==1);
+            if (retention.enabled()) {
+                var split = BoundedReportDetailStorage.split(p);
+                require(jdbc.update("""
+                        INSERT INTO rhv_report_student(report_id,revision,facility_id,service_date,facility_revision,
+                            student_id,record_json,payload_schema,source_kind,payload_hash,summary_hash,detail_hash)
+                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+                        """, member.reportId(), member.revision(), j.facilityId(), j.serviceDate(), j.candidateRevision(),
+                        member.studentId(), encode(split.summary()), BoundedReportPreparation.PAYLOAD_SCHEMA,
+                        p.get("sourceKind"), prepared.payloadHash(), split.summaryHash(), split.detailHash()) == 1);
+                detailStorage.insertDetail(member.reportId(), member.revision(), split);
+            } else {
+                require(jdbc.update("""
+                        INSERT INTO rhv_report_student(report_id,revision,facility_id,service_date,facility_revision,
+                            student_id,record_json,payload_schema,source_kind,payload_hash)
+                        VALUES(?,?,?,?,?,?,?,?,?,?)
+                        """, member.reportId(), member.revision(), j.facilityId(), j.serviceDate(), j.candidateRevision(),
+                        member.studentId(), encoded, BoundedReportPreparation.PAYLOAD_SCHEMA,
+                        p.get("sourceKind"), prepared.payloadHash()) == 1);
+            }
             var reasons=findingReasons(p);var terminal=new LinkedHashMap<>(row);terminal.put("member_state","staged");terminal.put("source_kind",p.get("sourceKind"));terminal.put("payload_hash",prepared.payloadHash());terminal.put("semantic_hash",prepared.semanticHash());terminal.put("limited",prepared.limited());terminal.put("no_data",prepared.noData());terminal.put("error_code",null);terminal.put("finding_reasons",reasons);String indexHash=BoundedReportRecords.memberIndexHash(terminal);
             require(jdbc.update("UPDATE rhv_report_publication_member SET member_state='staged',stored_report_id=report_id,stored_revision=report_revision,source_kind=?,payload_hash=?,semantic_hash=?,limited=?,no_data=?,error_code=NULL,finding_reasons=?,index_hash=? WHERE job_id=? AND student_id=?",p.get("sourceKind"),prepared.payloadHash(),prepared.semanticHash(),prepared.limited(),prepared.noData(),encode(reasons),indexHash,j.jobId(),member.studentId())==1);
             require(jdbc.update("UPDATE rhv_report_publication_job SET staged_count=staged_count+1,limited_count=limited_count+?,no_data_count=no_data_count+? WHERE job_id=?",prepared.limited()?1:0,prepared.noData()?1:0,j.jobId())==1);return null;});}
