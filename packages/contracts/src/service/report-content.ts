@@ -94,6 +94,7 @@ export type StudentTimelineEntry =
 
 export type StudentReportTimeline =
   | Readonly<{ schemaVersion: 1; status: "not_stored" }>
+  | Readonly<{ schemaVersion: 1; status: "expired" }>
   | Readonly<{
       schemaVersion: 1;
       status: "available";

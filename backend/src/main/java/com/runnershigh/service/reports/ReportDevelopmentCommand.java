@@ -1,12 +1,14 @@
 package com.runnershigh.service.reports;
 
 import com.runnershigh.service.observations.MysqlObservationRepository;
+import com.runnershigh.service.retention.StudyRetentionPolicy;
 import com.runnershigh.service.roster.MysqlRosterHistoryRepository;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Profile;
@@ -25,14 +27,22 @@ final class ReportDevelopmentCommand implements ApplicationRunner {
     private final MysqlObservationRepository observations;
     private final Clock clock;
     private final Environment environment;
+    private final StudyRetentionPolicy retention;
 
     ReportDevelopmentCommand(JdbcTemplate jdbc, PlatformTransactionManager transactions,
             MysqlObservationRepository observations, Clock clock, Environment environment) {
+        this(jdbc,transactions,observations,clock,environment,StudyRetentionPolicy.disabled());
+    }
+
+    @Autowired
+    ReportDevelopmentCommand(JdbcTemplate jdbc, PlatformTransactionManager transactions,
+            MysqlObservationRepository observations, Clock clock, Environment environment, StudyRetentionPolicy retention) {
         this.jdbc = jdbc;
         this.transactions = transactions;
         this.observations = observations;
         this.clock = clock;
         this.environment = environment;
+        this.retention = retention;
     }
 
     @Override
@@ -61,6 +71,7 @@ final class ReportDevelopmentCommand implements ApplicationRunner {
         var config = configuration(jsonConfig);
         var inputConfig = new ReportInputConfiguration(config.get("schedule"), config.get("aggregationPolicy"), null);
         var period = inputConfig.period();
+        if (retention.detailExpired((String)period.get("serviceDate"),clock.instant())) return map("status","not_due");
         var registry = new ReportJobRegistry("report-development-v1", List.of(map(
                 "jobId", config.get("jobId"), "facilityId", period.get("facilityId"),
                 "serviceDate", period.get("serviceDate"), "policyHash", inputConfig.policyHash(),
@@ -68,7 +79,7 @@ final class ReportDevelopmentCommand implements ApplicationRunner {
         var limits = new MysqlObservationRepository.BatchLimits(
                 limit(config, "maxCaptureBindings"), limit(config, "maxSessionIds"), limit(config, "maxJdbcRows"));
         var jobs = new ReportJobTransactions(jdbc, transactions, clock, () -> registry);
-        var repository = new MysqlReportPublicationRepository(jdbc, jobs);
+        var repository = new MysqlReportPublicationRepository(jdbc, jobs, retention);
         var input = new MysqlReportInput(jobs, new MysqlRosterHistoryRepository(jdbc), observations, inputConfig, limits,
                 // Missing auxiliary producers stay unknown. Only persisted roster and intake rows are read.
                 (context, day, cutoff) -> new MysqlReportInput.AuxiliarySnapshot(null, List.of(), null, List.of()));

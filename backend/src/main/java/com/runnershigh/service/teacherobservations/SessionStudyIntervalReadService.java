@@ -10,6 +10,7 @@ import com.runnershigh.service.observations.MysqlStudyIntervalRepository;
 import com.runnershigh.service.observations.StudyIntervalPolicyRegistry;
 import com.runnershigh.service.observations.ObservationIntakePolicy;
 import com.runnershigh.service.observations.ObservationModelRegistry;
+import com.runnershigh.service.retention.StudyRetentionPolicy;
 import jakarta.servlet.http.HttpSession;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -32,8 +33,16 @@ public final class SessionStudyIntervalReadService {
     private final JdbcTemplate jdbc;
     private final MysqlStudyIntervalRepository intervals;
     private final StudyIntervalPolicyRegistry policies;
+    private final StudyRetentionPolicy retention;
     public SessionStudyIntervalReadService(SessionBoundTransactions sessions,JdbcTemplate jdbc,
             MysqlStudyIntervalRepository intervals,StudyIntervalPolicyRegistry policies,ReadLimits limits,ObservationIntakePolicy intake) {
+        this(sessions, jdbc, intervals, policies, limits, intake, StudyRetentionPolicy.disabled());
+    }
+
+    public SessionStudyIntervalReadService(SessionBoundTransactions sessions,JdbcTemplate jdbc,
+            MysqlStudyIntervalRepository intervals,StudyIntervalPolicyRegistry policies,ReadLimits limits,
+            ObservationIntakePolicy intake, StudyRetentionPolicy retention) {
+        this.retention=Objects.requireNonNull(retention);
         this.sessions=Objects.requireNonNull(sessions);this.jdbc=Objects.requireNonNull(jdbc);
         this.intervals=Objects.requireNonNull(intervals);this.policies=Objects.requireNonNull(policies);this.limits=Objects.requireNonNull(limits);this.models=Objects.requireNonNull(intake).registry();
     }
@@ -51,6 +60,7 @@ public final class SessionStudyIntervalReadService {
             return sessions.executeConcurrent(actor,session,"report.read",facility,student,ctx->{
                 ctx.requireJdbc(jdbc);var grant=ctx.authorization().scope();requireScope(grant,facility,student);
                 if(version!=null&&!version.equals(ctx.directoryVersion()))return map("status","scope_changed");
+                if (retention.detailExpired(date, ctx.now())) return map("status", "not_found");
                 var entry=policies.forFacilityDate(facility,date);
                 if(entry==null)return map("status","policy_unavailable");
                 String queryAt=iso(ctx.now().toEpochMilli());var period=entry.report().period();

@@ -3,7 +3,9 @@ package com.runnershigh.service.observations;
 import com.runnershigh.service.access.SessionBoundTransactions;
 import com.runnershigh.service.auth.AccountPrincipal;
 import com.runnershigh.service.devices.DeviceService;
+import com.runnershigh.service.retention.StudyRetentionPolicy;
 import jakarta.servlet.http.HttpSession;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
 import org.springframework.stereotype.Service;
@@ -20,6 +22,13 @@ public final class ObservationIntakeService {
     private final MysqlObservationAuditRepository audits;
     private final ObservationIntakePolicy policy;
     private StudyInputModeGuard intervalModes;
+    private StudyRetentionPolicy retention = StudyRetentionPolicy.disabled();
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void retention(StudyRetentionPolicy policy) {
+        retention = policy;
+    }
+
     @org.springframework.beans.factory.annotation.Autowired
     void intervalModes(org.springframework.beans.factory.ObjectProvider<StudyInputModeGuard> provider){
         intervalModes=provider.getIfAvailable();
@@ -45,6 +54,9 @@ public final class ObservationIntakeService {
             Map<String,Object> scope,boolean capture) {
         return transactions.execute(actor,session,"observation.write",(String)scope.get("facilityId"),(String)scope.get("studentId"),context->{
             devices.authorizeObservation(context,(String)scope.get("facilityId"),(String)scope.get("studentId"),(String)scope.get("deviceId"),proof);
+            if (capture && retention.eventExpired(Instant.parse((String)input.get("capturedAt")), context.now())) {
+                return expiredObservation();
+            }
             if(capture&&intervalModes!=null)return intervalModes.withRawCaptureAdmission(context,input,()->ingestAuthorized(context,input,true));
             if(!capture&&intervalModes!=null&&!intervalModes.rawAnalysisAllowed(context,scope,(String)object(input.get("submission")).get("captureId")))
                 return map("status","conflict","reason","identity_conflict");
@@ -55,6 +67,7 @@ public final class ObservationIntakeService {
         var provider=new ObservationAssessmentProvider(context,streams,clocks,policy);
         var kernel=new ObservationIntakeKernel(provider);
         return repository.observations(context,tx->{
+            if (retention.enabled() && rawExpired(context, tx, input, capture)) return expiredObservation();
             final Map<String,Object> result;
             try {result=capture?kernel.ingestCapture(input,tx):kernel.ingestObservation(input,tx);}
             catch(ObservationCaptureAssessment.IdentityConflict conflict){return map("status","conflict","reason","identity_conflict");}
@@ -81,6 +94,26 @@ public final class ObservationIntakeService {
             return result;
         });
     }
+    private boolean rawExpired(SessionBoundTransactions.Context context, ObservationTransaction tx,
+            Map<String, Object> input, boolean capture) {
+        var now = context.now();
+        if (capture) return retention.eventExpired(Instant.parse((String)input.get("capturedAt")), now);
+        var submission = object(input.get("submission"));
+        if (retention.eventExpired(Instant.parse((String)submission.get("analyzedAt")), now)) return true;
+        var stored = tx.getCapture((String)submission.get("captureId"));
+        if (stored == null) return false;
+        var target = object(stored.get("submission"));
+        var source = object(input.get("scope"));
+        if (!Objects.equals(target.get("facilityId"), source.get("facilityId"))
+                || !Objects.equals(target.get("studentId"), source.get("studentId"))
+                || !Objects.equals(target.get("deviceId"), source.get("deviceId"))) return false;
+        return retention.eventExpired(Instant.parse((String)target.get("capturedAt")), now);
+    }
+
+    private static Map<String, Object> expiredObservation() {
+        return map("status", "rejected", "reason", "stale_context");
+    }
+
     private static Map<String,Object> rejected(ObservationFailure invalid) {
         return map("status","rejected","reason","invalid_payload","issues",invalid.issues());
     }

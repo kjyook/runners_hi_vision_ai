@@ -42,7 +42,7 @@ export interface BoundedReportHeader {readonly schemaVersion:1;readonly facility
 export interface BoundedReportDetail {readonly schemaVersion:2;readonly status:'available';readonly header:BoundedReportHeader;readonly target:BoundedReportTarget;
   readonly supersedes:BoundedStoredStudent['supersedes'];readonly document:{readonly sourceKind:BoundedReportSourceKind;readonly ruleVersion:string|null;
     readonly facts:DayFacts|MergedStudyIntervals|BoundedLimitedFacts;readonly content:RenderedStudentReport|BoundedRenderedReport;
-    readonly timeline:StudentReportTimeline|BoundedIntervalTimeline|null;readonly sourceManifest:BoundedSourceManifest;
+    readonly timeline:StudentReportTimeline|BoundedIntervalTimeline|null;readonly timelineStatus?:'expired';readonly sourceManifest:BoundedSourceManifest;
     readonly generatedAt:string;readonly publishedAt:string};}
 export type BoundedReportIndexItem = Readonly<{studentId:string;displayName:string;status:'available';sourceKind:BoundedReportSourceKind;
   limited:boolean;reason:string|null;target:BoundedReportTarget}> | Readonly<{studentId:string;displayName:string;status:'failed';
@@ -110,5 +110,34 @@ function structuredCopy(v:unknown):unknown {if(Array.isArray(v))return v.map(str
 export function validateBoundedStoredStudent(v:unknown):ServiceValidation<BoundedStoredStudent>{return result(v,stored);}
 function counts(v:unknown):void {const c=object(v);requireValue(keys(c,['rosterStudents','managementStudents','limitedStudents','processingFailedStudents','noDataStudents','byReason'])&&['rosterStudents','managementStudents','limitedStudents','processingFailedStudents','noDataStudents'].every(k=>integer(c[k])));const total=c.rosterStudents as number,failed=c.processingFailedStudents as number;requireValue(failed<=total&&(c.limitedStudents as number)<=total-failed&&(c.noDataStudents as number)<=(c.limitedStudents as number)&&(c.managementStudents as number)<=total-failed);const r=object(c.byReason);requireValue(keys(r,reasons)&&Object.values(r).every(x=>integer(x)&&x<=total-failed));}
 function header(v:unknown):void {const h=object(v);requireValue(keys(h,['schemaVersion','facilityReportId','facilityRevision','period','publicationSlot','publicationState','dataCutoff','publishedAt','policyHash','preparationVersion','semanticVersion','publicationKind','supersedes','counts'])&&h.schemaVersion===1&&id(h.facilityReportId)&&integer(h.facilityRevision,1)&&validateStudyPeriod(h.period).ok&&oneOf(h.publicationSlot,['first_22','supplement_02'])&&oneOf(h.publicationState,['published','limited'])&&instant(h.dataCutoff)&&instant(h.publishedAt)&&h.dataCutoff<=h.publishedAt&&hash(h.policyHash)&&h.preparationVersion===BOUNDED_REPORT_VERSIONS.preparation&&h.semanticVersion===BOUNDED_REPORT_VERSIONS.semantic&&oneOf(h.publicationKind,['first','delayed_first','supplement']));counts(h.counts);if(h.supersedes!==null){const prev=object(h.supersedes);requireValue(keys(prev,['facilityReportId','revision'])&&prev.facilityReportId===h.facilityReportId&&integer(prev.revision,1)&&prev.revision<(h.facilityRevision as number));}}
-export function validateBoundedReportDetail(v:unknown):ServiceValidation<BoundedReportDetail>{return result(v,v=>{const d=object(v);requireValue(keys(d,['schemaVersion','status','header','target','supersedes','document'])&&d.schemaVersion===2&&d.status==='available');header(d.header);target(d.target);const h=object(d.header),doc=object(d.document),t=object(d.target);requireValue(keys(doc,['sourceKind','ruleVersion','facts','content','timeline','sourceManifest','generatedAt','publishedAt'])&&doc.generatedAt===h.publishedAt&&doc.publishedAt===h.publishedAt&&h.facilityRevision===t.facilityRevision&&same(h.period,object(doc.facts).period)&&object(doc.sourceManifest).dataCutoff===h.dataCutoff);stored({schemaVersion:1,target:t,supersedes:d.supersedes,sourceKind:doc.sourceKind,preparationVersion:h.preparationVersion,rendererVersion:object(doc.content).templateVersion,semanticVersion:h.semanticVersion,ruleVersion:doc.ruleVersion,sourceManifest:doc.sourceManifest,facts:doc.facts,content:doc.content,timeline:doc.timeline});});}
+export function validateBoundedReportDetail(v: unknown): ServiceValidation<BoundedReportDetail> {
+  return result(v, value => {
+    const detail = object(value);
+    requireValue(keys(detail, ['schemaVersion', 'status', 'header', 'target', 'supersedes', 'document'])
+      && detail.schemaVersion === 2 && detail.status === 'available');
+    header(detail.header);
+    target(detail.target);
+    const h = object(detail.header), document = object(detail.document), t = object(detail.target);
+    const fields = ['sourceKind', 'ruleVersion', 'facts', 'content', 'timeline', 'sourceManifest', 'generatedAt', 'publishedAt'];
+    const expired = Object.prototype.hasOwnProperty.call(document, 'timelineStatus');
+    if (expired) {
+      fields.push('timelineStatus');
+      requireValue(document.timelineStatus === 'expired' && document.timeline === null);
+    }
+    requireValue(keys(document, fields)
+      && document.generatedAt === h.publishedAt && document.publishedAt === h.publishedAt
+      && h.facilityRevision === t.facilityRevision && same(h.period, object(document.facts).period)
+      && object(document.sourceManifest).dataCutoff === h.dataCutoff);
+    const timelineForValidation = expired && document.sourceKind !== 'raw-observations-v1'
+      ? { schemaVersion: 2, resolution: 'interval-v1', status: 'available', entries: [] }
+      : document.timeline;
+    stored({
+      schemaVersion: 1, target: t, supersedes: detail.supersedes, sourceKind: document.sourceKind,
+      preparationVersion: h.preparationVersion, rendererVersion: object(document.content).templateVersion,
+      semanticVersion: h.semanticVersion, ruleVersion: document.ruleVersion,
+      sourceManifest: document.sourceManifest, facts: document.facts, content: document.content,
+      timeline: timelineForValidation,
+    });
+  });
+}
 export function validateBoundedReportIndexPage(v:unknown):ServiceValidation<BoundedReportIndexPage>{return result(v,v=>{const p=object(v);requireValue(keys(p,['schemaVersion','status','header','counts','items','nextCursor'])&&p.schemaVersion===1&&p.status==='available'&&(p.nextCursor===null||text(p.nextCursor)));header(p.header);counts(p.counts);let previous='';for(const v of array(p.items)){const i=object(v);requireValue(keys(i,['studentId','displayName','status','sourceKind','limited','reason','target'])&&id(i.studentId)&&(i.studentId as string)>previous&&text(i.displayName)&&typeof i.limited==='boolean'&&(i.reason===null||text(i.reason)));previous=i.studentId as string;if(i.status==='failed')requireValue(i.target===null&&i.sourceKind===null&&i.limited===false&&text(i.reason));else{requireValue(i.status==='available'&&oneOf(i.sourceKind,['raw-observations-v1','interval-v1','no-data-v1','mixed-unsupported-v1']));target(i.target);const t=object(i.target),h=object(p.header);requireValue(t.studentId===i.studentId&&t.facilityRevision===h.facilityRevision&&t.facilityId===object(h.period).facilityId&&t.serviceDate===object(h.period).serviceDate);}}});}

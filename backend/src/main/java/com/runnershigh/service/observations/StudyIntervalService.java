@@ -5,6 +5,7 @@ import com.runnershigh.service.auth.AccountPrincipal;
 import com.runnershigh.service.devices.DeviceService;
 import com.runnershigh.service.intervals.StudyIntervalSyncWire;
 import com.runnershigh.service.intervals.StudyIntervalWire;
+import com.runnershigh.service.retention.StudyRetentionPolicy;
 import com.runnershigh.service.shared.ServiceTime;
 import jakarta.servlet.http.HttpSession;
 import java.util.*;
@@ -19,9 +20,18 @@ public final class StudyIntervalService {
     private final StudyIntervalAuthority authority;
     private final StudyIntervalPolicyRegistry registry;
     private final ObservationModelRegistry models;
+    private final StudyRetentionPolicy retention;
     public StudyIntervalService(SessionBoundTransactions transactions,DeviceService devices,MysqlStudyIntervalRepository store,
             MysqlCaptureStreamRepository streams,MysqlCapturePlanPolicyRepository policies,MysqlCaptureClockRepository clocks,
             MysqlCapturePlanEventRepository events,ObservationIntakePolicy intake,StudyIntervalPolicyRegistry registry){
+        this(transactions, devices, store, streams, policies, clocks, events, intake, registry, StudyRetentionPolicy.disabled());
+    }
+
+    public StudyIntervalService(SessionBoundTransactions transactions,DeviceService devices,MysqlStudyIntervalRepository store,
+            MysqlCaptureStreamRepository streams,MysqlCapturePlanPolicyRepository policies,MysqlCaptureClockRepository clocks,
+            MysqlCapturePlanEventRepository events,ObservationIntakePolicy intake,StudyIntervalPolicyRegistry registry,
+            StudyRetentionPolicy retention){
+        this.retention = Objects.requireNonNull(retention);
         this.transactions=transactions;this.devices=devices;this.store=store;
         this.authority=new StudyIntervalAuthority(streams,policies,clocks,events,intake);this.registry=registry;this.models=intake.registry();
     }
@@ -29,6 +39,9 @@ public final class StudyIntervalService {
         var batch=StudyIntervalWire.batch(raw);var scope=object(batch.get("scope"));
         return transactions.executeConcurrent(actor,session,"observation.write",s(scope,"facilityId"),s(scope,"studentId"),ctx->{
             authorizeDevice(ctx,scope,proof);
+            if (retention.detailExpired(s(object(batch.get("period")), "serviceDate"), ctx.now())) {
+                return baseError("rejected", "unsupported_policy");
+            }
             var retry=store.retry(ctx,batch);if(retry!=null)return retry;
             var entry=registry.forPeriod(object(batch.get("period")));
             if(entry==null)return baseError("rejected","unsupported_policy");
@@ -69,6 +82,9 @@ public final class StudyIntervalService {
         var scope=object(snapshot.get("scope"));
         return transactions.executeConcurrent(actor,session,"observation.write",s(scope,"facilityId"),s(scope,"studentId"),ctx->{
             authorizeDevice(ctx,scope,proof);
+            if (retention.detailExpired(s(object(snapshot.get("period")), "serviceDate"), ctx.now())) {
+                return recentError("rejected", "policy_mismatch");
+            }
             var retry=store.retryRecent(ctx,snapshot);if(retry!=null)return retry;
             var entry=registry.forPeriod(object(snapshot.get("period")));
             if(entry==null)return recentError("deferred","policy_unavailable");

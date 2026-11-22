@@ -1,5 +1,6 @@
 package com.runnershigh.service.reports;
 
+import com.runnershigh.service.retention.StudyRetentionPolicy;
 import com.runnershigh.service.access.AccessDecision;
 import com.runnershigh.service.access.SessionBoundTransactions;
 import com.runnershigh.service.shared.ServiceTime;
@@ -38,7 +39,7 @@ public final class MysqlReportConfirmationRepository {
     public enum Missing implements State { UNCONFIRMED, TARGET_NOT_FOUND }
 
     private static final String SELECT = """
-            SELECT c.confirmation_id, c.confirmed_at_ms
+            SELECT r.service_date, c.confirmation_id, c.confirmed_at_ms
             FROM rhv_report_student r
             JOIN rhv_report_bundle b ON b.facility_id=r.facility_id AND b.service_date=r.service_date
               AND b.revision=r.facility_revision AND b.publication_state='committed'
@@ -48,14 +49,20 @@ public final class MysqlReportConfirmationRepository {
             WHERE r.report_id=? AND r.revision=? AND r.facility_id=? AND r.student_id=?
             """;
     private final JdbcTemplate jdbc;
+    private final StudyRetentionPolicy retention;
 
     public MysqlReportConfirmationRepository(JdbcTemplate jdbc) {
+        this(jdbc, StudyRetentionPolicy.disabled());
+    }
+
+    public MysqlReportConfirmationRepository(JdbcTemplate jdbc, StudyRetentionPolicy retention) {
         this.jdbc = Objects.requireNonNull(jdbc);
+        this.retention = Objects.requireNonNull(retention);
     }
 
     public State read(SessionBoundTransactions.Context context, Target target) {
         String accountId = requireScope(context, target, "report.read");
-        State state = select(target, accountId, false);
+        State state = select(context, target, accountId, false);
         context.requireJdbc(jdbc);
         return state;
     }
@@ -63,7 +70,7 @@ public final class MysqlReportConfirmationRepository {
     public State confirm(SessionBoundTransactions.Context context, Target target) {
         String accountId = requireScope(context, target, "review.write");
         // The exact report row lock serializes the read and first insert.
-        State existing = select(target, accountId, true);
+        State existing = select(context, target, accountId, true);
         context.requireJdbc(jdbc);
         if (existing != Missing.UNCONFIRMED) return existing;
 
@@ -79,8 +86,11 @@ public final class MysqlReportConfirmationRepository {
         return new Confirmed(first);
     }
 
-    private State select(Target target, String accountId, boolean forUpdate) {
+    private State select(SessionBoundTransactions.Context context, Target target, String accountId, boolean forUpdate) {
         var rows = jdbc.<State>query(SELECT + (forUpdate ? " FOR UPDATE" : " FOR SHARE"), (row, index) -> {
+            if (retention.enabled() && retention.reportExpired(row.getString("service_date"), context.now())) {
+                return Missing.TARGET_NOT_FOUND;
+            }
             String confirmationId = row.getString("confirmation_id");
             if (confirmationId == null) return Missing.UNCONFIRMED;
             return new Confirmed(new Confirmation(1, confirmationId, target, accountId,
