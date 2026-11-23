@@ -52,6 +52,7 @@ export class StudyWorkspaceController {
   private readonly study: StudentStudyController;
   private readonly listeners = new Set<() => void>();
   private readonly unsubscribeAuth: () => void;
+  private readonly beforeLeaseRenewal = new Set<(signal: AbortSignal) => Promise<void>>();
   private readonly unsubscribeStudy: () => void;
   private state: StudyWorkspaceState;
   private session: LoginSessionView | null = null;
@@ -95,6 +96,10 @@ export class StudyWorkspaceController {
   }
   getSnapshot = (): StudyWorkspaceState => this.state;
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
+  subscribeBeforeLeaseRenewal(listener: (signal: AbortSignal) => Promise<void>): () => void {
+    this.beforeLeaseRenewal.add(listener);
+    return () => { this.beforeLeaseRenewal.delete(listener); };
+  }
   private publish(update: Partial<StudyWorkspaceState>): void {
     if (this.disposed) return;
     this.state = freeze({ ...this.state, ...update });
@@ -188,6 +193,11 @@ export class StudyWorkspaceController {
           if (this.lastConnection && this.lastConnection.deviceId !== registration.deviceId) { this.lastConnection = null; this.writer = null; }
           this.registration = freeze(registration);
         }
+        if (renewing && this.beforeLeaseRenewal.size > 0) {
+          await Promise.all([...this.beforeLeaseRenewal].map(listener => listener(controller.signal)));
+          if (!current()) return;
+          if (!this.authorized()) { this.closeConnection("connection_expired", "disconnected"); return; }
+        }
         const registration = this.registration; const requestId = this.connectRequestId ??= this.nextId();
         const started = this.clock.now();
         const raw = await this.device.connect(registration.deviceId, { ...scope, requestId, expectedRegistrationRevision: registration.registrationRevision }, controller.signal);
@@ -241,6 +251,6 @@ export class StudyWorkspaceController {
     if (this.disposed) return;
     this.stop(); this.unsubscribeAuth(); this.unsubscribeStudy(); this.removeEnvironment(); this.study.destroy();
     this.publish({ phase: "destroyed", memberships: [], selectedMembershipId: null, connection: null, issue: null, study: this.study.getSnapshot() });
-    this.disposed = true; this.listeners.clear();
+    this.disposed = true; this.listeners.clear(); this.beforeLeaseRenewal.clear();
   }
 }

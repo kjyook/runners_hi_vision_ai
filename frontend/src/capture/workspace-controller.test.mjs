@@ -22,6 +22,9 @@ function observable(initial){const s=source(initial);return{getSnapshot:()=>s.st
 function fixture(overrides={}, options={}){
  const auth=source({phase:"signed_in",session:{schemaVersion:1,accountId:"account",loginId:"student",authenticatedAt:new Date(now).toISOString(),expiresAt:new Date(now+86400000).toISOString(),memberships:[member]},issue:null,retryAfterSeconds:null});
  const host=source({phase:"connected",memberships:[member],selectedMembershipId:"membership",connection,issue:null,study:{phase:"ready"}});
+ const renewals=new Set();
+ host.subscribeBeforeLeaseRenewal=listener=>{renewals.add(listener);return()=>renewals.delete(listener);};
+ const renew=async next=>{await Promise.all([...renewals].map(listener=>listener(new AbortController().signal)));host.set({...host.state,connection:next});};
  let currentBinding=binding;host.captureBinding=()=>host.state.phase==="connected"?currentBinding:null;
  const calls={settings:0,photos:0,delivery:0,choose:0,camera:0,closedPhotos:0,closedDelivery:0,maintenanceStop:0,flush:[],enqueues:[],remember:[],storePorts:null,producerPorts:null,protocolOptions:null,dbNames:[],transportCancelled:0,cameraStops:0,protocolDestroyed:0,producerStops:0,dispatcherStops:0};
  let id=0,mono=100,permission="granted";const timers=new Map();
@@ -33,7 +36,7 @@ function fixture(overrides={}, options={}){
  const camera={getState:()=>cameraState,subscribe:cameraObs.subscribe,async start(){calls.camera++;cameraState={status:"ready",failure:null};cameraObs.set(cameraState);},stop(){calls.cameraStops++;cameraState={status:"idle",failure:null};cameraObs.set(cameraState);},capture:async()=>{throw Error();}};
  const producer=observable({phase:"idle",streamId:null,issue:null,inFlight:false});
  producer.start=async run=>{if(!calls.producerPorts.currentBinding())return false;producer.run=run;producer.set({phase:"running",streamId:run.captureStreamId,issue:null,inFlight:false});return true;};
- producer.stop=()=>{calls.producerStops++;producer.set({phase:"stopped",streamId:producer.getSnapshot().streamId,issue:null,inFlight:false});};
+ producer.stop=reason=>{calls.producerStops++;producer.set({phase:"stopped",streamId:producer.getSnapshot().streamId,issue:reason??null,inFlight:false});};
  producer.whenPlanSettled=async()=>{};
  const protocol=observable({phase:"idle",binding:null,pendingStage:null,issue:null});let activeStream=null,streamId="stream";
  protocol.prepare=async()=>{const authority=calls.protocolOptions.currentAuthority();if(!authority)return false;activeStream={...authority.binding,schemaVersion:1,captureStreamId:streamId,bindingRevision:"binding-v1",issuedAt:new Date(now).toISOString(),validUntil:new Date(now+300000).toISOString()};protocol.set({phase:"ready",binding:activeStream,pendingStage:null,issue:null});return true;};
@@ -57,7 +60,7 @@ function fixture(overrides={}, options={}){
   maintenance:()=>({run:async()=>{},stop(){calls.maintenanceStop++;}}),chooseFolder:async()=>{calls.choose++;return folder;},...overrides,
  };
  const controller=new CaptureWorkspaceController({auth,study:host,video:{},runtime,available:true,...options});
- return{controller,auth,host,calls,runtime,photoIndex,delivery,folder,camera,producer,protocol,dispatch,behavior,timers,setBinding(v){currentBinding=v;host.set({...host.state});},setPermission(v){permission=v;},setStreamId(value){streamId=value;},advance(ms){mono+=ms;for(const [id,t] of [...timers]){timers.delete(id);t.cb();}}};
+ return{controller,auth,host,calls,runtime,photoIndex,delivery,folder,camera,producer,protocol,dispatch,behavior,timers,setBinding(v){currentBinding=v;host.set({...host.state});},setPermission(v){permission=v;},setStreamId(value){streamId=value;},renew,advance(ms){mono+=ms;for(const [id,t] of [...timers]){timers.delete(id);t.cb();}}};
 }
 const turn=()=>new Promise(resolve=>setImmediate(resolve));
 function intervalRuntime(idb, hooks = {}) {
@@ -118,6 +121,107 @@ test("explicit folder/camera plus matching active protocol required to start; st
  assert.equal(await f.controller.start(),true);assert.equal(f.producer.run.captureStreamId,"stream");assert.deepEqual(f.producer.run.binding,binding);
  f.controller.stop();assert.equal(f.controller.getSnapshot().camera,"idle");assert.equal(f.controller.getSnapshot().canCapture,false);f.controller.destroy();
 });
+function renewedConnection(revision = 2) {
+ return { ...connection, connectionRevision: revision, connectedAt: new Date(now + 120000).toISOString(),
+  checkedAt: new Date(now + 120000).toISOString(), expiresAt: new Date(now + 420000).toISOString() };
+}
+
+test("an active recording continues on a newly authorized stream after same-device lease renewal", async () => {
+ const f = fixture();
+ try {
+  assert.equal(await f.controller.prepare(), true);
+  assert.equal(await f.controller.chooseFolder(), true);
+  assert.equal(await f.controller.prepareCamera(), true);
+  assert.equal(await f.controller.start(), true);
+  const oldRun = f.producer.run, oldGrant = f.controller.captureDeliveryScope();
+  f.setStreamId("renewed-stream");
+  await f.renew(renewedConnection());
+  await turn();
+  assert.equal(oldGrant.signal.aborted, true);
+  assert.equal(f.producer.getSnapshot().phase, "running");
+  assert.equal(f.producer.run.captureStreamId, "renewed-stream");
+  assert.notEqual(f.producer.run.slotIdPrefix, oldRun.slotIdPrefix);
+  assert.equal(f.calls.choose, 1);
+ } finally { f.controller.destroy(); }
+});
+
+test("the prior plan stops before the lease rotates and the replacement waits for the old frame and STOP", async () => {
+ const f = fixture();
+ const oldWork = deferred(), draining = deferred(), continued = deferred();
+ const unsubscribe = f.controller.subscribe(() => {
+  if (!f.controller.getSnapshot().renewingCapture && f.producer.run?.captureStreamId === "renewed-stream") continued.resolve();
+ });
+ try {
+  await f.controller.prepare(); await f.controller.chooseFolder(); await f.controller.prepareCamera();
+  assert.equal(await f.controller.start(), true);
+  f.producer.whenWorkSettled = () => { draining.resolve(); return oldWork.promise; };
+  f.setStreamId("renewed-stream");
+  await f.renew(renewedConnection());
+  await draining.promise;
+  assert.equal(f.controller.getSnapshot().renewingCapture, true);
+  assert.equal(f.producer.getSnapshot().phase, "stopped");
+  assert.equal(f.calls.camera, 1);
+  oldWork.resolve();
+  await continued.promise;
+  assert.equal(f.producer.getSnapshot().phase, "running");
+ } finally { oldWork.resolve(); unsubscribe(); f.controller.destroy(); }
+});
+
+test("an old STOP's uncertainty must pass before the request can rotate the device lease", async () => {
+ const f = fixture();
+ try {
+  await f.controller.prepare(); await f.controller.chooseFolder(); await f.controller.prepareCamera();
+  assert.equal(await f.controller.start(), true);
+  const stop = f.producer.stop;
+  f.producer.stop = reason => { stop(reason); return { clockUncertaintyMs: 19 }; };
+  const renewing = f.renew(renewedConnection());
+  assert.equal(f.host.state.connection.connectionRevision, 1);
+  assert.equal(f.producer.getSnapshot().issue, "connection_renewed");
+  assert.ok([...f.timers.values()].some(timer => timer.delay === 40));
+  f.advance(40);
+  await renewing;
+  assert.equal(f.host.state.connection.connectionRevision, 2);
+ } finally { f.controller.destroy(); }
+});
+
+test("stopping during a renewal cancels the pending restart before opening another camera", async () => {
+ const f = fixture();
+ const replacement = deferred(), preparing = deferred();
+ try {
+  await f.controller.prepare(); await f.controller.chooseFolder(); await f.controller.prepareCamera();
+  assert.equal(await f.controller.start(), true);
+  const prepare = f.protocol.prepare;
+  f.protocol.prepare = async () => { preparing.resolve(); await replacement.promise; return prepare(); };
+  await f.renew(renewedConnection());
+  await preparing.promise;
+  f.controller.stop();
+  replacement.resolve();
+  await turn();
+  assert.equal(f.controller.getSnapshot().renewingCapture, false);
+  assert.equal(f.producer.getSnapshot().phase, "stopped");
+  assert.equal(f.calls.camera, 1);
+ } finally { replacement.resolve(); f.controller.destroy(); }
+});
+
+test("idle, newer registrations, revision gaps, and expired connections never auto-start", async () => {
+ for (const situation of ["idle", "paused", "registration", "revision_gap", "expired", "folder_revoked"]) {
+  const f = fixture();
+  try {
+   await f.controller.prepare(); await f.controller.chooseFolder(); await f.controller.prepareCamera();
+   if (situation !== "idle") assert.equal(await f.controller.start(), true);
+   if (situation === "paused") f.setBinding(null);
+   if (situation === "expired") f.advance(300001);
+   if (situation === "folder_revoked") f.setPermission("denied");
+   const renewed = renewedConnection(situation === "revision_gap" ? 4 : 2);
+   await f.renew({ ...renewed, registrationRevision: situation === "registration" ? 2 : 1 });
+   await turn();
+   assert.notEqual(f.producer.getSnapshot().phase, "running", situation);
+   assert.equal(f.calls.camera, 1, situation);
+   if (situation === "folder_revoked") assert.equal(f.controller.getSnapshot().folder, "permission_required");
+  } finally { f.controller.destroy(); }
+ }
+});
+
 test("pause ends capture but keeps same-owner delivery store and can flush historical metadata",async()=>{
  const f=fixture();await f.controller.prepare();await f.controller.chooseFolder();await f.controller.prepareCamera();await f.controller.start();
  f.setBinding(null);assert.equal(f.controller.getSnapshot().canCapture,false);assert.equal(f.producer.getSnapshot().phase,"stopped");assert.equal(f.calls.closedDelivery,0);

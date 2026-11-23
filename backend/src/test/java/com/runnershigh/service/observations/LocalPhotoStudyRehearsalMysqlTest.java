@@ -274,6 +274,13 @@ class LocalPhotoStudyRehearsalMysqlTest {
         assertFalse(late.isEmpty(), "The actual browser must persist at least one unsent batch");
         assertTrue(count("SELECT COUNT(*) FROM rhv_capture_plan_event WHERE student_id='student' AND plan_id=? AND event_kind='start'"
                 + " AND JSON_UNQUOTE(JSON_EXTRACT(receipt_json,'$.verification'))='verified'", planId) > 0);
+        var restartedPlan = stopped.get("restartedPlan");
+        assertTrue(id(restartedPlan));
+        assertNotEquals(planId, restartedPlan);
+        assertEquals(1L, count("SELECT COUNT(*) FROM rhv_capture_plan_event WHERE student_id='student' AND plan_id=? AND event_kind='stop'"
+                + " AND JSON_UNQUOTE(JSON_EXTRACT(receipt_json,'$.verification'))='verified'", planId));
+        assertEquals(1L, count("SELECT COUNT(*) FROM rhv_capture_plan_event WHERE student_id='student' AND plan_id=? AND event_kind='start'"
+                + " AND JSON_UNQUOTE(JSON_EXTRACT(receipt_json,'$.verification'))='verified'", restartedPlan));
         assertEquals(0L, count("SELECT COUNT(*) FROM rhv_report_slot"));
         for (var batch : late) {
             assertTrue(id(batch.get("batchId")) && hash(batch.get("contentHash")) && hash(batch.get("submissionSha256")));
