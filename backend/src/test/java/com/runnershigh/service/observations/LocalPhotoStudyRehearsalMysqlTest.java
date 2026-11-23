@@ -323,7 +323,7 @@ class LocalPhotoStudyRehearsalMysqlTest {
                 .filter(source -> late.stream().anyMatch(batch -> sameBatch(batch, source))).toList();
         assertFalse(lateSources.isEmpty(), "The report must select a recovered batch");
         var early = records(stopped.get("early"));
-        var referencedIds = selectedSources(supplement).stream()
+        var referencedIds = selectedSources(first).stream()
                 .filter(source -> early.stream().anyMatch(batch -> sameBatch(batch, source)))
                 .flatMap(source -> records(source.get("candidates")).stream())
                 .map(candidate -> candidate.get("evidenceId")).distinct().toList();

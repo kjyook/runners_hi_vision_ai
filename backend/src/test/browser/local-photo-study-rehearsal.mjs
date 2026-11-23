@@ -371,6 +371,10 @@ try {
   teacherBrowser = await chromium.launch({ executablePath: process.env.RHV_CHROME_PATH, headless: true });
   const first = await control("first-published.json");
   const firstReport = await showReport(first.serverNow, 1);
+  const shown = await waitFor("original photo reference in revision 1", () => firstReport.locator("li code").allTextContents(),
+    ids => ids.some(id => expectedEvidence.includes(id)));
+  assert.ok(shown.length <= 3);
+  assert.equal(await firstReport.locator("img, a[href^='file:']").count(), 0);
   await firstReport.getByRole("button", { name: "이 발행본 확인", exact: true }).click();
   await firstReport.getByText(/내 확인 완료/).waitFor();
   await write("first-confirmed.json", { revision: 1 });
@@ -403,9 +407,6 @@ try {
   await browserClock(student, second.serverNow);
   const secondReport = await showReport(second.serverNow, 2);
   await secondReport.getByRole("button", { name: "이 발행본 확인", exact: true }).waitFor();
-  const shown = await waitFor("original photo reference in revision 2", () => secondReport.locator("li code").allTextContents(),
-    ids => ids.some(id => expectedEvidence.includes(id)));
-  assert.ok(shown.length <= 3);
   const chosen = lateFiles.find(file => shown.includes(file.ref.evidenceId));
   assert.ok(chosen && basename(chosen.fileName) === chosen.fileName);
   assert.equal(await secondReport.locator("img, a[href^='file:']").count(), 0);
@@ -436,7 +437,7 @@ try {
     state => !records(state, "details").some(row => planIds.includes(row.run.slotIdPrefix)));
   const expired = await lookup(capture, chosen.ref.evidenceId);
   assert.match(expired, /보관 기간이 지났습니다|찾을 수 없습니다/);
-  const retained = await showReport(expiry.serverNow, 2);
+  const retained = await showReport(expiry.serverNow, 1);
   await retained.getByText(chosen.ref.evidenceId, { exact: true }).waitFor();
   checks.expiry = { removedPhotos: files.length, localResult: expired, retainedReportReference: true };
   await write("expiry-checked.json", checks.expiry);
