@@ -359,8 +359,10 @@ try {
   lateIds = new Set(late.map(row => row.batchId));
   const files = (await Promise.all(planIds.map(id => verifyFiles(stopped, id)))).flat();
   const lateFiles = files.filter(file => Date.parse(file.ref.capturedAt) >= phase.boundary);
-  assert.ok(late.flatMap(row => row.candidates).some(candidate =>
-    lateFiles.some(file => file.ref.evidenceId === candidate.evidenceId)), "Expected a candidate from repeated actual A observations");
+  // The replacement's distinct stream is still an observation continuity boundary.
+  // Evidence in this rehearsal deliberately uses the prior, independently eligible plan.
+  const expectedEvidence = early.flatMap(row => row.candidates).map(candidate => candidate.evidenceId);
+  assert.ok(lateFiles.some(file => expectedEvidence.includes(file.ref.evidenceId)), "Expected prior-plan evidence from repeated actual A observations");
   const lastLocalExpiry = Math.max(...files.flatMap(file => [Date.parse(file.ref.localExpiresAt), file.detailExpiresAt]));
   checks.earlyPhotos = files.length - lateFiles.length;
   checks.latePhotos = lateFiles.length;
@@ -401,9 +403,8 @@ try {
   await browserClock(student, second.serverNow);
   const secondReport = await showReport(second.serverNow, 2);
   await secondReport.getByRole("button", { name: "이 발행본 확인", exact: true }).waitFor();
-  const lateEvidence = late.flatMap(row => row.candidates).map(candidate => candidate.evidenceId);
-  const shown = await waitFor("late evidence ID in revision 2", () => secondReport.locator("li code").allTextContents(),
-    ids => ids.some(id => lateEvidence.includes(id)));
+  const shown = await waitFor("original photo reference in revision 2", () => secondReport.locator("li code").allTextContents(),
+    ids => ids.some(id => expectedEvidence.includes(id)));
   assert.ok(shown.length <= 3);
   const chosen = lateFiles.find(file => shown.includes(file.ref.evidenceId));
   assert.ok(chosen && basename(chosen.fileName) === chosen.fileName);

@@ -322,9 +322,12 @@ class LocalPhotoStudyRehearsalMysqlTest {
         var lateSources = selectedSources(supplement).stream()
                 .filter(source -> late.stream().anyMatch(batch -> sameBatch(batch, source))).toList();
         assertFalse(lateSources.isEmpty(), "The report must select a recovered batch");
-        var referencedIds = lateSources.stream().flatMap(source -> records(source.get("candidates")).stream())
+        var early = records(stopped.get("early"));
+        var referencedIds = selectedSources(supplement).stream()
+                .filter(source -> early.stream().anyMatch(batch -> sameBatch(batch, source)))
+                .flatMap(source -> records(source.get("candidates")).stream())
                 .map(candidate -> candidate.get("evidenceId")).distinct().toList();
-        assertFalse(referencedIds.isEmpty(), "The reference must originate in a recovered real browser batch");
+        assertFalse(referencedIds.isEmpty(), "The original photo reference must remain attached to its received browser batch");
         assertTrue(referencedIds.stream().allMatch(ObservationValues::id));
         assertEquals(storedFirst, storedReport(1));
         assertEquals(originalConfirmations, confirmations());
