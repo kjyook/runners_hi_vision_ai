@@ -7,9 +7,9 @@
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**"],
-      "env": ["API_URL", "PORT", "HOST", "NEXT_PUBLIC_SUPERVISOR_API_URL"]
+      "env": ["API_URL", "PORT", "HOST"]
     },
-    "dev": { "dependsOn": ["^build"], "cache": false, "persistent": true, "env": ["API_URL", "PORT", "HOST", "NEXT_PUBLIC_SUPERVISOR_API_URL"] },
+    "dev": { "dependsOn": ["^build"], "cache": false, "persistent": true, "env": ["API_URL", "PORT", "HOST"] },
     "lint": { "dependsOn": ["^build"], "outputs": [] },
     "typecheck": { "dependsOn": ["^build"], "outputs": [] },
     "test": { "dependsOn": ["build"], "cache": false, "outputs": [], "env": ["API_URL", "PORT", "HOST"] }

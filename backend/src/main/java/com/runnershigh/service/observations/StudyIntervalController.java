@@ -1,0 +1,53 @@
+package com.runnershigh.service.observations;
+
+import com.runnershigh.service.auth.AccountPrincipal;
+import com.runnershigh.service.devices.DeviceFailure;
+import com.runnershigh.service.devices.DevicePolicy;
+import com.runnershigh.service.intervals.StudyIntervalSyncWire;
+import com.runnershigh.service.intervals.StudyIntervalWire;
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.Map;
+import java.util.function.Supplier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.context.request.async.WebAsyncTask;
+
+@RestController
+@RequestMapping("/api/study-intervals")
+@ConditionalOnProperty(prefix="rhv.study-intervals",name="enabled",havingValue="true")
+public final class StudyIntervalController {
+    private final StudyIntervalService service;private final DevicePolicy devices;private final StudyIntervalWorkBudget work;
+    public StudyIntervalController(StudyIntervalService service,DevicePolicy devices,StudyIntervalWorkBudget work){this.service=service;this.devices=devices;this.work=work;}
+    @PostMapping public WebAsyncTask<ResponseEntity<?>> receive(@AuthenticationPrincipal AccountPrincipal actor,HttpServletRequest request){
+        var body=StudyIntervalWire.batch(StudyIntervalBodyFilter.body(request));var session=request.getSession(false);var proof=proof(request);
+        return task(request,()->response(StudyIntervalWire.result(service.receive(actor,session,proof,body)),false));
+    }
+    @PostMapping("/sync") public WebAsyncTask<ResponseEntity<?>> sync(@AuthenticationPrincipal AccountPrincipal actor,HttpServletRequest request){
+        var body=StudyIntervalSyncWire.submission(StudyIntervalBodyFilter.body(request));var session=request.getSession(false);var proof=proof(request);
+        return task(request,()->response(StudyIntervalSyncWire.result(service.sync(actor,session,proof,body)),true));
+    }
+    @PostMapping("/prepare") public WebAsyncTask<ResponseEntity<?>> prepare(@AuthenticationPrincipal AccountPrincipal actor,HttpServletRequest request){
+        var body=StudyIntervalSyncWire.prepareRequest(StudyIntervalBodyFilter.body(request));var session=request.getSession(false);var proof=proof(request);
+        return task(request,()->{
+            var result=StudyIntervalSyncWire.prepareResult(service.prepare(actor,session,proof,body));
+            int status=switch((String)result.get("status")){case "ready"->200;case "rejected"->403;default->503;};return json(status,result);
+        });
+    }
+    private WebAsyncTask<ResponseEntity<?>> task(HttpServletRequest request,Supplier<ResponseEntity<?>> action){
+        long deadline=StudyIntervalBodyFilter.deadline(request);
+        var task=new WebAsyncTask<ResponseEntity<?>>(StudyIntervalBodyFilter.remainingMillis(request),work.executor(),()->{
+            if(deadline-System.nanoTime()<=0)return unavailable();
+            var result=action.get();return deadline-System.nanoTime()<=0?unavailable():result;
+        });task.onTimeout(this::unavailable);task.onError(this::unavailable);return task;
+    }
+    private ResponseEntity<?> unavailable(){return StudyIntervalErrors.error(503,"temporarily_unavailable");}
+    static ResponseEntity<?> response(Map<String,Object> result,boolean sync){
+        var base=sync?ObservationValues.object(result.get("batch")):result;
+        int status=switch((String)base.get("status")){case "accepted"->201;case "duplicate"->200;case "conflict"->409;case "rejected"->"invalid_payload".equals(base.get("reason"))?400:403;default->503;};
+        return json(status,result);
+    }
+    private static ResponseEntity<?> json(int status,Object result){return ResponseEntity.status(status).header("Cache-Control","private, no-store").header("X-Content-Type-Options","nosniff").body(result);}
+    private String proof(HttpServletRequest request){String value=null;int count=0;if(request.getCookies()!=null)for(var cookie:request.getCookies())if(cookie.getName().equals(devices.cookieName())){value=cookie.getValue();count++;}if(count>1)throw new DeviceFailure(403,"device_denied");return value;}
+}

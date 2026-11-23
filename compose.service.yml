@@ -1,0 +1,25 @@
+name: rhv-service-local
+services:
+  mysql:
+    image: mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+    # Disposable single-node development database.
+    command: ["--skip-log-bin"]
+    environment:
+      MYSQL_DATABASE: rhv_local
+      MYSQL_USER: rhv_local
+      MYSQL_PASSWORD: ${RHV_DATABASE_PASSWORD:?Set a local database password}
+      MYSQL_ROOT_PASSWORD: ${RHV_DATABASE_ROOT_PASSWORD:?Set a separate local root password}
+    ports:
+      - "127.0.0.1:39732:3306"
+    volumes:
+      - service-mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h 127.0.0.1 -u $$MYSQL_USER -D $$MYSQL_DATABASE -e 'SELECT 1' >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+    cpus: 1
+    mem_limit: 1g
+volumes:
+  service-mysql:

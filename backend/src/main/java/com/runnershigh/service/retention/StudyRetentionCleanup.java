@@ -1,0 +1,243 @@
+package com.runnershigh.service.retention;
+
+import com.runnershigh.service.reports.LegacyReportDetailStorage;
+import com.runnershigh.service.reports.bounded.BoundedReportDetailStorage;
+import com.runnershigh.service.shared.ServiceTime;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.Supplier;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** Physical retention. Expired-day visibility and intake fences apply independently of this backlog. */
+public final class StudyRetentionCleanup {
+    private static final String CANONICAL_EVENT = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$";
+
+    private record Day(String facility, String date) {
+        Object[] args() {
+            return new Object[] {facility, date};
+        }
+    }
+
+    private record ReportKey(String id, long revision) {}
+
+    private final JdbcTemplate jdbc;
+    private final TransactionTemplate transaction;
+    private final int batchSize;
+
+    public StudyRetentionCleanup(JdbcTemplate jdbc, PlatformTransactionManager manager, int batchSize) {
+        this.jdbc = Objects.requireNonNull(jdbc);
+        if (batchSize < 1 || batchSize > 500) {
+            throw new IllegalArgumentException("invalid_study_retention_batch_size");
+        }
+        this.batchSize = batchSize;
+        transaction = new TransactionTemplate(Objects.requireNonNull(manager));
+        transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+    }
+
+    int splitBoundedReports() {
+        return locked(() -> new BoundedReportDetailStorage(jdbc).splitExisting(Math.min(batchSize, 20)));
+    }
+
+    int splitLegacyReports() {
+        return locked(() -> new LegacyReportDetailStorage(jdbc).splitExisting(Math.min(batchSize, 2)));
+    }
+
+    int expireReportDetails(String cutoff) {
+        return locked(() -> {
+            var keys = jdbc.query("""
+                    SELECT d.report_id, d.revision FROM rhv_report_student s
+                    JOIN rhv_report_student_detail d ON d.report_id=s.report_id AND d.revision=s.revision
+                    WHERE s.service_date<=?
+                    ORDER BY s.service_date, s.facility_id, s.report_id, s.revision LIMIT ?
+                    """, (row, index) -> new ReportKey(row.getString(1), row.getLong(2)), cutoff, batchSize);
+            if (keys.isEmpty()) return 0;
+            var values = new ArrayList<Object>(keys.size() * 2);
+            for (var key : keys) {
+                values.add(key.id());
+                values.add(key.revision());
+            }
+            var tupleMarkers = String.join(",", Collections.nCopies(keys.size(), "(?,?)"));
+            return jdbc.update("DELETE FROM rhv_report_student_detail WHERE (report_id,revision) IN ("
+                    + tupleMarkers + ")", values.toArray());
+        });
+    }
+
+    int expireIntervalStats(String cutoff) {
+        return locked(() -> {
+            var days = jdbc.query("""
+                    SELECT facility_id, service_date FROM rhv_study_interval_student_day
+                    WHERE service_date<=? ORDER BY service_date, facility_id, student_id LIMIT 1
+                    """, (row, index) -> new Day(row.getString(1), row.getString(2)), cutoff);
+            if (days.isEmpty()) return 0;
+            var day = days.getFirst();
+            lockSingleton("SELECT facility_id FROM rhv_study_interval_facility_gate WHERE facility_id=? FOR UPDATE",
+                    day.facility());
+
+            // Remove the projection before its receipt; keep the day key until all child batches drain.
+            int remaining = batchSize;
+            for (var table : List.of("rhv_study_recent_projection", "rhv_study_recent_receipt",
+                    "rhv_study_interval_revision", "rhv_study_interval_root", "rhv_study_interval_student_day")) {
+                remaining -= deleteDayRows(table, remaining, day);
+                if (remaining == 0) break;
+            }
+            return batchSize - remaining;
+        });
+    }
+
+    int expireConnectionRenewals(Instant eventLimit) {
+        return locked(() -> deleteBatch("""
+                DELETE FROM rhv_device_connection_renewal WHERE renewed_at_ms<?
+                ORDER BY renewed_at_ms,connection_id,from_revision
+                """, batchSize, eventLimit.toEpochMilli()));
+    }
+
+    int expireReports(String cutoff) {
+        return locked(() -> {
+            var days = jdbc.query("""
+                    SELECT facility_id, service_date FROM rhv_report_day
+                    WHERE service_date<=? ORDER BY service_date, facility_id LIMIT 1
+                    """, (row, index) -> new Day(row.getString(1), row.getString(2)), cutoff);
+            if (days.isEmpty()) return 0;
+            var day = days.getFirst();
+            lockSingleton("SELECT facility_id FROM rhv_facility WHERE facility_id=? FOR UPDATE", day.facility());
+            lockSingleton("SELECT facility_id FROM rhv_report_day WHERE facility_id=? AND service_date=? FOR UPDATE",
+                    day.args());
+            var confirmations = jdbc.query("""
+                    SELECT c.confirmation_id FROM rhv_report_student s
+                    JOIN rhv_report_confirmation c ON c.report_id=s.report_id AND c.report_revision=s.revision
+                    WHERE s.facility_id=? AND s.service_date=? LIMIT ?
+                    """, (row, index) -> row.getString(1), day.facility(), day.date(), batchSize);
+            int remaining = batchSize;
+            if (!confirmations.isEmpty()) {
+                remaining -= deleteKeys("rhv_report_confirmation", "confirmation_id", confirmations);
+                if (remaining == 0) return batchSize;
+            }
+
+            remaining -= deleteBatch("""
+                    DELETE FROM rhv_report_publication_member
+                    WHERE job_id IN (SELECT job_id FROM rhv_report_publication_job
+                        WHERE facility_id=? AND service_date=?)
+                    """, remaining, day.args());
+            if (remaining == 0) return batchSize;
+
+            // Jobs and confirmation/member dependencies own FK links to the still-bound student rows.
+            for (var table : List.of("rhv_report_evidence_intent", "rhv_report_evidence_selection",
+                    "rhv_report_slot", "rhv_report_publication_job", "rhv_report_student", "rhv_report_bundle",
+                    "rhv_report_day")) {
+                remaining -= deleteDayRows(table, remaining, day);
+                if (remaining == 0) break;
+            }
+            return batchSize - remaining;
+        });
+    }
+
+    int expireRawCaptures(Instant eventLimit) {
+        return locked(() -> {
+            lockRawIntake();
+            var captures = expiredRawKeys("rhv_capture", "capture_id", "", eventLimit);
+            if (captures.isEmpty()) return 0;
+            var candidates = new ArrayList<Object>(captures);
+            candidates.add(batchSize);
+            var observations = jdbc.queryForList("""
+                    SELECT o.observation_id FROM rhv_observation o
+                    JOIN rhv_capture c ON c.capture_id=o.capture_id AND c.facility_id=o.facility_id
+                        AND c.student_id=o.student_id AND c.device_id=o.device_id
+                    WHERE c.capture_id IN (%s) LIMIT ?
+                    """.formatted(placeholders(captures.size())), String.class, candidates.toArray());
+            if (!observations.isEmpty()) return deleteObservationDependencies(observations);
+            int audits = deleteKeys("rhv_capture_assessment_audit", "capture_id", captures);
+            return audits + deleteKeys("rhv_capture", "capture_id", captures);
+        });
+    }
+
+    int expireOrphanObservations(Instant eventLimit) {
+        return locked(() -> {
+            lockRawIntake();
+            var observations = expiredRawKeys("rhv_observation", "observation_id", """
+                    AND NOT EXISTS (SELECT 1 FROM rhv_capture c WHERE c.capture_id=candidate.capture_id
+                        AND c.facility_id=candidate.facility_id AND c.student_id=candidate.student_id AND c.device_id=candidate.device_id)
+                    """, eventLimit);
+            return observations.isEmpty() ? 0 : deleteObservationDependencies(observations);
+        });
+    }
+
+    private int deleteObservationDependencies(List<String> observations) {
+        var arguments = new ArrayList<Object>(observations);
+        arguments.add(batchSize);
+        var aliases = jdbc.queryForList("""
+                SELECT alias_id FROM rhv_observation_alias WHERE canonical_id IN (%s) LIMIT ?
+                """.formatted(placeholders(observations.size())), String.class, arguments.toArray());
+        if (!aliases.isEmpty()) {
+            int removed = deleteKeys("rhv_observation_alias", "alias_id", aliases);
+            return removed + deleteKeys("rhv_observation_key", "observation_id", aliases);
+        }
+        int removed = deleteKeys("rhv_observation_state", "observation_id", observations);
+        removed += deleteKeys("rhv_observation_assessment_audit", "observation_id", observations);
+        removed += deleteKeys("rhv_observation", "observation_id", observations);
+        return removed + deleteKeys("rhv_observation_key", "observation_id", observations);
+    }
+
+    private List<String> expiredRawKeys(String table, String key, String restrict, Instant eventLimit) {
+        // New writes validate the UTC timestamp on intake. Old rows with no wire timestamp use their receipt date.
+        var events = jdbc.queryForList("""
+                SELECT candidate.%s FROM %s candidate WHERE candidate.retention_event_at<?
+                    AND REGEXP_LIKE(candidate.retention_event_at, ?, 'c') %s
+                ORDER BY candidate.retention_event_at LIMIT ?
+                """.formatted(key, table, restrict), String.class, ServiceTime.format(eventLimit), CANONICAL_EVENT, batchSize);
+        if (events.size() == batchSize) return events;
+        var result = new ArrayList<>(events);
+        result.addAll(jdbc.queryForList("""
+                SELECT candidate.%s FROM %s candidate WHERE candidate.received_at_ms<?
+                    AND (candidate.retention_event_at IS NULL OR NOT REGEXP_LIKE(candidate.retention_event_at, ?, 'c')) %s
+                ORDER BY candidate.received_at_ms LIMIT ?
+                """.formatted(key, table, restrict), String.class,
+                eventLimit.toEpochMilli(), CANONICAL_EVENT, batchSize - events.size()));
+        return result;
+    }
+
+    private void lockRawIntake() {
+        lockSingleton("SELECT singleton FROM rhv_intake_revision WHERE singleton=1 FOR UPDATE");
+    }
+
+    private void lockSingleton(String sql, Object... args) {
+        if (jdbc.queryForList(sql, args).size() != 1) throw new IllegalStateException("study_retention_lock_unavailable");
+    }
+
+    private int locked(Supplier<Integer> operation) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("study_retention_requires_outermost_transaction");
+        }
+        return Objects.requireNonNull(transaction.execute(status -> {
+            // Interactive reads/writes and publication acquire this barrier before any domain row.
+            lockSingleton("SELECT singleton FROM rhv_directory_version WHERE singleton=1 FOR UPDATE");
+            return operation.get();
+        }));
+    }
+
+    private int deleteDayRows(String table, int limit, Day day) {
+        return deleteBatch("DELETE FROM " + table + " WHERE facility_id=? AND service_date=?", limit, day.args());
+    }
+
+    private int deleteBatch(String predicate, int limit, Object... args) {
+        var parameters = new ArrayList<Object>();
+        Collections.addAll(parameters, args);
+        parameters.add(limit);
+        return jdbc.update(predicate + " LIMIT ?", parameters.toArray());
+    }
+
+    private int deleteKeys(String table, String key, List<String> identifiers) {
+        return jdbc.update("DELETE FROM " + table + " WHERE " + key + " IN (" + placeholders(identifiers.size()) + ")",
+                identifiers.toArray());
+    }
+
+    private static String placeholders(int size) {
+        return String.join(",", Collections.nCopies(size, "?"));
+    }
+}

@@ -1,0 +1,21 @@
+/* global File, DOMException, structuredClone, crypto */
+import assert from "node:assert/strict";
+import test from "node:test";
+import {createLocalPhotoStore} from "./photo-store.ts";
+const owner={facilityId:"facility",studentId:"student",deviceId:"device"};
+const now=Date.parse("2026-11-18T01:00:00.000Z"),bytes=Uint8Array.of(255,216,255,255,217);
+async function fixture(){
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("");
+ const state={owner,now,permission:"granted",authorized:true,files:new Map(),rows:new Map(),opens:0,locks:new Set()};
+ const directory={kind:"directory",async queryPermission(){return state.permission;},async requestPermission(){return state.permission;},async getFileHandle(name,options){state.opens++;if(!state.files.has(name)){if(!options?.create)throw new DOMException("fixture","NotFoundError");state.files.set(name,new Uint8Array());}return {kind:"file",async getFile(){return new File([state.files.get(name)],name,{type:"image/jpeg"});},async createWritable(){let pending;return {async write(input){pending=new Uint8Array(input);},async close(){state.files.set(name,pending);},async abort(){}};}};},async removeEntry(name){state.files.delete(name);}};
+ const ports={index:{async get(id){return structuredClone(state.rows.get(id)??null);},async list(){return structuredClone([...state.rows.values()]);},async put(row,expected){if((state.rows.get(row.ref.evidenceId)?.revision??null)!==expected)return false;state.rows.set(row.ref.evidenceId,structuredClone(row));return true;},async rememberFolder(){},async getFolder(id){return {folderId:id,owner,handle:directory};}},locks:{async tryAcquire(key){if(state.locks.has(key))return null;state.locks.add(key);return {release(){state.locks.delete(key);}};}},clock:{now:()=>state.now},currentOwner:()=>state.owner,authorizeRequest:async()=>false,authorizeSelection:async()=>state.authorized,freeBytes:async()=>100000};
+ const store=createLocalPhotoStore(ports);const saved=await store.save({capture:{schemaVersion:1,...owner,sessionId:"session",captureId:"capture",captureSequence:0,capturedAt:new Date(now).toISOString(),captureStreamId:"stream",capturePurpose:"study_analysis",samplingPolicyVersion:"sampling",analysisScheduleVersion:"schedule",analysisSlotId:"slot_0",analysisEligibility:"eligible",clockSyncId:null,clockUncertaintyMs:null,targetScope:"assigned_study_place",imageRef:{evidenceId:"evidence",contentHash:hash}},evidenceId:"evidence",captureTimeTrust:"unverified",bytes,mimeType:"image/jpeg",folderId:"folder",policy:{version:"retention",retentionDays:7,maxLocalImageBytes:100000,minFreeBytes:0,maxTransferGraceMs:1000}});assert.equal(saved.status,"stored");
+ const selected={selectionId:"permit",...owner,captureId:"capture",evidenceId:"evidence",expectedHash:hash,capturedAt:new Date(now).toISOString(),mimeType:"image/jpeg",byteSize:bytes.length,requestedAt:new Date(now).toISOString(),expiresAt:new Date(now+120000).toISOString()};
+ return {state,ports,store,selected};
+}
+test("minimal exact selector reads the saved JPEG under a lease without a legacy report or job",async()=>{
+ const f=await fixture();let reads=0;const result=await f.store.read(f.selected,async actual=>{reads++;assert.deepEqual(actual,bytes);assert.ok(f.state.locks.has("rhv-photo:evidence"));assert.equal((await f.store.cleanup()).length,0);});assert.equal(result.status,"consumed");assert.equal(reads,1);assert.equal(f.state.locks.size,0);
+});
+test("minimal selector defaults deny, rejects forged binding and preserves folder/expiry barriers",async()=>{
+ for(const failure of ["default_deny","hash","owner","permission","expired"]){const f=await fixture();const before=f.state.opens;if(failure==="default_deny")delete f.ports.authorizeSelection;if(failure==="hash")f.selected.expectedHash="a".repeat(64);if(failure==="owner")f.state.owner={...owner,studentId:"other"};if(failure==="permission")f.state.permission="denied";if(failure==="expired")f.state.now=now+120000;const result=await f.store.read(f.selected,async()=>assert.fail("must not consume"));assert.equal(result.status,"failed");assert.equal(f.state.opens,before);assert.equal(f.state.locks.size,0);}
+});
