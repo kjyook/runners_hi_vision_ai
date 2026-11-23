@@ -8,7 +8,7 @@
 2. 제품 방향과 미정은 `docs/service/overview.md`, 설치·명령은 `docs/setup/local-development.md`를 확인합니다.
 3. 맡은 `docs/agent/subagents/` 역할과 작업 영역의 `docs/agent/rules/`를 읽습니다. 공통 계약 작업은 프론트·백엔드 규칙을 함께 읽습니다.
 4. 기능 작업은 `docs/spec/README.md`, `docs/spec/todo.md`, 해당 스펙·WI·사람의 승인 기록을 대조합니다. 해당 버전과 범위의 명시적 승인 후 구현하며, 미정·데모 수치를 운영 계약으로 바꾸지 않습니다.
-5. 스펙·WI·TODO·ADR·PR을 작성하기 직전에 현재 양식 전체를 읽고 필수 항목을 유지합니다. PR 게시 조건(verifier·reviewer 필수)과 작은 수정의 예외는 [공통 규칙의 PR 게시 조건](common.md#역할과-작업-경계)이 원본입니다.
+5. 스펙·WI·TODO·ADR·PR을 작성하기 직전에 현재 양식 전체를 읽고 필수 항목을 유지합니다. **PR 게시 전에는 verifier의 검증 통과와 reviewer의 승인이 필수**이며 PR 템플릿에 기록합니다. 사용자와 함께 하는 작은 수정은 부모가 자체 검사·영향 확인·결과 기록을 수행하며 두 역할을 필수 호출하지 않습니다.
 6. 이번 저장소의 최초 기반 세팅 권한과 검증은 `docs/reports/bootstrap.md`에 보존합니다. 초기 세팅 권한을 사업 기능·외부 모델 호출·커밋·게시 권한으로 확대하지 않습니다.
 
 ## 무엇을 어디에서 바꾸는가

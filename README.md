@@ -7,16 +7,13 @@
 개발 주력 구조는 [EfficientNet-B0 + 행동 분류기](docs/adr/0002-efficientnet-behavior-classifier.md)로 정했고, 비교·학습 기록은 [보고서 목록](docs/reports/README.md)에 모았습니다. 최신 결과와 한계는 [v6 재개 학습 보고서](docs/reports/efficientnet-training-v6-resume-results.md), 승인 범위와 진행 상태는 [스펙과 TODO](docs/spec/README.md)에서 확인합니다. 실험 결과를 실제 학생 서비스 품질이나 태블릿 적합성 확정으로 확대하지 않습니다.
 
 ```text
-frontend/             Next.js 교사용 화면의 초기 실행 골격 (/supervisor 감독관 대시보드·/student 학생 카메라 포함)
+frontend/             Next.js 교사용 화면의 초기 실행 골격
 backend/              NestJS API의 초기 실행 골격
-supervisor-api/       감독관 모니터링 API (Spring Boot·MySQL, 판정 엔진·알림·실시간 전송)
 packages/contracts/   프론트·백엔드 공유 계약
 docs/                 프로젝트 지침·서비스·실행·스펙·결정·결과 보고
 experiments/          비교·학습·웹 평가 실험 코드와 재현 안내
 scripts/              문서 및 게시 전 기술 검증
 references/           기존 HTML 프로토타입·발표자료 원본
-.claude/ .codex/      Claude·Codex 도구 등록(본문 없음, 역할·규칙은 docs/agent 로 연결)
-.local/               Git 제외 로컬 자료(모델·사진·검증 근거·작업 미리보기)
 ```
 
 ## 시작
@@ -40,7 +37,6 @@ pnpm check
 
 - [문서 지도](docs/README.md)와 [에이전트 하네스](docs/agent/README.md)
 - [서비스 방향과 미정](docs/service/overview.md)
-- [감독관 모니터링 아키텍처](docs/service/supervisor-monitoring.md)와 [supervisor-api 실행](supervisor-api/README.md)
 - [스펙 템플릿 활용법](docs/spec/README.md)과 [TODO](docs/spec/todo.md)
 - [웹 실험 실행·실제 독서실 사진 준비](docs/setup/web-vision-lab.md)
 - [모델 비교·학습·설정 검증 보고서](docs/reports/README.md)

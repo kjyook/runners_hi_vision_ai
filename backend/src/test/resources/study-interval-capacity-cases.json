@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "batchSamples": 1000,
+  "windowMs": 2000,
+  "stepMs": 1,
+  "cases": [
+    { "name": "general-below-limit", "samples": 199999, "targetPerBatch": 0, "accepted": true, "targetSamples": 0 },
+    { "name": "general-exact-limit", "samples": 200000, "targetPerBatch": 0, "accepted": true, "targetSamples": 0 },
+    { "name": "general-one-over-limit", "samples": 200001, "targetPerBatch": 0, "accepted": false },
+    { "name": "general-201-partials-reproduction", "samples": 201000, "targetPerBatch": 0, "accepted": false },
+    { "name": "mixed-exact-limit", "samples": 200000, "targetPerBatch": 500, "accepted": true, "targetSamples": 100000 },
+    { "name": "mixed-over-limit", "samples": 201000, "targetPerBatch": 500, "accepted": false }
+  ]
+}

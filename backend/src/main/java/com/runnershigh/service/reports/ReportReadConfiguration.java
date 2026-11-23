@@ -1,0 +1,28 @@
+package com.runnershigh.service.reports;
+
+import com.runnershigh.service.access.SessionBoundTransactions;
+import com.runnershigh.service.reports.bounded.MysqlBoundedReportQueries;
+import com.runnershigh.service.retention.StudyRetentionPolicy;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+@Configuration(proxyBeanMethods = false)
+class ReportReadConfiguration {
+    @Bean
+    SessionBoundedReportReadService boundedReportReadService(SessionBoundTransactions sessions,JdbcTemplate jdbc, StudyRetentionPolicy retention,
+            @Value("${rhv.bounded-report-read.max-page-size:100}")int page,
+            @Value("${rhv.bounded-report-read.max-rows:100000}")int rows,
+            @Value("${rhv.bounded-report-read.max-read-bytes:16777216}")long bytes,
+            @Value("${rhv.bounded-report-read.max-scope-ids:100000}")int scopes,
+            @Value("${rhv.bounded-report-read.max-scope-bytes:16777216}")int scopeBytes){
+        return new SessionBoundedReportReadService(sessions,new MysqlBoundedReportQueries(jdbc,
+                new MysqlBoundedReportQueries.Limits(page,rows,bytes,scopes,scopeBytes), retention));
+    }
+    @Bean
+    SessionReportReadService reportReadService(SessionBoundTransactions sessions,
+            MysqlReportPublicationRepository repository) {
+        return new SessionReportReadService(sessions, repository);
+    }
+}

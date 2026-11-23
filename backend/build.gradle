@@ -1,0 +1,95 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '4.1.2'
+}
+group = 'com.runnershigh'
+version = '0.0.0'
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+repositories { mavenCentral() }
+dependencies {
+    implementation platform('org.springframework.boot:spring-boot-dependencies:4.1.2')
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    implementation 'org.springframework.boot:spring-boot-starter-session-jdbc'
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
+    runtimeOnly 'org.flywaydb:flyway-mysql'
+    runtimeOnly 'com.mysql:mysql-connector-j'
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-security-test'
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    testImplementation 'org.testcontainers:testcontainers-mysql'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+tasks.named('test') {
+    // Session limits for disposable HTTP test servers.
+    systemProperty 'server.servlet.session.timeout', '30m'
+    systemProperty 'rhv.auth.absolute-timeout', '12h'
+    // Explicit test-only cache/input budgets; production properties remain required.
+    systemProperty 'rhv.roster.snapshot-ttl', '5m'
+    systemProperty 'rhv.roster.max-snapshots', '1000'
+    systemProperty 'rhv.roster.max-rows', '1000'
+    systemProperty 'rhv.roster.max-json-bytes', '16384'
+    // Explicit device-authority test budgets and loopback cookie settings, not production defaults.
+    systemProperty 'rhv.devices.enrollment-ttl', '7d'
+    systemProperty 'rhv.devices.connection-lease', '10m'
+    systemProperty 'rhv.devices.receipt-ttl', '1d'
+    systemProperty 'rhv.devices.max-active-per-account', '20'
+    systemProperty 'rhv.devices.max-records', '100000'
+    systemProperty 'rhv.devices.max-connections', '10000'
+    systemProperty 'rhv.devices.max-receipts', '10000'
+    systemProperty 'rhv.devices.max-json-bytes', '8192'
+    systemProperty 'rhv.devices.cookie-name', 'RHV_DEVICE_LOCAL'
+    systemProperty 'rhv.devices.cookie-secure', 'false'
+    // Explicit test-only study request budgets.
+    systemProperty 'rhv.study.max-json-bytes', '8192'
+    systemProperty 'rhv.study.max-concurrent-requests', '8'
+    systemProperty 'rhv.study.request-timeout', '5s'
+    // Explicit test-only capture-stream policy. Production environment values remain required.
+    systemProperty 'rhv.capture-streams.policy-version', 'capture-stream-test-v1'
+    systemProperty 'rhv.capture-streams.binding-ttl', '5m'
+    systemProperty 'rhv.capture-streams.max-records', '100000'
+    systemProperty 'rhv.capture-streams.max-json-bytes', '8192'
+    systemProperty 'rhv.capture-streams.max-concurrent-requests', '8'
+    systemProperty 'rhv.capture-streams.request-timeout', '5s'
+    // Test-only clock exchange examples; production must supply its own explicit values.
+    systemProperty 'rhv.capture-clock.policy-version', 'capture-clock-test-v1'
+    systemProperty 'rhv.capture-clock.challenge-ttl', '30s'
+    systemProperty 'rhv.capture-clock.profile-validity', '5m'
+    systemProperty 'rhv.capture-clock.max-challenges', '100000'
+    systemProperty 'rhv.capture-clock.max-receipts', '100000'
+    systemProperty 'rhv.capture-clock.max-json-bytes', '8192'
+    systemProperty 'rhv.capture-clock.max-concurrent-requests', '8'
+    systemProperty 'rhv.capture-clock.request-timeout', '5s'
+    systemProperty 'rhv.capture-clock.max-round-trip-ms', '5000'
+    systemProperty 'rhv.capture-clock.max-commit-delay-ms', '5000'
+    systemProperty 'rhv.capture-clock.max-wall-jump-ms', '10'
+    systemProperty 'rhv.capture-clock.max-uncertainty-ms', '3000'
+    systemProperty 'rhv.capture-clock.timestamp-resolution-ms', '1'
+    systemProperty 'rhv.capture-clock.max-drift-ppm', '100'
+    // Disposable assessment examples; empty registry never promotes an unknown A model.
+    systemProperty 'rhv.observation-intake.policy-version', 'observation-intake-test-v1'
+    systemProperty 'rhv.observation-intake.max-uncertainty-ms', '10000'
+    systemProperty 'rhv.observation-intake.frame-timing-budget-ms', '10'
+    systemProperty 'rhv.observation-intake.max-audit-records', '100000'
+    systemProperty 'rhv.observation-intake.model-registry-json', '{"schemaVersion":1,"registryVersion":"test-unverified-v1","entries":[]}'
+    // Metadata HTTP fixture budgets only.
+    systemProperty 'rhv.observation-intake.http.max-json-bytes', '16384'
+    systemProperty 'rhv.observation-intake.http.max-concurrent-requests', '8'
+    systemProperty 'rhv.observation-intake.http.request-timeout', '5s'
+
+    // Synthetic facility only; explicit test settings, never an operating fallback.
+    systemProperty 'rhv.capture-settings.registry-json', '{"schemaVersion":1,"version":"capture-test-v1","facilities":[{"facilityId":"facility","capture":{"version":"sampling-test-v1","analysisScheduleVersion":"analysis-test-v1","cadenceMs":20000,"maxLatenessMs":500,"frameTimeoutMs":5000,"processingTimeoutMs":10000,"mimeType":"image/jpeg","targetScope":"assigned_study_place"},"storage":{"version":"retention-test-v1","retentionDays":7,"maxLocalImageBytes":100000000,"minFreeBytes":0,"maxTransferGraceMs":5000},"camera":{"width":640,"height":480,"jpegQuality":0.8},"delivery":{"maxRecords":5000,"maxPayloadBytes":16777216,"maxAttempts":10,"retryDelayMs":5000,"entryTtlMs":86400000,"ackRetentionMs":3600000,"leaseMs":30000,"pollMs":1000},"maintenanceIntervalMs":3600000}]}'
+    useJUnitPlatform()
+    maxParallelForks = 1
+    testLogging { events 'passed', 'skipped', 'failed'; exceptionFormat 'full' }
+}
+
+tasks.register('focusResearchReport', JavaExec) {
+    group = 'verification'
+    description = 'Renders a local research report using the service aggregation and report renderer.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.runnershigh.service.reports.FocusResearchReport'
+}

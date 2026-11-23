@@ -9,7 +9,7 @@
     "start": "node --env-file-if-exists=.env dist/main.js",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --experimental-transform-types --test test/*.test.mjs"
   },
   "dependencies": {
     "@nestjs/common": "12.1.2",

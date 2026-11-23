@@ -1,0 +1,532 @@
+{
+  "schemaVersion": 1,
+  "annotationVersion": "focus-pixel-v1",
+  "purpose": "synthetic demonstration examples",
+  "board": {
+    "path": "board-001.png",
+    "sha256": "eb5e65b35da42a8d63fdc5d5fb1557d20ef4227db4b42f361567102a403a5430",
+    "groupId": "focus-new-family-001"
+  },
+  "synthetic": true,
+  "independentFinalTestEligible": false,
+  "samples": [
+    {
+      "path": "samples/focus-new-001-01.png",
+      "sampleId": "focus-new-001-01",
+      "sha256": "ef504f3874c66f5536c8eda7b11ea3f2530c97efcbe65c3857148f6d392b488f",
+      "extractionBox": [
+        0,
+        0,
+        358,
+        254
+      ],
+      "groupId": "focus-new-family-001",
+      "scenario": "hands_material_only",
+      "study_visual_support": "yes",
+      "reason": "손에 든 펜 끝이 펼친 노트에 닿아 필기하는 모습. 얼굴은 화면 밖.",
+      "partialBodyConditions": [
+        "hands_material_only",
+        "head_out_of_frame"
+      ],
+      "visibility": {
+        "eyes": "out_of_frame",
+        "face": "out_of_frame",
+        "hands": "visible",
+        "book": "visible"
+      },
+      "head": {
+        "yaw": "unknown",
+        "pitch": "unknown"
+      },
+      "gaze": "unknown",
+      "applicable": true,
+      "humanReviewed": false
+    },
+    {
+      "path": "samples/focus-new-001-02.png",
+      "sampleId": "focus-new-001-02",
+      "sha256": "c7fd6c71006e8a959106d7a2fef5fdfc878c7b8acb4128683c823f0568dc677e",
+      "extractionBox": [
+        366,
+        0,
+        722,
+        254
+      ],
+      "groupId": "focus-new-family-001",
+      "scenario": "face_only",
+      "study_visual_support": "unknown",
+      "reason": "얼굴만 보이며 손·과제·학습 대상이 화면 밖이라 활동을 판독할 수 없음.",
+      "partialBodyConditions": [
+        "face_only",
+        "hands_book_out_of_frame"
+      ],
+      "visibility": {
+        "eyes": "visible",
+        "face": "visible",
+        "hands": "out_of_frame",
+        "book": "out_of_frame"
+      },
+      "head": {
+        "yaw": "center",
+        "pitch": "level"
+      },
+      "gaze": "unknown",
+      "applicable": true,
+      "humanReviewed": false
+    },
+    {
+      "path": "samples/focus-new-001-03.png",
+      "sampleId": "focus-new-001-03",
+      "sha256": "3df081270dbf044ad5a63ce59cb52aa825ef6a114dc04bb33e331e4166fbc95b",
+      "extractionBox": [
+        729,
+        0,
+        1085,
+        254
+      ],
+      "groupId": "focus-new-family-001",
+      "scenario": "hands_material_only",
+      "study_visual_support": "yes",
+      "reason": "얼굴 윗부분은 화면 밖이지만 펼친 책의 문장 부분을 손가락으로 짚는 단서.",
+      "partialBodyConditions": [
+        "hands_material_only",
+        "head_out_of_frame"
+      ],
+      "visibility": {
+        "eyes": "out_of_frame",
+        "face": "out_of_frame",
+        "hands": "visible",
+        "book": "visible"
+      },
+      "head": {
+        "yaw": "unknown",
+        "pitch": "unknown"
+      },
+      "gaze": "unknown",
+      "applicable": true,
+      "humanReviewed": false
+    },
+    {
+      "path": "samples/focus-new-001-04.png",
+      "sampleId": "focus-new-001-04",
+      "sha256": "dc382a58df2275bf08b475f78f2213bc437a2a7bf1e784ca42d9bff482abe809",
+      "extractionBox": [
+        1092,
+        0,
+        1448,
+        254
+      ],
+      "groupId": "focus-new-family-001",
+      "scenario": "desk_rest",
+      "study_visual_support": "no",
+      "reason": "책상 위 포갠 팔에 얼굴을 묻고 엎드린 자세. 수면 여부는 판정하지 않음.",
+      "partialBodyConditions": [
+        "desk_rest",
+        "eyes_occluded"
+      ],
+      "visibility": {
+        "eyes": "occluded",
+        "face": "occluded",
+        "hands": "occluded",
+        "book": "out_of_frame"
+      },
+      "head": {
+        "yaw": "unknown",
+        "pitch": "unknown"
+      },
+      "gaze": "unknown",
+      "applicable": true,
+      "humanReviewed": false
+    },
+    {
+      "path": "samples/focus-new-001-05.png",
+      "sampleId": "focus-new-001-05",
+      "sha256": "56e9740b304b47244a5297e8456b63538579d40b1b7202910dbfb0412c105966",
+      "extractionBox": [
+        0,
+        260,
+        358,
+        536
+      ],
+      "groupId": "focus-new-family-001",
+      "scenario": "partial_face",
+      "study_visual_support": "unknown",
+      "reason": "얼굴과 한쪽 눈의 일부만 보이고 과제 단서가 화면 밖.",
+      "partialBodyConditions": [
+        "partial_face",
+        "hands_book_out_of_frame"
+      ],
+      "visibility": {
+        "eyes": "visible",
+        "face": "out_of_frame",
+        "hands": "out_of_frame",
+        "book": "out_of_frame"
+      },
+      "head": {
+        "yaw": "unknown",
+        "pitch": "unknown"
+      },
+      "gaze": "left",
+      "applicable": true,
+      "humanReviewed": false
+    },
+    {
+      "path": "samples/focus-new-001-06.png",
+      "sampleId": "focus-new-001-06",
+      "sha256": "0ece1594d4b9b67dce80d5b863ca7c7e5382cd2febc842b6ae88e62281e7f450",
+      "extractionBox": [
+        366,
+        260,
+        722,
+        536
+      ],
+      "groupId": "focus-new-family-001",
+      "scenario": "eyes_occluded",
+      "study_visual_support": "yes",
+      "reason": "모자챙이 눈을 가렸으나 펜으로 노트에 필기하는 손이 명확히 보임.",
+      "partialBodyConditions": [
+        "eyes_occluded",
+        "cap",
+        "visible_writing"
+      ],
+      "visibility": {
+        "eyes": "occluded",
+        "face": "visible",
+        "hands": "visible",
+        "book": "visible"
+      },
+      "head": {
+        "yaw": "center",
+        "pitch": "down"
+      },
+      "gaze": "unknown",
+      "applicable": true,
+      "humanReviewed": false
+    },
+    {
+      "path": "samples/focus-new-001-07.png",
+      "sampleId": "focus-new-001-07",
+      "sha256": "2667cf75c15be974d8fa945bf86aa062c23f052c4d27d33b17cea866d035acf1",
+      "extractionBox": [
+        729,
+        260,
+        1085,
+        536
+      ],
+      "groupId": "focus-new-family-001",
+      "scenario": "empty_target",
+      "study_visual_support": "unknown",
+      "reason": "전경 대상 좌석은 비어 있고 휴대전화를 든 사람은 뒤쪽 통로에 있음.",
+      "partialBodyConditions": [
+        "empty_target",
+        "background_person"
+      ],
+      "visibility": {
+        "eyes": "out_of_frame",
+        "face": "out_of_frame",
+        "hands": "out_of_frame",
+        "book": "out_of_frame"
+      },
+      "head": {
+        "yaw": "unknown",
+        "pitch": "unknown"
+      },
+      "gaze": "unknown",
+      "applicable": false,
+      "humanReviewed": false
+    },
+    {
+      "path": "samples/focus-new-001-08.png",
+      "sampleId": "focus-new-001-08",
+      "sha256": "1c039ce47b94342311d0411114849c01e6a37502ac0d44ad9d8b1ece3e75bdaf",
+      "extractionBox": [
+        1092,
+        260,
+        1448,
+        536
+      ],
+      "groupId": "focus-new-family-001",
+      "scenario": "torso_back_only",
+      "study_visual_support": "unknown",
+      "reason": "전경의 검은 옷 부분과 의자만 보이며 얼굴·손·과제 활동을 확인할 수 없음.",
+      "partialBodyConditions": [
+        "torso_back_only",
+        "foreground_occlusion"
+      ],
+      "visibility": {
+        "eyes": "out_of_frame",
+        "face": "out_of_frame",
+        "hands": "out_of_frame",
+        "book": "out_of_frame"
+      },
+      "head": {
+        "yaw": "unknown",
+        "pitch": "unknown"
+      },
+      "gaze": "unknown",
+      "applicable": true,
+      "humanReviewed": false
+    },
+    {
+      "path": "samples/focus-new-001-09.png",
+      "sampleId": "focus-new-001-09",
+      "sha256": "a985139debfae558be30dbe5fd33507974e8db499c2ab66f9351b10b08d9260b",
+      "extractionBox": [
+        0,
+        543,
+        358,
+        798
+      ],
+      "groupId": "focus-new-family-001",
+      "scenario": "face_occluded",
+      "study_visual_support": "yes",
+      "reason": "펼친 책을 얼굴 앞 독서 위치에서 양손으로 들고 있음. 책이 얼굴과 눈을 가림.",
+      "partialBodyConditions": [
+        "face_occluded",
+        "eyes_occluded",
+        "book_handling"
+      ],
+      "visibility": {
+        "eyes": "occluded",
+        "face": "occluded",
+        "hands": "visible",
+        "book": "visible"
+      },
+      "head": {
+        "yaw": "unknown",
+        "pitch": "unknown"
+      },
+      "gaze": "unknown",
+      "applicable": true,
+      "humanReviewed": false
+    },
+    {
+      "path": "samples/focus-new-001-10.png",
+      "sampleId": "focus-new-001-10",
+      "sha256": "e0f4faf0ee2d969104c8498b1f40ee5fcca81051a5f91ee84eb210fc37fee860",
+      "extractionBox": [
+        366,
+        543,
+        722,
+        798
+      ],
+      "groupId": "focus-new-family-001",
+      "scenario": "desk_rest",
+      "study_visual_support": "no",
+      "reason": "펼친 책 위 팔에 얼굴을 묻고 엎드려 있음. 책의 존재는 현재 독서 증거가 아님.",
+      "partialBodyConditions": [
+        "desk_rest",
+        "eyes_occluded",
+        "book_presence_not_activity"
+      ],
+      "visibility": {
+        "eyes": "occluded",
+        "face": "occluded",
+        "hands": "visible",
+        "book": "visible"
+      },
+      "head": {
+        "yaw": "unknown",
+        "pitch": "unknown"
+      },
+      "gaze": "unknown",
+      "applicable": true,
+      "humanReviewed": false
+    },
+    {
+      "path": "samples/focus-new-001-11.png",
+      "sampleId": "focus-new-001-11",
+      "sha256": "30fb7ba434a2daf73564c2db089daf792d9df788695dec373a86bd28d85fd01d",
+      "extractionBox": [
+        729,
+        543,
+        1085,
+        798
+      ],
+      "groupId": "focus-new-family-001",
+      "scenario": "phone_purpose_unknown",
+      "study_visual_support": "unknown",
+      "reason": "양손으로 휴대전화를 다루지만 화면 내용과 사용 목적은 알 수 없음.",
+      "partialBodyConditions": [
+        "phone_purpose_unknown",
+        "head_out_of_frame"
+      ],
+      "visibility": {
+        "eyes": "out_of_frame",
+        "face": "out_of_frame",
+        "hands": "visible",
+        "book": "out_of_frame"
+      },
+      "head": {
+        "yaw": "unknown",
+        "pitch": "unknown"
+      },
+      "gaze": "unknown",
+      "applicable": true,
+      "humanReviewed": false
+    },
+    {
+      "path": "samples/focus-new-001-12.png",
+      "sampleId": "focus-new-001-12",
+      "sha256": "05b9cec67422b7c53b0f8f17adb4c629bdad4789bb0591c9bc7fae9e721e59b9",
+      "extractionBox": [
+        1092,
+        543,
+        1448,
+        798
+      ],
+      "groupId": "focus-new-family-001",
+      "scenario": "glasses",
+      "study_visual_support": "yes",
+      "reason": "펼친 책으로 머리를 숙이고 손가락이 문장 위에 놓여 독서 단서가 보임. 안경의 눈 방향은 불명확.",
+      "partialBodyConditions": [
+        "glasses",
+        "visible_reading"
+      ],
+      "visibility": {
+        "eyes": "visible",
+        "face": "visible",
+        "hands": "visible",
+        "book": "visible"
+      },
+      "head": {
+        "yaw": "center",
+        "pitch": "down"
+      },
+      "gaze": "unknown",
+      "applicable": true,
+      "humanReviewed": false
+    },
+    {
+      "path": "samples/focus-new-001-13.png",
+      "sampleId": "focus-new-001-13",
+      "sha256": "97307f994c3d0f5955a853c3d64bbb87680cb7a37a8a8d1304619383272f18ab",
+      "extractionBox": [
+        0,
+        805,
+        358,
+        1086
+      ],
+      "groupId": "focus-new-family-001",
+      "scenario": "face_upperbody_only",
+      "study_visual_support": "unknown",
+      "reason": "옆으로 돌린 얼굴과 상체만 보여 그 방향의 학습 대상을 확인할 수 없음.",
+      "partialBodyConditions": [
+        "face_upperbody_only",
+        "head_turned",
+        "hands_book_out_of_frame"
+      ],
+      "visibility": {
+        "eyes": "visible",
+        "face": "visible",
+        "hands": "out_of_frame",
+        "book": "out_of_frame"
+      },
+      "head": {
+        "yaw": "right",
+        "pitch": "level"
+      },
+      "gaze": "unknown",
+      "applicable": true,
+      "humanReviewed": false
+    },
+    {
+      "path": "samples/focus-new-001-14.png",
+      "sampleId": "focus-new-001-14",
+      "sha256": "2553cb3dffaaec08a96da96e39c1a97ff76361a655285a1d6016f68128875866",
+      "extractionBox": [
+        366,
+        805,
+        722,
+        1086
+      ],
+      "groupId": "focus-new-family-001",
+      "scenario": "foreground_occlusion",
+      "study_visual_support": "yes",
+      "reason": "전경 물체 사이로 펜 끝과 노트에 필기하는 손이 확인됨.",
+      "partialBodyConditions": [
+        "foreground_occlusion",
+        "hands_material_only",
+        "head_out_of_frame"
+      ],
+      "visibility": {
+        "eyes": "out_of_frame",
+        "face": "out_of_frame",
+        "hands": "visible",
+        "book": "visible"
+      },
+      "head": {
+        "yaw": "unknown",
+        "pitch": "unknown"
+      },
+      "gaze": "unknown",
+      "applicable": true,
+      "humanReviewed": false
+    },
+    {
+      "path": "samples/focus-new-001-15.png",
+      "sampleId": "focus-new-001-15",
+      "sha256": "cc80771b0179b1188bc43f584d5ebe6a429e0cfa10a5ccd56766beef85d5da35",
+      "extractionBox": [
+        729,
+        805,
+        1085,
+        1086
+      ],
+      "groupId": "focus-new-family-001",
+      "scenario": "torso_partial_face",
+      "study_visual_support": "unknown",
+      "reason": "뒤로 기대고 손을 머리 뒤로 올린 상체만 보임. 일시적 스트레칭이나 생각 여부를 구분할 수 없음.",
+      "partialBodyConditions": [
+        "torso_partial_face",
+        "hands_book_out_of_frame",
+        "reclining_ambiguous"
+      ],
+      "visibility": {
+        "eyes": "out_of_frame",
+        "face": "out_of_frame",
+        "hands": "out_of_frame",
+        "book": "out_of_frame"
+      },
+      "head": {
+        "yaw": "unknown",
+        "pitch": "unknown"
+      },
+      "gaze": "unknown",
+      "applicable": true,
+      "humanReviewed": false
+    },
+    {
+      "path": "samples/focus-new-001-16.png",
+      "sampleId": "focus-new-001-16",
+      "sha256": "2fcdd4fc416cc7cd7215b592d4e3e8ad9432a6c5cbb0f32ff756bb9c2dc8b817",
+      "extractionBox": [
+        1092,
+        805,
+        1448,
+        1086
+      ],
+      "groupId": "focus-new-family-001",
+      "scenario": "visible_reading",
+      "study_visual_support": "yes",
+      "reason": "전경 대상이 펼친 책을 손으로 잡고 아래를 보는 독서 단서. 배경의 휴대전화 사용은 대상에게 귀속하지 않음.",
+      "partialBodyConditions": [
+        "visible_reading",
+        "background_person"
+      ],
+      "visibility": {
+        "eyes": "visible",
+        "face": "visible",
+        "hands": "visible",
+        "book": "visible"
+      },
+      "head": {
+        "yaw": "center",
+        "pitch": "down"
+      },
+      "gaze": "unknown",
+      "applicable": true,
+      "humanReviewed": false
+    }
+  ]
+}
