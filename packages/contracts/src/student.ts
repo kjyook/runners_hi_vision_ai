@@ -18,23 +18,21 @@ export type BreakSource = "MANUAL" | "SUGGESTED";
 export type FocusFrameState = "FOCUSED" | "LYING_DOWN" | "PHONE_USAGE" | "ABSENCE" | "UNDETERMINED";
 
 export interface StudentMe {
-  readonly studentId: number;
+  readonly studentId: string;
   readonly name: string;
-  readonly institutionId: number | null;
-  readonly institutionName: string | null;
-  /** LOCAL_TEST(로컬·테스트 시드) | SHARED(공용 DB) */
-  readonly dataSource: string;
+  readonly facilityId: string;
+  readonly facilityName: string | null;
   readonly timezone: string;
 }
 
 export interface SubjectView {
-  readonly subjectId: number;
+  readonly subjectId: string;
   readonly name: string;
 }
 
 export interface PlanCreateRequest {
   readonly title: string;
-  readonly subjectId?: number | null;
+  readonly subjectId?: string | null;
   readonly planDate: string;
   readonly targetAmount?: number | null;
   readonly unit?: PlanUnit | null;
@@ -48,8 +46,8 @@ export interface PlanUpdateRequest extends Partial<PlanCreateRequest> {
 }
 
 export interface StudyPlanView {
-  readonly planId: number;
-  readonly subjectId: number | null;
+  readonly planId: string;
+  readonly subjectId: string | null;
   readonly subjectName: string | null;
   readonly title: string;
   readonly planDate: string;
@@ -80,19 +78,17 @@ export interface ProgressResponse {
   readonly duplicate: boolean;
 }
 
-export interface SessionStartRequest {
-  readonly planId?: number | null;
-  readonly subjectId?: number | null;
+/** 팀 학습 세션에 계획·과목·종류를 연결한다(PUT /api/student-nav/study-sessions/{id}/link, SPEC-018 결정 11) */
+export interface SessionLinkRequest {
+  readonly planId?: string | null;
+  readonly subjectId?: string | null;
   readonly sessionType: SessionType;
-  /** 학생 기기 카메라 세션 ID(`/api/vision` 의 sessionId). 카메라 없이 공부하면 생략 */
-  readonly monitoringSessionId?: string | null;
 }
 
+/** 휴식 = 팀 학습 세션 일시정지 구간 */
 export interface StudyBreakView {
-  readonly breakId: number;
   readonly startedAt: string;
   readonly endedAt: string | null;
-  readonly source: BreakSource;
 }
 
 /** 카메라(AI 추정) 지표. rate·coverage 는 관측이 부족하면 null */
@@ -117,15 +113,15 @@ export interface SessionSummary {
 }
 
 export interface NavStudySessionView {
-  readonly sessionId: number;
-  readonly planId: number | null;
-  readonly subjectId: number | null;
+  readonly sessionId: string;
+  readonly planId: string | null;
+  readonly subjectId: string | null;
   readonly subjectName: string | null;
   readonly sessionType: SessionType;
-  readonly monitoringSessionId: string | null;
+  /** 팀 세션 상태 */
+  readonly state: "active" | "paused" | "ended";
   readonly startedAt: string;
   readonly endedAt: string | null;
-  readonly endReason: SessionEndReason | null;
   readonly breaks: readonly StudyBreakView[];
   readonly openBreak: StudyBreakView | null;
   readonly summary: SessionSummary;
@@ -185,7 +181,7 @@ export interface HourView {
 }
 
 export interface SubjectDayView {
-  readonly subjectId: number | null;
+  readonly subjectId: string | null;
   readonly name: string | null;
   readonly studySeconds: number;
   readonly netStudySeconds: number;
@@ -222,10 +218,10 @@ export type RoutineBlockType = "STUDY" | "BREAK" | "REVIEW";
 export type RoutineBlockStatus = "PLANNED" | "DONE" | "SKIPPED";
 
 export interface RoutineBlockView {
-  readonly blockId: number;
-  readonly planId: number | null;
+  readonly blockId: string;
+  readonly planId: string | null;
   readonly planTitle: string | null;
-  readonly subjectId: number | null;
+  readonly subjectId: string | null;
   readonly subjectName: string | null;
   readonly startsAt: string;
   readonly endsAt: string;
@@ -235,7 +231,7 @@ export interface RoutineBlockView {
 }
 
 export interface RoutineView {
-  readonly routineId: number;
+  readonly routineId: string;
   readonly date: string;
   readonly generatedBy: "RULE" | "EDITED";
   readonly algorithmVersion: string;
@@ -258,6 +254,10 @@ export interface DailyReport {
   readonly reflection: ReflectionView;
   readonly forecast: ForecastView;
   readonly routine: RoutineView | null;
+  /** 반영된 마지막 15분 구간 끝 시각. 오늘은 최근 15분이 늦게 반영된다(SPEC-018 Q-05) */
+  readonly dataAsOf: string | null;
+  /** 관찰 상세 보관 기간(30일)이 지나 칸별 상세가 없는 날 */
+  readonly detailExpired: boolean;
 }
 
 // ---- 주간 ----
@@ -326,7 +326,7 @@ export interface WeekAmount {
 }
 
 export interface SubjectMonthView {
-  readonly subjectId: number | null;
+  readonly subjectId: string | null;
   readonly name: string | null;
   readonly studySeconds: number;
   readonly netStudySeconds: number;
@@ -400,7 +400,7 @@ export interface BudgetView {
 }
 
 export interface CurrentFocusView {
-  readonly sessionId: number;
+  readonly sessionId: string;
   readonly windowMinutes: number;
   readonly rate: number | null;
   readonly coverage: number | null;

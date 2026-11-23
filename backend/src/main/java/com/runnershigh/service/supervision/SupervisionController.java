@@ -55,6 +55,12 @@ public class SupervisionController {
         return http(query.student(actor.accountId(), facilityId, studentId));
     }
 
+    @GetMapping("/api/supervision/{facilityId}/students/{studentId}/report")
+    public ResponseEntity<?> report(@AuthenticationPrincipal AccountPrincipal actor, @PathVariable String facilityId,
+                                    @PathVariable String studentId, @RequestParam(defaultValue = "60") int minutes) {
+        return http(query.report(actor.accountId(), facilityId, studentId, minutes));
+    }
+
     @GetMapping("/api/supervision/{facilityId}/alerts")
     public ResponseEntity<?> alerts(@AuthenticationPrincipal AccountPrincipal actor, @PathVariable String facilityId,
                                     @RequestParam(defaultValue = "open") String status,

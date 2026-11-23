@@ -210,6 +210,12 @@ class SupervisionHttpTest {
         assertEquals("PHONE_USAGE", row.get("reason"));
         assertEquals("PHONE_USAGE", row.get("label"));
         assertEquals("몰입 관찰 비율(AI 추정)", ((Map<String, Object>) json(overview).get("summary")).get("metricName"));
+        assertEquals(1, ((List<?>) json(overview).get("comparison")).size());
+        assertEquals(7, ((List<?>) json(overview).get("hourlyTrend")).size());
+        var report = get(teacher, "/api/supervision/facility/students/student/report?minutes=60");
+        assertEquals(200, report.statusCode(), report.body());
+        assertEquals(60, ((List<?>) json(report).get("timeline")).size());
+        assertEquals(403, get(teacher, "/api/supervision/facility/students/other/report").statusCode());
 
         var alerts = get(teacher, "/api/supervision/facility/alerts?status=open");
         List<Map<String, Object>> list = (List<Map<String, Object>>) json(alerts).get("alerts");

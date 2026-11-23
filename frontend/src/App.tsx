@@ -8,6 +8,10 @@ import { StudyWorkspaceController } from "./study/controller";
 import { StudentStudyWorkspace } from "./study/workspace";
 import { StudentCaptureWorkspace } from "./capture/workspace";
 import type { ServiceRole } from "@runners-high/contracts";
+import { SupervisionApp } from "./supervision-ui/app";
+import { StudentApp } from "./student-ui/app";
+import { navigate } from "./ui/router";
+import { resetCsrf } from "./ui/http";
 
 const roleNames: Record<ServiceRole, string> = { student: "학생", teacher: "선생님", facility_admin: "학습관 관리자" };
 const messages: Record<string, string> = {
@@ -63,6 +67,19 @@ export function App() {
   const busy = ["checking", "signing_in", "signing_out"].includes(auth.phase);
   const issue = auth.issue ? messages[auth.issue] : null;
   const canLogin = auth.phase === "signed_out" || auth.phase === "signing_in";
+  // SPEC-018-WI-05: 감독관(teacher·facility_admin)은 사용자 디자인의 감독관 화면으로 간다.
+  const supervision = auth.phase === "signed_in" && auth.session
+    ? auth.session.memberships.find((m) => m.role === "facility_admin") ?? auth.session.memberships.find((m) => m.role === "teacher")
+    : undefined;
+  const signOut = () => { resetCsrf(); void controller?.logout(); navigate("/", true); };
+  if (supervision && auth.session) {
+    return <SupervisionApp session={auth.session} facilityId={supervision.facilityId} facilityName={supervision.facilityName}
+      role={supervision.role === "facility_admin" ? "facility_admin" : "teacher"} onLogout={signOut} />;
+  }
+  // SPEC-018-WI-05: 학생은 사용자 디자인의 학습 내비게이션 화면으로 간다(팀 학습 세션·촬영은 그 안에서 감싼다).
+  if (auth.phase === "signed_in" && auth.session && controller && study && auth.session.memberships.some((m) => m.role === "student")) {
+    return <StudentApp key={auth.session.accountId} auth={controller} study={study} onLogout={signOut} />;
+  }
   return <div className="app-shell">
     <header className="site-header"><a className="wordmark" href="/" aria-label="러너스하이 학습관 홈"><span className="brand-mark" aria-hidden="true">r</span>러너스하이<span className="wordmark-detail">학습관</span></a></header>
     <main className={auth.phase === "signed_in" ? "auth-layout signed-in-layout" : "auth-layout"}>

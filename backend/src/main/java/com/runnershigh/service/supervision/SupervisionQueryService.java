@@ -93,6 +93,8 @@ public class SupervisionQueryService {
             body.put("classroom", room);
             body.put("summary", summary(rows));
             body.put("students", rows);
+            body.put("comparison", comparison(facilityId, v, accountId, now));
+            body.put("hourlyTrend", trend(facilityId, ids, now));
             return SupervisionResult.ok(body);
         });
     }
@@ -144,6 +146,104 @@ public class SupervisionQueryService {
         });
     }
 
+    /** 최근 minutes 분 지표와 1분 칸 타임라인(1분 보고 기준) */
+    public SupervisionResult report(String accountId, String facilityId, String studentId, int minutes) {
+        Instant now = clock.instant();
+        Viewer v = access.viewer(accountId, facilityId, now);
+        if (v == null || !LiveReport.ID.matcher(studentId).matches() || !v.canSee(studentId)) return SupervisionResult.forbidden();
+        if (minutes < 1 || minutes > 600) return SupervisionResult.invalid();
+        return tx.execute(st -> {
+            List<StudentName> s = repo.students(facilityId, List.of(studentId));
+            if (s.isEmpty()) return SupervisionResult.notFound();
+            Instant from = now.minus(Duration.ofMinutes(minutes));
+            List<Frame> frames = frames(repo.appliedSamples(facilityId, studentId, from, now));
+            Map<String, Object> body = base(now);
+            body.put("studentId", studentId);
+            body.put("displayName", s.get(0).displayName());
+            body.put("minutes", minutes);
+            body.put("focusRate", FocusMetrics.focusRate(frames, from, now, REPORT_INTERVAL));
+            body.put("focusedSeconds", FocusMetrics.focusedSeconds(frames, props.maxReportGap()));
+            body.put("longestStreakSeconds", FocusMetrics.longestStreakSeconds(frames, props.maxReportGap()));
+            body.put("absenceCount", absences(frames));
+            body.put("timeline", FocusMetrics.timeline(frames, now, minutes).stream().map(c -> {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("start", c.start().toString());
+                m.put("state", c.state() == null ? null : c.state().name());
+                return m;
+            }).toList());
+            return SupervisionResult.ok(body);
+        });
+    }
+
+    /** 보이는 반들의 최근 10분 몰입 관찰 비율(학생 평균) */
+    private List<Map<String, Object>> comparison(String facilityId, Viewer v, String accountId, Instant now) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Classroom c : repo.classrooms(facilityId, v.admin() ? null : accountId)) {
+            List<String> ids = v.filter(repo.classroomStudentIds(c.classroomId()));
+            Map<String, List<Frame>> byStudent = new HashMap<>();
+            for (StudentSample x : repo.appliedSamples(facilityId, ids, now.minus(Duration.ofMinutes(10)), now))
+                byStudent.computeIfAbsent(x.studentId(), k -> new ArrayList<>()).add(new Frame(x.sample().capturedAt(), x.sample().frameState()));
+            List<Double> rates = new ArrayList<>();
+            for (List<Frame> f : byStudent.values()) {
+                Double r = FocusMetrics.focusRate(f, now.minus(Duration.ofMinutes(10)), now, REPORT_INTERVAL);
+                if (r != null) rates.add(r);
+            }
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("classroomId", c.classroomId());
+            m.put("displayName", c.displayName());
+            m.put("focusRate10m", FocusMetrics.average(rates));
+            out.add(m);
+        }
+        return out;
+    }
+
+    /** 오늘 08~22시 2시간 칸별 반 몰입 관찰 비율(학생별 비율의 평균, 데이터 부족 칸은 null) */
+    private List<Map<String, Object>> trend(String facilityId, List<String> ids, Instant now) {
+        Instant dayStart = StudyMetrics.dayRange(LocalDate.ofInstant(now, StudyMetrics.ZONE))[0];
+        Map<String, List<Frame>> byStudent = new HashMap<>();
+        for (StudentSample x : repo.appliedSamples(facilityId, ids, dayStart, now))
+            byStudent.computeIfAbsent(x.studentId(), k -> new ArrayList<>()).add(new Frame(x.sample().capturedAt(), x.sample().frameState()));
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (int h = 8; h < 22; h += 2) {
+            Instant from = dayStart.plus(Duration.ofHours(h)), to = from.plus(Duration.ofHours(2));
+            List<Double> rates = new ArrayList<>();
+            for (List<Frame> f : byStudent.values()) {
+                Double r = rateIn(f, from, to);
+                if (r != null) rates.add(r);
+            }
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("hour", h);
+            m.put("focusRate", FocusMetrics.average(rates));
+            out.add(m);
+        }
+        return out;
+    }
+
+    /** 칸 안 판정 가능 보고가 10건(10분) 이상일 때 비율 */
+    private static Double rateIn(List<Frame> frames, Instant from, Instant to) {
+        List<Frame> in = frames.stream().filter(f -> !f.at().isBefore(from) && f.at().isBefore(to)).toList();
+        StudyMetrics.Counts c = StudyMetrics.count(in);
+        return c.determinate() < 10 ? null : (double) c.focused() / c.determinate();
+    }
+
+    /** 이탈 횟수: 이어진 이탈 보고가 이탈 의심 기준(설정값) 이상 지속된 구간 수 */
+    private int absences(List<Frame> frames) {
+        List<Duration> eps = new ArrayList<>();
+        Instant start = null, last = null;
+        for (Frame f : frames) {
+            boolean absent = f.state() == FrameState.ABSENCE;
+            boolean gap = last != null && Duration.between(last, f.at()).compareTo(props.maxReportGap()) > 0;
+            if (start != null && (!absent || gap)) {
+                eps.add(Duration.between(start, last));
+                start = null;
+            }
+            if (absent && start == null) start = f.at();
+            last = f.at();
+        }
+        if (start != null) eps.add(Duration.between(start, last));
+        return FocusMetrics.absenceCount(eps, props.absenceSuspect());
+    }
+
     // ------------------------------------------------------------------ 계산
 
     private List<Map<String, Object>> rows(String facilityId, List<String> ids, Instant now) {
@@ -189,6 +289,7 @@ public class SupervisionQueryService {
         m.put("coverageToday", today.isEmpty() ? null : StudyMetrics.coverage(counts, expected));
         m.put("studySecondsToday", studySeconds);
         m.put("currentStreakSeconds", active ? FocusMetrics.currentStreakSeconds(today, now, props.maxReportGap()) : 0);
+        m.put("absenceCountToday", absences(today));
         return m;
     }
 
@@ -204,8 +305,12 @@ public class SupervisionQueryService {
     private static Map<String, Object> summary(List<Map<String, Object>> rows) {
         int studying = 0, attention = 0;
         List<Double> rates = new ArrayList<>();
+        long streakSum = 0;
         for (Map<String, Object> r : rows) {
-            if ("active".equals(r.get("sessionState"))) studying++;
+            if ("active".equals(r.get("sessionState"))) {
+                studying++;
+                streakSum += ((Number) r.get("currentStreakSeconds")).longValue();
+            }
             if (Boolean.TRUE.equals(r.get("attention"))) attention++;
             if (r.get("focusRate10m") instanceof Double d) rates.add(d);
         }
@@ -214,6 +319,7 @@ public class SupervisionQueryService {
         m.put("studyingStudents", studying);
         m.put("attentionCount", attention);
         m.put("focusRate10m", FocusMetrics.average(rates));
+        m.put("avgCurrentStreakSeconds", studying == 0 ? null : streakSum / studying);
         m.put("metricName", "몰입 관찰 비율(AI 추정)");
         m.put("rule", "realtime_duration");
         return m;
