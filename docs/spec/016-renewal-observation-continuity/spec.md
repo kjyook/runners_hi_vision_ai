@@ -74,10 +74,10 @@
 
 ## 기능 전체 완료 기록
 
-- 마지막 통합 workitem과 검증·리뷰 결과 링크: [SPEC-016-WI-02](workitem/wi-02.md#검증-결과) 예정.
-- 모든 workitem 완료 확인: 계획 단계.
-- 기능 AC별 최종 충족 여부·남은 제한: AC-01~04 실행 전. 운영 기기·현장 품질 및 배포는 별도.
-- 부모 세션의 완료 판단·일시·공유 위치: 미판정.
+- 마지막 통합 workitem과 검증·리뷰 결과 링크: [SPEC-016-WI-02](workitem/wi-02.md#검증-결과) 및 [#99](https://github.com/kjyook/runners_hi_vision_ai/pull/99).
+- 모든 workitem 완료 확인: WI-01 [#98](https://github.com/kjyook/runners_hi_vision_ai/pull/98), WI-02 [#99](https://github.com/kjyook/runners_hi_vision_ai/pull/99)가 모두 develop에 반영됐다.
+- 기능 AC별 최종 충족 여부·남은 제한: AC-01·02 기기 권한과 마커 I/O·정리, AC-03 15분 초과 이석의 연속 집계, AC-04 22시·02시 cutoff와 변경 불가한 교사 확인, 창별 사진 참조를 테스트했다. 개발용 합성 입력과 PC Chrome을 사용했다.
+- 부모 세션의 완료 판단·일시·공유 위치: 2026-11-23 21:51:30 KST 승인 범위의 개발 검증 완료. 개발 squash `fe17b9e95260b5e0b3a64e1b5f500280138e0d4a`. 현장 사진과 실사용 기기·교사를 사용하는 파일럿은 별도다.
 
 ## 변경 영향과 승인
 
