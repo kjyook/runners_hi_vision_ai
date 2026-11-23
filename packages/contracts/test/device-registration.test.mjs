@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseDeviceOwnerScope, parseRegisterStudentDeviceRequest, parseDeviceRegistrationMutation, parseDeviceConnectionMutation, parseDeviceRegistrationView, parseDeviceConnectionView, parseDeviceRegistrationError, createDeviceRegistrationFixture, isDeviceRevision } from '../dist/index.js';
+import { parseDeviceOwnerScope, parseRegisterStudentDeviceRequest, parseDeviceRegistrationMutation, parseConnectStudentDeviceRequest, parseDeviceConnectionMutation, parseDeviceRegistrationView, parseDeviceConnectionView, parseDeviceRegistrationError, createDeviceRegistrationFixture, isDeviceRevision } from '../dist/index.js';
 const owner={facilityId:'facility-a',studentId:'student-a'};
 const register={...owner,requestId:'request-a'};
 const mutation={...register,expectedRegistrationRevision:1};
@@ -18,6 +18,16 @@ test('mutation/reconnect revisions are strict safe integers, never coerced',()=>
  assert.equal(isDeviceRevision(Number.MAX_SAFE_INTEGER),true);
  assert.equal(parseDeviceRegistrationMutation({...mutation,expectedConnectionRevision:1}),null);
  assert.equal(parseDeviceConnectionMutation(mutation),null);
+});
+test('only connect accepts a strict optional prior revision for automatic renewal',()=>{
+ const automatic={...mutation,renewalOfConnectionRevision:2};
+ assert.deepEqual(parseConnectStudentDeviceRequest(mutation),mutation);
+ assert.deepEqual(parseConnectStudentDeviceRequest(automatic),automatic);
+ assert.equal(parseDeviceRegistrationMutation(automatic),null);
+ for(const value of [undefined,null,'2',0,2.5,Number.MAX_SAFE_INTEGER+1]){
+  assert.equal(parseConnectStudentDeviceRequest({...automatic,renewalOfConnectionRevision:value}),null);
+ }
+ assert.equal(parseConnectStudentDeviceRequest({...automatic,expectedConnectionRevision:2}),null);
 });
 test('registration fixture is detached and active validity is half open',()=>{
  const input=createDeviceRegistrationFixture();assert.deepEqual(parseDeviceRegistrationView(input),input);

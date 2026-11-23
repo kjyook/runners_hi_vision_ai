@@ -52,6 +52,7 @@ public final class StudyRetentionJob {
         phase("split_legacy", cleanup::splitLegacyReports, updated, failed);
         phase("report_details", () -> cleanup.expireReportDetails(detailCutoff), updated, failed);
         phase("interval_stats", () -> cleanup.expireIntervalStats(detailCutoff), updated, failed);
+        phase("connection_renewals", () -> cleanup.expireConnectionRenewals(eventLimit), updated, failed);
         phase("raw_capture", () -> cleanup.expireRawCaptures(eventLimit), updated, failed);
         phase("raw_orphan", () -> cleanup.expireOrphanObservations(eventLimit), updated, failed);
         return new Result(updated, failed);
