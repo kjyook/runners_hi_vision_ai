@@ -33,7 +33,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 가능 시간·오늘의 루틴·휴식 제안 응답 기록(SPEC-016 WI-06, 데이터·알고리즘 설계 §7). 모두 학생 본인 것만 다룬다.
+ * 가능 시간·오늘의 루틴·휴식 제안 응답 기록(SPEC-017 WI-06, 데이터·알고리즘 설계 §7). 모두 학생 본인 것만 다룬다.
  * 루틴은 결정적 규칙으로 만든 초안이며 학생이 블록을 고치면 generated_by = EDITED 가 된다.
  */
 @Service

@@ -9,7 +9,7 @@ import { formatDateLabel, todayKst } from "../../lib/student-nav/view";
 import { supervisorApiBaseUrl } from "../../lib/supervisor/api";
 import styles from "./nav.module.css";
 
-// 학생 화면 공통 틀(SPEC-016): 토큰 확인 · 사이드바 · 상단바 · API 공유. 카메라 테스트 화면(/student/capture)은 틀 없이 그대로 보여 준다.
+// 학생 화면 공통 틀(SPEC-017): 토큰 확인 · 사이드바 · 상단바 · API 공유. 카메라 테스트 화면(/student/capture)은 틀 없이 그대로 보여 준다.
 
 const TOKEN_KEY = "runners-high.student.token";
 

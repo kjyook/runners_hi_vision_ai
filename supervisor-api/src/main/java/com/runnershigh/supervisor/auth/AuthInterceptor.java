@@ -13,7 +13,7 @@ import org.springframework.web.servlet.HandlerInterceptor;
  * <ul>
  *   <li>/api/supervisor/** → SUPERVISOR</li>
  *   <li>/api/vision/** → STUDENT, INGEST_SERVICE</li>
- *   <li>/api/student/** → STUDENT (SPEC-016 학생 학습 내비게이션)</li>
+ *   <li>/api/student/** → STUDENT (SPEC-017 학생 학습 내비게이션)</li>
  * </ul>
  */
 @Component

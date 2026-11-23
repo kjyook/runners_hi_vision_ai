@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 학생 리포트·내비게이션 응답(SPEC-016 WI-06~08). 비율 0~1, 시간 초, 시각 ISO-8601(UTC), 날짜·시간대는 서울.
+ * 학생 리포트·내비게이션 응답(SPEC-017 WI-06~08). 비율 0~1, 시간 초, 시각 ISO-8601(UTC), 날짜·시간대는 서울.
  * 관측이 부족한 값은 null 이다(0% 로 만들지 않음). 계약 원본은 packages/contracts/src/student.ts.
  */
 public final class ReportViews {

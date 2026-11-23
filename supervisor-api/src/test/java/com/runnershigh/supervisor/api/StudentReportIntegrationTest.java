@@ -25,7 +25,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
- * SPEC-016 AC-06·07·08: 가능 시간·루틴·일간/주간/월간 리포트·홈 내비게이션·일 집계 캐시를 실제 MySQL 로 검증한다.
+ * SPEC-017 AC-06·07·08: 가능 시간·루틴·일간/주간/월간 리포트·홈 내비게이션·일 집계 캐시를 실제 MySQL 로 검증한다.
  * {@link StudentLearningIntegrationTest} 와 같은 설정(같은 컨텍스트·DB)을 쓰므로 학생 101~103 만 쓴다.
  * 기준 날짜 2026-11-18(수) 09:00 KST = 00:00Z.
  */

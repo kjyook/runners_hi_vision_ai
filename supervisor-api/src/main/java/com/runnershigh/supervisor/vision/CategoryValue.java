@@ -13,7 +13,7 @@ import java.io.IOException;
 import java.util.Locale;
 
 /**
- * 요청의 카테고리 값 하나(SPEC-014 v2). 다음 형태를 모두 받는다.
+ * 요청의 카테고리 값 하나(SPEC-015 v2). 다음 형태를 모두 받는다.
  * <pre>
  * true | false                                  값만(신뢰값 없음)
  * "yes" | "no" | "unknown"                      값만(대소문자 무시)

@@ -11,7 +11,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
 
-/** 학습 세션 안의 휴식 구간. 순공시간 = 세션 시간 − 휴식 시간(SPEC-016). */
+/** 학습 세션 안의 휴식 구간. 순공시간 = 세션 시간 − 휴식 시간(SPEC-017). */
 @Entity
 @Table(name = "nav_study_breaks")
 public class StudyBreak {

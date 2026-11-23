@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 학생 학습 지표(SPEC-016). {@link FocusMetrics} 의 정의(판단 불가·결측은 몰입률 분모 제외, maxGap 초과 간격은 결측)를 그대로 쓰고,
+ * 학생 학습 지표(SPEC-017). {@link FocusMetrics} 의 정의(판단 불가·결측은 몰입률 분모 제외, maxGap 초과 간격은 결측)를 그대로 쓰고,
  * 학생 화면에 필요한 세션 경계·관측 커버리지·상태별 시간 배분·N분 칸을 더한다. Spring·DB 의존 없는 순수 계산이다.
  */
 public final class StudyMetrics {

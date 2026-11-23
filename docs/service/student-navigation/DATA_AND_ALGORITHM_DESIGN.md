@@ -2,9 +2,9 @@
 
 | 항목 | 값 |
 | --- | --- |
-| 상태 | **승인됨** — 2026-11-22 사용자 "추천대로 승인", [SPEC-016 v1](../../spec/016-student-learning-navigation/spec.md) 의 계약 원본 |
+| 상태 | **승인됨** — 2026-11-22 사용자 "추천대로 승인", [SPEC-017 v1](../../spec/017-student-learning-navigation/spec.md) 의 계약 원본 |
 | 작성 | 2026-11-22, Claude(Cowork) 부모 세션 |
-| 기준 코드 | 브랜치 `codex/supervisor-dashboard` 커밋 `9fcdd4e` + SPEC-015 미커밋 변경 |
+| 기준 코드 | 브랜치 `codex/supervisor-dashboard` 커밋 `9fcdd4e` + SPEC-016 미커밋 변경 |
 | 입력 문서 | 사용자 첨부 `STUDENT_FULLSTACK_DEVELOPMENT.md`, UI 참고 이미지 4장 |
 | 짝 문서 | [학생 Full-stack 설계](STUDENT_FULLSTACK_DESIGN.md)(현재 구조·차이·ERD·API·화면·단계 계획) |
 
@@ -17,7 +17,7 @@
 | 🟠 신규 데이터 필요 | 학생 입력·설문·카탈로그 등 새 테이블·새 화면이 있어야 함 |
 | 🟣 추후 ML | 충분한 데이터와 평가 뒤 별도 승인으로 도입. MVP 에서는 규칙·통계로 대신함 |
 
-모든 시각은 DB 에 UTC 로 저장되고(`hibernate.jdbc.time_zone: UTC`), 날짜·요일·시간대 경계는 **Asia/Seoul** 로 계산합니다(SPEC-015 와 같음).
+모든 시각은 DB 에 UTC 로 저장되고(`hibernate.jdbc.time_zone: UTC`), 날짜·요일·시간대 경계는 **Asia/Seoul** 로 계산합니다(SPEC-016 와 같음).
 
 ---
 
@@ -31,11 +31,11 @@
 | --- | --- | --- | --- |
 | `vision_frames` | 학생 기기가 보낸 **프레임 1장의 AI 결과** | `student_id`, `session_id`, `captured_at`, `frame_status`(OK·UNAVAILABLE), `presence`·`lying_down`·`phone_usage`·`head_down`·`hand_visible`(YES·NO·UNKNOWN), 각 `*_confidence`(0~1, 저장만), `outcome`(APPLIED·IGNORED_*·FAILED…) | **학생 지표의 원천.** `frame_id` UNIQUE(중복 방지), 인덱스 `(student_id, session_id, captured_at)` |
 | `monitoring_sessions` | 학생 기기의 **모니터링 세션** | `session_id`(기기가 만든 문자열), `student_id`, `state`(ACTIVE·PAUSED·ENDED), `started_at`, `state_changed_at`, `last_frame_at` | 상태 이력은 없고 **현재 상태만** 있음 → 휴식 구간 복원 불가(§3.4) |
-| `behavior_episodes` | 행동(자리 비움·엎드림·휴대폰·애매) **연속 구간** | `behavior_type`, `started_at`, `last_seen_at`, `confirmed_at`, `ended_at`, `end_reason` | 판정 엔진 결과. 이탈 횟수 계산에 사용 중(SPEC-015) |
+| `behavior_episodes` | 행동(자리 비움·엎드림·휴대폰·애매) **연속 구간** | `behavior_type`, `started_at`, `last_seen_at`, `confirmed_at`, `ended_at`, `end_reason` | 판정 엔진 결과. 이탈 횟수 계산에 사용 중(SPEC-016) |
 | `student_monitoring_states` | 학생별 **현재** 판정 1행 | `status`(FOCUSED·SUSPECTED·NON_FOCUSED·CHECK_REQUIRED), `reason`, `last_frame_at` | 이력 아님 |
 | `non_focus_events` | 비몰입 확정 구간 = 감독관 알림 | `kind`(NON_FOCUSED·CHECK_NEEDED), `reason`, `started_at`, `confirmed_at`, `ended_at`, `notified` | 감독관 전용. 학생 화면에는 노출하지 않음(§2 표) |
 | `vision_images` | 행동 감지 프레임에만 붙는 **원본 이미지 메타** | `image_ref`, `captured_at` | 학생 기능은 **사용하지 않음** |
-| `classrooms`, `classroom_students` | 반과 반 소속(SPEC-015, V5) | `classroom_id`, `student_id` | 로컬 전용, 공용 DB 미반영 |
+| `classrooms`, `classroom_students` | 반과 반 소속(SPEC-016, V5) | `classroom_id`, `student_id` | 로컬 전용, 공용 DB 미반영 |
 | `institutions`, `students`, `supervisors` | 기관·학생·감독관 | `students.id`, `institution_id`, `name` | **로컬 대역**. 실제는 공용 DB 테이블로 교체 예정(`supervisor.db.table-names`) |
 | `api_tokens` | 임시 인증 토큰(SHA-256) | `principal_type`(SUPERVISOR·STUDENT·INGEST_SERVICE), `student_id` | 학생 로그인 체계 없음 |
 
@@ -59,9 +59,9 @@ lying_down  = YES                                  → LYING_DOWN   (엎드림)
 
 | 첨부 문서의 가정 | 실제 코드 | 제안 |
 | --- | --- | --- |
-| 웹캠 원본·이미지는 서버에 보내지 않음 | SPEC-014 v4(2026-11-12 승인): 행동이 감지되거나 판단할 수 없는 프레임에는 **이미지를 함께 업로드**하고 감독관이 근거로 봄 | 학생 기능은 이미지를 쓰지 않음. 감독관 정책은 승인된 그대로 두고, 변경이 필요하면 별도 스펙(Q-D1) |
+| 웹캠 원본·이미지는 서버에 보내지 않음 | SPEC-015 v4(2026-11-12 승인): 행동이 감지되거나 판단할 수 없는 프레임에는 **이미지를 함께 업로드**하고 감독관이 근거로 봄 | 학생 기능은 이미지를 쓰지 않음. 감독관 정책은 승인된 그대로 두고, 변경이 필요하면 별도 스펙(Q-D1) |
 | 1분 간격 샘플 | 학생 화면 기본 **20초**(사용자가 바꿀 수 있음), 서버 기대값 `monitoring.metrics.expected-frame-interval: PT20S` | 간격은 상수로 두지 않고 설정값·실측 간격으로 계산 |
-| 감독관 알림: 연속 3회·확인 필요 5회·최근 10회 중 몰입 3회 이하·10분 쿨다운 | **지속 시간 기준**(자리 비움 120s/300s, 엎드림·휴대폰 60s/180s), 상태 확인 필요 진입 알림, 같은 학생·종류 10분 쿨다운. "몰입도 저하" 알림은 SPEC-015 에서 보류 | 첨부 문서 지시대로 **변경하지 않음**. 문서의 알림 규칙은 실제와 다르다는 점만 기록 |
+| 감독관 알림: 연속 3회·확인 필요 5회·최근 10회 중 몰입 3회 이하·10분 쿨다운 | **지속 시간 기준**(자리 비움 120s/300s, 엎드림·휴대폰 60s/180s), 상태 확인 필요 진입 알림, 같은 학생·종류 10분 쿨다운. "몰입도 저하" 알림은 SPEC-016 에서 보류 | 첨부 문서 지시대로 **변경하지 않음**. 문서의 알림 규칙은 실제와 다르다는 점만 기록 |
 | `observed_at`, `model_version`, `quality` | `captured_at`·`received_at` 있음. `model_version`·`quality` **없음**. 신뢰값은 저장만 | 학생 기능에 꼭 필요하지 않음. 모델 버전은 신규 컬럼이 필요하나 기존 테이블 ALTER 금지 → 후속(Q-D6) |
 | `study_session_id` 로 세션 연결 | 프레임에는 `monitoring_sessions.session_id` 만 있음 | 신규 학습 세션 테이블이 `monitoring_session_id` 를 가지도록 설계(§3.3) |
 
@@ -106,7 +106,7 @@ WHERE student_id = ? AND captured_at >= ? AND captured_at < ?
 ORDER BY captured_at;                     -- 인덱스 (student_id, session_id, captured_at) 일부 활용
 ```
 
-- 🟢 `VisionFrameRepository.findAppliedSince` 가 같은 조건으로 이미 있습니다(SPEC-015).
+- 🟢 `VisionFrameRepository.findAppliedSince` 가 같은 조건으로 이미 있습니다(SPEC-016).
 - `IGNORED_SESSION_PAUSED` 는 학생이 휴식으로 둔 시간의 프레임이므로 **지표에서 제외**합니다.
 
 ### 3.2 결측·중복·정렬
@@ -174,7 +174,7 @@ d_i   = gap_i         if gap_i ≤ G (G = 60초)
 | **자습 비율** | `자습 세션 시간 / (자습 + 수업 세션 시간)` | 분모 0 → "데이터 없음" | 🟠 |
 | **학습 속도** | §6.2 | 진도 기록 부족 → "추정 불가" | 🟠 |
 
-**판단 불가(확인 필요)를 분모에서 빼는 이유(🟢 SPEC-015 와 같은 정의):** 판단 불가는 카메라 가림·손 미검출 등 모델 한계인 경우가 많아, 비몰입으로 세면 학생에게 불리하고 몰입으로 세면 부풀려집니다. 대신 **커버리지와 판단 불가 시간을 함께** 보여 줍니다. 첨부 문서는 "확인 필요는 몰입으로 보지 않는다"고만 정했으므로 이 정의로 충족합니다. 분모에 포함하는 방식이 필요하면 Q-D2 로 결정합니다.
+**판단 불가(확인 필요)를 분모에서 빼는 이유(🟢 SPEC-016 와 같은 정의):** 판단 불가는 카메라 가림·손 미검출 등 모델 한계인 경우가 많아, 비몰입으로 세면 학생에게 불리하고 몰입으로 세면 부풀려집니다. 대신 **커버리지와 판단 불가 시간을 함께** 보여 줍니다. 첨부 문서는 "확인 필요는 몰입으로 보지 않는다"고만 정했으므로 이 정의로 충족합니다. 분모에 포함하는 방식이 필요하면 Q-D2 로 결정합니다.
 
 예: 1시간 세션, Δ=20초 → N_exp = 180. 몰입 120, 폰 15, 엎드림 5, 판단 불가 20, 결측 20
 → N_det = 140, R = 120/140 = 85.7%, C = 140/180 = 77.8%.
@@ -467,8 +467,8 @@ NestJS `backend/` 는 health 골격뿐이라 쓰지 않습니다. 새 AI 모델�
 
 | ID | 질문 | 제안 기본값 |
 | --- | --- | --- |
-| Q-D1 | 첨부 문서의 "이미지 서버 미전송"과 승인된 SPEC-014 v4(행동 프레임 이미지 업로드)가 충돌. 감독관 정책을 바꾸는가 | 바꾸지 않음. 학생 기능은 이미지 미사용 |
-| Q-D2 | 판단 불가(확인 필요) 프레임을 몰입률 분모에 넣는가 | 넣지 않음(SPEC-015 와 동일) + 커버리지·판단 불가 시간 별도 표시 |
+| Q-D1 | 첨부 문서의 "이미지 서버 미전송"과 승인된 SPEC-015 v4(행동 프레임 이미지 업로드)가 충돌. 감독관 정책을 바꾸는가 | 바꾸지 않음. 학생 기능은 이미지 미사용 |
+| Q-D2 | 판단 불가(확인 필요) 프레임을 몰입률 분모에 넣는가 | 넣지 않음(SPEC-016 와 동일) + 커버리지·판단 불가 시간 별도 표시 |
 | Q-D3 | 학생 레포트에 "엎드림·폰 사용" 시간을 그대로 보여 주는가(집중력 가계부) | 보여 주되 "AI 추정"·중립 문구(낭비 단정 금지) |
 | Q-D4 | 학습 성향 4지선다 문항·채점표의 출처 | 사용자/팀 제공 필요 |
 | Q-D5 | 교육과정·학교 개설 과목·진로↔과목 연계표 출처 | 검증된 자료 제공 전에는 추천 비활성 |

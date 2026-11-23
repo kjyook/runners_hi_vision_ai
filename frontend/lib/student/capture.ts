@@ -25,7 +25,7 @@ export function categoryValue(input: CategoryInput): boolean | "unknown" {
 }
 
 /**
- * SPEC-014 v4: 평소(정상) 프레임은 결과만 보내고, 이미지는 행동이 감지되었거나 판단할 수 없는 프레임에만 붙인다.
+ * SPEC-015 v4: 평소(정상) 프레임은 결과만 보내고, 이미지는 행동이 감지되었거나 판단할 수 없는 프레임에만 붙인다.
  * 서버 판정 규칙과 같은 기준이다 — 자리 비움(presence≠true), 엎드림·휴대폰(≠false), 손 미검출(handVisible≠true).
  * headDown 은 판정에 쓰이지 않으므로 보지 않는다. 이 기준이면 근거 이미지(최초 감지·중간·확정)는 모두 이미지가 있는 프레임이다.
  */

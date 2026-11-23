@@ -5,7 +5,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
-/** 학습 과목(학생이 계획·세션에 지정). institution_id 가 없으면 모든 기관 공통 과목(SPEC-016). */
+/** 학습 과목(학생이 계획·세션에 지정). institution_id 가 없으면 모든 기관 공통 과목(SPEC-017). */
 @Entity
 @Table(name = "nav_subjects")
 public class NavSubject {

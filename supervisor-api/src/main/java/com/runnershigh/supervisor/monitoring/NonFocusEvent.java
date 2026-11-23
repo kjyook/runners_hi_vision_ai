@@ -16,7 +16,7 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 
 /**
- * 비몰입 구간 1회(진입~해제). 이 행 자체가 감독관 알림 1건이다(SPEC-014 v3: 알림·근거 이미지 테이블을 합침).
+ * 비몰입 구간 1회(진입~해제). 이 행 자체가 감독관 알림 1건이다(SPEC-015 v3: 알림·근거 이미지 테이블을 합침).
  * 알림 ID = 이벤트 ID. 근거 이미지는 최초 감지·중간·확정 시점의 이미지 참조값 3개 컬럼에 둔다.
  */
 @Entity
@@ -36,7 +36,7 @@ public class NonFocusEvent {
     @Column(name = "session_id", nullable = false)
     private String sessionId;
 
-    /** 비몰입(NON_FOCUSED) 또는 상태 확인 필요(CHECK_NEEDED) — SPEC-015 */
+    /** 비몰입(NON_FOCUSED) 또는 상태 확인 필요(CHECK_NEEDED) — SPEC-016 */
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private EventKind kind = EventKind.NON_FOCUSED;

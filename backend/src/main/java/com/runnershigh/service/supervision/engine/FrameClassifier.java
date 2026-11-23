@@ -5,7 +5,7 @@ import java.util.EnumSet;
 import java.util.Set;
 
 /**
- * 다섯 관찰 → 추적 행동(ADR-0010 결정 13, 엄격하지 않은 규칙).
+ * 다섯 관찰 → 추적 행동(ADR-0011 결정 13, 엄격하지 않은 규칙).
  * <pre>
  * personVisible=NO        → ABSENCE (다른 값 무시)
  * phoneInteraction=YES    → PHONE_USAGE

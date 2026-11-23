@@ -1,7 +1,7 @@
 import type { VisionCategories, VisionCategoryReadings } from "@runners-high/contracts";
 
 // Vision AI 분석기 연결 지점. 실제 모델(출력 형식 미확정)이 정해지면 같은 인터페이스로 구현을 추가해 교체한다.
-// 카테고리마다 true / false / "unknown" 또는 { value, confidence(0~1) } 를 돌려줄 수 있다(SPEC-014 v2).
+// 카테고리마다 true / false / "unknown" 또는 { value, confidence(0~1) } 를 돌려줄 수 있다(SPEC-015 v2).
 // 신뢰값은 서버에 저장·표시만 되고 판정에는 쓰이지 않는다.
 
 export interface FrameAnalyzer {

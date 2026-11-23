@@ -21,7 +21,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /**
- * SPEC-014 v2: AI 모델이 판단할 수 없다고 답한 값(UNKNOWN)은 "감지되지 않음"으로 세지 않고 그 행동의 판단을 보류한다.
+ * SPEC-015 v2: AI 모델이 판단할 수 없다고 답한 값(UNKNOWN)은 "감지되지 않음"으로 세지 않고 그 행동의 판단을 보류한다.
  */
 class UnknownObservationTest {
 

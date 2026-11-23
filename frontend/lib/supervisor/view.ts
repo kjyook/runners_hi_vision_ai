@@ -1,6 +1,6 @@
 import type { ClassroomStudentRow, StudentLabel, SupervisorAlert, TimelineState } from "@runners-high/contracts";
 
-// 감독관 화면 개편(SPEC-015) 표시 규칙. 서버가 계산한 값을 그대로 보여 주고 판정을 다시 계산하지 않는다.
+// 감독관 화면 개편(SPEC-016) 표시 규칙. 서버가 계산한 값을 그대로 보여 주고 판정을 다시 계산하지 않는다.
 
 /** 화면 상태(5종 + 세션 없음·측정 전) */
 export type LabelKey = StudentLabel | "NO_DATA";
@@ -108,7 +108,7 @@ export function paginate<T>(items: readonly T[], page: number, pageSize: number)
   return { page: p, items: items.slice((p - 1) * pageSize, p * pageSize) };
 }
 
-/** 카메라 그리드에 사진을 보여 줄지(SPEC-015 Q-02): 주의 학생이고 최근 2분 안의 저장 이미지가 있을 때만 */
+/** 카메라 그리드에 사진을 보여 줄지(SPEC-016 Q-02): 주의 학생이고 최근 2분 안의 저장 이미지가 있을 때만 */
 export const PHOTO_MAX_AGE_MS = 2 * 60_000;
 export function showPhoto(row: Pick<ClassroomStudentRow, "attention">, imageCapturedAt: string | null | undefined, now: number): boolean {
   if (!row.attention || !imageCapturedAt) return false;

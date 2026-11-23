@@ -9,7 +9,7 @@ import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
 /**
- * 학생 지표용 읽기 전용 조회(SPEC-016 WI-04). 감독관 저장소를 고치지 않으려고 따로 둔다.
+ * 학생 지표용 읽기 전용 조회(SPEC-017 WI-04). 감독관 저장소를 고치지 않으려고 따로 둔다.
  * 항상 학생 ID 로 거르므로 다른 학생이 같은 카메라 세션 ID 를 써도 섞이지 않는다.
  */
 public interface LearningFrameRepository extends Repository<VisionFrame, Long> {

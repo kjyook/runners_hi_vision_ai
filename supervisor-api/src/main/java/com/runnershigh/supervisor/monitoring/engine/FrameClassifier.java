@@ -5,7 +5,7 @@ import java.util.EnumSet;
 import java.util.Set;
 
 /**
- * 프레임 해석(CLAUDE.md §3.1, SPEC-014 v2).
+ * 프레임 해석(CLAUDE.md §3.1, SPEC-015 v2).
  * <pre>
  * presence=NO                                 → ABSENCE (다른 카테고리 무시)
  * lyingDown / phoneUsage = YES                → 각각 추적 (동시 감지 시 둘 다)

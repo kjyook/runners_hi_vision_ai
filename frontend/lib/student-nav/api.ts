@@ -22,7 +22,7 @@ import type {
   WeeklyReport,
 } from "@runners-high/contracts";
 
-// 학생 학습 내비게이션 API 클라이언트(SPEC-016). 토큰은 Authorization 헤더로만 보내고 URL·로그에 남기지 않는다.
+// 학생 학습 내비게이션 API 클라이언트(SPEC-017). 토큰은 Authorization 헤더로만 보내고 URL·로그에 남기지 않는다.
 // 학생 ID 는 보내지 않는다(서버가 토큰에서 정함).
 
 export class StudentNavError extends Error {

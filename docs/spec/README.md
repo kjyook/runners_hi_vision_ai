@@ -26,11 +26,12 @@ SPEC-001의 승인 대상은 버전 1의 목적·범위·관찰/평가 계약·A
 | [SPEC-010](010-service-operations-and-pilot/spec.md) | v4 approved·WI-01/02 한 학습관 개발 정책·실제 E2E. WI-03 현장 평가/운영은 별도 승인 대기 |
 | [SPEC-011](011-focus-report-research/spec.md) | 격리 개발 환경에서 일일 몰입도 계산과 예약 발행을 검증 |
 | [SPEC-012](012-device-first-study-sync/spec.md) | v1 approved·ADR-0008 후속 단말15분 동기화·서버구간/행동 보관·하루보고·최대3장·교사조회·개발 검증, WI-01~07. 2026-11-18 사용자 직접 개발·게시·순차 병합 승인 |
-| [SPEC-013](013-local-photo-references/spec.md) | v1 approved. 학생 단말 원본과 서버 근거 참조 정책으로 전환 |
-| [SPEC-014](014-supervisor-monitoring/spec.md) | 감독관 실시간 모니터링(카메라 수신·비몰입 판정·기관별 대시보드) — v1 승인(2026-11-07)·v2·v3 승인(2026-11-10, 카테고리 unknown·신뢰값 / DB 축소)·v4 승인(2026-11-12, 이미지 전송 줄이기), 독립 검증 대기(2026-11-23 SPEC-003에서 재번호) |
-| [SPEC-015](015-supervisor-ui-revamp/spec.md) | 감독관 화면 개편(대시보드·카메라 모니터링·몰입률 집계) — v1 승인(2026-11-22), 구현 중(2026-11-23 SPEC-004에서 재번호) |
-| [SPEC-016](016-student-learning-navigation/spec.md) | 학생 학습 내비게이션(계획·세션·리포트·선택과목 추천) — v1 승인(2026-11-22), 구현 중(2026-11-23 SPEC-005에서 재번호) |
-| [SPEC-017](017-develop-integration/spec.md) | 팀 develop과 감독관·학생 기능 통합 — v1 승인(2026-11-23), [ADR-0010](../adr/0010-develop-integration.md) |
+| [SPEC-013](013-local-photo-references/spec.md) | v3 approved. 학생 단말 원본과 서버 근거 참조 정책, 합성 촬영·발행·7일 정리 종단 검증 및 서버 구간 동기화·보고 부하 |
+| [SPEC-014](014-study-report-retention/spec.md) | v1 approved. 서버 관찰 통계·상세 타임라인 30일, 일일 보고 요약·교사 확인 90일 보관 |
+| [SPEC-015](015-supervisor-monitoring/spec.md) | 감독관 실시간 모니터링(카메라 수신·비몰입 판정·기관별 대시보드) — v1 승인(2026-11-07)·v2·v3 승인(2026-11-10, 카테고리 unknown·신뢰값 / DB 축소)·v4 승인(2026-11-12, 이미지 전송 줄이기), 독립 검증 대기(2026-11-23 SPEC-003에서 재번호) |
+| [SPEC-016](016-supervisor-ui-revamp/spec.md) | 감독관 화면 개편(대시보드·카메라 모니터링·몰입률 집계) — v1 승인(2026-11-22), 구현 중(2026-11-23 SPEC-004에서 재번호) |
+| [SPEC-017](017-student-learning-navigation/spec.md) | 학생 학습 내비게이션(계획·세션·리포트·선택과목 추천) — v1 승인(2026-11-22), 구현 중(2026-11-23 SPEC-005에서 재번호) |
+| [SPEC-018](018-develop-integration/spec.md) | 팀 develop과 감독관·학생 기능 통합 — v1 승인(2026-11-23), [ADR-0011](../adr/0011-develop-integration.md) |
 
 승인 내용은 각 스펙의 사람 승인 기록, 현재 우선순위·배정·단계는 [TODO](todo.md), 수행 근거는 각 WI와 [보고서](../reports/README.md)를 확인합니다. 이 안내는 별도 승인·상태 원본이 아닙니다.
 

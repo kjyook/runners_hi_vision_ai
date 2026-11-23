@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 학생 API 요청·응답(SPEC-016). 계약 원본은 packages/contracts/src/student.ts 와 같다.
+ * 학생 API 요청·응답(SPEC-017). 계약 원본은 packages/contracts/src/student.ts 와 같다.
  * 비율 0~1, 시간 초, 시각 ISO-8601(UTC), 학습일은 서울 기준 날짜.
  */
 public final class LearningViews {

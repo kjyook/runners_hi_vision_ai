@@ -13,7 +13,7 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 import java.time.LocalDate;
 
-/** 학습 계획(목표). 학생 본인만 읽고 쓴다(SPEC-016). */
+/** 학습 계획(목표). 학생 본인만 읽고 쓴다(SPEC-017). */
 @Entity
 @Table(name = "nav_study_plans")
 public class StudyPlan {

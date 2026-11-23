@@ -13,7 +13,7 @@ interface Row { readonly id: number; weekday: number; start: string; end: string
 let seq = 0;
 const hm = (t: string) => t.slice(0, 5);
 
-/** 설정(SPEC-016): 요일별 공부 가능 시간(루틴 생성에 사용), 계정·개발 도구 */
+/** 설정(SPEC-017): 요일별 공부 가능 시간(루틴 생성에 사용), 계정·개발 도구 */
 export function SettingsView() {
   const { api, me } = useStudent();
   const [load, reload] = useLoad(() => api.availabilities(), [api]);

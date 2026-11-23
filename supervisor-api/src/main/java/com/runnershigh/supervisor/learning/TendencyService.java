@@ -16,7 +16,7 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 시간대별 과거 경향(SPEC-016, 데이터·알고리즘 설계 §6.1). 확률이 아니라 과거 관측의 축소 추정이다. */
+/** 시간대별 과거 경향(SPEC-017, 데이터·알고리즘 설계 §6.1). 확률이 아니라 과거 관측의 축소 추정이다. */
 @Service
 @Transactional
 public class TendencyService {

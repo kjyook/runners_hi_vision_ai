@@ -40,7 +40,7 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 학생 일간·주간·월간 리포트와 과거 경향(SPEC-016 WI-07·08, 데이터·알고리즘 설계 §5·§6.1·§7.4). */
+/** 학생 일간·주간·월간 리포트와 과거 경향(SPEC-017 WI-07·08, 데이터·알고리즘 설계 §5·§6.1·§7.4). */
 @Service
 @Transactional
 public class ReportService {

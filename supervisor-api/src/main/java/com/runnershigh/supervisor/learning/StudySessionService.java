@@ -18,7 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 학습 세션·휴식(SPEC-016 WI-03·04). 한 학생에게 진행 중 세션은 하나만 두고, 새로 시작하면 이전 세션을 REPLACED 로 닫는다.
+ * 학습 세션·휴식(SPEC-017 WI-03·04). 한 학생에게 진행 중 세션은 하나만 두고, 새로 시작하면 이전 세션을 REPLACED 로 닫는다.
  * 카메라 세션 ID 는 다른 학생의 카메라 세션이거나 이미 다른 학습 세션에 연결된 경우 409.
  */
 @Service

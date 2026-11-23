@@ -27,7 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
-/** SPEC-015 AC-03: 같은 학생·같은 종류(사유) 알림은 10분 안에 다시 띄우지 않는다(이벤트 기록은 남음). */
+/** SPEC-016 AC-03: 같은 학생·같은 종류(사유) 알림은 10분 안에 다시 띄우지 않는다(이벤트 기록은 남음). */
 class AlertCooldownTest {
 
     static final Instant NOW = Instant.parse("2026-11-22T05:00:00Z");

@@ -13,7 +13,7 @@ import styles from "./nav.module.css";
 import { useStudent } from "./student-shell";
 import { Card, cx, LoadView, Ring, Sparkline, useLoad } from "./ui";
 
-/** 학생 홈(학습 내비게이션, SPEC-016 WI-05·06): 진행률·오늘 경로·휴식·집중력 가계부·현재 집중도·다음 과목 */
+/** 학생 홈(학습 내비게이션, SPEC-017 WI-05·06): 진행률·오늘 경로·휴식·집중력 가계부·현재 집중도·다음 과목 */
 export function HomeView() {
   const { api } = useStudent();
   const [load, reload] = useLoad(() => api.navigation(), [api], 30_000);

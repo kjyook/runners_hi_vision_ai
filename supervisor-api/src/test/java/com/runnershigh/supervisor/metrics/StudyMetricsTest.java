@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** SPEC-016 AC-01: 학생 지표 확장(세션 경계·커버리지·상태별 시간·N분 칸·자정 경계). 정의는 데이터·알고리즘 설계 §3·§4. */
+/** SPEC-017 AC-01: 학생 지표 확장(세션 경계·커버리지·상태별 시간·N분 칸·자정 경계). 정의는 데이터·알고리즘 설계 §3·§4. */
 class StudyMetricsTest {
 
     static final Instant T0 = Instant.parse("2026-11-22T04:00:00Z"); // 13:00 KST

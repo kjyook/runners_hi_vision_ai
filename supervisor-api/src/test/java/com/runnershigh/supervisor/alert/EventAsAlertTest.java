@@ -25,7 +25,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
 
-/** SPEC-014 v3: 알림은 비몰입 이벤트 행 그 자체다(알림 ID = 이벤트 ID, 근거 이미지는 이벤트 컬럼). */
+/** SPEC-015 v3: 알림은 비몰입 이벤트 행 그 자체다(알림 ID = 이벤트 ID, 근거 이미지는 이벤트 컬럼). */
 class EventAsAlertTest {
 
     static final Instant NOW = Instant.parse("2026-11-10T05:00:00Z");

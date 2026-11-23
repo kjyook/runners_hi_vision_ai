@@ -360,7 +360,7 @@ public class MonitoringService {
     }
 
     /**
-     * 카메라·연결 문제(CHECK_REQUIRED) 진입 시 "상태 확인 필요" 이벤트(= 알림)를 만들고, 벗어나면 닫는다(SPEC-015).
+     * 카메라·연결 문제(CHECK_REQUIRED) 진입 시 "상태 확인 필요" 이벤트(= 알림)를 만들고, 벗어나면 닫는다(SPEC-016).
      * 같은 학생에게 10분 안에 다시 생기면 알림으로 띄우지 않는다(AlertService 쿨다운).
      */
     private void trackCheckNeeded(Student student, String sessionId, MonitoringStatus before, MonitoringStatus after, Instant at) {

@@ -2,6 +2,7 @@ package com.runnershigh.service.observations;
 
 import com.runnershigh.service.access.SessionBoundTransactions;
 import com.runnershigh.service.devices.DeviceService;
+import com.runnershigh.service.retention.StudyRetentionPolicy;
 import jakarta.servlet.DispatcherType;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,17 +18,17 @@ import org.springframework.jdbc.core.JdbcTemplate;
 @ConditionalOnProperty(prefix="rhv.study-intervals",name="enabled",havingValue="true")
 public class StudyIntervalConfiguration {
     @Bean StudyIntervalPolicyRegistry studyIntervalPolicyRegistry(@Value("${rhv.study-intervals.policy-registry-json}")String json){return new StudyIntervalPolicyRegistry(json);}
-    @Bean MysqlStudyIntervalRepository studyIntervalRepository(JdbcTemplate jdbc,StudyInputModeGuard modes,StudyIntervalPolicyRegistry registry,
+    @Bean MysqlStudyIntervalRepository studyIntervalRepository(JdbcTemplate jdbc,StudyInputModeGuard modes,StudyIntervalPolicyRegistry registry,StudyRetentionPolicy retention,
             @Value("${rhv.study-intervals.max-intervals-per-day}")int intervals,@Value("${rhv.study-intervals.max-revisions-per-interval}")int revisions,
             @Value("${rhv.study-intervals.max-stored-bytes-per-day}")long stored,@Value("${rhv.study-intervals.max-read-rows}")int rows,
             @Value("${rhv.study-intervals.max-read-bytes}")long bytes,@Value("${rhv.study-intervals.max-recent-receipts-per-day}")int recent){
-        var repository=new MysqlStudyIntervalRepository(jdbc,new MysqlStudyIntervalRepository.Limits(intervals,revisions,stored,rows,bytes,recent),modes);
+        var repository=new MysqlStudyIntervalRepository(jdbc,new MysqlStudyIntervalRepository.Limits(intervals,revisions,stored,rows,bytes,recent),modes,retention);
         registry.facilities().forEach(repository::initializeFacility);return repository;
     }
     @Bean StudyIntervalService studyIntervalService(SessionBoundTransactions transactions,DeviceService devices,MysqlStudyIntervalRepository repository,
             MysqlCaptureStreamRepository streams,MysqlCapturePlanPolicyRepository policies,MysqlCaptureClockRepository clocks,
-            MysqlCapturePlanEventRepository events,ObservationIntakePolicy intake,StudyIntervalPolicyRegistry registry){
-        return new StudyIntervalService(transactions,devices,repository,streams,policies,clocks,events,intake,registry);
+            MysqlCapturePlanEventRepository events,ObservationIntakePolicy intake,StudyIntervalPolicyRegistry registry,StudyRetentionPolicy retention){
+        return new StudyIntervalService(transactions,devices,repository,streams,policies,clocks,events,intake,registry,retention);
     }
     @Bean StudyIntervalHttpPolicy studyIntervalHttpPolicy(@Value("${rhv.study-intervals.max-json-bytes}")int bytes,
             @Value("${rhv.study-intervals.max-concurrent-requests}")int requests,@Value("${rhv.study-intervals.request-timeout}")Duration timeout){return new StudyIntervalHttpPolicy(bytes,requests,timeout);}

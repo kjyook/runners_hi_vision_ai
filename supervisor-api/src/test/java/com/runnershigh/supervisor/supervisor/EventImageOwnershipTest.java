@@ -78,7 +78,7 @@ class EventImageOwnershipTest {
         eventMocks.put(eventId, e);
     }
 
-    /** 근거 이미지 참조는 이벤트 컬럼(start_image_ref)에 있다(SPEC-014 v3) */
+    /** 근거 이미지 참조는 이벤트 컬럼(start_image_ref)에 있다(SPEC-015 v3) */
     private void evidenceRow(long eventId, String ref) {
         when(eventMocks.get(eventId).evidenceRef(EvidenceType.START)).thenReturn(ref);
     }

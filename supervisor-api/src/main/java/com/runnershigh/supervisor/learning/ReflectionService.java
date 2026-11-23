@@ -8,7 +8,7 @@ import java.time.LocalDate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 하루 만족도·메모(SPEC-016). 없으면 빈 값으로 돌려준다. */
+/** 하루 만족도·메모(SPEC-017). 없으면 빈 값으로 돌려준다. */
 @Service
 @Transactional
 public class ReflectionService {

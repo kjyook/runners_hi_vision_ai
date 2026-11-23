@@ -1,5 +1,7 @@
 # 중요한 결정 이력
 
+서버 보관 기간과 출시 범위는 [ADR-0010](0010-retention-and-release-scope.md)에서 확정했다. 상세 타임라인은 30일, 일일 보고와 교사 확인은 90일이며 출시 후보에서 예전 화면과 JPEG 업로드를 비활성화한다.
+
 최신 사진 저장 결정은 [ADR-0009](0009-local-photo-references-only.md)이다. 아래 ADR-0008의 15분 동기화 설계를 사용하며 사진의 서버 사본 정책은 ADR-0009를 따른다.
 
 최신 저장·집계 방향은 [ADR-0008](0008-device-first-aggregation-and-batched-sync.md)이다. 2026-11-18 사용자 수용에 따라 단말 상세 기록·15분 전송·서버 구간 통계/행동 구간·하루 최대 근거 3장으로 정리했다. 아래 과거 결정의 변경 범위와 현재 구현/미정은 새 ADR에서 구분한다.
@@ -19,4 +21,4 @@ ID는 ADR-NNNN, 파일명은 NNNN-kebab-case.md입니다. 상태는 proposed/acc
 
 - [ADR-0007: 서비스 개발 스택과 학습관 발급 계정](0007-service-stack-and-account-auth.md) — React/Vite·Spring Boot·MySQL과 Spring Security/서버 세션 개발 기준.
 - [ADR-0008: 단말 영속 기록·15분 동기화와 서버 요약 보관](0008-device-first-aggregation-and-batched-sync.md) — accepted; 2026-11-18 사용자 추천안 수용. IndexedDB 상세 7일, 서버 15분 통계·행동 구간, 운영일당 근거 최대 3장. 새 구조 구현·부하 검증과 서버 통계/보고 보관 일수는 별도다.
-- [ADR-0010: 팀 develop과 감독관·학생 내비게이션 기능 통합 기준](0010-develop-integration.md) — accepted; 2026-11-23 사용자 통합 질문 15개 답변. 팀 backend·Vite·계정 세션·다섯 관찰·단말 사진 기준, 실시간 1분 최신 상태와 몰입 관찰 비율 표시 추가.
+- [ADR-0011: 팀 develop과 감독관·학생 내비게이션 기능 통합 기준](0011-develop-integration.md) — accepted; 2026-11-23 사용자 통합 질문 15개 답변. 팀 backend·Vite·계정 세션·다섯 관찰·단말 사진 기준, 실시간 1분 최신 상태와 몰입 관찰 비율 표시 추가.

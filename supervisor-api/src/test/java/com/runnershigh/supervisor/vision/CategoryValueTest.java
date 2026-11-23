@@ -18,7 +18,7 @@ import java.util.Set;
 import org.hibernate.validator.messageinterpolation.ParameterMessageInterpolator;
 import org.junit.jupiter.api.Test;
 
-/** SPEC-014 v2: 카테고리 값은 true/false/"unknown" 또는 { value, confidence(0~1) } 로 받는다. */
+/** SPEC-015 v2: 카테고리 값은 true/false/"unknown" 또는 { value, confidence(0~1) } 로 받는다. */
 class CategoryValueTest {
 
     private final ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());

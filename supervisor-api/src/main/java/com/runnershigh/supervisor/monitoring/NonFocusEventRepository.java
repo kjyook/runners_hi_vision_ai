@@ -17,7 +17,7 @@ public interface NonFocusEventRepository extends JpaRepository<NonFocusEvent, Lo
 
     Optional<NonFocusEvent> findByIdAndInstitutionId(Long id, Long institutionId);
 
-    // ---- 감독관 알림(이벤트 1건 = 알림 1건, SPEC-014 v3). 쿨다운으로 띄우지 않은 이벤트(notified=false)는 빼고 본다(SPEC-015) ----
+    // ---- 감독관 알림(이벤트 1건 = 알림 1건, SPEC-015 v3). 쿨다운으로 띄우지 않은 이벤트(notified=false)는 빼고 본다(SPEC-016) ----
 
     List<NonFocusEvent> findByInstitutionIdAndNotifiedTrueOrderByConfirmedAtDesc(Long institutionId, Pageable pageable);
 

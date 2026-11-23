@@ -26,14 +26,14 @@ public class AlertService {
     public enum StatusFilter { OPEN, ACKNOWLEDGED, ALL }
 
     /**
-     * SPEC-014 v3: 알림은 비몰입 이벤트 행 그 자체다(알림 ID = 이벤트 ID). 따로 저장하지 않고
+     * SPEC-015 v3: 알림은 비몰입 이벤트 행 그 자체다(알림 ID = 이벤트 ID). 따로 저장하지 않고
      * 이벤트의 확인 시각·근거 이미지 컬럼으로 알림 화면을 만든다. 발생 시각은 비몰입 확정 시각(confirmed_at)이다.
      */
     private final NonFocusEventRepository events;
     private final StudentRepository students;
     private final ApplicationEventPublisher publisher;
     private final Clock clock;
-    /** 같은 학생·같은 종류(사유) 알림을 다시 띄우지 않는 시간(SPEC-015, 기본 10분) */
+    /** 같은 학생·같은 종류(사유) 알림을 다시 띄우지 않는 시간(SPEC-016, 기본 10분) */
     private Duration cooldown = Duration.ofMinutes(10);
 
     public AlertService(NonFocusEventRepository events, StudentRepository students,

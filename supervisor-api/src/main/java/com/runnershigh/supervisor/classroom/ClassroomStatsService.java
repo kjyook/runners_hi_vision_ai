@@ -47,7 +47,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 반 단위 화면 집계(SPEC-015). 저장된 프레임·판정 상태·행동 구간을 읽기만 하고 판정 규칙은 바꾸지 않는다.
+ * 반 단위 화면 집계(SPEC-016). 저장된 프레임·판정 상태·행동 구간을 읽기만 하고 판정 규칙은 바꾸지 않는다.
  * 모든 조회는 감독관 토큰의 기관으로 제한한다(다른 기관의 반·학생은 404).
  */
 @Service

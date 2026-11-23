@@ -306,7 +306,7 @@ class SupervisorFlowIntegrationTest {
 
     @Test
     void 카테고리_unknown_과_신뢰값을_받아_저장하고_상세에_표시한다() throws Exception {
-        // V3 마이그레이션 이후 스키마로 저장·조회되는지 확인한다(SPEC-014 v2).
+        // V3 마이그레이션 이후 스키마로 저장·조회되는지 확인한다(SPEC-015 v2).
         String body = """
                 {"studentId":110,"sessionId":"s-110","frameId":"f110-0","capturedAt":"%s",
                  "categories":{"presence":{"value":true,"confidence":0.97},"lyingDown":{"value":false,"confidence":0.88},
@@ -343,7 +343,7 @@ class SupervisorFlowIntegrationTest {
 
     @Test
     void 반_현황_리포트와_상태_확인_필요_알림() throws Exception {
-        // SPEC-015: 학생 111 휴대폰 60초(의심=주의), 학생 112 분석 불가(카메라 문제 → 상태 확인 필요 알림)
+        // SPEC-016: 학생 111 휴대폰 60초(의심=주의), 학생 112 분석 불가(카메라 문제 → 상태 확인 필요 알림)
         for (int i = 0; i <= 3; i++) {
             sendAndAwait(INGEST_A, 111, "s-111", "f111-" + i, i * 20L, true, false, true);
         }

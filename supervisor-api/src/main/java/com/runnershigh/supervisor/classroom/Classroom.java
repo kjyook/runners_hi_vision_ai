@@ -5,7 +5,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
-/** 반(교실). 같은 기관 안의 학생 묶음이다(SPEC-015). */
+/** 반(교실). 같은 기관 안의 학생 묶음이다(SPEC-016). */
 @Entity
 @Table(name = "classrooms")
 public class Classroom {

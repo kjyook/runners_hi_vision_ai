@@ -93,6 +93,7 @@ function DaySummary({ report }: { report: DayReport }) {
 }
 
 function Timeline({ timeline }: { timeline: TeacherStudentReport["timeline"] }) {
+  if (timeline?.status === "expired") return <p>상세 타임라인의 30일 보관 기간이 지났습니다.</p>;
   if (!timeline || timeline.status === "not_stored") return <p>이 발행본에 저장된 타임라인이 없습니다.</p>;
   return <>
     <p>{sessionText[timeline.sessionStatus]}</p>

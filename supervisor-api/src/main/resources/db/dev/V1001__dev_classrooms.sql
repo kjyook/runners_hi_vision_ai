@@ -1,4 +1,4 @@
--- 로컬 개발용 반·학생(SPEC-015). 실제 데이터와 구분되도록 이름에 [테스트] 를 붙인다.
+-- 로컬 개발용 반·학생(SPEC-016). 실제 데이터와 구분되도록 이름에 [테스트] 를 붙인다.
 UPDATE institutions SET name = CONCAT('[테스트] ', name) WHERE name NOT LIKE '[테스트]%';
 UPDATE students SET name = CONCAT('[테스트] ', name) WHERE name NOT LIKE '[테스트]%';
 

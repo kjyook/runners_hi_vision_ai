@@ -1,4 +1,4 @@
-// 학생 학습 내비게이션 API 계약(SPEC-016). 서버 원본: supervisor-api `learning/LearningViews.java`·`ReportViews.java`.
+// 학생 학습 내비게이션 API 계약(SPEC-017). 서버 원본: supervisor-api `learning/LearningViews.java`·`ReportViews.java`.
 // 비율은 0~1, 시간은 초, 시각은 ISO-8601(UTC), 학습일(date)은 서울 기준 YYYY-MM-DD. 데이터 부족 값은 null.
 
 export const PLAN_STATUSES = ["PLANNED", "IN_PROGRESS", "DONE", "SKIPPED"] as const;

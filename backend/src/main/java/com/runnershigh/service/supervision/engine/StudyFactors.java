@@ -3,9 +3,9 @@ package com.runnershigh.service.supervision.engine;
 import java.util.Objects;
 
 /**
- * 팀 서비스의 다섯 관찰 값(packages/contracts observation.ts 의 studyFactorKeys, ADR-0010 결정 4).
+ * 팀 서비스의 다섯 관찰 값(packages/contracts observation.ts 의 studyFactorKeys, ADR-0011 결정 4).
  * 실시간 판정에는 personVisible·phoneInteraction·deskResting 만 쓰고,
- * headDown·readingOrWriting 은 저장·표시용이다(ADR-0010 결정 13).
+ * headDown·readingOrWriting 은 저장·표시용이다(ADR-0011 결정 13).
  */
 public record StudyFactors(
         Observation personVisible,

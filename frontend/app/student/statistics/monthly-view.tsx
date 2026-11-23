@@ -9,7 +9,7 @@ import { BarChart, Card, cx, EstimateNote, LoadView, Placeholder, ReportTabs, us
 
 const SUBJECT_COLORS = ["#5b4fe0", "#3e7bfa", "#1fae8c", "#d9467f", "#b98200", "#7c5ce6", "#6b7280"];
 
-/** 월간 학습 통계(SPEC-016 WI-08): 달력·과목별 시간·비율·목표 대비·주별 추이·개선 사항 */
+/** 월간 학습 통계(SPEC-017 WI-08): 달력·과목별 시간·비율·목표 대비·주별 추이·개선 사항 */
 export function MonthlyView() {
   const { api, today } = useStudent();
   const thisMonth = monthOf(today);

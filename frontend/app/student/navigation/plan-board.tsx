@@ -14,7 +14,7 @@ import { Card, cx, EstimateNote, LoadView, Placeholder, useLoad } from "../ui";
 
 const DIFFICULTY_TEXT: Record<number, string> = { 1: "쉬움", 2: "보통", 3: "어려움" };
 
-/** 학습 계획·루틴(SPEC-016 WI-05·06): 날짜별 계획 CRUD·상태 변경, 규칙 기반 루틴 생성·수정 */
+/** 학습 계획·루틴(SPEC-017 WI-05·06): 날짜별 계획 CRUD·상태 변경, 규칙 기반 루틴 생성·수정 */
 export function PlanBoard() {
   const { api, today } = useStudent();
   const [date, setDate] = useState(today);

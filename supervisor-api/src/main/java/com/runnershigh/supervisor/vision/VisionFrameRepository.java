@@ -23,7 +23,7 @@ public interface VisionFrameRepository extends JpaRepository<VisionFrame, Long> 
 
     Optional<VisionFrame> findByFrameId(String frameId);
 
-    /** 감독관 화면 집계용(SPEC-015): 판정에 반영된 프레임만, 학생·캡처 순서 */
+    /** 감독관 화면 집계용(SPEC-016): 판정에 반영된 프레임만, 학생·캡처 순서 */
     @Query("""
             select f from VisionFrame f
             where f.studentId in :studentIds and f.capturedAt >= :from

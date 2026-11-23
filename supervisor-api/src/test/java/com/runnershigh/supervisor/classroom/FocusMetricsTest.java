@@ -22,7 +22,7 @@ import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** SPEC-015 AC-01: 감독관 화면 집계 — 결측은 0% 가 아니라 null, 판단 불가는 분모에서 뺀다. */
+/** SPEC-016 AC-01: 감독관 화면 집계 — 결측은 0% 가 아니라 null, 판단 불가는 분모에서 뺀다. */
 class FocusMetricsTest {
 
     static final Instant T0 = Instant.parse("2026-11-22T05:00:00Z");

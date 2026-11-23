@@ -4,7 +4,7 @@ import java.util.Objects;
 
 /**
  * Vision AI 의 5개 카테고리 관찰값(YES / NO / UNKNOWN). 신뢰값은 판정에 쓰지 않으므로 엔진에는 넣지 않는다
- * (저장·표시는 vision 패키지의 CategoryConfidences, SPEC-014 v2).
+ * (저장·표시는 vision 패키지의 CategoryConfidences, SPEC-015 v2).
  */
 public record Categories(
         Observation presence,

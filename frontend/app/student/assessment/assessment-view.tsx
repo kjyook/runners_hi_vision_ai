@@ -4,7 +4,7 @@ import styles from "../nav.module.css";
 import { Card, cx, EstimateNote } from "../ui";
 
 /**
- * 학습 성향 진단(SPEC-016 WI-09). 문항·채점표가 아직 제공되지 않아(Q-04 "나중에 제공") 진단을 열지 않는다.
+ * 학습 성향 진단(SPEC-017 WI-09). 문항·채점표가 아직 제공되지 않아(Q-04 "나중에 제공") 진단을 열지 않는다.
  * 임의 문항·가짜 결과를 보여 주지 않는다.
  */
 export function AssessmentView() {

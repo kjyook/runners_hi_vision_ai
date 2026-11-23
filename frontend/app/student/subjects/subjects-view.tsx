@@ -6,7 +6,7 @@ import { useStudent } from "../student-shell";
 import { Card, cx, EstimateNote, LoadView, Placeholder, useLoad } from "../ui";
 
 /**
- * 고교 선택과목 추천(SPEC-016 WI-10). 학교 개설 과목·진로↔과목 연계표가 아직 제공되지 않아(Q-05) 추천은 비활성이다.
+ * 고교 선택과목 추천(SPEC-017 WI-10). 학교 개설 과목·진로↔과목 연계표가 아직 제공되지 않아(Q-05) 추천은 비활성이다.
  * 지금 있는 실제 데이터(과목별 학습 행동 지표)만 보조 지표로 보여 준다. 과목명·추천 결과를 임의로 만들지 않는다.
  */
 export function SubjectsView() {

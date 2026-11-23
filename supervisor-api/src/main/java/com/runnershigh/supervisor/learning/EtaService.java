@@ -17,7 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 학습 속도·예상 완료시간·개인 블록 길이(SPEC-016 WI-06, 데이터·알고리즘 설계 §6.2·§7.1).
+ * 학습 속도·예상 완료시간·개인 블록 길이(SPEC-017 WI-06, 데이터·알고리즘 설계 §6.2·§7.1).
  * 진도 구간의 시간은 벽시계가 아니라 그 계획 세션의 순공시간(휴식 제외)이다.
  */
 @Service

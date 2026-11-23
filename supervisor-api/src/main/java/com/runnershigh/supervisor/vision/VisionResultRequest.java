@@ -9,7 +9,7 @@ import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
 
 /**
- * POST /api/vision/results 요청(CLAUDE.md §6.1 초안, SPEC-014 v2). 알 수 없는 최상위 필드는 무시한다.
+ * POST /api/vision/results 요청(CLAUDE.md §6.1 초안, SPEC-015 v2). 알 수 없는 최상위 필드는 무시한다.
  * frameStatus 는 제안 필드(기본 OK). UNAVAILABLE 이면 categories 를 생략할 수 있다.
  * 카테고리 값은 true/false/"unknown" 또는 { value, confidence } 형태다({@link CategoryValue}).
  */

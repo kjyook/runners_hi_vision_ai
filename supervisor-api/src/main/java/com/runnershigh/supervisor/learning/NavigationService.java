@@ -34,7 +34,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 학생 홈(학습 내비게이션) 한 번 조회(SPEC-016 WI-06). 진척률·예상 완료·오늘 경로·집중력 가계부·현재 집중도·휴식 제안.
+ * 학생 홈(학습 내비게이션) 한 번 조회(SPEC-017 WI-06). 진척률·예상 완료·오늘 경로·집중력 가계부·현재 집중도·휴식 제안.
  * 휴식 제안은 서버가 판단해 내려 주고(데이터·알고리즘 설계 §7.3), 학생이 수락·건너뛰기를 고른다(자동 휴식 없음).
  */
 @Service

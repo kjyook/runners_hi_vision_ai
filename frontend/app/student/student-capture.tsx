@@ -273,7 +273,7 @@ function CaptureConsole({ api, me }: { api: StudentApi; me: VisionMe }) {
     const image = await grab();
     const result = image ? await analyzer.analyze(image).catch(() => null) : null;
     const metadata = buildMetadata({ studentId, sessionId, frameId, capturedAt, categories: result });
-    // SPEC-014 v4: 행동 감지·판단 불가 프레임만 이미지를 붙인다. 평소 프레임과 분석 불가 프레임은 결과만 보낸다.
+    // SPEC-015 v4: 행동 감지·판단 불가 프레임만 이미지를 붙인다. 평소 프레임과 분석 불가 프레임은 결과만 보낸다.
     const sendImage = result && shouldAttachImage(result) ? image : null;
     setLog((items) => [{
       frameId,

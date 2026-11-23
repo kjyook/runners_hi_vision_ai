@@ -155,7 +155,7 @@ test("API 클라이언트: 인증 헤더, 이미지 404 는 null, 서버 경로�
   assert.equal(supervisorWsUrl("https://a.example"), "wss://a.example/ws");
 });
 
-test("AI 신뢰값은 백분율로, 없으면 - (SPEC-014 v2)", () => {
+test("AI 신뢰값은 백분율로, 없으면 - (SPEC-015 v2)", () => {
   assert.equal(formatConfidence(0.873), "87%");
   assert.equal(formatConfidence(1), "100%");
   assert.equal(formatConfidence(0), "0%");

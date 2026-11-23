@@ -60,7 +60,7 @@ public class VisionFrame {
     @Column(name = "hand_visible")
     private Observation handVisible;
 
-    /** 카테고리별 신뢰값(0~1). 저장·표시만 하고 판정에는 쓰지 않는다(SPEC-014 v2). */
+    /** 카테고리별 신뢰값(0~1). 저장·표시만 하고 판정에는 쓰지 않는다(SPEC-015 v2). */
     @Column(name = "presence_confidence")
     private Double presenceConfidence;
 

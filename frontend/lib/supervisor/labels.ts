@@ -55,7 +55,7 @@ export const EVIDENCE_LABEL: Record<EvidenceType, string> = {
   CONFIRMATION: "비몰입 확정",
 };
 
-/** AI 분석 카테고리 이름(SPEC-014 v2) */
+/** AI 분석 카테고리 이름(SPEC-015 v2) */
 export const CATEGORY_KEY_LABEL: Record<CategoryKey, string> = {
   presence: "자리에 있음",
   lyingDown: "엎드림",

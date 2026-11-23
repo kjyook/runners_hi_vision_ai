@@ -14,7 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * 학생 학습 내비게이션 규칙(SPEC-016, 데이터·알고리즘 설계 §6·§7). Spring·DB 의존 없는 결정적 계산이다.
+ * 학생 학습 내비게이션 규칙(SPEC-017, 데이터·알고리즘 설계 §6·§7). Spring·DB 의존 없는 결정적 계산이다.
  * 같은 입력이면 항상 같은 결과를 돌려준다.
  */
 public final class LearningRules {

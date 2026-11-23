@@ -74,7 +74,7 @@ public class SupervisorQueryService {
     private final VisionImageRepository visionImages;
     private final VisionFrameRepository visionFrames;
     private final Clock clock;
-    /** 테스트 데이터(LOCAL_TEST) / 공용 DB(SHARED) 구분 표시 — SPEC-015 */
+    /** 테스트 데이터(LOCAL_TEST) / 공용 DB(SHARED) 구분 표시 — SPEC-016 */
     private String dataSource = "SHARED";
 
     @org.springframework.beans.factory.annotation.Value("${supervisor.data-source:SHARED}")
@@ -269,7 +269,7 @@ public class SupervisorQueryService {
         Map<String, Instant> capturedAt = capturedAtOf(rows);
         List<EventView> out = new ArrayList<>();
         for (NonFocusEvent e : rows) {
-            // 이벤트 1건 = 알림 1건(SPEC-014 v3): 알림 ID 는 이벤트 ID
+            // 이벤트 1건 = 알림 1건(SPEC-015 v3): 알림 ID 는 이벤트 ID
             out.add(new EventView(e.getId(), e.getReason(), e.getStartedAt(), e.getConfirmedAt(), e.getEndedAt(),
                     e.isNotified() ? e.getId() : null, e.getAcknowledgedAt() != null, imageViews(e, capturedAt)));
         }

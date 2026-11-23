@@ -27,7 +27,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 학생 하루 집계(SPEC-016 WI-07·08, 데이터·알고리즘 설계 §3·§5). 학습 세션·휴식으로 공부·순공시간을, 연결된 카메라 세션의
+ * 학생 하루 집계(SPEC-017 WI-07·08, 데이터·알고리즘 설계 §3·§5). 학습 세션·휴식으로 공부·순공시간을, 연결된 카메라 세션의
  * 판정 반영 프레임으로 AI 추정 지표를 시간(서울)별로 만든다.
  * <p>
  * 지난 날짜는 학습일이 끝나고 1시간 지난 뒤 계산한 프레임 집계를 {@code nav_focus_hourly}·{@code nav_focus_days} 에 저장해

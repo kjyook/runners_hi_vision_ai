@@ -1,6 +1,7 @@
 package com.runnershigh.service.reports;
 
 import com.runnershigh.service.observations.MysqlObservationRepository;
+import com.runnershigh.service.retention.StudyRetentionPolicy;
 import com.runnershigh.service.roster.MysqlRosterHistoryRepository;
 import com.runnershigh.service.shared.ServiceTime;
 import java.time.Clock;
@@ -11,6 +12,7 @@ import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -33,6 +35,7 @@ import static com.runnershigh.service.observations.ObservationValues.*;
 class ReportDevelopmentPublicationJob {
     private static final Logger LOG = LoggerFactory.getLogger(ReportDevelopmentPublicationJob.class);
     private final Clock clock;
+    private final StudyRetentionPolicy retention;
     private final ReportInputConfiguration inputConfig;
     private final ReportJobRegistry registry;
     private final String facility;
@@ -44,13 +47,24 @@ class ReportDevelopmentPublicationJob {
     ReportDevelopmentPublicationJob(JdbcTemplate jdbc, PlatformTransactionManager transactions,
             MysqlObservationRepository observations, Optional<DevelopmentReportEvidence> evidenceProvider,
             ObjectProvider<MysqlReportInput.AuxiliarySource> auxiliarySource, Clock clock, Environment environment,
+            String raw, Duration retryDelay) {
+        this(jdbc,transactions,observations,evidenceProvider,auxiliarySource,clock,environment,raw,retryDelay,
+                StudyRetentionPolicy.disabled());
+    }
+
+    @Autowired
+    ReportDevelopmentPublicationJob(JdbcTemplate jdbc, PlatformTransactionManager transactions,
+            MysqlObservationRepository observations, Optional<DevelopmentReportEvidence> evidenceProvider,
+            ObjectProvider<MysqlReportInput.AuxiliarySource> auxiliarySource, Clock clock, Environment environment,
             @Value("${rhv.report-publication-development.job-json}") String raw,
-            @Value("${rhv.report-publication-development.retry-delay}") Duration retryDelay) {
+            @Value("${rhv.report-publication-development.retry-delay}") Duration retryDelay,
+            StudyRetentionPolicy retention) {
         if (retryDelay.compareTo(Duration.ofSeconds(1)) < 0 || retryDelay.compareTo(Duration.ofMinutes(5)) > 0
                 || !retryDelay.equals(Duration.ofMillis(retryDelay.toMillis()))) {
             throw new IllegalArgumentException("invalid_report_publication_development_retry_delay");
         }
         this.clock = clock;
+        this.retention = retention;
         var config = configuration(raw, environment.acceptsProfiles(Profiles.of("report-focus-research")));
         var evidencePolicy = evidenceProvider.isPresent() ? config.get("evidencePolicy") : null;
         inputConfig = new ReportInputConfiguration(config.get("schedule"), config.get("aggregationPolicy"), evidencePolicy);
@@ -61,7 +75,7 @@ class ReportDevelopmentPublicationJob {
                 "policyHash", inputConfig.policyHash(), "validFrom", config.get("validFrom"),
                 "validUntil", config.get("validUntil"))));
         var jobs = new ReportJobTransactions(jdbc, transactions, clock, () -> registry);
-        repository = new MysqlReportPublicationRepository(jdbc, jobs);
+        repository = new MysqlReportPublicationRepository(jdbc, jobs, retention);
         var limits = new MysqlObservationRepository.BatchLimits(limit(config, "maxCaptureBindings"),
                 limit(config, "maxSessionIds"), limit(config, "maxJdbcRows"));
         input = new MysqlReportInput(jobs, new MysqlRosterHistoryRepository(jdbc), observations, inputConfig, limits,
@@ -85,8 +99,9 @@ class ReportDevelopmentPublicationJob {
     }
 
     Map<String,Object> runDue() {
-        String now = ServiceTime.format(clock.instant());
-        if (registry.select(facility, date, now) == null) return map("status", "inactive");
+        var at = clock.instant();
+        String now = ServiceTime.format(at);
+        if (retention.detailExpired(date,at) || registry.select(facility, date, now) == null) return map("status", "inactive");
 
         var schedule = inputConfig.schedule();
         var supplement = ReportSchedule.plan(schedule, "supplement_02", now);

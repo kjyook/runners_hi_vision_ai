@@ -1,4 +1,4 @@
-// 감독관 모니터링 계약 (SPEC-014). supervisor-api(Spring Boot)의 SupervisorViews·AlertView·RealtimeMessages 와 같은 형태다.
+// 감독관 모니터링 계약 (SPEC-015). supervisor-api(Spring Boot)의 SupervisorViews·AlertView·RealtimeMessages 와 같은 형태다.
 // 시각은 모두 ISO-8601 UTC 문자열이며 화면에서 Asia/Seoul 로 표시한다.
 
 export const MONITORING_STATUSES = ["FOCUSED", "SUSPECTED", "NON_FOCUSED", "CHECK_REQUIRED"] as const;
@@ -92,7 +92,7 @@ export interface LatestImage {
   readonly url: string;
 }
 
-// ---- AI 분석값: 카테고리 값(YES/NO/UNKNOWN)과 신뢰값(0~1) (SPEC-014 v2) ----
+// ---- AI 분석값: 카테고리 값(YES/NO/UNKNOWN)과 신뢰값(0~1) (SPEC-015 v2) ----
 
 export const CATEGORY_KEYS = ["presence", "lyingDown", "phoneUsage", "headDown", "handVisible"] as const;
 export type CategoryKey = (typeof CATEGORY_KEYS)[number];
@@ -124,7 +124,7 @@ export interface StudentDetailResponse {
   readonly latestObservation: LatestObservation | null;
 }
 
-/** 알림 종류(SPEC-015): 비몰입 지속 | 카메라·연결 상태 확인 필요 */
+/** 알림 종류(SPEC-016): 비몰입 지속 | 카메라·연결 상태 확인 필요 */
 export const ALERT_TYPES = ["NON_FOCUSED", "CHECK_NEEDED"] as const;
 export type AlertType = (typeof ALERT_TYPES)[number];
 
@@ -151,7 +151,7 @@ export interface SupervisorMe {
   readonly supervisorName: string | null;
   readonly institutionId: number;
   readonly institutionName: string | null;
-  /** 데이터 출처(SPEC-015): 로컬·테스트 시드면 화면에 "로컬 테스트 데이터" 를 표시한다 */
+  /** 데이터 출처(SPEC-016): 로컬·테스트 시드면 화면에 "로컬 테스트 데이터" 를 표시한다 */
   readonly dataSource?: "LOCAL_TEST" | "SHARED";
 }
 
@@ -299,7 +299,7 @@ export interface VisionMe {
   readonly seatLabel: string | null;
 }
 
-// ---- 감독관 화면 개편(SPEC-015): 반·몰입률 집계 ----
+// ---- 감독관 화면 개편(SPEC-016): 반·몰입률 집계 ----
 // 몰입률은 0~1 비율이며 데이터가 부족하면 null 이다(결측을 0% 로 표시하지 않는다).
 
 /** 화면 상태 라벨. INACTIVE = 세션 없음·휴식, null = 측정 전 */

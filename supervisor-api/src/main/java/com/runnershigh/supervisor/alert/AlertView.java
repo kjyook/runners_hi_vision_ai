@@ -8,7 +8,7 @@ import java.util.List;
 public record AlertView(
         long alertId,
         long eventId,
-        /** NON_FOCUSED(비몰입 지속) | CHECK_NEEDED(카메라·연결 상태 확인 필요) — SPEC-015. 실시간 메시지의 type 과 겹치지 않게 alertType */
+        /** NON_FOCUSED(비몰입 지속) | CHECK_NEEDED(카메라·연결 상태 확인 필요) — SPEC-016. 실시간 메시지의 type 과 겹치지 않게 alertType */
         String alertType,
         long studentId,
         String studentName,

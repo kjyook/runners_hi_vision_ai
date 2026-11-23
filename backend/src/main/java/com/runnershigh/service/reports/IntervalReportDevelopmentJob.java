@@ -3,9 +3,11 @@ package com.runnershigh.service.reports;
 import com.runnershigh.service.observations.*;
 import com.runnershigh.service.roster.MysqlBoundedRosterHistory;
 import com.runnershigh.service.reports.bounded.*;
+import com.runnershigh.service.retention.StudyRetentionPolicy;
 import com.runnershigh.service.shared.ServiceTime;
 import java.time.*;
 import java.util.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -27,11 +29,19 @@ public class IntervalReportDevelopmentJob {
     private record Entry(Request first,Request supplement){}
     private final Clock clock;private final ReportJobRegistry registry;private final BoundedReportPublication publisher;
     private final List<Entry> entries;private final int maxPages;
+    public IntervalReportDevelopmentJob(JdbcTemplate jdbc, PlatformTransactionManager transactions,
+            MysqlObservationRepository observations, MysqlStudyIntervalRepository intervals, MysqlCapturePlanEventRepository plans,
+            StudyIntervalPolicyRegistry intervalPolicies, Clock clock, String raw, Duration pollDelay) {
+        this(jdbc, transactions, observations, intervals, plans, intervalPolicies, clock, raw, pollDelay,
+                StudyRetentionPolicy.disabled());
+    }
+
+    @Autowired
     public IntervalReportDevelopmentJob(JdbcTemplate jdbc,PlatformTransactionManager transactions,
             MysqlObservationRepository observations,MysqlStudyIntervalRepository intervals,MysqlCapturePlanEventRepository plans,
             StudyIntervalPolicyRegistry intervalPolicies,Clock clock,
             @Value("${rhv.interval-report-publication.jobs-json}")String raw,
-            @Value("${rhv.interval-report-publication.poll-delay}")Duration pollDelay){
+            @Value("${rhv.interval-report-publication.poll-delay}")Duration pollDelay, StudyRetentionPolicy retention){
         this.clock=Objects.requireNonNull(clock);
         if(pollDelay.compareTo(Duration.ofSeconds(1))<0||pollDelay.compareTo(Duration.ofMinutes(5))>0||!pollDelay.equals(Duration.ofMillis(pollDelay.toMillis())))throw new IllegalArgumentException("invalid_interval_report_poll_delay");
         var doc=copy(json(raw));if(!keys(doc,"schemaVersion","version","entries","limits")||!count(doc.get("schemaVersion"),1)||countValue(doc.get("schemaVersion"))!=1||!version(doc.get("version"))||!(doc.get("entries") instanceof List<?> list)||list.isEmpty()||list.size()>32)throw new IllegalArgumentException("invalid_interval_report_jobs");
@@ -62,7 +72,7 @@ public class IntervalReportDevelopmentJob {
             public RosterPage roster(ReportJobTransactions.Context c,JobSnapshot j,String after,int limit){return select.apply(List.of(j.facilityId(),j.serviceDate())).roster(c,j,after,limit);}
             public StudentSources student(ReportJobTransactions.Context c,JobSnapshot j,Map<String,Object> member){return select.apply(List.of(j.facilityId(),j.serviceDate())).student(c,j,member);}
         };
-        publisher=new BoundedReportPublication(new MysqlBoundedReportStore(jdbc,boundary,source,workerLimits));
+        publisher=new BoundedReportPublication(new MysqlBoundedReportStore(jdbc,boundary,source,workerLimits,retention));
     }
     private static long number(Map<String,Object> values,String key){if(!count(values.get(key),1))throw new IllegalArgumentException("invalid_interval_report_limits");return countValue(values.get(key));}
     private static int integer(Map<String,Object> values,String key){long n=number(values,key);if(n>=Integer.MAX_VALUE)throw new IllegalArgumentException("invalid_interval_report_limits");return (int)n;}

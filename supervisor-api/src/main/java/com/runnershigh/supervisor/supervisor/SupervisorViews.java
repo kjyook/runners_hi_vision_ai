@@ -75,7 +75,7 @@ public final class SupervisorViews {
     }
 
     /**
-     * 현재 세션의 가장 최근 프레임 AI 분석값(SPEC-014 v2). 신뢰값은 표시만 하고 판정에는 쓰지 않는다.
+     * 현재 세션의 가장 최근 프레임 AI 분석값(SPEC-015 v2). 신뢰값은 표시만 하고 판정에는 쓰지 않는다.
      * 분석 불가(UNAVAILABLE) 프레임이면 categories 는 null 이다.
      */
     public record LatestObservationView(
@@ -95,7 +95,7 @@ public final class SupervisorViews {
             LatestObservationView latestObservation) {
     }
 
-    /** dataSource: LOCAL_TEST(로컬·테스트 시드) | SHARED(공용 DB) — 화면에 테스트 데이터 여부를 표시한다(SPEC-015) */
+    /** dataSource: LOCAL_TEST(로컬·테스트 시드) | SHARED(공용 DB) — 화면에 테스트 데이터 여부를 표시한다(SPEC-016) */
     public record MeResponse(long supervisorId, String supervisorName, long institutionId, String institutionName,
                              String dataSource) {
     }

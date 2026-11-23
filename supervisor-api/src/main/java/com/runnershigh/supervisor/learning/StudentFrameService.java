@@ -23,7 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 학습 세션 ↔ 카메라 프레임 연결과 전처리(SPEC-016 WI-04, 데이터·알고리즘 설계 §3).
+ * 학습 세션 ↔ 카메라 프레임 연결과 전처리(SPEC-017 WI-04, 데이터·알고리즘 설계 §3).
  * <ul>
  *   <li>카메라 세션 ID 로만 연결하고 학생 ID 로 항상 거른다(시간 겹침 연결 없음).</li>
  *   <li>판정에 반영된(APPLIED) 프레임만, 학습 세션 [시작, 종료) 안, 휴식 구간 밖의 프레임만 쓴다.</li>

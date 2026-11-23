@@ -31,7 +31,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * SPEC-016 AC-02·03·04: 학생 API 권한·소유권, 계획/진도/세션/휴식/메모, 학습 세션 ↔ 카메라 프레임 연결을 실제 MySQL 로 검증한다.
+ * SPEC-017 AC-02·03·04: 학생 API 권한·소유권, 계획/진도/세션/휴식/메모, 학습 세션 ↔ 카메라 프레임 연결을 실제 MySQL 로 검증한다.
  * 시각은 테스트가 움직이는 시계로 정해 프레임 캡처 시각과 세션 경계를 결정적으로 만든다.
  * 다른 통합 테스트와 같은 DB 를 쓸 수 있으므로 학생 104~106 과 이 테스트 전용 세션 ID 만 쓴다.
  */

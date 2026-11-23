@@ -10,7 +10,7 @@ import { useSupervisor } from "../supervisor-shell";
 import styles from "../supervisor.module.css";
 import { cx, Placeholder } from "../ui";
 
-/** 이상행동 기록(SPEC-015): 알림 목록(미확인/전체·확인 처리) + 선택 학생의 비몰입 이벤트와 근거 이미지 */
+/** 이상행동 기록(SPEC-016): 알림 목록(미확인/전체·확인 처리) + 선택 학생의 비몰입 이벤트와 근거 이미지 */
 export function AlertsPage() {
   const { live, overview, focusStudentId, setFocusStudentId } = useSupervisor();
   const [filter, setFilter] = useState<"OPEN" | "ALL">("OPEN");

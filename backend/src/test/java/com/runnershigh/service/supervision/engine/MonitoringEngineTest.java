@@ -194,7 +194,7 @@ class MonitoringEngineTest {
         assertEquals(Behavior.PHONE_USAGE, last(run(e, MonitoringSnapshot.initial(), frames)).reason());
     }
 
-    // ---------- 고개 숙임·읽기 여부는 판정에 쓰지 않음(ADR-0010 결정 13) ----------
+    // ---------- 고개 숙임·읽기 여부는 판정에 쓰지 않음(ADR-0011 결정 13) ----------
 
     @Test
     void 고개숙임만으로는_추적하지_않고_몰입() {

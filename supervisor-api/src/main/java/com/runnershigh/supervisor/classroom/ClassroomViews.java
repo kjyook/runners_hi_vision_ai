@@ -6,7 +6,7 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * 감독관 화면 개편(SPEC-015) 응답 형태. packages/contracts/src/supervisor.ts 와 같은 계약이다.
+ * 감독관 화면 개편(SPEC-016) 응답 형태. packages/contracts/src/supervisor.ts 와 같은 계약이다.
  * 몰입률은 0~1 비율이며, 데이터가 부족하면 null(화면에서 "데이터 부족")이다. 결측을 0 으로 만들지 않는다.
  */
 public final class ClassroomViews {

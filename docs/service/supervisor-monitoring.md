@@ -2,7 +2,7 @@
 
 이 기능은 학생 기기의 카메라 캡처와 Vision AI 결과를 받아 학생별 상태를 판정합니다. 근거 이미지를 고르고, 기관별 감독관 대시보드에 실시간으로 보냅니다. 2026-11-06 사용자가 업로드한 감독관 기능 개발 명세(CLAUDE.md)와 `project 3` 감독관 데모 화면 구성을 기준으로 작성했습니다. 같은 날 받은 후속 요청(실제 DB 연결 준비, 3분류, 카메라·이미지 송수신, 비동기 처리, 최근 분석 표시 제거)도 반영했습니다.
 
-판정 기준·API 경로·DB 모델은 SPEC-014 로 승인된 값입니다. 정식 요구사항은 [SPEC-014](../spec/014-supervisor-monitoring/spec.md) v4(v1 2026-11-07, v2·v3 2026-11-10, v4 2026-11-12 사용자 승인)입니다. 승인 범위 밖의 미정 사항은 그 스펙의 Q-07~10 을 따릅니다.
+판정 기준·API 경로·DB 모델은 SPEC-015 로 승인된 값입니다. 정식 요구사항은 [SPEC-015](../spec/015-supervisor-monitoring/spec.md) v4(v1 2026-11-07, v2·v3 2026-11-10, v4 2026-11-12 사용자 승인)입니다. 승인 범위 밖의 미정 사항은 그 스펙의 Q-07~10 을 따릅니다.
 
 ## 사용자가 정한 사항
 
@@ -105,7 +105,7 @@
 | (v2) 값이 `unknown` | 그 값으로 정해지는 행동은 판단 보류 — 구간을 늘리지도 끝내지도 않고 새로 시작하지도 않음 |
 
 - (v2) `presence=unknown` 이면 자리 비움과 애매를 보류합니다. 애매는 엎드림·휴대폰·손 보임이 모두 false 로 확정될 때만 감지합니다.
-- (v2) 보류가 이어져 그 행동을 마지막으로 판단(`lastObservedAt`)한 뒤 60초를 넘기면 그 구간을 `DATA_GAP` 으로 끊습니다. 보류 기간이 지속 시간에 쌓여 비몰입이 되는 것을 막습니다. 보류가 없으면 v1 과 결과가 같습니다. 이 세부 규칙은 SPEC-014 Q-15 로 사용자 확인 대기입니다.
+- (v2) 보류가 이어져 그 행동을 마지막으로 판단(`lastObservedAt`)한 뒤 60초를 넘기면 그 구간을 `DATA_GAP` 으로 끊습니다. 보류 기간이 지속 시간에 쌓여 비몰입이 되는 것을 막습니다. 보류가 없으면 v1 과 결과가 같습니다. 이 세부 규칙은 SPEC-015 Q-15 로 사용자 확인 대기입니다.
 
 - 지속 시간은 최초 감지 캡처 시각부터 마지막 감지 캡처 시각까지입니다. 프레임 수 × 20초로 계산하지 않습니다.
 - 1장 미검출이면 구간을 유지하고, 연속 2장이면 끝냅니다. 행동마다 따로 계산하고, 그중 가장 강한 수준이 상태가 됩니다. 수준이 같으면 가장 오래 지속된 행동이 대표 사유입니다.
@@ -180,9 +180,9 @@
 | `GET /api/supervisor/alerts?status=OPEN\|ACKNOWLEDGED\|ALL` | SUPERVISOR | 알림 목록 |
 | `PATCH /api/supervisor/alerts/{id}/acknowledge` | SUPERVISOR | 확인 처리 |
 | `GET /api/supervisor/events/{id}/images[/{type}]` | SUPERVISOR | 근거 이미지 목록·원본 |
-| `GET /api/supervisor/classrooms` | SUPERVISOR | (SPEC-015) 기관의 반 목록·인원·최근 10분 몰입률 |
-| `GET /api/supervisor/classrooms/{id}/overview` | SUPERVISOR | (SPEC-015) 반 요약 4종·반 비교·학생 행(상태 라벨·주의 여부·10분 몰입률·연속 몰입·오늘 공부·이탈 횟수)·시간대별 몰입률 |
-| `GET /api/supervisor/students/{id}/report?minutes=60` | SUPERVISOR | (SPEC-015) 최근 1시간 몰입률·몰입시간·최장 연속·이탈 횟수·1분 60칸 타임라인 |
+| `GET /api/supervisor/classrooms` | SUPERVISOR | (SPEC-016) 기관의 반 목록·인원·최근 10분 몰입률 |
+| `GET /api/supervisor/classrooms/{id}/overview` | SUPERVISOR | (SPEC-016) 반 요약 4종·반 비교·학생 행(상태 라벨·주의 여부·10분 몰입률·연속 몰입·오늘 공부·이탈 횟수)·시간대별 몰입률 |
+| `GET /api/supervisor/students/{id}/report?minutes=60` | SUPERVISOR | (SPEC-016) 최근 1시간 몰입률·몰입시간·최장 연속·이탈 횟수·1분 60칸 타임라인 |
 
 타 기관 자원은 404 로 응답합니다. 응답 형태의 원본은 `packages/contracts/src/supervisor.ts` 입니다.
 
@@ -196,10 +196,10 @@
 | `vision_frames` | `db/migration` | 프레임 결과(카테고리 `YES`·`NO`·`UNKNOWN`, (v2) 카테고리별 신뢰값)·처리 상태(PENDING…)·이미지 참조 |
 | `vision_images` | `db/migration` | 업로드 이미지 메타데이터(형식·크기·SHA-256) |
 | `student_monitoring_states`, `behavior_episodes` | `db/migration` | 현재 상태, 행동 구간 |
-| `non_focus_events` | `db/migration` | 비몰입 구간 = 감독관 알림 1건(알림 ID = 이벤트 ID). 근거 이미지 참조 3개(`start/middle/confirm_image_ref`)·알림 확인 시각·확인자 포함. (v3) 예전 `event_evidence_images`·`supervisor_alerts` 를 V4 에서 합침. (SPEC-015, V5) `kind`(NON_FOCUSED·CHECK_NEEDED)·`notified`(10분 쿨다운으로 알리지 않은 행은 false) |
-| `classrooms`, `classroom_students` | `db/migration` V5 | (SPEC-015) 반과 반 소속. 로컬 테스트 반은 개발 시드 `V1001` (이름에 `[테스트]`) |
+| `non_focus_events` | `db/migration` | 비몰입 구간 = 감독관 알림 1건(알림 ID = 이벤트 ID). 근거 이미지 참조 3개(`start/middle/confirm_image_ref`)·알림 확인 시각·확인자 포함. (v3) 예전 `event_evidence_images`·`supervisor_alerts` 를 V4 에서 합침. (SPEC-016, V5) `kind`(NON_FOCUSED·CHECK_NEEDED)·`notified`(10분 쿨다운으로 알리지 않은 행은 false) |
+| `classrooms`, `classroom_students` | `db/migration` V5 | (SPEC-016) 반과 반 소속. 로컬 테스트 반은 개발 시드 `V1001` (이름에 `[테스트]`) |
 
-## 감독관 화면 구성 (`/supervisor`, SPEC-015)
+## 감독관 화면 구성 (`/supervisor`, SPEC-016)
 
 - 공통 틀(`layout.tsx`·`supervisor-shell.tsx`): 왼쪽 사이드바(대시보드·카메라 모니터링·학습 현황 분석·이상행동 기록·설정), 상단바(화면 제목·반 선택·로컬 테스트 데이터 표시·날짜와 시간·알림 벨·계정). 반 현황은 30초마다, 실시간 변경이 오면 2초 모아서 다시 불러옵니다.
 - 상태 라벨: 최근 프레임 기준 몰입·엎드림·폰 사용·이탈·확인 필요(+학습 안 함). "주의 학생"과 위쪽 정렬은 서버 판정(의심·비몰입·확인 필요)으로 정합니다.
@@ -214,11 +214,11 @@
 - 실제 공동 DB 의 접속 정보, 기관·학생·감독관 테이블 구조, 인증 체계.
 - 이미지 원본을 둘 실제 저장소(기존 학생 시스템·객체 저장소), 보관 기간, 개인정보 처리 기준. 지금은 로컬 폴더 구현만 있고 삭제 정책이 없습니다.
 - Vision AI 실제 출력 형식(분석기 구현 교체), 실제 캡처 간격. 수신 형식은 v2 로 값·신뢰값·unknown 을 받도록 준비했습니다.
-- SPEC-014 Q-15: v2 판단 보류 세부 규칙(60초 초과 시 구간 끊기, presence unknown 처리) 사용자 확인.
+- SPEC-015 Q-15: v2 판단 보류 세부 규칙(60초 초과 시 구간 끊기, presence unknown 처리) 사용자 확인.
 - 판정 기준·정상 복귀 기준·간격·타임아웃·대표 사유 방식 승인.
 - 점수 담당 팀원의 데이터 계약(`NonFocusScoreProvider`).
 - 다중 서버로 늘릴 때 레인(현재 서버 내 실행기)을 공용 큐로 바꿀지 여부.
-- [SPEC-014](../spec/014-supervisor-monitoring/spec.md) WI-01~07 의 독립 verifier 검증·reviewer 리뷰.
+- [SPEC-015](../spec/015-supervisor-monitoring/spec.md) WI-01~07 의 독립 verifier 검증·reviewer 리뷰.
 
 ## 실행과 검증
 

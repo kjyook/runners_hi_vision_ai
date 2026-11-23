@@ -11,7 +11,7 @@ paths:
 
 기존 NestJS·TypeScript/SQLite 산출물은 계약과 검증 사례의 이전 원본입니다. 새 서비스의 서버·DB 검증은 Spring Boot·MySQL에서 수행합니다. 연구 개발의 모델 구조는 [ADR-0002](../../adr/0002-efficientnet-behavior-classifier.md)를 따르며 학생 서비스의 모델 채택·실제 기기 검증은 별도입니다.
 
-2026-11-23 통합: 감독관 모니터링·학생 학습 내비게이션은 기존 `supervisor-api/`(Spring Boot 3.3·JPA)에서 개발됐으며, [ADR-0010](../../adr/0010-develop-integration.md) 결정에 따라 이 `backend/`로 옮긴 뒤 `supervisor-api/`를 제거한다. 이관 전까지 `supervisor-api/`는 이관 원본으로만 유지하고 새 기능을 추가하지 않는다. 감독관 기능의 판정·실시간 구조는 [감독관 모니터링 아키텍처](../../service/supervisor-monitoring.md)를 참고하되, 데이터·인증·사진 정책은 ADR-0007~0010이 우선한다.
+2026-11-23 통합: 감독관 모니터링·학생 학습 내비게이션은 기존 `supervisor-api/`(Spring Boot 3.3·JPA)에서 개발됐으며, [ADR-0011](../../adr/0011-develop-integration.md) 결정에 따라 이 `backend/`로 옮긴 뒤 `supervisor-api/`를 제거한다. 이관 전까지 `supervisor-api/`는 이관 원본으로만 유지하고 새 기능을 추가하지 않는다. 감독관 기능의 판정·실시간 구조는 [감독관 모니터링 아키텍처](../../service/supervisor-monitoring.md)를 참고하되, 데이터·인증·사진 정책은 ADR-0007~0009·ADR-0011이 우선한다.
 
 - 사진 입력·학생/좌석 귀속·분류 결과·유효 관찰 집계·규칙 평가·주기적 발행·교사 기록의 책임을 구분합니다.
 - 요청·외부 응답을 경계에서 검증하고 API 계약을 frontend와 공유합니다. 모델 실패·사진 판독 불가·누락·자리 비움을 같은 상태로 저장하지 않습니다.

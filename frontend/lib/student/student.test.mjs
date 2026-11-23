@@ -75,7 +75,7 @@ test("학생 API: multipart 전송·인증 헤더·오류 구분", async () => {
   await assert.rejects(api.me(), (e) => e.status === 503 && e.retryable === true);
 });
 
-test("분석기가 unknown·신뢰값을 돌려주면 그대로 metadata 에 담는다 (SPEC-014 v2)", () => {
+test("분석기가 unknown·신뢰값을 돌려주면 그대로 metadata 에 담는다 (SPEC-015 v2)", () => {
   const categories = {
     presence: { value: true, confidence: 0.98 }, lyingDown: false, phoneUsage: { value: "unknown", confidence: 0.4 },
     headDown: "unknown", handVisible: true,
@@ -85,7 +85,7 @@ test("분석기가 unknown·신뢰값을 돌려주면 그대로 metadata 에 담
   assert.deepEqual(meta.categories, categories);
 });
 
-test("평소 프레임은 이미지 없이, 행동 감지·판단 불가 프레임만 이미지를 붙인다 (SPEC-014 v4)", () => {
+test("평소 프레임은 이미지 없이, 행동 감지·판단 불가 프레임만 이미지를 붙인다 (SPEC-015 v4)", () => {
   const normal = { presence: true, lyingDown: false, phoneUsage: false, headDown: false, handVisible: true };
   assert.equal(shouldAttachImage(normal), false);
   assert.equal(shouldAttachImage({ ...normal, headDown: true }), false, "고개 숙임은 판정에 쓰지 않음");

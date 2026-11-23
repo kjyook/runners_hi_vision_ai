@@ -1,6 +1,6 @@
 package com.runnershigh.supervisor.monitoring;
 
-/** 이벤트(= 감독관 알림) 종류(SPEC-015). */
+/** 이벤트(= 감독관 알림) 종류(SPEC-016). */
 public enum EventKind {
     /** 비몰입 진입(자리 이탈·폰 사용 지속·엎드림 지속·애매). 사유(reason)가 있다 */
     NON_FOCUSED,

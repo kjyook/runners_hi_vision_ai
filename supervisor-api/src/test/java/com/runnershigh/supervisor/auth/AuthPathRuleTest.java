@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-/** SPEC-016 AC-02: 경로별 허용 주체. 학생 경로를 더해도 감독관·수신 경로 규칙은 그대로다. */
+/** SPEC-017 AC-02: 경로별 허용 주체. 학생 경로를 더해도 감독관·수신 경로 규칙은 그대로다. */
 class AuthPathRuleTest {
 
     @Test

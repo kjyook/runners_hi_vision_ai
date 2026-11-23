@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { clamp01, STATE_TEXT } from "../../lib/student-nav/view";
 import styles from "./nav.module.css";
 
-// 학생 화면 공통 조각(SPEC-016): 불러오기 상태·빈 상태·SVG 차트. 차트는 라이브러리 없이 SVG 로 그린다(감독관 화면과 같은 방식).
+// 학생 화면 공통 조각(SPEC-017): 불러오기 상태·빈 상태·SVG 차트. 차트는 라이브러리 없이 SVG 로 그린다(감독관 화면과 같은 방식).
 
 export function cx(...names: (string | false | null | undefined)[]): string {
   return names.filter(Boolean).join(" ");

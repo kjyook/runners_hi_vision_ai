@@ -42,7 +42,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 학생 학습 내비게이션 API(SPEC-016). /api/student/** 는 학생 토큰만 허용되고, 학생 ID 는 토큰에서만 얻는다.
+ * 학생 학습 내비게이션 API(SPEC-017). /api/student/** 는 학생 토큰만 허용되고, 학생 ID 는 토큰에서만 얻는다.
  * 감독관 API·화면에는 영향이 없다.
  */
 @RestController

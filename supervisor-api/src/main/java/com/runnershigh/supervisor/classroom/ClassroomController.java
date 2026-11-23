@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 감독관 화면 개편(SPEC-015) 조회 API. /api/supervisor/** 는 감독관 토큰만 허용된다. */
+/** 감독관 화면 개편(SPEC-016) 조회 API. /api/supervisor/** 는 감독관 토큰만 허용된다. */
 @RestController
 @RequestMapping("/api/supervisor")
 public class ClassroomController {

@@ -32,7 +32,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 학생 홈·리포트·루틴 API(SPEC-016 WI-06~08). /api/student/** 는 학생 토큰만 허용된다. */
+/** 학생 홈·리포트·루틴 API(SPEC-017 WI-06~08). /api/student/** 는 학생 토큰만 허용된다. */
 @RestController
 @RequestMapping("/api/student")
 public class StudentReportController {

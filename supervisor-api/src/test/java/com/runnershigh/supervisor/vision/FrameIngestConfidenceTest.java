@@ -33,7 +33,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 
-/** SPEC-014 v2: 신뢰값·unknown 은 저장·표시만 하고, 같은 frameId 재전송 비교에도 포함한다. */
+/** SPEC-015 v2: 신뢰값·unknown 은 저장·표시만 하고, 같은 frameId 재전송 비교에도 포함한다. */
 class FrameIngestConfidenceTest {
 
     static final Instant NOW = Instant.parse("2026-11-10T05:00:00Z");

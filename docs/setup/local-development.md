@@ -137,7 +137,7 @@ test "$(git rev-parse --verify 'FETCH_HEAD^{commit}')" = "$release_develop_sha"
 
 운영일 registry의 모양은 `{schemaVersion:1, version, entries:[{schedule, aggregationPolicy, evidencePolicy, recentAnalysisPolicy}]}`다. `schedule`/하루 집계/근거 설정은 기존 `ReportInputConfiguration`, 최근 분석 설정은 공통 `StudyIntervalAnalysisPolicy`를 따른다. 운영일은 학습관·날짜별로 중복하거나 겹칠 수 없고 숫자 focus는 이 A 경로에서 허용하지 않는다. 기존 모델 registry의 정확한 provenance tuple과 일치해야 compatible 판독을 집계한다. 예제·합성 자료의 판정은 실제 학생 정확도 승인이 아니다.
 
-활성화 시 `application.properties`의 `RHV_STUDY_INTERVAL_*` 정책/저장/읽기/HTTP 예산과 `RHV_STUDY_INTERVALS_ENABLED`를 명시 제공한다. HTTP JSON 상한은 최대1MiB, 기본 batch는 최대512KiB인 공통 기술 한도 안에서 선택한다. 학습관 gate는 설정 초기화 때 생성하며 학생별 정상 수신에서는 전역 행을 새로 생성하지 않는다. 통계·보고의 운영 보관 일수는 아직 설정하지 않으며 매일/매주 초기화하거나 사진7일 삭제와 연쇄 삭제하지 않는다.
+활성화 시 `application.properties`의 `RHV_STUDY_INTERVAL_*` 정책/저장/읽기/HTTP 예산과 `RHV_STUDY_INTERVALS_ENABLED`를 명시 제공한다. HTTP JSON 상한은 최대1MiB, 기본 batch는 최대512KiB인 공통 기술 한도 안에서 선택한다. 학습관 gate는 설정 초기화 때 생성하며 학생별 정상 수신에서는 전역 행을 새로 생성하지 않는다. 서버 통계와 보고의 만료는 [보관 적용 절차](local-photo-pilot-release.md#보관-적용-준비)를 따른다. 단말 사진은 각 촬영 기기의 7일 처리를 따른다.
 
 ### 구간 자료로 하루 보고 발행·조회
 

@@ -20,7 +20,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 과목·학습 계획·진도(SPEC-016 WI-03). 모든 조회는 토큰의 학생으로 제한한다(다른 학생 계획은 404). */
+/** 과목·학습 계획·진도(SPEC-017 WI-03). 모든 조회는 토큰의 학생으로 제한한다(다른 학생 계획은 404). */
 @Service
 @Transactional
 public class StudyPlanService {

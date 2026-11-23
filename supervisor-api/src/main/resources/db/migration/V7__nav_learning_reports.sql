@@ -1,4 +1,4 @@
--- SPEC-016 WI-06·08: 루틴·가능 시간·휴식 제안 기록·일 집계 캐시. CREATE TABLE 만 사용(ALTER·DROP 없음).
+-- SPEC-017 WI-06·08: 루틴·가능 시간·휴식 제안 기록·일 집계 캐시. CREATE TABLE 만 사용(ALTER·DROP 없음).
 
 CREATE TABLE nav_availabilities (
     id          BIGINT  NOT NULL AUTO_INCREMENT,

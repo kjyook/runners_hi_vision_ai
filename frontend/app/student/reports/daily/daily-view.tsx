@@ -10,7 +10,7 @@ import styles from "../../nav.module.css";
 import { useStudent } from "../../student-shell";
 import { BarChart, Card, cx, EstimateNote, GroupLegend, LoadView, Placeholder, ReportTabs, useLoad } from "../../ui";
 
-/** 일간 레포트(SPEC-016 WI-07) */
+/** 일간 레포트(SPEC-017 WI-07) */
 export function DailyView() {
   const { api, today } = useStudent();
   const [date, setDate] = useState(today);

@@ -8,7 +8,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
 
-/** 학생이 확인한 진도(누적 완료 수량) 기록. 이력은 고치지 않고 쌓는다(SPEC-016). */
+/** 학생이 확인한 진도(누적 완료 수량) 기록. 이력은 고치지 않고 쌓는다(SPEC-017). */
 @Entity
 @Table(name = "nav_progress_events")
 public class ProgressEvent {

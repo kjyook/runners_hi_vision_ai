@@ -9,7 +9,7 @@ import styles from "./supervisor.module.css";
 import { cx, LabelBadge } from "./ui";
 
 /**
- * 학생 상세 카드(대시보드 오른쪽 카드·카메라 모니터링 패널 공용, SPEC-015).
+ * 학생 상세 카드(대시보드 오른쪽 카드·카메라 모니터링 패널 공용, SPEC-016).
  * 사진은 주의 학생이고 최근 2분 안에 저장된 이미지가 있을 때만 권한 확인 API 로 보여 주고, 그 외에는 상태 카드로 표시한다.
  */
 export function StudentCard({ row, onClose, onReport, onAlerts }: {

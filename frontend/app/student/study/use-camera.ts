@@ -7,7 +7,7 @@ import { createStudentApi, type StudentApi } from "../../../lib/student/api";
 import { buildMetadata, frameIdOf, shouldAttachImage, UploadQueue } from "../../../lib/student/capture";
 import { supervisorApiBaseUrl } from "../../../lib/supervisor/api";
 
-// 학습 화면의 카메라 캡처(SPEC-016). 캡처·전송은 기존 학생 기기 흐름(lib/student, SPEC-014)을 그대로 쓴다.
+// 학습 화면의 카메라 캡처(SPEC-017). 캡처·전송은 기존 학생 기기 흐름(lib/student, SPEC-015)을 그대로 쓴다.
 // 실제 Vision 모델이 연결되기 전까지 분석기는 수동 입력(테스트용)이다.
 
 const MAX_WIDTH = 640;

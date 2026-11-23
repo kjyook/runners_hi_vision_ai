@@ -11,7 +11,7 @@ import { cx, LabelBadge, Placeholder } from "./ui";
 
 type Tab = "status" | "report";
 
-/** 감독관 대시보드(SPEC-015): 요약 4종 · 학생 현황/리포트 탭 · 오른쪽 카드(시간대별 몰입도 ↔ 학생 상세) */
+/** 감독관 대시보드(SPEC-016): 요약 4종 · 학생 현황/리포트 탭 · 오른쪽 카드(시간대별 몰입도 ↔ 학생 상세) */
 export function Dashboard() {
   const { overview, overviewError, classroomId, setFocusStudentId } = useSupervisor();
   const router = useRouter();

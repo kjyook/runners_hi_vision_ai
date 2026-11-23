@@ -23,7 +23,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
-/** SPEC-016 AC-06: ETA 데이터 단계·블록 길이·휴식 제안·루틴(같은 입력 같은 결과)·습관 카드. 예시는 데이터·알고리즘 설계 §6·§7. */
+/** SPEC-017 AC-06: ETA 데이터 단계·블록 길이·휴식 제안·루틴(같은 입력 같은 결과)·습관 카드. 예시는 데이터·알고리즘 설계 §6·§7. */
 class LearningRulesTest {
 
     static final Instant NOW = Instant.parse("2026-11-22T05:00:00Z");

@@ -11,7 +11,7 @@ import styles from "./supervisor.module.css";
 import { cx, Placeholder } from "./ui";
 import { useSupervisorLive, type LiveState } from "./use-supervisor-live";
 
-// 감독관 화면 공통 틀(SPEC-015): 로그인 확인 · 사이드바 · 상단바(날짜·시간·반 선택·알림·계정) · 실시간 연결 · 반 현황 공유.
+// 감독관 화면 공통 틀(SPEC-016): 로그인 확인 · 사이드바 · 상단바(날짜·시간·반 선택·알림·계정) · 실시간 연결 · 반 현황 공유.
 
 const TOKEN_KEY = "runners-high.supervisor.token";
 const CLASSROOM_KEY = "runners-high.supervisor.classroom";

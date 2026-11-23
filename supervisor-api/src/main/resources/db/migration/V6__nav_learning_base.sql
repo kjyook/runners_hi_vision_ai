@@ -1,4 +1,4 @@
--- SPEC-016 WI-03: 학생 학습 내비게이션 기본 테이블.
+-- SPEC-017 WI-03: 학생 학습 내비게이션 기본 테이블.
 -- 공용 DB 규칙에 맞춰 CREATE TABLE 만 사용한다(기존 테이블 ALTER·DROP 없음). 이름은 nav_ 접두사.
 -- 학생·기관은 기존 students.id / institutions.id 를 쓰지만 공용 DB 의 구조가 확정되지 않아 외부 FK 는 걸지 않는다(앱에서 검사).
 

@@ -27,7 +27,7 @@ spring:
 server:
   port: ${PORT:8080}
 
-# 판정 기준 — 모두 팀 승인 전 "제안값"(SPEC-014 §정책). 기관별 설정은 후속 범위.
+# 판정 기준 — 모두 팀 승인 전 "제안값"(SPEC-015 §정책). 기관별 설정은 후속 범위.
 monitoring:
   thresholds:
     ABSENCE:     { suspect-after: 120s, non-focus-after: 300s }
@@ -41,7 +41,7 @@ monitoring:
   stale-check-interval: PT10S
   reason-policy: LONGEST_DURATION
   reason-priority: [PHONE_USAGE, LYING_DOWN, ABSENCE, AMBIGUOUS]
-  # 감독관 화면 집계(SPEC-015): 몰입률 '데이터 부족' 판단에 쓰는 학생 기기 캡처 간격
+  # 감독관 화면 집계(SPEC-016): 몰입률 '데이터 부족' 판단에 쓰는 학생 기기 캡처 간격
   metrics:
     expected-frame-interval: PT20S
   # 같은 학생·같은 종류 알림을 다시 띄우지 않는 시간(이벤트 기록은 남음)

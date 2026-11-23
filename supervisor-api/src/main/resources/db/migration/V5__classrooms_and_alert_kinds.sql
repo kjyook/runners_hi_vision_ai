@@ -1,4 +1,4 @@
--- SPEC-015 v1(2026-11-22 사용자 승인): 반(교실) 단위 화면과 알림 확장.
+-- SPEC-016 v1(2026-11-22 사용자 승인): 반(교실) 단위 화면과 알림 확장.
 -- 1) 반과 학생 배정. 기존 학생 테이블은 바꾸지 않고(ALTER 없음) 새 테이블로 연결한다. 학생 1명 = 반 1개.
 CREATE TABLE classrooms (
     id             BIGINT      NOT NULL AUTO_INCREMENT,

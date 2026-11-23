@@ -13,7 +13,7 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 
 /**
- * 학습 세션(공부한 구간). 카메라 세션(monitoring_sessions.session_id)과는 monitoringSessionId 로 정확히 연결한다(SPEC-016).
+ * 학습 세션(공부한 구간). 카메라 세션(monitoring_sessions.session_id)과는 monitoringSessionId 로 정확히 연결한다(SPEC-017).
  * 한 학생에게 진행 중(ended_at 없음) 세션은 하나만 둔다.
  */
 @Entity

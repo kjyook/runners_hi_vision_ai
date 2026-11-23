@@ -1,6 +1,6 @@
 import type { BudgetKey, EtaBasis, FocusFrameState, PlanStatus, PlanUnit, RoutineBlockType } from "@runners-high/contracts";
 
-// 학생 화면 표시 규칙(SPEC-016). 서버 값은 비율 0~1·시간 초·시각 UTC 이며, 화면은 서울 시각·%·시간 분으로 보여 준다.
+// 학생 화면 표시 규칙(SPEC-017). 서버 값은 비율 0~1·시간 초·시각 UTC 이며, 화면은 서울 시각·%·시간 분으로 보여 준다.
 // 데이터 부족(null)은 "-" 로 표시하고 0 으로 바꾸지 않는다.
 
 export const ZONE = "Asia/Seoul";

@@ -10,7 +10,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Objects;
 
-/** 하루 만족도(1~5)·메모. 학생 본인만 본다(SPEC-016). */
+/** 하루 만족도(1~5)·메모. 학생 본인만 본다(SPEC-017). */
 @Entity
 @Table(name = "nav_daily_reflections")
 @IdClass(DailyReflection.Key.class)

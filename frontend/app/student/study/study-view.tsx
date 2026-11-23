@@ -19,7 +19,7 @@ const CHECKS: { key: keyof VisionCategories; label: string }[] = [
   { key: "handVisible", label: "손 보임" },
 ];
 
-/** 학습하기(SPEC-016 WI-05): 세션 시작·휴식·종료, 진도 입력, 카메라 측정(기존 수신 API), 세션 요약 */
+/** 학습하기(SPEC-017 WI-05): 세션 시작·휴식·종료, 진도 입력, 카메라 측정(기존 수신 API), 세션 요약 */
 export function StudyView() {
   const { api, today } = useStudent();
   const [load, reload] = useLoad(async () => {

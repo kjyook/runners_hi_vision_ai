@@ -9,7 +9,7 @@ import styles from "../../nav.module.css";
 import { useStudent } from "../../student-shell";
 import { BarChart, Card, cx, EstimateNote, Gauge, heatColor, LoadView, Placeholder, ReportTabs, Ring, useLoad } from "../../ui";
 
-/** 주간 레포트(SPEC-016 WI-08) */
+/** 주간 레포트(SPEC-017 WI-08) */
 export function WeeklyView() {
   const { api, today } = useStudent();
   const thisWeek = mondayOf(today);

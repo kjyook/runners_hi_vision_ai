@@ -13,7 +13,7 @@ import { cx, LabelBadge, Placeholder } from "../ui";
 const SIZES = { 3: 9, 4: 12, 6: 24 } as const;
 type Cols = keyof typeof SIZES;
 
-/** 카메라 모니터링(SPEC-015): 상태 카드 기본, 주의 학생이고 최근 2분 안의 저장 이미지가 있을 때만 사진 */
+/** 카메라 모니터링(SPEC-016): 상태 카드 기본, 주의 학생이고 최근 2분 안의 저장 이미지가 있을 때만 사진 */
 export function MonitoringView() {
   const { overview, overviewError, classroomId, setFocusStudentId } = useSupervisor();
   const router = useRouter();
