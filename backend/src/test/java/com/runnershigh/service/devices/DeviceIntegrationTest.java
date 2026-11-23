@@ -255,7 +255,16 @@ class DeviceIntegrationTest {
         assertThat(body(post(c,path(id,"connect"),renewal("automatic",2))).get("code")).isEqualTo("request_conflict");
         assertThat(body(post(c,path(id,"connect"),mutation("automatic",1))).get("code")).isEqualTo("request_conflict");
         assertThat(body(post(c,path(id,"connect"),renewal("plain-connect",2))).get("code")).isEqualTo("request_conflict");
-        assertThat(post(c,path(id,"connect"),mutation("plain-next",1)).statusCode()).isEqualTo(200);
+        clock.advance(Duration.ofSeconds(1));
+        var current = post(c,path(id,"connect"),automatic);
+        assertThat(current.statusCode()).isEqualTo(200);
+        assertThat(body(current)).containsEntry("connectionRevision",2);
+        assertThat(body(current).get("checkedAt")).isNotEqualTo(body(renewed).get("checkedAt"));
+        var manual = post(c,path(id,"connect"),mutation("plain-next",1));
+        assertThat(manual.statusCode()).isEqualTo(200);
+        var superseded = post(c,path(id,"connect"),automatic);
+        assertThat(superseded.statusCode()).isEqualTo(200);
+        assertThat(body(superseded)).isEqualTo(body(manual)).containsEntry("connectionRevision",3);
         assertThat(renewalCount()).isEqualTo(1);
     }
     @Test void renewalRequiresTheCurrentUnexpiredConnectionAndStrictInput()throws Exception{
