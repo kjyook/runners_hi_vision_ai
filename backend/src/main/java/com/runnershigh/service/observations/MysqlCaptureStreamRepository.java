@@ -150,6 +150,23 @@ public class MysqlCaptureStreamRepository {
                     &&Long.toString(number(live,"auth_version")).equals(stored.get("connectionAuthVersion"))&&Objects.equals(time(live,"connected_at"),stored.get("connectionConnectedAt"))&&Objects.equals(time(live,"expires_at"),stored.get("connectionExpiresAt")));
             return time(live,"expires_at");
         }
+        /** Verifies the server-marked rotation against the two immutable epochs. */
+        Long automaticRenewalAt(Map<String,Object> previous,Map<String,Object> current){
+            alive();
+            var binding=object(current.get("binding"));scope(text(binding,"facilityId"),text(binding,"studentId"));
+            String connection=text(previous,"connectionId");
+            long from=countValue(previous.get("connectionRevision")),to=countValue(current.get("connectionRevision"));
+            if(!connection.equals(current.get("connectionId"))||to!=from+1)return null;
+            var marker=one(rows("""
+                    SELECT to_revision,renewed_at_ms FROM rhv_device_connection_renewal
+                    WHERE connection_id=? AND from_revision=?
+                    """,connection,from));
+            if(marker==null)return null;
+            long time=number(marker,"renewed_at_ms");
+            require(number(marker,"to_revision")==to&&time==epoch(current.get("connectionConnectedAt"))
+                    &&time==epoch(connectionEnd(previous))&&time<epoch(previous.get("connectionExpiresAt")));
+            return time;
+        }
         public String effectiveEnd(Map<String,Object> input){
             alive();var stored=CaptureStreamRecords.stored(input);var binding=object(stored.get("binding"));var evidence=references(stored);
             String end=text(binding,"validUntil");end=minimum(end,(String)evidence.get("membershipUntil"));end=minimum(end,text(evidence,"registrationEnd"));end=minimum(end,connectionEnd(stored));

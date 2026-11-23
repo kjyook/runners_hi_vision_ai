@@ -21,7 +21,7 @@ public final class IntervalEvidenceAuthority {
         if(!pick(object(batch.get("scope")),"facilityId","studentId","deviceId").equals(scope)||!source.acceptance().serverPolicyHash().equals(entry.report().policyHash()))return List.of();
         // All inputs were accepted with this configured policy; no independent claim about model accuracy.
         if(sources.stream().anyMatch(s->!s.acceptance().serverPolicyHash().equals(entry.report().policyHash())))return List.of();
-        var merged=StudyIntervalAggregation.merge(sources.stream().map(MysqlStudyIntervalRepository.Stored::body).toList(),entry.recentAnalysisPolicy());
+        var merged=StudyIntervalAggregation.mergeForEvidence(sources.stream().map(MysqlStudyIntervalRepository.Stored::body).toList(),entry.recentAnalysisPolicy());
         if(!Objects.equals(merged.get("quality"),"sufficient"))return List.of();
         var attention=entry.recentAnalysisPolicy().get("attention");if(attention==null)return List.of();
         var out=new ArrayList<Candidate>();

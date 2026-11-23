@@ -20,6 +20,21 @@ test("an episode crossing partial interval/clock boundaries keeps its original s
  const first=batch(0,4),second=batch(80,4);const chosen=withIntervalEvidenceCandidates(second,[first],local(second),analysisPolicy(),Date.parse(at(900)));
  assert.equal(chosen.candidates.length,1);assert.equal(chosen.candidates[0].episodeKey,studyIntervalEpisodeKey(first.scope,"phone_interaction_observed",0));assert.equal(chosen.candidates[0].captureId,"capture-4");
 });
+test("genuine renewal keeps candidate quality and the new photo's own plan key across a short gap",()=>{
+ const first=summarizeStudyInterval(header(0,80,4,{coverage:{...header(0,80,4).coverage,expectedFirstSlotOrdinal:0}}),
+  Array.from({length:4},(_,i)=>sample(i*20,i,{factors:phone})));
+ const successor=header(84,184,5);
+ const newBatch=summarizeStudyInterval({...successor,
+  scope:{...successor.scope,captureStreamId:"next-stream",planId:"next-plan",policyReceiptId:"next-policy"},
+  renewal:{previousCaptureStreamId:first.scope.captureStreamId,previousPlanId:first.scope.planId,previousPlanStoppedAt:first.window.end},
+  coverage:{...successor.coverage,expectedFirstSlotOrdinal:0},
+ },Array.from({length:5},(_,i)=>sample(84+i*20,i,{factors:phone})));
+ const chosen=withIntervalEvidenceCandidates(newBatch,[first],local(newBatch),analysisPolicy(),Date.parse(at(900)));
+ assert.equal(chosen.candidates.length,1);
+ assert.equal(chosen.candidates[0].episodeKey,studyIntervalEpisodeKey(newBatch.scope,"phone_interaction_observed",0));
+ const unverified={...newBatch};delete unverified.renewal;
+ assert.equal(withIntervalEvidenceCandidates(unverified,[first],local(newBatch),analysisPolicy(),Date.parse(at(900))).candidates.length,0);
+});
 test("single phone, head alone, unknown quality, missing/denied/wrong hash/expired local photo yield no upload candidates",()=>{
  const lone=batch(0,1);assert.equal(withIntervalEvidenceCandidates(lone,[],local(lone),analysisPolicy(),Date.parse(at(900))).candidates.length,0);
  const head=batch(0,4,()=>factors);assert.equal(withIntervalEvidenceCandidates(head,[],local(head),analysisPolicy(),Date.parse(at(900))).candidates.length,0);

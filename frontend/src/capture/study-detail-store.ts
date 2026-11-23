@@ -1,6 +1,6 @@
 import {
   canonicalStudyInterval, isServiceId, isServiceInstant, isModelProvenance, validateCaptureSubmission, validateObservationEnvelope,
-  validateCapturePlanEventSubmission, type CaptureSubmission, type ObservationEnvelope, type ModelProvenance,
+  validateCapturePlanEventSubmission, isStudyIntervalRenewal, type CaptureSubmission, type ObservationEnvelope, type ModelProvenance,
   validateLocalEvidenceRef,
 } from "@runners-high/contracts";
 import { isCaptureRun, sameOwner } from "../../lib/capture/policy.ts";
@@ -115,8 +115,11 @@ function checkedDetail(raw: unknown, owner: DeliveryOwner): StudyDetail {
   return row;
 }
 function planWire(start: CapturePlanStart, stop?: CapturePlanStop) {
-  const { accountId: _account, binding, reading, ...rest } = start;
+  const { accountId: _account, binding, reading, renewal, ...rest } = start;
   void _account;
+  if (Object.hasOwn(start, "renewal") && (!isStudyIntervalRenewal(renewal)
+    || renewal.previousCaptureStreamId === start.captureStreamId || renewal.previousPlanId === start.planId
+    || renewal.previousPlanStoppedAt > reading.capturedAt)) return { ok: false };
   const raw = { ...rest, ...binding, kind: stop ? "stop" : "start", ...(stop ?? { reading }) };
   return validateCapturePlanEventSubmission(raw);
 }

@@ -46,6 +46,7 @@ public final class StudyIntervalService {
             var entry=registry.forPeriod(object(batch.get("period")));
             if(entry==null)return baseError("rejected","unsupported_policy");
             try{authority.authorize(ctx,batch,entry);}
+            catch(StudyIntervalAuthority.ProofPending pending){return baseError("retryable_error","dependency_failure");}
             catch(StudyIntervalAuthority.Rejected bad){return baseError("rejected",bad.reason);}
             catch(CapturePlanEventAssessment.Conflict bad){return baseError("conflict","identity_conflict");}
             var model=object(batch.get("policy")).get("model");

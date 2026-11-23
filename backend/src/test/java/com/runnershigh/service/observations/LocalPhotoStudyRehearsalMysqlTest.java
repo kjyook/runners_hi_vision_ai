@@ -61,7 +61,8 @@ import static org.junit.jupiter.api.Assertions.*;
     "rhv.capture-clock.max-commit-delay-ms=10000",
     "rhv.capture-clock.max-uncertainty-ms=10000",
     "rhv.observation-intake.max-uncertainty-ms=20000",
-    "rhv.observation-intake.frame-timing-budget-ms=10",
+    // The synthetic canvas may share CPUs with database test workers. The reported clock uncertainty still includes this budget.
+    "rhv.observation-intake.frame-timing-budget-ms=40",
     "rhv.capture-plan-policies.enabled=true",
     "rhv.capture-plan-policies.max-json-bytes=4096",
     "rhv.capture-plan-policies.max-concurrent-requests=8",
@@ -281,6 +282,7 @@ class LocalPhotoStudyRehearsalMysqlTest {
                 + " AND JSON_UNQUOTE(JSON_EXTRACT(receipt_json,'$.verification'))='verified'", planId));
         assertEquals(1L, count("SELECT COUNT(*) FROM rhv_capture_plan_event WHERE student_id='student' AND plan_id=? AND event_kind='start'"
                 + " AND JSON_UNQUOTE(JSON_EXTRACT(receipt_json,'$.verification'))='verified'", restartedPlan));
+        assertEquals(1L, count("SELECT COUNT(*) FROM rhv_device_connection_renewal"));
         assertEquals(0L, count("SELECT COUNT(*) FROM rhv_report_slot"));
         for (var batch : late) {
             assertTrue(id(batch.get("batchId")) && hash(batch.get("contentHash")) && hash(batch.get("submissionSha256")));
@@ -322,6 +324,11 @@ class LocalPhotoStudyRehearsalMysqlTest {
         var lateSources = selectedSources(supplement).stream()
                 .filter(source -> late.stream().anyMatch(batch -> sameBatch(batch, source))).toList();
         assertFalse(lateSources.isEmpty(), "The report must select a recovered batch");
+        assertFalse(((List<?>) object(supplement.get("facts")).get("limitations")).contains("interval_gap"),
+                "A verified short renewal gap must not turn the entire report into missing observations");
+        assertTrue(lateSources.stream().anyMatch(source -> !records(source.get("candidates")).isEmpty()),
+                "Replacement-plan evidence must remain eligible and belong to its own recovered input");
+
         var early = records(stopped.get("early"));
         var referencedIds = selectedSources(first).stream()
                 .filter(source -> early.stream().anyMatch(batch -> sameBatch(batch, source)))

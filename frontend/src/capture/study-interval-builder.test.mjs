@@ -41,6 +41,19 @@ test("fixed operating-day buckets retain cadence across boundaries and unknown e
   assert.equal(parts[1].samples[0].slotOrdinal, 45); assert.equal(parts[1].samples[0].contiguousToPrevious, true);
   for (const part of parts) { assert.equal(batch(part, policy).sessionState, "end_unknown"); assert.ok(part.limitations.includes("capture_end_unknown")); }
 });
+test("successor includes its old plan reference only in the first interval", async () => {
+ const { policy } = await studyReady(), previousPlanStoppedAt = at(-1_000);
+ const successor = plan();
+ successor.start.renewal = { previousCaptureStreamId: "retired-stream", previousPlanId: "retired-plan", previousPlanStoppedAt };
+ const rows = await Promise.all(Array.from({ length: 46 }, (_, index) => detail(index)));
+ const parts = studyIntervalParts(successor, rows, policy, at(920_000), true);
+ const results = parts.map((part, index) => buildStudyIntervalPart(successor, policy, part, {
+  intervalId: "renewed-" + index, batchId: "renewed-batch-" + index, revision: 1, previousRevisionHash: null,
+ }));
+ assert.deepEqual(results[0].renewal, successor.start.renewal);
+ assert.equal(Object.hasOwn(results[1], "renewal"), false);
+ assert.equal(results.every(value => validateStudyIntervalBatch(value).ok), true);
+});
 test("clock/model changes split partial windows and do not silently mix compatibility", async () => {
   const { policy } = await studyReady(), first = await detail(0), second = await detail(1), third = await detail(2);
   second.capture.clockSyncId = "clock-2"; second.capture.clockUncertaintyMs = 2;
