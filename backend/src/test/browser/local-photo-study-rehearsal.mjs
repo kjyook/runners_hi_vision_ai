@@ -330,8 +330,8 @@ try {
   const restartedPlan = restart.request().postDataJSON().planId;
   const planIds = [plan, restartedPlan];
   const contributions = state => planIds.flatMap(id => outboxFor(state, id));
-  await waitFor("A analyzed four JPEGs on the renewed stream", snapshot,
-    state => detailsFor(state, restartedPlan).filter(row => row.analysis?.submission.inferenceStatus === "success").length >= 4);
+  await waitFor("A analyzed five JPEGs on the renewed stream", snapshot,
+    state => detailsFor(state, restartedPlan).filter(row => row.analysis?.submission.inferenceStatus === "success").length >= 5);
   checks.leaseRenewal = { oldPlanId: plan, newPlanId: restartedPlan, verifiedStop: true, verifiedStart: true };
   await studentContext.setOffline(true);
   assert.equal(await student.evaluate(() => navigator.onLine), false);
