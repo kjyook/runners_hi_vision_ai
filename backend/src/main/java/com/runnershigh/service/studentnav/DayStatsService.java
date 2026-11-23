@@ -1,0 +1,227 @@
+package com.runnershigh.service.studentnav;
+
+import com.runnershigh.service.studentnav.NavFrameSource.Frames;
+import com.runnershigh.service.studentnav.NavModels.SessionSpan;
+import com.runnershigh.service.studentnav.NavModels.Span;
+import com.runnershigh.service.supervision.metrics.FocusMetrics;
+import com.runnershigh.service.supervision.metrics.FocusMetrics.Cell;
+import com.runnershigh.service.supervision.metrics.FocusMetrics.Frame;
+import com.runnershigh.service.supervision.metrics.FocusMetrics.FrameState;
+import com.runnershigh.service.supervision.metrics.StudyMetrics;
+import com.runnershigh.service.supervision.metrics.StudyMetrics.Counts;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 학생 하루 집계(SPEC-017 WI-07·08 이식, SPEC-018-WI-04). 공부·순공·휴식은 팀 학습 세션(시작·일시정지·종료)에서,
+ * AI 추정 지표는 팀 15분 구간의 관찰별 값에서 서울 시간별로 만든다. 시간대별 몰입도는 5분 칸·3분류(Q-01).
+ * <p>
+ * 확정된 지난 날짜(학습일 끝 + 3시간, 팀 02시 보완 이후)는 rhv_nav_focus_hourly·day 에 저장해 다시 쓴다(90일, Q-06).
+ */
+@Service
+@Transactional
+public class DayStatsService {
+
+    static final Duration STABLE_AFTER = Duration.ofHours(3);
+    static final Duration CELL = Duration.ofMinutes(5);
+
+    public record HourStats(int hour, Counts counts, long focusedSeconds, long observedSeconds, long studySeconds, long netSeconds,
+                            long cameraNetSeconds, Map<FrameState, Long> stateSeconds, List<Cell> cells) {
+    }
+
+    public record SubjectStats(String subjectId, long studySeconds, long netSeconds, long cameraNetSeconds, Counts counts) {
+    }
+
+    public record DayStats(LocalDate date, List<HourStats> hours, long longestStreakSeconds, int absenceCount, long breakSeconds,
+                           List<SubjectStats> subjects, Map<String, Long> studyByType, List<Long> sessionLongestStreaks,
+                           boolean detailed, Duration cadence, Instant dataAsOf, boolean detailExpired) {
+        public long studySeconds() {
+            return hours.stream().mapToLong(HourStats::studySeconds).sum();
+        }
+
+        public long netSeconds() {
+            return hours.stream().mapToLong(HourStats::netSeconds).sum();
+        }
+
+        public long cameraNetSeconds() {
+            return hours.stream().mapToLong(HourStats::cameraNetSeconds).sum();
+        }
+
+        public Counts counts() {
+            Counts c = Counts.EMPTY;
+            for (HourStats h : hours) c = c.plus(h.counts());
+            return c;
+        }
+
+        public long focusedSeconds() {
+            return hours.stream().mapToLong(HourStats::focusedSeconds).sum();
+        }
+
+        public Map<FrameState, Long> stateSeconds() {
+            Map<FrameState, Long> out = new EnumMap<>(FrameState.class);
+            for (FrameState s : FrameState.values()) out.put(s, 0L);
+            for (HourStats h : hours) if (h.stateSeconds() != null) h.stateSeconds().forEach((k, v) -> out.merge(k, v, Long::sum));
+            return out;
+        }
+    }
+
+    private final NavRepository repo;
+    private final NavFrameSource frames;
+    private final Clock clock;
+
+    public DayStatsService(NavRepository repo, NavFrameSource frames, Clock clock) {
+        this.repo = repo;
+        this.frames = frames;
+        this.clock = clock;
+    }
+
+    /** 자세한 하루(시간별 상태 시간·5분 칸). 항상 원천에서 계산 */
+    public DayStats detailed(String f, String s, LocalDate date) {
+        DayStats d = compute(f, s, date, true);
+        maybeStore(f, s, d);
+        return d;
+    }
+
+    /** 요약 하루(주간·월간·경향). 확정된 날은 캐시 */
+    public DayStats summary(String f, String s, LocalDate date) {
+        Instant[] r = StudyMetrics.dayRange(date);
+        Instant now = clock.instant();
+        if (now.isBefore(r[1].plus(STABLE_AFTER))) return compute(f, s, date, false);
+        var day = repo.cachedDay(f, s, date).filter(x -> !((Instant) x[2]).isBefore(r[1].plus(STABLE_AFTER)));
+        if (day.isEmpty()) {
+            DayStats full = compute(f, s, date, false);
+            maybeStore(f, s, full);
+            return full;
+        }
+        DayStats sessionsOnly = compute(f, s, date, false, false);
+        Map<Integer, long[]> hourly = repo.cachedHours(f, s, date);
+        List<HourStats> hours = new ArrayList<>();
+        for (HourStats h : sessionsOnly.hours()) {
+            long[] c = hourly.getOrDefault(h.hour(), new long[10]);
+            hours.add(new HourStats(h.hour(), new Counts(c[0], c[1], c[2], c[3], c[4]), c[5], c[6], h.studySeconds(), h.netSeconds(),
+                    c[9], null, null));
+        }
+        return new DayStats(date, hours, (Long) day.get()[0], (Integer) day.get()[1], sessionsOnly.breakSeconds(),
+                sessionsOnly.subjects(), sessionsOnly.studyByType(), sessionsOnly.sessionLongestStreaks(), false,
+                Duration.ofMillis((Integer) day.get()[3]), null, NavFrameSource.expired(date, now));
+    }
+
+    public List<DayStats> summaries(String f, String s, LocalDate from, LocalDate toInclusive) {
+        List<DayStats> out = new ArrayList<>();
+        for (LocalDate d = from; !d.isAfter(toInclusive); d = d.plusDays(1)) out.add(summary(f, s, d));
+        return out;
+    }
+
+    /** 과목별 AI 지표가 필요한 월간용: 원천에서 계산(관찰 상세가 남아 있는 30일까지) */
+    public DayStats withSubjects(String f, String s, LocalDate date) {
+        if (NavFrameSource.expired(date, clock.instant())) return summary(f, s, date);
+        DayStats d = compute(f, s, date, false);
+        maybeStore(f, s, d);
+        return d;
+    }
+
+    // ------------------------------------------------------------------ 계산
+
+    DayStats compute(String f, String s, LocalDate date, boolean detailed) {
+        return compute(f, s, date, detailed, true);
+    }
+
+    DayStats compute(String f, String s, LocalDate date, boolean detailed, boolean withFrames) {
+        Instant[] r = StudyMetrics.dayRange(date);
+        Instant now = clock.instant();
+        Instant end = now.isBefore(r[1]) ? now : r[1];
+        long[] study = new long[24], net = new long[24], camNet = new long[24];
+        long breakTotal = 0;
+        Map<String, long[]> subj = new LinkedHashMap<>();
+        Map<String, Long> byType = new LinkedHashMap<>();
+        List<SessionSpan> ss = end.isAfter(r[0]) ? repo.sessions(f, s, r[0], end, now) : List.of();
+        Frames fr = withFrames && !ss.isEmpty() ? frames.frames(f, s, date.minusDays(1), date)
+                : new Frames(Map.of(), Duration.ofSeconds(20), null);
+        Duration maxGap = NavFrameSource.maxGap(fr.cadence());
+        Map<String, List<Frame>> perSession = new LinkedHashMap<>();
+        for (SessionSpan x : ss) {
+            Instant from = x.startedAt().isBefore(r[0]) ? r[0] : x.startedAt();
+            Instant to = x.end(now).isAfter(end) ? end : x.end(now);
+            if (!to.isAfter(from)) continue;
+            List<Frame> mine = SessionService.sessionFrames(x, fr.of(x.sessionId()), x.startedAt(), x.end(now));
+            boolean camera = !mine.isEmpty();
+            if (camera) perSession.put(x.sessionId(), mine);
+            long[] acc = subj.computeIfAbsent(x.subjectId() == null ? "" : x.subjectId(), k -> new long[3]);
+            for (int h = 0; h < 24; h++) {
+                Instant hs = r[0].plus(Duration.ofHours(h)), he = hs.plus(Duration.ofHours(1));
+                long st = StudyMetrics.overlapSeconds(from, to, hs, he);
+                if (st == 0) continue;
+                long b = 0;
+                for (Span p : x.pauses()) {
+                    Instant a = p.from().isBefore(from) ? from : p.from();
+                    Instant z = p.to().isAfter(to) ? to : p.to();
+                    b += StudyMetrics.overlapSeconds(a, z, hs, he);
+                }
+                b = Math.min(b, st);
+                study[h] += st;
+                net[h] += st - b;
+                breakTotal += b;
+                acc[0] += st;
+                acc[1] += st - b;
+                if (camera) {
+                    camNet[h] += st - b;
+                    acc[2] += st - b;
+                }
+                byType.merge(x.sessionType(), st, Long::sum);
+            }
+        }
+        List<Frame> inDay = new ArrayList<>();
+        List<List<Frame>> sessionLists = new ArrayList<>();
+        List<Long> sessionStreaks = new ArrayList<>();
+        Map<String, Counts> subjCounts = new LinkedHashMap<>();
+        int absences = 0;
+        for (SessionSpan x : ss) {
+            List<Frame> all = perSession.get(x.sessionId());
+            if (all == null) continue;
+            List<Frame> mine = all.stream().filter(fm -> !fm.at().isBefore(r[0]) && fm.at().isBefore(r[1])).toList();
+            sessionLists.add(mine);
+            inDay.addAll(mine);
+            sessionStreaks.add(FocusMetrics.longestStreakSeconds(mine, maxGap));
+            subjCounts.merge(x.subjectId() == null ? "" : x.subjectId(), StudyMetrics.count(mine), Counts::plus);
+            absences += FocusMetrics.absenceCount(NavFrames.absenceEpisodes(mine, maxGap), SessionService.ABSENCE_COUNT_AFTER);
+        }
+        inDay.sort((a, b) -> a.at().compareTo(b.at()));
+        List<HourStats> hours = new ArrayList<>();
+        int fi = 0;
+        for (int h = 0; h < 24; h++) {
+            Instant hs = r[0].plus(Duration.ofHours(h)), he = hs.plus(Duration.ofHours(1));
+            List<Frame> inHour = new ArrayList<>();
+            while (fi < inDay.size() && inDay.get(fi).at().isBefore(he)) inHour.add(inDay.get(fi++));
+            Map<FrameState, Long> sec = StudyMetrics.totalStateSeconds(sessionLists, hs, he, maxGap);
+            long observed = sec.values().stream().mapToLong(Long::longValue).sum();
+            hours.add(new HourStats(h, StudyMetrics.count(inHour), sec.get(FrameState.FOCUSED), observed, study[h], net[h], camNet[h],
+                    detailed ? sec : null, detailed ? StudyMetrics.groupedCells(inHour, hs, CELL, 12) : null));
+        }
+        List<SubjectStats> subjects = new ArrayList<>();
+        subj.forEach((k, v) -> subjects.add(new SubjectStats(k.isEmpty() ? null : k, v[0], v[1], v[2],
+                subjCounts.getOrDefault(k, Counts.EMPTY))));
+        return new DayStats(date, hours, StudyMetrics.longestStreakSeconds(sessionLists, maxGap), absences, breakTotal, subjects,
+                byType, sessionStreaks, detailed, fr.cadence(), fr.dataAsOf(), NavFrameSource.expired(date, now));
+    }
+
+    private void maybeStore(String f, String s, DayStats d) {
+        Instant now = clock.instant();
+        Instant[] r = StudyMetrics.dayRange(d.date());
+        if (now.isBefore(r[1].plus(STABLE_AFTER)) || d.detailExpired()) return;
+        for (HourStats h : d.hours()) {
+            Counts c = h.counts();
+            repo.storeHour(f, s, d.date(), h.hour(), new long[] {c.focused(), c.lyingDown(), c.phoneUsage(), c.absence(), c.undetermined(),
+                    h.focusedSeconds(), h.observedSeconds(), h.studySeconds(), h.netSeconds(), h.cameraNetSeconds()}, now);
+        }
+        repo.storeDay(f, s, d.date(), d.longestStreakSeconds(), d.absenceCount(), d.cadence().toMillis(), now);
+    }
+}
