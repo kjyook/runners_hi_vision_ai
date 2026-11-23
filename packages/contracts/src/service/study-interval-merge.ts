@@ -181,7 +181,30 @@ function positive(run: StudyIntervalRun, f: FiveFactorObservation | null, reason
   if (f.person_visible !== "yes") return false;
   return reason === "phone_interaction_observed" ? !run.authorizedPhoneStudy && f.phone_interaction === "yes" : f.desk_resting === "yes";
 }
-function analyze(batches: readonly StudyIntervalBatch[], policy: StudyIntervalAnalysisPolicy | undefined, proof: CoverageProof | null) {
+function observedBoundary(batch: StudyIntervalBatch, ordinal: number, edge: "first" | "last"): number | null {
+  const analysisRuns = batch.runs.filter(run => run.firstSlotOrdinal !== null);
+  const run = edge === "first" ? analysisRuns[0] : analysisRuns.at(-1);
+  if (!run || !valid(run) || run.code === null || run.exclusionReasons.includes("not_analysis_target")
+    || decodeStudyFactorState(run.code).person_visible === "unknown") return null;
+  const offset = edge === "first" ? 0 : run.count - 1;
+  return run.firstSlotOrdinal! + offset === ordinal ? ms(run.firstAt) + offset * run.stepMs : null;
+}
+function verifiedRenewal(previous: StudyIntervalBatch, successor: StudyIntervalBatch): boolean {
+  const renewal = successor.renewal, prior = previous.scope, moved = successor.scope;
+  const { expectedFirstSlotOrdinal: first, expectedObservations: count } = previous.coverage;
+  if (!renewal || renewal.previousCaptureStreamId !== prior.captureStreamId || renewal.previousPlanId !== prior.planId
+    || renewal.previousPlanStoppedAt !== previous.window.end || first === undefined || !count
+    || prior.deviceId !== moved.deviceId || prior.sessionId !== moved.sessionId
+    || previous.sessionState !== "observed" || successor.sessionState !== "observed"
+    || previous.clock.clockSyncId === null || successor.clock.clockSyncId === null
+    || canonicalStudyInterval(previous.policy) !== canonicalStudyInterval(successor.policy)) return false;
+  const cadence = successor.policy.cadenceMs;
+  const windowGap = ms(successor.window.start) - ms(previous.window.end);
+  if (windowGap < 0 || windowGap > cadence) return false;
+  const before = observedBoundary(previous, first + count - 1, "last"), after = observedBoundary(successor, 0, "first");
+  return before !== null && after !== null && after > before && after - before <= 2 * cadence;
+}
+function analyze(batches: readonly StudyIntervalBatch[], policy: StudyIntervalAnalysisPolicy | undefined, proof: CoverageProof | null, renewals: ReadonlySet<string>) {
   const episodes: MutableEpisode[] = [];
   const active = new Map<ManagementReason, MutableEpisode>();
   const absence = { grace: 0, charged: 0, unknown: 0 };
@@ -190,7 +213,8 @@ function analyze(batches: readonly StudyIntervalBatch[], policy: StudyIntervalAn
   let previous: Point | null = null, firstPoint = true, previousWindow: StudyIntervalBatch | null = null;
   for (const batch of batches) {
     // A nonanalysis-only partial block carries no analysis ordinal, but still proves an unbroken window chain.
-    if (previousWindow && (previousWindow.window.end !== batch.window.start || !compatibleContinuity(previousWindow, batch))) {
+    const renewed = renewals.has(batch.intervalId);
+    if (previousWindow && !renewed && (previousWindow.window.end !== batch.window.start || !compatibleContinuity(previousWindow, batch))) {
       previous = null; active.clear(); state = "unknown"; origin = null; returnFirst = null; returnCount = 0;
     }
     previousWindow = batch;
@@ -203,8 +227,9 @@ function analyze(batches: readonly StudyIntervalBatch[], policy: StudyIntervalAn
       for (let i = 0; i < run.count; i++) {
         const at = instant(ms(run.firstAt) + i * run.stepMs), ordinal = run.firstSlotOrdinal! + i;
         const claimed = i > 0 || run.contiguousToPrevious;
-        const adjacent = previous !== null && claimed && compatibleContinuity(previous.batch, batch)
-          && at > previous.at && ordinal === previous.ordinal + 1;
+        const adjacent = previous !== null && at > previous.at
+          && (claimed && compatibleContinuity(previous.batch, batch) && ordinal === previous.ordinal + 1
+            || renewed && ordinal === 0 && previous.batch !== batch);
         if (firstPoint && run.historyOriginKnown) state = "ready";
         if (previous && !adjacent) { state = "unknown"; origin = null; returnFirst = null; returnCount = 0; }
         const person = valid(run) ? factors!.person_visible : "unknown";
@@ -263,6 +288,15 @@ function analyze(batches: readonly StudyIntervalBatch[], policy: StudyIntervalAn
 }
 /** Inputs must already be selected as-of a receipt cutoff. Conflicting revisions are never silently averaged. */
 export function mergeStudyIntervals(raw: readonly unknown[], policyInput?: StudyIntervalAnalysisPolicy): MergedStudyIntervals {
+  return merge(raw, policyInput);
+}
+/** Candidate IDs remain tied to their original source even when findings cross a verified renewal. */
+export function mergeStudyIntervalsForEvidence(raw: readonly unknown[], policyInput?: StudyIntervalAnalysisPolicy):
+  Pick<MergedStudyIntervals, "quality" | "episodes"> {
+  const { quality, episodes } = merge(raw, policyInput, true);
+  return { quality, episodes };
+}
+function merge(raw: readonly unknown[], policyInput?: StudyIntervalAnalysisPolicy, sourceLocalEpisodes = false): MergedStudyIntervals {
   requireValue(Array.isArray(raw) && raw.length > 0 && raw.length <= STUDY_INTERVAL_LIMITS.maxMergeIntervals, "invalid_interval_merge");
   const policy = checkedPolicy(policyInput);
   const unique = new Map<string, StudyIntervalBatch>(), identities = new Map<string, string>();
@@ -283,6 +317,7 @@ export function mergeStudyIntervals(raw: readonly unknown[], policyInput?: Study
   const batches = [...unique.values()].sort((a, b) => a.window.start.localeCompare(b.window.start) || a.intervalId.localeCompare(b.intervalId));
   const first = batches[0]!;
   let total = 0, hasIntervalGap = false;
+  const renewals = new Set<string>();
   const ordinalRanges = new Map<string, number>();
   const expectedRanges = new Map<string, { first: number; last: number | null }>();
   for (let index = 0; index < batches.length; index++) {
@@ -292,7 +327,8 @@ export function mergeStudyIntervals(raw: readonly unknown[], policyInput?: Study
     requireValue(batch.policy.qualityPeriodMinutes === first.policy.qualityPeriodMinutes, "interval_quality_period_mismatch");
     if (previous) {
       requireValue(previous.window.end <= batch.window.start, "overlapping_interval");
-      if (previous.window.end < batch.window.start) hasIntervalGap = true;
+      if (verifiedRenewal(previous, batch)) renewals.add(batch.intervalId);
+      else if (previous.window.end < batch.window.start) hasIntervalGap = true;
     }
     const streamKey = sourceKey(batch);
     if (batch.coverage.expectedFirstSlotOrdinal !== undefined) {
@@ -332,7 +368,7 @@ export function mergeStudyIntervals(raw: readonly unknown[], policyInput?: Study
   if (hasIntervalGap) limitations.add("interval_gap");
   if (batches.some(batch => !batch.runs.some(run => run.firstSlotOrdinal !== null)
     && batch.coverage.expectedObservations !== null && batch.coverage.expectedObservations > 0 && !neutralEmpty(batch, proof))) limitations.add("missing_interval_analysis");
-  const analysis = analyze(batches, policy, proof);
+  const analysis = analyze(batches, policy, proof, renewals);
   if (!policy?.attention) limitations.add("attention_policy_unconfigured");
   else if (!policy.qualityApproved) limitations.add("attention_quality_unverified");
   if (analysis.absence.unknown > 0) limitations.add(policy?.absence ? "absence_continuity_unknown" : "absence_policy_unconfigured");
@@ -366,7 +402,8 @@ export function mergeStudyIntervals(raw: readonly unknown[], policyInput?: Study
     schemaVersion: 1, mode: "interval-v1", period: first.period, studentId: first.scope.studentId,
     window: { start: first.window.start, end: batches[batches.length - 1]!.window.end }, summary,
     policySegments: segments, samplingPolicyVersions: versions, sessionState, quality, limitations: [...limitations].sort(),
-    episodes: analysis.episodes, findings, absence: analysis.absence,
+    episodes: sourceLocalEpisodes && renewals.size > 0 ? analyze(batches, policy, proof, new Set()).episodes : analysis.episodes,
+    findings, absence: analysis.absence,
     intervalRefs: batches.map(b => ({ intervalId: b.intervalId, revision: b.revision, batchId: b.batchId })),
     latestObservedAt: latest, focusValue: null,
   });

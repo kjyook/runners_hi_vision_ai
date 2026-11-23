@@ -73,7 +73,9 @@ function setupBrowser({ offset, images, leaseTtlMs }) {
   // Use monotonic time and real capture timers. Only advance wall time between stopped captures.
   const saved = location.origin === "http://127.0.0.1:39722" ? sessionStorage.getItem("rhv-rehearsal-clock") : null;
   globalThis.__rehearsalOffset = saved === null ? offset : Number(saved);
-  const now = () => NativeDate.now() + globalThis.__rehearsalOffset;
+  // Keep the virtual wall clock on one monotonic axis between explicit time jumps.
+  const wallAnchor = NativeDate.now(), monotonicAnchor = performance.now();
+  const now = () => Math.round(wallAnchor + performance.now() - monotonicAnchor + globalThis.__rehearsalOffset);
   globalThis.Date = new Proxy(NativeDate, {
     construct(target, args) { return Reflect.construct(target, args.length ? args : [now()]); },
     apply() { return new NativeDate(now()).toString(); },
@@ -325,7 +327,8 @@ try {
   await student.evaluate(() => globalThis.__rehearsalRenewLease());
   const [oldStop, restart] = await Promise.all([verifiedStop, verifiedRestart]);
   assert.equal(oldStop.request().postDataJSON().reason, "connection_renewed");
-  assert.equal((await oldStop.json()).receipt.verification, "verified");
+  const verifiedOldEnd = (await oldStop.json()).receipt;
+  assert.equal(verifiedOldEnd.verification, "verified");
   assert.equal((await restart.json()).receipt.verification, "verified");
   const restartedPlan = restart.request().postDataJSON().planId;
   const planIds = [plan, restartedPlan];
@@ -341,6 +344,13 @@ try {
     planIds.every(id => records(state, "plans").some(row => row.start.planId === id && row.stop))
     && outboxFor(state, plan).length > 1 && outboxFor(state, restartedPlan).length > 0);
   const rows = contributions(stopped);
+  const continued = outboxFor(stopped, restartedPlan).map(row => row.value.submission.batch).filter(row => row.renewal);
+  assert.equal(continued.length, 1, "Only the successor's first interval carries the verified renewal reference");
+  assert.deepEqual(continued[0].renewal, {
+    previousPlanId: plan, previousPlanStoppedAt: verifiedOldEnd.occurredAt,
+    previousCaptureStreamId: oldStop.request().postDataJSON().captureStreamId,
+  });
+  checks.leaseRenewal.linkedInterval = continued[0].intervalId;
   const acknowledged = receiptsFor(stopped, "interval-batch-acks");
   const earlyRows = rows.filter(row => acknowledged.has(row.id));
   assert.ok(acked(stopped, earlyRows));
@@ -359,10 +369,11 @@ try {
   lateIds = new Set(late.map(row => row.batchId));
   const files = (await Promise.all(planIds.map(id => verifyFiles(stopped, id)))).flat();
   const lateFiles = files.filter(file => Date.parse(file.ref.capturedAt) >= phase.boundary);
-  // The replacement's distinct stream is still an observation continuity boundary.
-  // Evidence in this rehearsal deliberately uses the prior, independently eligible plan.
+  // Check that both the earlier and renewed evidence remain tied to their own source plans.
   const expectedEvidence = early.flatMap(row => row.candidates).map(candidate => candidate.evidenceId);
   assert.ok(lateFiles.some(file => expectedEvidence.includes(file.ref.evidenceId)), "Expected prior-plan evidence from repeated actual A observations");
+  const renewedEvidence = late.flatMap(row => row.candidates).map(candidate => candidate.evidenceId);
+  assert.ok(renewedEvidence.length > 0, "The verified renewal must preserve replacement-plan evidence eligibility");
   const lastLocalExpiry = Math.max(...files.flatMap(file => [Date.parse(file.ref.localExpiresAt), file.detailExpiresAt]));
   checks.earlyPhotos = files.length - lateFiles.length;
   checks.latePhotos = lateFiles.length;
@@ -407,6 +418,14 @@ try {
   await browserClock(student, second.serverNow);
   const secondReport = await showReport(second.serverNow, 2);
   await secondReport.getByRole("button", { name: "이 발행본 확인", exact: true }).waitFor();
+  const renewedEvidenceShown = await waitFor("evidence from the recovered renewal appears in revision 2",
+    () => secondReport.locator("li code").allTextContents(), ids => ids.some(id => renewedEvidence.includes(id)));
+  assert.ok(renewedEvidenceShown.length <= 3);
+  const renewedFile = lateFiles.find(file => renewedEvidence.includes(file.ref.evidenceId) && renewedEvidenceShown.includes(file.ref.evidenceId));
+  assert.ok(renewedFile);
+  assert.ok((await lookup(capture, renewedFile.ref.evidenceId)).includes(renewedFile.fileName));
+  checks.renewedEvidence = { evidenceId: renewedFile.ref.evidenceId, sha256: renewedFile.ref.contentHash };
+
   const chosen = lateFiles.find(file => shown.includes(file.ref.evidenceId));
   assert.ok(chosen && basename(chosen.fileName) === chosen.fileName);
   assert.equal(await secondReport.locator("img, a[href^='file:']").count(), 0);

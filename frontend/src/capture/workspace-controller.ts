@@ -1,4 +1,4 @@
-import { type CaptureStreamBinding, type DeviceConnectionView, isServiceId, validateStudentCaptureSettingsResult, type StudentCaptureSettings } from "@runners-high/contracts";
+import { type CaptureStreamBinding, type DeviceConnectionView, type StudyIntervalRenewal, isServiceId, validateStudentCaptureSettingsResult, type StudentCaptureSettings } from "@runners-high/contracts";
 import type { AuthController } from "../auth/controller.ts";
 import type { StudyWorkspaceController } from "../study/controller.ts";
 import { createCaptureTimeSource, type CaptureTimeSource } from "../../lib/capture/capture-time.ts";
@@ -138,6 +138,7 @@ export interface CaptureWorkspaceSnapshot {
 interface CaptureRenewal {
   phase: "closing_plan" | "restarting";
   resume: boolean;
+  predecessor: { readonly plan: CapturePlanStart; readonly stoppedAt: string } | null;
 }
 interface OfflinePhotoRetention {
   readonly folder: LocalFolderRecord;
@@ -181,6 +182,7 @@ interface Resources {
   nextEvidencePoll: number;
   lastEvidenceScan: number;
   evidenceScanRequested: boolean;
+  activePlan: CapturePlanStart | null;
   planDirty: boolean;
   planDrain: Promise<void> | null;
   folder: LocalFolderRecord | null;
@@ -682,7 +684,7 @@ export class CaptureWorkspaceController {
       if (this.resourceCurrent(r)) this.publish({ issue: "cleanup_failed" });
     }, settings.maintenanceIntervalMs);
     rollback.push(() => maintenance.stop());
-    const r: Resources = { owner, settings, photos, delivery, plans, time, transport, protocol, planPolicy, camera, producer, dispatcher, analysis, maintenance, evidence, interval, store, folder: null, pendingFolder: null, offlineRetention: null, disposeSubscriptions: [], grantAbort: new AbortController(), evidencePass: null, nextEvidencePoll: -Infinity, lastEvidenceScan: -Infinity, evidenceScanRequested: true, planDirty: true, planDrain: null };
+    const r: Resources = { owner, settings, photos, delivery, plans, time, transport, protocol, planPolicy, camera, producer, dispatcher, analysis, maintenance, evidence, interval, store, folder: null, pendingFolder: null, offlineRetention: null, disposeSubscriptions: [], grantAbort: new AbortController(), evidencePass: null, nextEvidencePoll: -Infinity, lastEvidenceScan: -Infinity, evidenceScanRequested: true, activePlan: null, planDirty: true, planDrain: null };
     installed = r; this.resources = r;
     const subscriptions = r.disposeSubscriptions as (() => void)[];
     for (const source of [camera, protocol, producer, dispatcher, analysis, ...(planPolicy ? [planPolicy] : []), ...(interval ? [interval] : [])] as Source<unknown>[]) {
@@ -897,10 +899,14 @@ export class CaptureWorkspaceController {
     const r = this.resources;
     if (signal.aborted || !r || !this.resourceCurrent(r) || !this.binding() || this.renewalAttempt
       || r.producer.getSnapshot().phase !== "running") return;
-    this.renewalAttempt = { phase: "closing_plan", resume: true };
+    const renewal: CaptureRenewal = { phase: "closing_plan", resume: true, predecessor: null };
+    this.renewalAttempt = renewal;
     // The STOP must be witnessed before the server closes this connection revision.
     // The server clock may be behind the estimate by the reading's uncertainty.
-    const uncertainty = r.producer.stop("connection_renewed")?.clockUncertaintyMs ?? null;
+    const plan = r.activePlan;
+    const stop = r.producer.stop("connection_renewed");
+    if (plan && stop?.clockSyncId && r.interval) renewal.predecessor = { plan, stoppedAt: stop.capturedAt };
+    const uncertainty = stop?.clockUncertaintyMs ?? null;
     r.analysis.stop();
     this.updateResources(r);
     if (uncertainty === null || signal.aborted) return;
@@ -924,7 +930,7 @@ export class CaptureWorkspaceController {
         return;
       }
       if (!current() || !await this.openCamera(r, current) || !current()) return;
-      started = await this.beginCapture(r);
+      started = await this.beginCapture(r, renewal.predecessor);
     } catch (error) {
       if (current()) this.publish({ issue: issueCode(error) });
     } finally {
@@ -941,14 +947,14 @@ export class CaptureWorkspaceController {
     this.synchronize(); this.updateResources(r);
     return !this.renewalAttempt && this.beginCapture(r);
   }
-  private async beginCapture(r: Resources): Promise<boolean> {
+  private async beginCapture(r: Resources, predecessor?: CaptureRenewal["predecessor"]): Promise<boolean> {
     if (this.startAttempt || !this.state.canCapture || !r.folder || !this.resourceCurrent(r)) return false;
     const attempt = Symbol();
     this.startAttempt = attempt;
-    try { return await this.startPrepared(r, r.folder, attempt); }
+    try { return await this.startPrepared(r, r.folder, attempt, predecessor); }
     finally { if (this.startAttempt === attempt) this.startAttempt = null; }
   }
-  private async startPrepared(r: Resources, folder: LocalFolderRecord, attempt: symbol): Promise<boolean> {
+  private async startPrepared(r: Resources, folder: LocalFolderRecord, attempt: symbol, predecessor?: CaptureRenewal["predecessor"]): Promise<boolean> {
     const epoch = this.epoch;
     const ownsCapture = () => this.resourceCurrent(r) && epoch === this.epoch && r.folder === folder && !!this.grant();
     const currentAttempt = () => this.startAttempt === attempt && ownsCapture();
@@ -974,6 +980,12 @@ export class CaptureWorkspaceController {
       policyHash: policy?.policyHash ?? null, samplingPolicyVersion: sampling.version,
       analysisScheduleVersion: sampling.analysisScheduleVersion, cadenceMs: sampling.cadenceMs,
     };
+    const previous = predecessor?.plan;
+    const compatiblePredecessor = predecessor && previous && previous.captureStreamId !== stream.captureStreamId
+      && previous.policyHash !== null && previous.policyHash === planIdentity.policyHash
+      && previous.settingsVersion === planIdentity.settingsVersion && previous.samplingPolicyVersion === planIdentity.samplingPolicyVersion
+      && previous.analysisScheduleVersion === planIdentity.analysisScheduleVersion && previous.cadenceMs === planIdentity.cadenceMs
+      && sameBinding(previous.binding, binding);
     let planStart: CapturePlanStart | null = null;
     const started = await r.producer.start({ binding, captureStreamId: stream.captureStreamId, slotIdPrefix: planId,
       policy: sampling, folderId: folder.folderId, storagePolicy: r.settings.storage }, {
@@ -985,9 +997,15 @@ export class CaptureWorkspaceController {
       },
       readTime: () => r.time.read(),
       recordStart: async reading => {
-        planStart = { ...planIdentity, reading };
+        let renewal: StudyIntervalRenewal | undefined;
+        if (compatiblePredecessor && reading.clockSyncId && predecessor.stoppedAt <= reading.capturedAt
+          && Date.parse(reading.capturedAt) - Date.parse(predecessor.stoppedAt) <= sampling.cadenceMs) {
+          renewal = { previousCaptureStreamId: previous.captureStreamId, previousPlanId: previous.planId, previousPlanStoppedAt: predecessor.stoppedAt };
+        }
+        planStart = { ...planIdentity, reading, ...(renewal ? { renewal } : {}) };
         await r.plans.start(planStart);
         await r.interval?.recordStart(planStart, sampling.targetScope);
+        if (ownsCapture()) r.activePlan = planStart;
         r.planDirty = true; void this.reconcilePlans(r);
       },
       beforeFirstFrame: async () => {
@@ -1002,6 +1020,7 @@ export class CaptureWorkspaceController {
         if (!planStart) throw new Error("plan_start_missing");
         await r.plans.stop(planStart, { reading, reason, captureEnabled });
         await r.interval?.recordStop(planStart, { reading, reason, captureEnabled });
+        if (r.activePlan === planStart) r.activePlan = null;
         r.planDirty = true; void this.reconcilePlans(r);
       },
     });

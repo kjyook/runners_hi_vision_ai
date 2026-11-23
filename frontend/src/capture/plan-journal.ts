@@ -1,4 +1,4 @@
-import { validateCapturePlanEventSubmission, type CapturePlanEventSubmission } from "@runners-high/contracts";
+import { validateCapturePlanEventSubmission, type CapturePlanEventSubmission, type StudyIntervalRenewal } from "@runners-high/contracts";
 import type { DeliveryOwner } from "./delivery-types.ts";
 import type { CaptureSessionBinding, CaptureTimeReading } from "../../lib/capture/types.ts";
 
@@ -18,6 +18,7 @@ export interface CapturePlanStart {
   readonly analysisScheduleVersion: string;
   readonly cadenceMs: number;
   readonly reading: CaptureTimeReading;
+  readonly renewal?: StudyIntervalRenewal;
 }
 export interface CapturePlanStop {
   readonly reading: CaptureTimeReading | null;

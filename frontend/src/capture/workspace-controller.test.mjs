@@ -235,6 +235,67 @@ test("idle, newer registrations, revision gaps, and expired connections never au
  }
 });
 
+test("policy changes during an automatic renewal keep the next interval as a new observation source", async () => {
+ for (const changePolicy of [false, true]) {
+  const idb = createDeliveryIdbFixture(), runtime = intervalRuntime(idb);
+  const policyTransport = runtime.createPlanPolicyTransport;
+  runtime.createPlanPolicyTransport = () => {
+   const original = policyTransport();
+   return { ...original, async prepare(query) {
+    const response = await original.prepare(query);
+    if (changePolicy && query.captureStreamId === "renewed-stream") {
+     response.policy.capture = { ...response.policy.capture, frameTimeoutMs: 6000 };
+     response.policy.policyHash = "b".repeat(64);
+    }
+    return response;
+   } };
+  };
+  const f = fixture(runtime, { intervalSync: true });
+  const measure = offset => ({
+   capturedAt: new Date(now + offset).toISOString(), clockSyncId: "clock", clockUncertaintyMs: 1,
+   generation: "generation", observedMonotonicMs: offset,
+  });
+  let currentPlan, stopPending;
+  const start = f.producer.start, stop = f.producer.stop;
+  f.producer.start = async (run, planLifecycle) => {
+   await planLifecycle.recordStart(measure(run.captureStreamId === "stream" ? 500 : 1700));
+   currentPlan = planLifecycle;
+   return start(run);
+  };
+  f.producer.stop = reason => {
+   stop(reason);
+   if (reason === "connection_renewed") {
+    const reading = measure(1500);
+    stopPending = currentPlan.recordStop(reading, reason, true);
+    return reading;
+   }
+   return null;
+  };
+  f.producer.whenPlanSettled = () => stopPending ?? Promise.resolve();
+  const finished = deferred();
+  const unsubscribe = f.controller.subscribe(() => {
+   if (!f.controller.getSnapshot().renewingCapture && f.producer.run?.captureStreamId === "renewed-stream") finished.resolve();
+  });
+  try {
+   assert.equal(await f.controller.prepare(), true);
+   assert.equal(await f.controller.chooseFolder(), true);
+   assert.equal(await f.controller.prepareCamera(), true);
+   assert.equal(await f.controller.start(), true);
+   f.setStreamId("renewed-stream");
+   const renewed = f.renew(renewedConnection());
+   f.advance(4);
+   await renewed;
+   await finished.promise;
+   const [previous, successor] = [...idb.rows.get("plans").values()].map(row => row.start);
+   assert.ok(previous && successor);
+   assert.equal(successor.captureStreamId, "renewed-stream");
+   assert.deepEqual(successor.renewal, changePolicy ? undefined : {
+    previousCaptureStreamId: previous.captureStreamId, previousPlanId: previous.planId, previousPlanStoppedAt: measure(1500).capturedAt,
+   });
+  } finally { unsubscribe(); f.controller.destroy(); }
+ }
+});
+
 test("pause ends capture but keeps same-owner delivery store and can flush historical metadata",async()=>{
  const f=fixture();await f.controller.prepare();await f.controller.chooseFolder();await f.controller.prepareCamera();await f.controller.start();
  f.setBinding(null);assert.equal(f.controller.getSnapshot().canCapture,false);assert.equal(f.producer.getSnapshot().phase,"stopped");assert.equal(f.calls.closedDelivery,0);

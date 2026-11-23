@@ -76,6 +76,43 @@ class StudyIntervalAuthorityTest {
         assertEquals("outside_session",assertThrows(StudyIntervalAuthority.Rejected.class,()->StudyIntervalAuthority.assess(b,entry(b),stream(),historical(b),start(),committed,END,clock(),NOW,intake(b))).reason);
         assertEquals("outside_session",assertThrows(StudyIntervalAuthority.Rejected.class,()->StudyIntervalAuthority.assess(b,entry(b),stream(),historical(b),start(),null,END,clock(),ANCHOR,intake(b))).reason);
     }
+    @Test void renewalRequiresVerifiedEndpointsMatchingTheOriginalAutomaticStop()throws Exception{
+        var next=batch();
+        String previousStartAt="2026-11-17T23:54:57.000Z",previousStopAt="2026-11-17T23:59:57.000Z";
+        String renewedAt="2026-11-17T23:59:58.000Z";
+        next.put("renewal",map("previousCaptureStreamId","previous-stream","previousPlanId","previous-plan",
+                "previousPlanStoppedAt",previousStopAt));
+        var previousStart=previousEndpoint(true,previousStartAt,"connection_renewed",true);
+        var previousStop=previousEndpoint(false,previousStopAt,"connection_renewed",true);
+        var policy=map("policyReceiptId","policy","settingsVersion","settings-v1","policyHash","a".repeat(64));
+        var earlier=map("policyReceiptId","previous-policy","settingsVersion","settings-v1","policyHash","a".repeat(64));
+
+        assertDoesNotThrow(()->StudyIntervalAuthority.assessRenewal(next,start(),previousStart,previousStop,ms(renewedAt),renewedAt,earlier,policy));
+        for(var invalid:List.of(previousEndpoint(false,previousStopAt,"user_stopped",true),
+                previousEndpoint(false,previousStopAt,"connection_renewed",false),
+                previousEndpoint(false,"2026-11-17T23:59:56.000Z","connection_renewed",true))){
+            assertEquals("outside_session",assertThrows(StudyIntervalAuthority.Rejected.class,
+                    ()->StudyIntervalAuthority.assessRenewal(next,start(),previousStart,invalid,ms(renewedAt),renewedAt,earlier,policy)).reason);
+        }
+        assertEquals("outside_session",assertThrows(StudyIntervalAuthority.Rejected.class,
+                ()->StudyIntervalAuthority.assessRenewal(next,start(),previousStart,previousStop,ms(previousStopAt),renewedAt,earlier,policy)).reason);
+        assertEquals("unsupported_policy",assertThrows(StudyIntervalAuthority.Rejected.class,
+                ()->StudyIntervalAuthority.assessRenewal(next,start(),previousStart,previousStop,ms(renewedAt),renewedAt,earlier,
+                        map("policyReceiptId","policy","settingsVersion","settings-v2","policyHash","a".repeat(64)))).reason);
+    }
+
+    private static CapturePlanEventCutoff.Committed previousEndpoint(boolean isStart,String at,String reason,boolean enabled){
+        var submission=mutable(start().submission());
+        String kind=isStart?"start":"stop";
+        submission.putAll(map("kind",kind,"planId","previous-plan","captureStreamId","previous-stream",
+                "policyReceiptId","previous-policy"));
+        object(submission.get("reading")).put("capturedAt",at);
+        if(!isStart)submission.putAll(map("reason",reason,"captureEnabled",enabled));
+        var receipt=map("schemaVersion",1,"receiptId","previous-"+kind,"planId","previous-plan","kind",kind,
+                "receivedAt",at,"verification","verified","occurredAt",at);
+        return new CapturePlanEventCutoff.Committed("account",submission,receipt);
+    }
+
     @Test void registryRejectsUnknownOverlappingOrMalformedDaysInsteadOfFallingBack()throws Exception{
         var b=batch();var cfg=config(b);var registry=new StudyIntervalPolicyRegistry(encode(map("schemaVersion",1,"version","registry-v1","entries",List.of(cfg))));
         assertNotNull(registry.forPeriod(object(b.get("period"))));assertNull(registry.current("other",NOW));assertNull(registry.current("facility",END));

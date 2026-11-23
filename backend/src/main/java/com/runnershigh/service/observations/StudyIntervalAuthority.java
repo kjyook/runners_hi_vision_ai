@@ -15,6 +15,12 @@ final class StudyIntervalAuthority {
         final String reason;
         Rejected(String reason){super(reason);this.reason=reason;}
     }
+    static final class ProofPending extends RuntimeException {}
+    private static final List<String> RENEWAL_STREAM_KEYS=List.of("accountId","membershipId","membershipValidFrom",
+            "registrationRevision","connectionId","connectionAuthVersion","authSessionKeyHash","openingCommandId",
+            "openingEventId","openingEventRevision","openingSequence","policyVersion");
+    private static final List<String> RENEWAL_BINDING_KEYS=List.of("facilityId","studentId","deviceId","sessionId",
+            "sessionRevision","clientInstanceId");
     private final MysqlCaptureStreamRepository streams;
     private final MysqlCapturePlanPolicyRepository policies;
     private final MysqlCaptureClockRepository clocks;
@@ -35,14 +41,63 @@ final class StudyIntervalAuthority {
             require(policy!=null,"unsupported_policy");CapturePlanPolicyRecords.source(policy,stream);
             var facts=events.byPlan(context,scope);CapturePlanEventCutoff.Committed start=null,stop=null;
             for(var fact:facts){if(Objects.equals(fact.submission().get("kind"),"start"))start=fact;else stop=fact;}
-            require(start!=null&&Objects.equals(start.receipt().get("verification"),"verified"),"unverified_time");
+            if(start==null&&batch.containsKey("renewal"))throw new ProofPending();
+            require(verified(start),"unverified_time");
             CapturePlanEventAssessment.requireBinding(start.submission(),context.authorization().accountId(),stream);
             require(stop==null||CapturePlanEventWire.samePlan(start.submission(),stop.submission()),"outside_session");
             var sync=object(batch.get("clock")).get("clockSyncId");
             var clock=sync==null?null:clocks.access(context,a->a.bySyncId((String)sync));
             assess(batch,entry,stream,policy,start,stop,access.effectiveEnd(stream),clock,ServiceTime.format(context.now()),intake);
+            if(batch.containsKey("renewal"))authorizeRenewal(context,access,batch,stream,policy,start);
             return Boolean.TRUE;
         });
+    }
+    private void authorizeRenewal(SessionBoundTransactions.Context context,MysqlCaptureStreamRepository.Access access,
+            Map<String,Object> batch,Map<String,Object> current,Map<String,Object> currentPolicy,CapturePlanEventCutoff.Committed start){
+        var renewal=object(batch.get("renewal"));
+        var previous=access.byId((String)renewal.get("previousCaptureStreamId"));
+        require(previous!=null,"outside_session");
+        same(previous,current,RENEWAL_STREAM_KEYS,"outside_session");
+        same(object(previous.get("binding")),object(current.get("binding")),RENEWAL_BINDING_KEYS,"outside_session");
+        Long renewedAt=access.automaticRenewalAt(previous,current);
+        require(renewedAt!=null,"outside_session");
+
+        var scope=object(batch.get("scope"));
+        var facts=events.byPlan(context,map("planId",renewal.get("previousPlanId"),"facilityId",scope.get("facilityId"),
+                "studentId",scope.get("studentId"),"deviceId",scope.get("deviceId")));
+        CapturePlanEventCutoff.Committed previousStart=null,previousStop=null;
+        for(var event:facts){
+            CapturePlanEventAssessment.requireBinding(event.submission(),context.authorization().accountId(),previous);
+            if(Objects.equals(event.submission().get("kind"),"start"))previousStart=event;else previousStop=event;
+        }
+        if(previousStart==null||previousStop==null)throw new ProofPending();
+        var previousPolicy=policies.readPolicy(context,(String)renewal.get("previousCaptureStreamId"));
+        require(previousPolicy!=null,"unsupported_policy");
+        CapturePlanPolicyRecords.source(previousPolicy,previous);
+        assessRenewal(batch,start,previousStart,previousStop,renewedAt,access.effectiveEnd(previous),
+                object(previousPolicy.get("policy")),object(currentPolicy.get("policy")));
+    }
+    static void assessRenewal(Map<String,Object> batch,CapturePlanEventCutoff.Committed start,
+            CapturePlanEventCutoff.Committed previousStart,CapturePlanEventCutoff.Committed previousStop,
+            long renewedAt,String previousEnd,Map<String,Object> previousPolicy,Map<String,Object> currentPolicy){
+        var renewal=object(batch.get("renewal"));var oldStart=previousStart.submission();var oldStop=previousStop.submission();
+        require(verified(previousStart)&&verified(previousStop)&&verified(start)
+                &&Objects.equals(oldStop.get("captureEnabled"),Boolean.TRUE)&&Objects.equals(oldStop.get("reason"),"connection_renewed")
+                &&CapturePlanEventWire.samePlan(oldStart,oldStop)
+                &&Objects.equals(oldStart.get("planId"),renewal.get("previousPlanId"))
+                &&Objects.equals(oldStart.get("captureStreamId"),renewal.get("previousCaptureStreamId"))
+                &&Objects.equals(previousStop.receipt().get("occurredAt"),renewal.get("previousPlanStoppedAt"))
+                &&Objects.equals(start.receipt().get("occurredAt"),object(batch.get("window")).get("start")),"outside_session");
+        Object stopAt=previousStop.receipt().get("occurredAt");
+        require(compare(previousStart.receipt().get("occurredAt"),stopAt)<=0&&compare(stopAt,previousEnd)<0
+                &&ms(stopAt)<renewedAt&&renewedAt<=ms(start.receipt().get("occurredAt")),"outside_session");
+        same(oldStart,previousPolicy,List.of("policyReceiptId","settingsVersion","policyHash"),"unsupported_policy");
+        same(start.submission(),currentPolicy,List.of("policyReceiptId","settingsVersion","policyHash"),"unsupported_policy");
+        require(Objects.equals(previousPolicy.get("settingsVersion"),currentPolicy.get("settingsVersion"))
+                &&Objects.equals(previousPolicy.get("policyHash"),currentPolicy.get("policyHash")),"unsupported_policy");
+    }
+    private static boolean verified(CapturePlanEventCutoff.Committed event){
+        return event!=null&&Objects.equals(event.receipt().get("verification"),"verified");
     }
     static void assess(Map<String,Object> batch,StudyIntervalPolicyRegistry.Entry entry,Map<String,Object> stream,
             Map<String,Object> storedPolicy,CapturePlanEventCutoff.Committed start,CapturePlanEventCutoff.Committed stop,
