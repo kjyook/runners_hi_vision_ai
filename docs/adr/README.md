@@ -19,3 +19,4 @@ ID는 ADR-NNNN, 파일명은 NNNN-kebab-case.md입니다. 상태는 proposed/acc
 
 - [ADR-0007: 서비스 개발 스택과 학습관 발급 계정](0007-service-stack-and-account-auth.md) — React/Vite·Spring Boot·MySQL과 Spring Security/서버 세션 개발 기준.
 - [ADR-0008: 단말 영속 기록·15분 동기화와 서버 요약 보관](0008-device-first-aggregation-and-batched-sync.md) — accepted; 2026-11-18 사용자 추천안 수용. IndexedDB 상세 7일, 서버 15분 통계·행동 구간, 운영일당 근거 최대 3장. 새 구조 구현·부하 검증과 서버 통계/보고 보관 일수는 별도다.
+- [ADR-0010: 팀 develop과 감독관·학생 내비게이션 기능 통합 기준](0010-develop-integration.md) — accepted; 2026-11-23 사용자 통합 질문 15개 답변. 팀 backend·Vite·계정 세션·다섯 관찰·단말 사진 기준, 실시간 1분 최신 상태와 몰입 관찰 비율 표시 추가.

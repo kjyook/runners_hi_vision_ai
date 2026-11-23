@@ -1,0 +1,17 @@
+# 로컬 개발: docker-compose MySQL + 개발용 기관·학생·토큰 시드 + 로컬 폴더 이미지 저장
+spring:
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3308}/${DB_NAME:supervisor}?serverTimezone=UTC&characterEncoding=UTF-8
+    username: ${DB_USERNAME:supervisor}
+    password: ${DB_PASSWORD:supervisor1234}
+  flyway:
+    # db/directory: 공동 DB 에 있을 기관·학생·감독관 테이블의 로컬 대역, db/dev: 개발용 시드
+    locations: classpath:db/migration,classpath:db/directory,classpath:db/dev
+    # 개발용 시드가 V1000 이라, 시드를 받은 로컬 DB 에 나중에 추가된 V2·V3·V4… 가 "번호가 더 낮다"는 이유로 막히지 않게 한다.
+    # 로컬 전용 설정이다(shared 프로파일은 순서대로만 적용).
+    out-of-order: true
+
+supervisor:
+  data-source: LOCAL_TEST
+  images:
+    store: ${SUPERVISOR_IMAGE_STORE:local-dir}

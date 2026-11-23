@@ -50,3 +50,6 @@ export * from "./service/interval-evidence.js";
 export * from "./service/teacher-interval-evidence.js";
 export * from "./service/report-interval-evidence.js";
 export * from "./service/teacher-observations.js";
+
+export * from "./supervisor.js";
+export * from "./student.js";

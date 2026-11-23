@@ -1,0 +1,13 @@
+# DB 접속 정보는 Testcontainers(@ServiceConnection)가 주입한다.
+spring:
+  flyway:
+    locations: classpath:db/migration,classpath:db/directory,classpath:db/testseed
+monitoring:
+  stale-check-interval: PT1H
+  async:
+    lanes: 2
+supervisor:
+  data-source: LOCAL_TEST
+  images:
+    store: local-dir
+    local-dir: build/test-images

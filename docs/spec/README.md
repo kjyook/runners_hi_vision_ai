@@ -27,6 +27,10 @@ SPEC-001의 승인 대상은 버전 1의 목적·범위·관찰/평가 계약·A
 | [SPEC-011](011-focus-report-research/spec.md) | 격리 개발 환경에서 일일 몰입도 계산과 예약 발행을 검증 |
 | [SPEC-012](012-device-first-study-sync/spec.md) | v1 approved·ADR-0008 후속 단말15분 동기화·서버구간/행동 보관·하루보고·최대3장·교사조회·개발 검증, WI-01~07. 2026-11-18 사용자 직접 개발·게시·순차 병합 승인 |
 | [SPEC-013](013-local-photo-references/spec.md) | v1 approved. 학생 단말 원본과 서버 근거 참조 정책으로 전환 |
+| [SPEC-014](014-supervisor-monitoring/spec.md) | 감독관 실시간 모니터링(카메라 수신·비몰입 판정·기관별 대시보드) — v1 승인(2026-11-07)·v2·v3 승인(2026-11-10, 카테고리 unknown·신뢰값 / DB 축소)·v4 승인(2026-11-12, 이미지 전송 줄이기), 독립 검증 대기(2026-11-23 SPEC-003에서 재번호) |
+| [SPEC-015](015-supervisor-ui-revamp/spec.md) | 감독관 화면 개편(대시보드·카메라 모니터링·몰입률 집계) — v1 승인(2026-11-22), 구현 중(2026-11-23 SPEC-004에서 재번호) |
+| [SPEC-016](016-student-learning-navigation/spec.md) | 학생 학습 내비게이션(계획·세션·리포트·선택과목 추천) — v1 승인(2026-11-22), 구현 중(2026-11-23 SPEC-005에서 재번호) |
+| [SPEC-017](017-develop-integration/spec.md) | 팀 develop과 감독관·학생 기능 통합 — v1 승인(2026-11-23), [ADR-0010](../adr/0010-develop-integration.md) |
 
 승인 내용은 각 스펙의 사람 승인 기록, 현재 우선순위·배정·단계는 [TODO](todo.md), 수행 근거는 각 WI와 [보고서](../reports/README.md)를 확인합니다. 이 안내는 별도 승인·상태 원본이 아닙니다.
 
@@ -58,7 +62,7 @@ TODO 템플릿을 `docs/spec/todo.md`로 복사하면 두 워크플로우 링크
 
 승인 상태는 draft/approved/needs-approval, 실행 상태는 pending/implementing/verifying/reviewing/done/blocked입니다. 범위·계약·AC 변경 시 버전을 증가시키고 영향 범위의 승인을 기다립니다. 표현·결과 기록과 필수 검증을 보존한 우선순위/의존성 정리는 이유·영향 리뷰를 남기며 버전을 유지할 수 있습니다.
 
-PR 게시 전에는 verifier의 검증 통과와 reviewer의 승인이 모두 필수이며 PR 템플릿에 두 결과를 기록합니다. 두 역할은 상위 스펙의 승인 버전·개별 WI·실제 코드/diff·정확한 base·검증 결과를 함께 읽습니다. 실행한 명령과 관찰만 기록하며 실패·차단·미실행을 숨기지 않습니다. 실제 스펙이 없는 문서/기반 PR에도 직접 요청 범위를 기준으로 적용합니다. PR 없는 작은 공동 수정은 부모의 자체 검사·영향 확인·결과 기록으로 진행하며 두 역할을 필수 호출하지 않습니다.
+PR 게시 조건(verifier 검증 통과·reviewer 승인, PR 템플릿 기록)은 [공통 규칙](../agent/common.md#역할과-작업-경계)을 따릅니다. 두 역할은 상위 스펙의 승인 버전·개별 WI·실제 코드/diff·정확한 base·검증 결과를 함께 읽습니다. 실행한 명령과 관찰만 기록하며 실패·차단·미실행을 숨기지 않습니다. 실제 스펙이 없는 문서/기반 PR에도 직접 요청 범위를 기준으로 적용합니다.
 
 일반 기능 PR은 WI 하나·브랜치 하나·develop 대상 PR 하나입니다. PR 미생성/게시 전 리뷰는 실제 PR 리뷰 완료와 다릅니다. 기술적 done과 develop 반영은 별도로 기록하며 선행은 실제 반영 산출물을 확보합니다. 세부 절차는 [워크플로우](../agent/workflow.md), 게시 글은 [PR 템플릿](../pull_request_template.md)을 따릅니다.
 
