@@ -13,6 +13,7 @@ import org.springframework.web.servlet.HandlerInterceptor;
  * <ul>
  *   <li>/api/supervisor/** → SUPERVISOR</li>
  *   <li>/api/vision/** → STUDENT, INGEST_SERVICE</li>
+ *   <li>/api/student/** → STUDENT (SPEC-005 학생 학습 내비게이션)</li>
  * </ul>
  */
 @Component
@@ -46,6 +47,9 @@ public class AuthInterceptor implements HandlerInterceptor {
         }
         if (uri.startsWith("/api/vision/")) {
             return Set.of(PrincipalType.STUDENT, PrincipalType.INGEST_SERVICE);
+        }
+        if (uri.startsWith("/api/student/")) {
+            return Set.of(PrincipalType.STUDENT);
         }
         return Set.of();
     }

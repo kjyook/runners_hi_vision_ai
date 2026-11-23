@@ -246,6 +246,7 @@ public class MonitoringService {
         }
         state.applySnapshot(result.after(), null, now);
         states.save(state);
+        trackCheckNeeded(student, state.getSessionId(), result.before().status(), result.after().status(), now);
         publisher.publishEvent(new MonitoringEvents.StudentStatusChanged(student.getInstitutionId(), studentId));
         log.info("수신 끊김으로 확인 필요 처리: studentId={}", studentId);
         return true;
@@ -273,6 +274,7 @@ public class MonitoringService {
         EngineResult result = engine.reset(toSnapshot(state, open), now);
         closeEpisodes(open, result.closedEpisodes());
         endOpenEvent(state, now, "SESSION_RESET");
+        endCheckEvent(student.getId(), now, "SESSION_RESET");
         state.applySnapshot(result.after(), null, now);
         state.switchSession(nextSessionId);
         states.save(state);
@@ -300,6 +302,8 @@ public class MonitoringService {
             openEvent(student, sessionId, state, after);
         }
         states.save(state);
+        trackCheckNeeded(student, sessionId, result.before().status(), after.status(),
+                after.lastCapturedAt() == null ? now : after.lastCapturedAt());
 
         if (result.statusChanged() || result.reasonChanged()) {
             publisher.publishEvent(new MonitoringEvents.StudentStatusChanged(student.getInstitutionId(), student.getId()));
@@ -353,6 +357,26 @@ public class MonitoringService {
             }
         }
         return owned;
+    }
+
+    /**
+     * 카메라·연결 문제(CHECK_REQUIRED) 진입 시 "상태 확인 필요" 이벤트(= 알림)를 만들고, 벗어나면 닫는다(SPEC-004).
+     * 같은 학생에게 10분 안에 다시 생기면 알림으로 띄우지 않는다(AlertService 쿨다운).
+     */
+    private void trackCheckNeeded(Student student, String sessionId, MonitoringStatus before, MonitoringStatus after, Instant at) {
+        if (after == MonitoringStatus.CHECK_REQUIRED && before != MonitoringStatus.CHECK_REQUIRED) {
+            endCheckEvent(student.getId(), at, MonitoringStatus.CHECK_REQUIRED.name()); // 혹시 남은 이전 이벤트 정리
+            NonFocusEvent event = nonFocusEvents.save(
+                    NonFocusEvent.checkNeeded(student.getId(), student.getInstitutionId(), sessionId, at));
+            alerts.raise(event);
+        } else if (before == MonitoringStatus.CHECK_REQUIRED && after != MonitoringStatus.CHECK_REQUIRED) {
+            endCheckEvent(student.getId(), at, after.name());
+        }
+    }
+
+    private void endCheckEvent(long studentId, Instant at, String endStatus) {
+        nonFocusEvents.findFirstByStudentIdAndKindAndEndedAtIsNullOrderByConfirmedAtDesc(studentId, EventKind.CHECK_NEEDED)
+                .ifPresent(e -> e.end(at == null ? clock.instant() : at, endStatus));
     }
 
     private void endOpenEvent(StudentMonitoringState state, Instant at, String endStatus) {

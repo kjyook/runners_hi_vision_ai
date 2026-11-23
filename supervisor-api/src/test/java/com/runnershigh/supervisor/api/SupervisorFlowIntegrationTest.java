@@ -342,6 +342,56 @@ class SupervisorFlowIntegrationTest {
     }
 
     @Test
+    void 반_현황_리포트와_상태_확인_필요_알림() throws Exception {
+        // SPEC-004: 학생 111 휴대폰 60초(의심=주의), 학생 112 분석 불가(카메라 문제 → 상태 확인 필요 알림)
+        for (int i = 0; i <= 3; i++) {
+            sendAndAwait(INGEST_A, 111, "s-111", "f111-" + i, i * 20L, true, false, true);
+        }
+        String unavailable = """
+                {"studentId":112,"sessionId":"s-112","frameId":"f112-0","capturedAt":"%s","frameStatus":"UNAVAILABLE"}
+                """.formatted(base);
+        mvc.perform(post("/api/vision/results").header("Authorization", INGEST_A)
+                .contentType(MediaType.APPLICATION_JSON).content(unavailable)).andExpect(status().isAccepted());
+        assertEquals("APPLIED", awaitOutcome(INGEST_A, "f112-0"));
+
+        mvc.perform(get("/api/supervisor/classrooms").header("Authorization", SUPERVISOR_A))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[1].classroomId").value(2));
+        mvc.perform(get("/api/supervisor/classrooms").header("Authorization", SUPERVISOR_B))
+                .andExpect(jsonPath("$", hasSize(1)));
+
+        mvc.perform(get("/api/supervisor/classrooms/2/overview").header("Authorization", SUPERVISOR_A))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.classroom.classroomId").value(2))
+                .andExpect(jsonPath("$.comparison", hasSize(2)))
+                .andExpect(jsonPath("$.hourlyTrend", hasSize(7)))
+                .andExpect(jsonPath("$.students[?(@.studentId == 111)].label").value("PHONE_USAGE"))
+                .andExpect(jsonPath("$.students[?(@.studentId == 111)].attention").value(true))
+                .andExpect(jsonPath("$.students[?(@.studentId == 112)].label").value("CHECK_NEEDED"))
+                .andExpect(jsonPath("$.students[?(@.studentId == 111)].focusRate10m").value((Object) null));
+        String overview = mvc.perform(get("/api/supervisor/classrooms/2/overview").header("Authorization", SUPERVISOR_A))
+                .andReturn().getResponse().getContentAsString();
+        List<Boolean> attention = JsonPath.read(overview, "$.students[*].attention");
+        assertEquals(true, attention.get(0), "주의 학생이 목록 맨 위");
+        mvc.perform(get("/api/supervisor/classrooms/2/overview").header("Authorization", SUPERVISOR_B))
+                .andExpect(status().isNotFound());
+
+        mvc.perform(get("/api/supervisor/students/111/report?minutes=60").header("Authorization", SUPERVISOR_A))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.timeline", hasSize(60)));
+        mvc.perform(get("/api/supervisor/students/111/report").header("Authorization", SUPERVISOR_B))
+                .andExpect(status().isNotFound());
+
+        String alerts = mvc.perform(get("/api/supervisor/alerts?status=ALL").header("Authorization", SUPERVISOR_A))
+                .andReturn().getResponse().getContentAsString();
+        List<String> types = JsonPath.read(alerts, "$[?(@.studentId == 112)].alertType");
+        assertEquals(List.of("CHECK_NEEDED"), types);
+        mvc.perform(get("/api/supervisor/me").header("Authorization", SUPERVISOR_A))
+                .andExpect(jsonPath("$.dataSource").value("LOCAL_TEST"));
+    }
+
+    @Test
     void 미래_캡처시각과_카테고리_누락은_거부() throws Exception {
         String future = """
                 {"studentId":101,"sessionId":"s-1","frameId":"ff","capturedAt":"%s",

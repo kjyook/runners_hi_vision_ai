@@ -41,6 +41,12 @@ monitoring:
   stale-check-interval: PT10S
   reason-policy: LONGEST_DURATION
   reason-priority: [PHONE_USAGE, LYING_DOWN, ABSENCE, AMBIGUOUS]
+  # 감독관 화면 집계(SPEC-004): 몰입률 '데이터 부족' 판단에 쓰는 학생 기기 캡처 간격
+  metrics:
+    expected-frame-interval: PT20S
+  # 같은 학생·같은 종류 알림을 다시 띄우지 않는 시간(이벤트 기록은 남음)
+  alerts:
+    cooldown: PT10M
   # 캡처 시각이 서버 시각보다 이만큼 이상 미래면 거부
   max-clock-skew: 120s
   async:
@@ -60,6 +66,8 @@ monitoring:
     session-change-timeout: 30s
 
 supervisor:
+  # 화면에 표시하는 데이터 출처: LOCAL_TEST(로컬·테스트 시드) | SHARED(공용 DB)
+  data-source: SHARED
   cors:
     allowed-origins: ${SUPERVISOR_ALLOWED_ORIGINS:http://127.0.0.1:3000,http://localhost:3000}
   images:

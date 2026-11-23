@@ -12,5 +12,6 @@ spring:
     out-of-order: true
 
 supervisor:
+  data-source: LOCAL_TEST
   images:
     store: ${SUPERVISOR_IMAGE_STORE:local-dir}

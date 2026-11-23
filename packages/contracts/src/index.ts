@@ -16,3 +16,4 @@ export function isHealthResponse(value: unknown): value is HealthResponse {
 
 export * from "./vision.js";
 export * from "./supervisor.js";
+export * from "./student.js";

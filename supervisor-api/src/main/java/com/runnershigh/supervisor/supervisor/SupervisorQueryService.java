@@ -74,6 +74,13 @@ public class SupervisorQueryService {
     private final VisionImageRepository visionImages;
     private final VisionFrameRepository visionFrames;
     private final Clock clock;
+    /** 테스트 데이터(LOCAL_TEST) / 공용 DB(SHARED) 구분 표시 — SPEC-004 */
+    private String dataSource = "SHARED";
+
+    @org.springframework.beans.factory.annotation.Value("${supervisor.data-source:SHARED}")
+    void setDataSource(String dataSource) {
+        this.dataSource = dataSource;
+    }
 
     public SupervisorQueryService(StudentRepository students, StudentMonitoringStateRepository states,
                                   MonitoringSessionRepository sessions, BehaviorEpisodeRepository episodes,
@@ -100,7 +107,8 @@ public class SupervisorQueryService {
         String supervisorName = p.supervisorId() == null ? null
                 : supervisors.findById(p.supervisorId()).map(s -> s.getName()).orElse(null);
         String institutionName = institutions.findById(p.institutionId()).map(Institution::getName).orElse(null);
-        return new MeResponse(p.supervisorId() == null ? 0 : p.supervisorId(), supervisorName, p.institutionId(), institutionName);
+        return new MeResponse(p.supervisorId() == null ? 0 : p.supervisorId(), supervisorName, p.institutionId(), institutionName,
+                dataSource);
     }
 
     public StudentListResponse listStudents(AuthPrincipal p) {
@@ -217,7 +225,7 @@ public class SupervisorQueryService {
                 : episodes.findByStudentIdInAndEndedAtIsNull(ids).stream()
                 .collect(Collectors.groupingBy(BehaviorEpisodeEntity::getStudentId));
         Map<Long, Long> openAlertByStudent = new HashMap<>();
-        for (NonFocusEvent a : events.findByInstitutionIdAndAcknowledgedAtIsNull(institutionId)) {
+        for (NonFocusEvent a : events.findByInstitutionIdAndNotifiedTrueAndAcknowledgedAtIsNull(institutionId)) {
             openAlertByStudent.merge(a.getStudentId(), a.getId(), Math::max); // 알림 ID = 이벤트 ID
         }
         Map<Long, Double> scoreById = ids.isEmpty() ? Map.of() : scores.scoresFor(ids);
@@ -253,7 +261,8 @@ public class SupervisorQueryService {
     }
 
     private List<EventView> eventViews(long studentId, int limit) {
-        List<NonFocusEvent> rows = events.findByStudentIdOrderByConfirmedAtDesc(studentId, PageRequest.of(0, limit));
+        List<NonFocusEvent> rows = events.findByStudentIdAndKindOrderByConfirmedAtDesc(studentId,
+                com.runnershigh.supervisor.monitoring.EventKind.NON_FOCUSED, PageRequest.of(0, limit));
         if (rows.isEmpty()) {
             return List.of();
         }
@@ -262,7 +271,7 @@ public class SupervisorQueryService {
         for (NonFocusEvent e : rows) {
             // 이벤트 1건 = 알림 1건(SPEC-003 v3): 알림 ID 는 이벤트 ID
             out.add(new EventView(e.getId(), e.getReason(), e.getStartedAt(), e.getConfirmedAt(), e.getEndedAt(),
-                    e.getId(), e.getAcknowledgedAt() != null, imageViews(e, capturedAt)));
+                    e.isNotified() ? e.getId() : null, e.getAcknowledgedAt() != null, imageViews(e, capturedAt)));
         }
         return out;
     }

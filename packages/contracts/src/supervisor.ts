@@ -124,14 +124,21 @@ export interface StudentDetailResponse {
   readonly latestObservation: LatestObservation | null;
 }
 
+/** 알림 종류(SPEC-004): 비몰입 지속 | 카메라·연결 상태 확인 필요 */
+export const ALERT_TYPES = ["NON_FOCUSED", "CHECK_NEEDED"] as const;
+export type AlertType = (typeof ALERT_TYPES)[number];
+
 export interface SupervisorAlert {
   readonly alertId: number;
   readonly eventId: number;
+  /** 실시간 메시지의 type(ALERT_RAISED 등)과 겹치지 않게 alertType 으로 둔다 */
+  readonly alertType: AlertType;
   readonly studentId: number;
   readonly studentName: string | null;
   readonly seatLabel: string | null;
   readonly sessionId: string;
-  readonly reason: Behavior;
+  /** 비몰입 사유. 상태 확인 필요(CHECK_NEEDED) 알림은 null */
+  readonly reason: Behavior | null;
   readonly message: string;
   readonly occurredAt: string;
   readonly evidenceImageRefs: readonly string[];
@@ -144,6 +151,8 @@ export interface SupervisorMe {
   readonly supervisorName: string | null;
   readonly institutionId: number;
   readonly institutionName: string | null;
+  /** 데이터 출처(SPEC-004): 로컬·테스트 시드면 화면에 "로컬 테스트 데이터" 를 표시한다 */
+  readonly dataSource?: "LOCAL_TEST" | "SHARED";
 }
 
 export interface ApiError {
@@ -208,7 +217,8 @@ export function isSupervisorAlert(value: unknown): value is SupervisorAlert {
     typeof value.alertId === "number" &&
     typeof value.eventId === "number" &&
     typeof value.studentId === "number" &&
-    isOneOf(BEHAVIORS, value.reason) &&
+    isOneOf(ALERT_TYPES, value.alertType) &&
+    (value.reason === null || isOneOf(BEHAVIORS, value.reason)) &&
     typeof value.message === "string" &&
     typeof value.occurredAt === "string" &&
     typeof value.acknowledged === "boolean" &&
@@ -287,4 +297,78 @@ export interface VisionMe {
   readonly studentId: number | null;
   readonly studentName: string | null;
   readonly seatLabel: string | null;
+}
+
+// ---- 감독관 화면 개편(SPEC-004): 반·몰입률 집계 ----
+// 몰입률은 0~1 비율이며 데이터가 부족하면 null 이다(결측을 0% 로 표시하지 않는다).
+
+/** 화면 상태 라벨. INACTIVE = 세션 없음·휴식, null = 측정 전 */
+export const STUDENT_LABELS = ["FOCUSED", "LYING_DOWN", "PHONE_USAGE", "ABSENCE", "CHECK_NEEDED", "INACTIVE"] as const;
+export type StudentLabel = (typeof STUDENT_LABELS)[number];
+/** 1분 타임라인 칸 상태. null = 결측 */
+export type TimelineState = "FOCUSED" | "LYING_DOWN" | "PHONE_USAGE" | "ABSENCE" | "UNDETERMINED";
+
+export interface ClassroomSummary {
+  readonly classroomId: number;
+  readonly name: string;
+  readonly studentCount: number;
+  readonly activeCount: number;
+  readonly focusRate10m: number | null;
+}
+
+export interface OverviewSummary {
+  readonly activeStudents: number;
+  readonly totalStudents: number;
+  readonly focusRate10m: number | null;
+  readonly attentionCount: number;
+  readonly avgCurrentStreakSeconds: number | null;
+}
+
+export interface ClassroomStudentRow {
+  readonly studentId: number;
+  readonly name: string;
+  readonly seatLabel: string | null;
+  readonly sessionState: SessionState;
+  readonly label: StudentLabel | null;
+  /** 주의 학생(학습 중이고 판정이 의심·비몰입·카메라 문제) — 목록 상단 정렬 */
+  readonly attention: boolean;
+  readonly status: MonitoringStatus | null;
+  readonly reason: Behavior | null;
+  readonly focusRate10m: number | null;
+  readonly lastFrameAt: string | null;
+  readonly currentStreakSeconds: number;
+  readonly studyTodaySeconds: number;
+  readonly absenceCountToday: number;
+  readonly openAlertId: number | null;
+}
+
+export interface TrendPoint {
+  readonly hour: number;
+  readonly focusRate: number | null;
+}
+
+export interface ClassroomOverview {
+  readonly serverTime: string;
+  readonly classroom: ClassroomSummary;
+  readonly summary: OverviewSummary;
+  readonly comparison: readonly ClassroomSummary[];
+  readonly students: readonly ClassroomStudentRow[];
+  readonly hourlyTrend: readonly TrendPoint[];
+}
+
+export interface TimelineCell {
+  readonly start: string;
+  readonly state: TimelineState | null;
+}
+
+export interface StudentReport {
+  readonly serverTime: string;
+  readonly studentId: number;
+  readonly name: string;
+  readonly minutes: number;
+  readonly focusRate: number | null;
+  readonly focusedSeconds: number;
+  readonly longestStreakSeconds: number;
+  readonly absenceCount: number;
+  readonly timeline: readonly TimelineCell[];
 }

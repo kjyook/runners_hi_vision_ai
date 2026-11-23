@@ -9,4 +9,9 @@ public interface BehaviorEpisodeRepository extends JpaRepository<BehaviorEpisode
     List<BehaviorEpisodeEntity> findByStudentIdAndSessionIdAndEndedAtIsNull(Long studentId, String sessionId);
 
     List<BehaviorEpisodeEntity> findByStudentIdInAndEndedAtIsNull(Collection<Long> studentIds);
+
+    /** 이탈 횟수 집계용(SPEC-004): 기간 안에 시작한 특정 행동 구간 */
+    List<BehaviorEpisodeEntity> findByStudentIdInAndBehaviorTypeAndStartedAtGreaterThanEqual(
+            Collection<Long> studentIds, com.runnershigh.supervisor.monitoring.engine.Behavior behaviorType,
+            java.time.Instant from);
 }

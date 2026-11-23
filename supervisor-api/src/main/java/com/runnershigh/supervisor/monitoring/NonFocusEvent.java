@@ -36,8 +36,17 @@ public class NonFocusEvent {
     @Column(name = "session_id", nullable = false)
     private String sessionId;
 
+    /** 비몰입(NON_FOCUSED) 또는 상태 확인 필요(CHECK_NEEDED) — SPEC-004 */
     @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private EventKind kind = EventKind.NON_FOCUSED;
+
+    /** 감독관에게 알림으로 띄웠는지. 같은 학생·종류가 쿨다운(10분) 안에 다시 생기면 false(이벤트 기록만 남음) */
     @Column(nullable = false)
+    private boolean notified = true;
+
+    /** 비몰입 사유. 상태 확인 필요(CHECK_NEEDED) 이벤트는 null */
+    @Enumerated(EnumType.STRING)
     private Behavior reason;
 
     @Column(name = "started_at", nullable = false)
@@ -80,6 +89,26 @@ public class NonFocusEvent {
         this.reason = reason;
         this.startedAt = startedAt;
         this.confirmedAt = confirmedAt;
+    }
+
+    /** 카메라·연결 문제로 상태 확인 필요(CHECK_REQUIRED)에 들어간 이벤트 */
+    public static NonFocusEvent checkNeeded(Long studentId, Long institutionId, String sessionId, Instant at) {
+        NonFocusEvent e = new NonFocusEvent(studentId, institutionId, sessionId, null, at, at);
+        e.kind = EventKind.CHECK_NEEDED;
+        return e;
+    }
+
+    public EventKind getKind() {
+        return kind;
+    }
+
+    public boolean isNotified() {
+        return notified;
+    }
+
+    /** 쿨다운으로 알림을 띄우지 않을 때 */
+    public void suppressNotification() {
+        this.notified = false;
     }
 
     public void end(Instant at, String status) {

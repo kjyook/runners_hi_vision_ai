@@ -95,6 +95,8 @@ public final class SupervisorViews {
             LatestObservationView latestObservation) {
     }
 
-    public record MeResponse(long supervisorId, String supervisorName, long institutionId, String institutionName) {
+    /** dataSource: LOCAL_TEST(로컬·테스트 시드) | SHARED(공용 DB) — 화면에 테스트 데이터 여부를 표시한다(SPEC-004) */
+    public record MeResponse(long supervisorId, String supervisorName, long institutionId, String institutionName,
+                             String dataSource) {
     }
 }

@@ -180,6 +180,9 @@
 | `GET /api/supervisor/alerts?status=OPEN\|ACKNOWLEDGED\|ALL` | SUPERVISOR | 알림 목록 |
 | `PATCH /api/supervisor/alerts/{id}/acknowledge` | SUPERVISOR | 확인 처리 |
 | `GET /api/supervisor/events/{id}/images[/{type}]` | SUPERVISOR | 근거 이미지 목록·원본 |
+| `GET /api/supervisor/classrooms` | SUPERVISOR | (SPEC-004) 기관의 반 목록·인원·최근 10분 몰입률 |
+| `GET /api/supervisor/classrooms/{id}/overview` | SUPERVISOR | (SPEC-004) 반 요약 4종·반 비교·학생 행(상태 라벨·주의 여부·10분 몰입률·연속 몰입·오늘 공부·이탈 횟수)·시간대별 몰입률 |
+| `GET /api/supervisor/students/{id}/report?minutes=60` | SUPERVISOR | (SPEC-004) 최근 1시간 몰입률·몰입시간·최장 연속·이탈 횟수·1분 60칸 타임라인 |
 
 타 기관 자원은 404 로 응답합니다. 응답 형태의 원본은 `packages/contracts/src/supervisor.ts` 입니다.
 
@@ -193,15 +196,18 @@
 | `vision_frames` | `db/migration` | 프레임 결과(카테고리 `YES`·`NO`·`UNKNOWN`, (v2) 카테고리별 신뢰값)·처리 상태(PENDING…)·이미지 참조 |
 | `vision_images` | `db/migration` | 업로드 이미지 메타데이터(형식·크기·SHA-256) |
 | `student_monitoring_states`, `behavior_episodes` | `db/migration` | 현재 상태, 행동 구간 |
-| `non_focus_events` | `db/migration` | 비몰입 구간 = 감독관 알림 1건(알림 ID = 이벤트 ID). 근거 이미지 참조 3개(`start/middle/confirm_image_ref`)·알림 확인 시각·확인자 포함. (v3) 예전 `event_evidence_images`·`supervisor_alerts` 를 V4 에서 합침 |
+| `non_focus_events` | `db/migration` | 비몰입 구간 = 감독관 알림 1건(알림 ID = 이벤트 ID). 근거 이미지 참조 3개(`start/middle/confirm_image_ref`)·알림 확인 시각·확인자 포함. (v3) 예전 `event_evidence_images`·`supervisor_alerts` 를 V4 에서 합침. (SPEC-004, V5) `kind`(NON_FOCUSED·CHECK_NEEDED)·`notified`(10분 쿨다운으로 알리지 않은 행은 false) |
+| `classrooms`, `classroom_students` | `db/migration` V5 | (SPEC-004) 반과 반 소속. 로컬 테스트 반은 개발 시드 `V1001` (이름에 `[테스트]`) |
 
-## 감독관 화면 구성 (`/supervisor`)
+## 감독관 화면 구성 (`/supervisor`, SPEC-004)
 
-- 상단: 어두운 헤더(탭: 실시간 현황판 / 알림 n) + 상태 바(기관·감독관, 실시간 연결 상태, 새로고침).
-- 현황판: 요약 필터(전체·비몰입·확인 필요·몰입) → 분류별 색 묶음(빨강·노랑·초록). 맨 아래에 세션 없음·휴식 목록이 있습니다.
-- 학생 카드: 이름·좌석, 분류 배지, 사유 줄(비몰입: 행동·지속 시간 / 확인 필요: "의심 행동 · 휴대폰 사용 1분 20초" 또는 "카메라·연결 문제"), 분류 시작 시각, 미확인 알림, 점수.
-- 학생 상세: 결론 문장 → 현재 정보 → 현재 카메라 이미지 → 행동별 진행 막대 → 비몰입 이력·근거 이미지 → 판정 기준과 한계 안내.
-- 알림: 미확인/전체, 1클릭 확인 처리, 학생 상세로 이동, 새 알림 토스트.
+- 공통 틀(`layout.tsx`·`supervisor-shell.tsx`): 왼쪽 사이드바(대시보드·카메라 모니터링·학습 현황 분석·이상행동 기록·설정), 상단바(화면 제목·반 선택·로컬 테스트 데이터 표시·날짜와 시간·알림 벨·계정). 반 현황은 30초마다, 실시간 변경이 오면 2초 모아서 다시 불러옵니다.
+- 상태 라벨: 최근 프레임 기준 몰입·엎드림·폰 사용·이탈·확인 필요(+학습 안 함). "주의 학생"과 위쪽 정렬은 서버 판정(의심·비몰입·확인 필요)으로 정합니다.
+- 대시보드: 요약 4종(학습 중 학생, 반별 평균 몰입률 비교, 주의 학생, 평균 연속 몰입시간) → 왼쪽 탭(실시간 학생 현황 표 / 학생 리포트 60칸 타임라인) → 오른쪽 카드는 기본이 시간대별 학급 몰입도 꺾은선, 학생을 누르면 학생 상세 카드로 바뀌고 X 로 돌아갑니다. 반을 바꾸면 선택이 풀립니다.
+- 카메라 모니터링: 상태별 인원 카드·필터·이름 검색·3/4/6열·페이지 나눔. 기본은 상태 카드이고, 주의 학생이면서 최근 2분 안에 저장된 이미지가 있을 때만 사진을 보여 줍니다.
+- 이상행동 기록: 알림(비몰입 지속·상태 확인 필요) 미확인/전체, 확인 처리, 학생별 비몰입 기록과 근거 이미지 3장. 같은 학생·같은 종류 알림은 10분 안에 다시 알리지 않습니다.
+- 학습 현황 분석·설정: 준비 중 안내만 있습니다.
+- 데이터 부족(최근 10분 판정 가능 프레임이 예상의 절반 미만)은 0% 가 아니라 "-" 로 표시합니다.
 
 ## 남은 확인 사항
 

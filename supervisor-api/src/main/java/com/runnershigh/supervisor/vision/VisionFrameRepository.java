@@ -23,6 +23,16 @@ public interface VisionFrameRepository extends JpaRepository<VisionFrame, Long> 
 
     Optional<VisionFrame> findByFrameId(String frameId);
 
+    /** 감독관 화면 집계용(SPEC-004): 판정에 반영된 프레임만, 학생·캡처 순서 */
+    @Query("""
+            select f from VisionFrame f
+            where f.studentId in :studentIds and f.capturedAt >= :from
+              and f.outcome = com.runnershigh.supervisor.vision.FrameOutcome.APPLIED
+            order by f.studentId asc, f.capturedAt asc
+            """)
+    List<VisionFrame> findAppliedSince(@Param("studentIds") java.util.Collection<Long> studentIds,
+                                       @Param("from") Instant from);
+
     /** 현재 세션의 가장 최근 프레임(감독관 상세의 AI 분석값 표시용) */
     Optional<VisionFrame> findFirstByStudentIdAndSessionIdOrderByCapturedAtDesc(Long studentId, String sessionId);
 

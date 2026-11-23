@@ -110,4 +110,8 @@ public class BehaviorEpisodeEntity {
     public Instant getStartedAt() {
         return startedAt;
     }
+
+    public Instant getLastSeenAt() {
+        return lastSeenAt;
+    }
 }

@@ -1,5 +1,8 @@
 import type {
   ApiError,
+  ClassroomOverview,
+  ClassroomSummary,
+  StudentReport,
   StudentDetailResponse,
   StudentListResponse,
   SupervisorAlert,
@@ -28,6 +31,12 @@ export interface SupervisorApi {
   student(studentId: number): Promise<StudentDetailResponse>;
   alerts(filter?: AlertFilter): Promise<SupervisorAlert[]>;
   acknowledge(alertId: number): Promise<SupervisorAlert>;
+  /** SPEC-004: 반 목록·반별 최근 10분 몰입률 */
+  classrooms(): Promise<ClassroomSummary[]>;
+  /** SPEC-004: 반 현황(요약·반 비교·학생 행·시간대별 몰입률) */
+  overview(classroomId: number): Promise<ClassroomOverview>;
+  /** SPEC-004: 학생 리포트(최근 N분 지표·1분 타임라인) */
+  report(studentId: number, minutes?: number): Promise<StudentReport>;
   /** 근거 이미지 원본(권한 검증 API). 없으면 null */
   image(path: string, signal?: AbortSignal): Promise<Blob | null>;
 }
@@ -67,6 +76,10 @@ export function createSupervisorApi(baseUrl: string, token: string, fetchImpl: F
     alerts: (filter = "ALL") => request<SupervisorAlert[]>(`/api/supervisor/alerts?status=${filter}&limit=200`),
     acknowledge: (id) =>
       request<SupervisorAlert>(`/api/supervisor/alerts/${encodeURIComponent(String(id))}/acknowledge`, { method: "PATCH" }),
+    classrooms: () => request<ClassroomSummary[]>("/api/supervisor/classrooms"),
+    overview: (id) => request<ClassroomOverview>(`/api/supervisor/classrooms/${encodeURIComponent(String(id))}/overview`),
+    report: (id, minutes = 60) =>
+      request<StudentReport>(`/api/supervisor/students/${encodeURIComponent(String(id))}/report?minutes=${minutes}`),
     async image(path, signal) {
       if (!path.startsWith("/api/supervisor/")) return null; // 서버가 준 감독관 API 경로만 요청
       const res = await fetchImpl(new URL(path, baseUrl).toString(), { headers, cache: "no-store", signal });

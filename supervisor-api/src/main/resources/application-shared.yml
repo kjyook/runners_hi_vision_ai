@@ -2,9 +2,10 @@
 # 접속 정보는 환경 변수로만 받는다(.env.example 참고). 기본값이 없으므로 빠지면 시작 시 실패한다.
 spring:
   datasource:
-    url: ${SUPERVISOR_DB_URL}
-    username: ${SUPERVISOR_DB_USERNAME}
-    password: ${SUPERVISOR_DB_PASSWORD}
+    # 팀 공통 변수 이름(DB_HOST·DB_PORT·DB_NAME·DB_USER·DB_PASSWORD)을 쓴다.
+    url: jdbc:mysql://${DB_HOST}:${DB_PORT}/${DB_NAME}?serverTimezone=UTC&characterEncoding=UTF-8
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
     hikari:
       maximum-pool-size: ${SUPERVISOR_DB_POOL_SIZE:10}
   flyway:
