@@ -142,9 +142,9 @@ async function snapshot() {
           tx.oncomplete = done;
           tx.onabort = () => reject(tx.error);
         });
-        const entries = await Promise.all(stores.filter(key => key !== "folders").map(key => new Promise((done, reject) => {
+        const entries = await Promise.all(stores.map(key => new Promise((done, reject) => {
           const request = tx.objectStore(key).getAll();
-          request.onsuccess = () => done([key, request.result]);
+          request.onsuccess = () => done([key, key === "folders" ? request.result.map(row => row.handle.name) : request.result]);
           request.onerror = () => reject(request.error);
         })));
         await complete;
@@ -299,6 +299,7 @@ try {
   await capture.getByRole("button", { name: "저장 폴더 선택", exact: true }).click();
   await capture.locator(".capture-checks > span").first().getByText("준비됨", { exact: true }).waitFor({ timeout: 150_000 });
 
+  assert.deepEqual(records(await snapshot(), "folders"), [basename(fixture.approvedFolder)], "Selected the wrong rehearsal folder");
   await write("folder-ready.json", { ready: true });
   const phase = await control("capture-clock.json");
   await browserClock(student, phase.serverNow);
@@ -329,8 +330,8 @@ try {
   const restartedPlan = restart.request().postDataJSON().planId;
   const planIds = [plan, restartedPlan];
   const contributions = state => planIds.flatMap(id => outboxFor(state, id));
-  await waitFor("A analyzed a JPEG on the renewed stream", snapshot,
-    state => detailsFor(state, restartedPlan).some(row => row.analysis?.submission.inferenceStatus === "success"));
+  await waitFor("A analyzed four JPEGs on the renewed stream", snapshot,
+    state => detailsFor(state, restartedPlan).filter(row => row.analysis?.submission.inferenceStatus === "success").length >= 4);
   checks.leaseRenewal = { oldPlanId: plan, newPlanId: restartedPlan, verifiedStop: true, verifiedStart: true };
   await studentContext.setOffline(true);
   assert.equal(await student.evaluate(() => navigator.onLine), false);
@@ -340,8 +341,11 @@ try {
     planIds.every(id => records(state, "plans").some(row => row.start.planId === id && row.stop))
     && outboxFor(state, plan).length > 1 && outboxFor(state, restartedPlan).length > 0);
   const rows = contributions(stopped);
-  const earlyRows = rows.filter(beforeBoundary);
+  const acknowledged = receiptsFor(stopped, "interval-batch-acks");
+  const earlyRows = rows.filter(row => acknowledged.has(row.id));
   assert.ok(acked(stopped, earlyRows));
+  assert.ok(earlyRows.some(beforeBoundary));
+  assert.ok(earlyRows.some(row => !beforeBoundary(row) && row.value.submission.batch.scope.planId === plan));
   const frozen = row => {
     assert.ok(contract.validateStudyIntervalSyncSubmission(row.value.submission).ok);
     const submissionSha256 = sha256(canonical(row.value.submission));
@@ -349,10 +353,9 @@ try {
     return { batchId: row.id, contentHash: row.value.batchContentHash, submissionSha256, candidates: row.value.submission.batch.candidates };
   };
   const early = earlyRows.map(frozen);
-  const late = rows.filter(row => !beforeBoundary(row)).map(row => {
-    assert.equal(receiptsFor(stopped, "interval-batch-acks").has(row.id), false);
-    return frozen(row);
-  });
+  const late = rows.filter(row => !acknowledged.has(row.id)).map(frozen);
+  assert.ok(late.length > 0);
+  assert.ok(late.every(row => outboxFor(stopped, restartedPlan).some(entry => entry.id === row.batchId)));
   lateIds = new Set(late.map(row => row.batchId));
   const files = (await Promise.all(planIds.map(id => verifyFiles(stopped, id)))).flat();
   const lateFiles = files.filter(file => Date.parse(file.ref.capturedAt) >= phase.boundary);

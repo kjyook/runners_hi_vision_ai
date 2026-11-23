@@ -149,7 +149,7 @@ function extendsConnection(previous: DeviceConnectionView | null, next: DeviceCo
     && sameOwner(previous, next) && next.registrationRevision === previous.registrationRevision
     && next.connectionRevision === previous.connectionRevision + 1
     && next.connectedAt >= previous.checkedAt && next.connectedAt < previous.expiresAt
-    && next.checkedAt >= next.connectedAt && next.expiresAt > previous.expiresAt;
+    && next.checkedAt >= next.connectedAt && next.expiresAt >= previous.expiresAt;
 }
 function browserOffline(): boolean {
   return typeof navigator !== "undefined" && navigator.onLine === false;

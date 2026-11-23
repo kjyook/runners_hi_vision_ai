@@ -221,7 +221,10 @@ export class StudyWorkspaceController {
         this.study.setAvailable(true); this.publish({ phase: "connected", issue: null, connection });
         this.expiryTimer = this.clock.set(() => { if (!current()) return; this.stop(); this.publish({ phase: "disconnected", connection: null, issue: "connection_expired" }); }, remaining);
         // Renewal is a connection lease operation; it never creates a study event.
-        this.renewTimer = this.clock.set(() => { this.renewTimer = null; if (current()) void this.connectDevice(true); }, Math.max(1, Math.floor(remaining / 2)));
+        // Start the capture handover shortly before the midpoint so a stream
+        // whose lifetime is half the lease still has time to record a valid STOP.
+        const lead = this.beforeLeaseRenewal.size ? Math.min(10_000, Math.floor(remaining / 20)) : 0;
+        this.renewTimer = this.clock.set(() => { this.renewTimer = null; if (current()) void this.connectDevice(true); }, Math.max(1, Math.floor(remaining / 2) - lead));
         if (!renewing) await this.study.refresh();
       } catch (error) {
         if (!current()) return;

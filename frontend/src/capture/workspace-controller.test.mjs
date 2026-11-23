@@ -145,6 +145,19 @@ test("an active recording continues on a newly authorized stream after same-devi
  } finally { f.controller.destroy(); }
 });
 
+test("renewal can keep the same expiry when the session or registration has a fixed expiry", async () => {
+ const f = fixture();
+ try {
+  await f.controller.prepare(); await f.controller.chooseFolder(); await f.controller.prepareCamera();
+  assert.equal(await f.controller.start(), true);
+  f.setStreamId("renewed-capped-stream");
+  await f.renew({ ...renewedConnection(), expiresAt: connection.expiresAt });
+  await turn();
+  assert.equal(f.producer.getSnapshot().phase, "running");
+  assert.equal(f.producer.run.captureStreamId, "renewed-capped-stream");
+ } finally { f.controller.destroy(); }
+});
+
 test("the prior plan stops before the lease rotates and the replacement waits for the old frame and STOP", async () => {
  const f = fixture();
  const oldWork = deferred(), draining = deferred(), continued = deferred();
