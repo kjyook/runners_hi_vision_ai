@@ -437,7 +437,8 @@ try {
     state => !records(state, "details").some(row => planIds.includes(row.run.slotIdPrefix)));
   const expired = await lookup(capture, chosen.ref.evidenceId);
   assert.match(expired, /보관 기간이 지났습니다|찾을 수 없습니다/);
-  const retained = await showReport(expiry.serverNow, 1);
+  const retained = await showReport(expiry.serverNow, 2);
+  await retained.getByRole("button", { name: "이전 학생 발행본 보기", exact: true }).click();
   await retained.getByText(chosen.ref.evidenceId, { exact: true }).waitFor();
   checks.expiry = { removedPhotos: files.length, localResult: expired, retainedReportReference: true };
   await write("expiry-checked.json", checks.expiry);
