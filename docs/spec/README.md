@@ -28,6 +28,7 @@ SPEC-001의 승인 대상은 버전 1의 목적·범위·관찰/평가 계약·A
 | [SPEC-012](012-device-first-study-sync/spec.md) | v1 approved·ADR-0008 후속 단말15분 동기화·서버구간/행동 보관·하루보고·최대3장·교사조회·개발 검증, WI-01~07. 2026-11-18 사용자 직접 개발·게시·순차 병합 승인 |
 | [SPEC-013](013-local-photo-references/spec.md) | v3 approved. 학생 단말 원본과 서버 근거 참조 정책, 합성 촬영·발행·7일 정리 종단 검증 및 서버 구간 동기화·보고 부하 |
 | [SPEC-014](014-study-report-retention/spec.md) | v1 approved. 서버 관찰 통계·상세 타임라인 30일, 일일 보고 요약·교사 확인 90일 보관 |
+| [SPEC-015](015-main-release-preparation/spec.md) | v1 approved. 자동 복구 테스트 안정화와 최신 출시 후보 검사 절차 |
 
 승인 내용은 각 스펙의 사람 승인 기록, 현재 우선순위·배정·단계는 [TODO](todo.md), 수행 근거는 각 WI와 [보고서](../reports/README.md)를 확인합니다. 이 안내는 별도 승인·상태 원본이 아닙니다.
 

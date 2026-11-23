@@ -906,17 +906,45 @@ test("prepared workspace recovers original plan events and hands off only a live
  assert.equal(next.signal.aborted,true);
 });
 
-test("remote review: automatic interval restoration prepares recovery without camera or model preparation", async () => {
-  const idb=createDeliveryIdbFixture(), runtime=intervalRuntime(idb);let prepares=0,modelPrepares=0;
-  const original=runtime.createIntervalTransport();runtime.createIntervalTransport=()=>({...original,prepare:async q=>{prepares++;return original.prepare(q);}});
+test("remote review: automatic interval restoration prepares recovery without camera or model preparation", {timeout:5_000}, async t => {
+  const idb = createDeliveryIdbFixture();
+  const runtime = intervalRuntime(idb);
+  const entered = deferred(), release = deferred(), recovery = deferred();
+  let prepares = 0, modelPrepares = 0;
+  const original = runtime.createIntervalTransport();
+  runtime.createIntervalTransport = () => ({
+    ...original,
+    async prepare(request) {
+      prepares++;
+      entered.resolve();
+      await release.promise;
+      return original.prepare(request);
+    },
+  });
   runtime.createBehaviorModel=()=>({getSnapshot:()=>({phase:"idle",model:null,issue:"model_unconfigured"}),subscribe:()=>()=>{},prepare:async()=>{modelPrepares++;return false;},analyze:async()=>{throw Error("unexpected_inference");},stop(){},destroy(){}});
-  const f=fixture(runtime,{intervalSync:true});
-  try {
-    f.host.set({...f.host.state});for(let i=0;i<200&&f.controller.getSnapshot().interval?.phase!=="ready";i++)await turn();
-    assert.equal(prepares,1,"authorized automatic restoration must initialize interval recovery");
-    assert.equal(f.controller.getSnapshot().interval.phase,"ready");
-    assert.equal(modelPrepares,0);assert.equal(f.calls.camera,0);assert.equal(f.calls.choose,0);assert.equal(f.controller.getSnapshot().canCapture,false);
-  } finally {f.controller.destroy();await turn();}
+  const f = fixture(runtime, {intervalSync:true});
+  const unsubscribe = f.controller.subscribe(() => {
+    const interval = f.controller.getSnapshot().interval;
+    if (interval && (interval.phase === "ready" || interval.phase === "blocked")) recovery.resolve(interval);
+  });
+  t.after(async () => {
+    release.resolve();
+    unsubscribe();
+    f.controller.destroy();
+    await turn();
+  });
+
+  f.host.set({...f.host.state});
+  await entered.promise;
+  assert.equal(f.controller.getSnapshot().interval.phase, "preparing");
+  release.resolve();
+  const restored = await recovery.promise;
+  assert.equal(restored.phase, "ready", restored.issue ?? undefined);
+  assert.equal(prepares, 1, "authorized automatic restoration must initialize interval recovery");
+  assert.equal(modelPrepares, 0);
+  assert.equal(f.calls.camera, 0);
+  assert.equal(f.calls.choose, 0);
+  assert.equal(f.controller.getSnapshot().canCapture, false);
 });
 
 test("remote review: explicit preparation joining automatic interval recovery still prepares capture protocol", async () => {

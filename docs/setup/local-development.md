@@ -97,25 +97,34 @@ docs 모드는 mode를 docs로 바꾸고 specId/workitemId/requirementsVersion�
 현재 pre-pr wrapper는 단일 workitem과 문서 정비를 지원합니다. 완료된 WI를 모은 develop → main 통합 PR은 아래 동등한 수동 gate를 사용합니다. done을 reviewing으로 되돌리거나 제품 변경을 docs 모드로 통과시키지 않습니다. 아직 실제 통합 PR에 실행한 절차가 아니며, 현재 unborn HEAD에는 적용할 수 없습니다.
 
 1. 부모가 게시 요청 범위와 포함 WI 목록을 확정하고 PR 템플릿 전체를 읽습니다. 각 WI의 승인 버전·done·실제 PR 리뷰·병합/squash SHA와 기능 전체 통합 검증 기록을 확인합니다. 포함 목록과 제외한 후속 작업을 기록합니다.
-2. 아래 명령을 같은 shell에서 순서대로 실행해 main/develop을 각각 fetch하고 즉시 SHA를 기록합니다. 현재 HEAD가 실제 원격 develop source와 같고 작업 공간이 깨끗해야 합니다. 하나라도 실패하면 gate를 중단합니다. Git network는 필요한 scoped 권한으로 실행합니다.
+2. 아래 명령을 같은 shell에서 순서대로 실행해 main/develop을 각각 fetch하고 즉시 SHA를 기록합니다. 작업 공간은 깨끗해야 합니다. 일반 경로의 HEAD는 실제 원격 develop과 일치해야 하며, 이력이 갈라졌다면 3번의 출시 후보 절차로 이어갑니다. Git network는 필요한 scoped 권한으로 실행합니다.
 
 ```sh
 git fetch --no-tags origin refs/heads/main
 release_main_base_sha="$(git rev-parse --verify 'FETCH_HEAD^{commit}')"
 git fetch --no-tags origin refs/heads/develop
 release_develop_sha="$(git rev-parse --verify 'FETCH_HEAD^{commit}')"
-test "$(git rev-parse --verify 'HEAD^{commit}')" = "$release_develop_sha"
+release_source_sha="$release_develop_sha"
 test -z "$(git status --porcelain=v1 --untracked-files=all)"
 git merge-base --is-ancestor "$release_main_base_sha" "$release_develop_sha"
-git diff --name-status --no-renames "$release_main_base_sha" "$release_develop_sha"
 ```
 
 3. main base 포함 여부가 실패하면 squash 뒤 이력·tree와 필요한 동기화를 검토합니다. 동기화의 커밋·게시·원격 강제 갱신은 별도 권한이며, 허가된 방법으로 해결한 뒤 SHA 확보부터 다시 시작합니다. 변경이 없으면 통합 PR을 만들지 않습니다. 각 포함 WI의 실제 squash SHA가 release_develop_sha의 ancestor인지 `git merge-base --is-ancestor`로 확인하고, base와 source 사이 전체 코드·문서 diff가 요청한 통합 범위와 일치하는지 리뷰합니다.
+
+   분기 이력이 갈라졌고 현재 기능 트리를 출시하도록 승인받았다면 정확히 fetch한 develop과 main을 순서대로 부모로 하는 출시 후보를 사용할 수 있습니다. 후보를 별도 브랜치에 만들고, 검증할 checkout을 이 브랜치로 전환한 뒤 다음을 확인합니다. 입력 해시 중 하나가 달라지면 두 원격 기준부터 다시 확인합니다.
+
+```sh
+release_source_sha="$(git rev-parse --verify 'HEAD^{commit}')"
+test "$(git show -s --format=%P "$release_source_sha")" = "$release_develop_sha $release_main_base_sha"
+test "$(git rev-parse "$release_source_sha^{tree}")" = "$(git rev-parse "$release_develop_sha^{tree}")"
+```
+
+   어느 경로에서든 PR 변경의 기준은 main이고 검증·리뷰 대상은 `release_source_sha`입니다. `git merge-base --is-ancestor "$release_main_base_sha" "$release_source_sha"`와 `git diff --name-status --no-renames "$release_main_base_sha" "$release_source_sha"`를 확인합니다.
 4. 독립 verifier가 해당 source와 main base를 기준으로 pnpm check와 필요한 전체 AC·실제 통합 검증을 직접 실행합니다. reviewer가 같은 두 SHA와 그 근거로 포함 WI·범위·문서·미해결 지적을 대조합니다. 두 보고서에 sourceSha/baseSha, 포함 WI의 ID·요구사항 버전·squash SHA, 명령·결과·한계·통과 판정을 남깁니다. 근거는 Git 제외된 `.local/pre-pr/`에 두고 이 절차가 수동 gate임을 표시합니다.
 5. 게시 직전에 HEAD·작업 공간과 두 원격 SHA를 다시 확인합니다. 검증·리뷰 보고서의 내용도 그대로여야 합니다. 아래 확인 중 하나라도 달라지면 이전 통과를 재사용하지 않고 fetch·범위/영향 검토·근거 갱신·전체 gate를 다시 실행합니다.
 
 ```sh
-test "$(git rev-parse --verify 'HEAD^{commit}')" = "$release_develop_sha"
+test "$(git rev-parse --verify 'HEAD^{commit}')" = "$release_source_sha"
 test -z "$(git status --porcelain=v1 --untracked-files=all)"
 git fetch --no-tags origin refs/heads/main
 test "$(git rev-parse --verify 'FETCH_HEAD^{commit}')" = "$release_main_base_sha"
