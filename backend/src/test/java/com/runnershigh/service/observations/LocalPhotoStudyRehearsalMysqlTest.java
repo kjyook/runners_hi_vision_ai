@@ -274,6 +274,13 @@ class LocalPhotoStudyRehearsalMysqlTest {
         assertFalse(late.isEmpty(), "The actual browser must persist at least one unsent batch");
         assertTrue(count("SELECT COUNT(*) FROM rhv_capture_plan_event WHERE student_id='student' AND plan_id=? AND event_kind='start'"
                 + " AND JSON_UNQUOTE(JSON_EXTRACT(receipt_json,'$.verification'))='verified'", planId) > 0);
+        var restartedPlan = stopped.get("restartedPlan");
+        assertTrue(id(restartedPlan));
+        assertNotEquals(planId, restartedPlan);
+        assertEquals(1L, count("SELECT COUNT(*) FROM rhv_capture_plan_event WHERE student_id='student' AND plan_id=? AND event_kind='stop'"
+                + " AND JSON_UNQUOTE(JSON_EXTRACT(receipt_json,'$.verification'))='verified'", planId));
+        assertEquals(1L, count("SELECT COUNT(*) FROM rhv_capture_plan_event WHERE student_id='student' AND plan_id=? AND event_kind='start'"
+                + " AND JSON_UNQUOTE(JSON_EXTRACT(receipt_json,'$.verification'))='verified'", restartedPlan));
         assertEquals(0L, count("SELECT COUNT(*) FROM rhv_report_slot"));
         for (var batch : late) {
             assertTrue(id(batch.get("batchId")) && hash(batch.get("contentHash")) && hash(batch.get("submissionSha256")));
@@ -315,9 +322,12 @@ class LocalPhotoStudyRehearsalMysqlTest {
         var lateSources = selectedSources(supplement).stream()
                 .filter(source -> late.stream().anyMatch(batch -> sameBatch(batch, source))).toList();
         assertFalse(lateSources.isEmpty(), "The report must select a recovered batch");
-        var referencedIds = lateSources.stream().flatMap(source -> records(source.get("candidates")).stream())
+        var early = records(stopped.get("early"));
+        var referencedIds = selectedSources(first).stream()
+                .filter(source -> early.stream().anyMatch(batch -> sameBatch(batch, source)))
+                .flatMap(source -> records(source.get("candidates")).stream())
                 .map(candidate -> candidate.get("evidenceId")).distinct().toList();
-        assertFalse(referencedIds.isEmpty(), "The reference must originate in a recovered real browser batch");
+        assertFalse(referencedIds.isEmpty(), "The original photo reference must remain attached to its received browser batch");
         assertTrue(referencedIds.stream().allMatch(ObservationValues::id));
         assertEquals(storedFirst, storedReport(1));
         assertEquals(originalConfirmations, confirmations());

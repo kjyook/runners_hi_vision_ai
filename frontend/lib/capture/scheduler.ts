@@ -194,9 +194,9 @@ export class StudyCaptureProducer {
     while (this.draining || this.planSettlement) await Promise.allSettled([this.draining, this.planSettlement]);
   }
   /** Called immediately on pause, hidden/offline, identity replacement, or explicit stop. */
-  stop(reason = "stopped"): void {
+  stop(reason = "stopped"): CaptureTimeReading | null {
     const a = this.active;
-    if (!a) return;
+    if (!a) return null;
     this.active = null;
     a.stopped = true;
     // Read the original clock before abort, camera listeners or protocol refresh can invalidate it.
@@ -231,6 +231,7 @@ export class StudyCaptureProducer {
       } catch { issue = "event_sink_failed"; }
     }
     this.publish({ phase: issue === "event_sink_failed" ? "error" : "stopped", issue, inFlight: a.busy });
+    return reading;
   }
   private skipped(a: Active, firstOrdinal: number, count: number,
     reason: "busy" | "late" | "camera_error" | "cancelled" | "processing_error"): void {

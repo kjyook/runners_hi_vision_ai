@@ -68,7 +68,7 @@ async function browserClock(page, serverNow) {
   }, offset);
 }
 
-function setupBrowser({ offset, images }) {
+function setupBrowser({ offset, images, leaseTtlMs }) {
   const NativeDate = Date;
   // Use monotonic time and real capture timers. Only advance wall time between stopped captures.
   const saved = location.origin === "http://127.0.0.1:39722" ? sessionStorage.getItem("rhv-rehearsal-clock") : null;
@@ -80,6 +80,21 @@ function setupBrowser({ offset, images }) {
     get(target, key) { return key === "now" ? now : Reflect.get(target, key); },
   });
   if (!images) return;
+  // The fixture grants a one-hour lease. Advance only its scheduled renewal
+  // to exercise the genuine browser-to-Spring rotation without a half-hour wait.
+  const nativeSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (callback, ms, ...args) => {
+    if (ms > leaseTtlMs * 0.45 && ms <= leaseTtlMs / 2 && typeof callback === "function") {
+      const timeout = nativeSetTimeout(callback, ms, ...args);
+      globalThis.__rehearsalRenewLease = () => {
+        globalThis.clearTimeout(timeout);
+        globalThis.__rehearsalRenewLease = null;
+        callback(...args);
+      };
+      return timeout;
+    }
+    return nativeSetTimeout(callback, ms, ...args);
+  };
   globalThis.__rehearsalCamera = { boundary: null };
   Object.defineProperty(navigator.mediaDevices, "getUserMedia", { configurable: true, value: async () => {
     const { boundary } = globalThis.__rehearsalCamera;
@@ -127,9 +142,9 @@ async function snapshot() {
           tx.oncomplete = done;
           tx.onabort = () => reject(tx.error);
         });
-        const entries = await Promise.all(stores.filter(key => key !== "folders").map(key => new Promise((done, reject) => {
+        const entries = await Promise.all(stores.map(key => new Promise((done, reject) => {
           const request = tx.objectStore(key).getAll();
-          request.onsuccess = () => done([key, request.result]);
+          request.onsuccess = () => done([key, key === "folders" ? request.result.map(row => row.handle.name) : request.result]);
           request.onerror = () => reject(request.error);
         })));
         await complete;
@@ -222,13 +237,6 @@ async function beginCapture(capture, boundary) {
   return response.request().postDataJSON().planId;
 }
 
-async function stopCapture(capture, plan) {
-  const stop = capture.getByRole("button", { name: "촬영 중지", exact: true });
-  if (await stop.isEnabled()) await stop.click();
-  return waitFor("capture STOP and sealed late contribution", snapshot, state =>
-    records(state, "plans").some(row => row.start.planId === plan && row.stop) && outboxFor(state, plan).length > 1);
-}
-
 async function lookup(capture, evidenceId) {
   const section = capture.locator("details").filter({ hasText: "이 기기의 근거 사진 찾기" });
   if (await section.getAttribute("open") === null) await section.locator("summary").click();
@@ -254,7 +262,7 @@ try {
     executablePath: process.env.RHV_CHROME_PATH, headless: false, viewport: { width: 1440, height: 1100 },
     args: ["--disable-background-networking", "--disable-component-update", "--no-proxy-server"],
   });
-  await studentContext.addInitScript(setupBrowser, { offset: initialClockOffset, images: fixture.images });
+  await studentContext.addInitScript(setupBrowser, { offset: initialClockOffset, images: fixture.images, leaseTtlMs: fixture.labTtlMs });
   await studentContext.route("**/api/study-intervals/sync", async route => {
     const body = route.request().postData(), submission = JSON.parse(body);
     const { batch } = submission;
@@ -291,6 +299,7 @@ try {
   await capture.getByRole("button", { name: "저장 폴더 선택", exact: true }).click();
   await capture.locator(".capture-checks > span").first().getByText("준비됨", { exact: true }).waitFor({ timeout: 150_000 });
 
+  assert.deepEqual(records(await snapshot(), "folders"), [basename(fixture.approvedFolder)], "Selected the wrong rehearsal folder");
   await write("folder-ready.json", { ready: true });
   const phase = await control("capture-clock.json");
   await browserClock(student, phase.serverNow);
@@ -305,12 +314,38 @@ try {
   await waitFor("actual A analyzed 5 late JPEGs", snapshot, state => detailsFor(state, plan)
     .filter(row => Date.parse(row.capture.capturedAt) >= phase.boundary && row.analysis?.submission.inferenceStatus === "success").length >= 5,
   160_000);
+  const verifiedStop = responseFor(student, "/api/observations/capture-plan-events", "POST", response => {
+    const event = response.request().postDataJSON();
+    return event.kind === "stop" && event.planId === plan && response.ok();
+  });
+  const verifiedRestart = responseFor(student, "/api/observations/capture-plan-events", "POST", response => {
+    const event = response.request().postDataJSON();
+    return event.kind === "start" && event.planId !== plan && response.ok();
+  });
+  await student.evaluate(() => globalThis.__rehearsalRenewLease());
+  const [oldStop, restart] = await Promise.all([verifiedStop, verifiedRestart]);
+  assert.equal(oldStop.request().postDataJSON().reason, "connection_renewed");
+  assert.equal((await oldStop.json()).receipt.verification, "verified");
+  assert.equal((await restart.json()).receipt.verification, "verified");
+  const restartedPlan = restart.request().postDataJSON().planId;
+  const planIds = [plan, restartedPlan];
+  const contributions = state => planIds.flatMap(id => outboxFor(state, id));
+  await waitFor("A analyzed five JPEGs on the renewed stream", snapshot,
+    state => detailsFor(state, restartedPlan).filter(row => row.analysis?.submission.inferenceStatus === "success").length >= 5);
+  checks.leaseRenewal = { oldPlanId: plan, newPlanId: restartedPlan, verifiedStop: true, verifiedStart: true };
   await studentContext.setOffline(true);
   assert.equal(await student.evaluate(() => navigator.onLine), false);
-  const stopped = await stopCapture(capture, plan);
-  const rows = outboxFor(stopped, plan);
-  const earlyRows = rows.filter(beforeBoundary);
+  const stop = capture.getByRole("button", { name: "촬영 중지", exact: true });
+  if (await stop.isEnabled()) await stop.click();
+  const stopped = await waitFor("both plans stopped and sealed", snapshot, state =>
+    planIds.every(id => records(state, "plans").some(row => row.start.planId === id && row.stop))
+    && outboxFor(state, plan).length > 1 && outboxFor(state, restartedPlan).length > 0);
+  const rows = contributions(stopped);
+  const acknowledged = receiptsFor(stopped, "interval-batch-acks");
+  const earlyRows = rows.filter(row => acknowledged.has(row.id));
   assert.ok(acked(stopped, earlyRows));
+  assert.ok(earlyRows.some(beforeBoundary));
+  assert.ok(earlyRows.some(row => !beforeBoundary(row) && row.value.submission.batch.scope.planId === plan));
   const frozen = row => {
     assert.ok(contract.validateStudyIntervalSyncSubmission(row.value.submission).ok);
     const submissionSha256 = sha256(canonical(row.value.submission));
@@ -318,34 +353,39 @@ try {
     return { batchId: row.id, contentHash: row.value.batchContentHash, submissionSha256, candidates: row.value.submission.batch.candidates };
   };
   const early = earlyRows.map(frozen);
-  const late = rows.filter(row => !beforeBoundary(row)).map(row => {
-    assert.equal(receiptsFor(stopped, "interval-batch-acks").has(row.id), false);
-    return frozen(row);
-  });
+  const late = rows.filter(row => !acknowledged.has(row.id)).map(frozen);
+  assert.ok(late.length > 0);
+  assert.ok(late.every(row => outboxFor(stopped, restartedPlan).some(entry => entry.id === row.batchId)));
   lateIds = new Set(late.map(row => row.batchId));
-  const files = await verifyFiles(stopped, plan);
+  const files = (await Promise.all(planIds.map(id => verifyFiles(stopped, id)))).flat();
   const lateFiles = files.filter(file => Date.parse(file.ref.capturedAt) >= phase.boundary);
-  assert.ok(late.flatMap(row => row.candidates).some(candidate =>
-    lateFiles.some(file => file.ref.evidenceId === candidate.evidenceId)), "Expected a candidate from repeated actual A observations");
+  // The replacement's distinct stream is still an observation continuity boundary.
+  // Evidence in this rehearsal deliberately uses the prior, independently eligible plan.
+  const expectedEvidence = early.flatMap(row => row.candidates).map(candidate => candidate.evidenceId);
+  assert.ok(lateFiles.some(file => expectedEvidence.includes(file.ref.evidenceId)), "Expected prior-plan evidence from repeated actual A observations");
   const lastLocalExpiry = Math.max(...files.flatMap(file => [Date.parse(file.ref.localExpiresAt), file.detailExpiresAt]));
   checks.earlyPhotos = files.length - lateFiles.length;
   checks.latePhotos = lateFiles.length;
-  await write("capture-stopped.json", { planId: plan, early, late, lastLocalExpiry, files });
+  await write("capture-stopped.json", { planId: plan, restartedPlan, early, late, lastLocalExpiry, files });
 
   teacherBrowser = await chromium.launch({ executablePath: process.env.RHV_CHROME_PATH, headless: true });
   const first = await control("first-published.json");
   const firstReport = await showReport(first.serverNow, 1);
+  const shown = await waitFor("original photo reference in revision 1", () => firstReport.locator("li code").allTextContents(),
+    ids => ids.some(id => expectedEvidence.includes(id)));
+  assert.ok(shown.length <= 3);
+  assert.equal(await firstReport.locator("img, a[href^='file:']").count(), 0);
   await firstReport.getByRole("button", { name: "이 발행본 확인", exact: true }).click();
   await firstReport.getByText(/내 확인 완료/).waitFor();
   await write("first-confirmed.json", { revision: 1 });
   await control("reconnect.json").then(phase => browserClock(student, phase.serverNow));
   const stopAck = responseFor(student, "/api/observations/capture-plan-events", "POST",
-    r => r.request().postDataJSON().kind === "stop" && r.request().postDataJSON().planId === plan && r.ok());
+    r => r.request().postDataJSON().kind === "stop" && r.request().postDataJSON().planId === restartedPlan && r.ok());
   await studentContext.setOffline(false);
   await waitFor("browser authenticated and connected", () => study.locator(".student-study-status .ready").count(), count => count > 0);
   await capture.getByRole("button", { name: "전송 다시 확인", exact: true }).click();
   const restored = await waitFor("native ACK archives after reconnect", snapshot,
-    state => acked(state, outboxFor(state, plan)));
+    state => acked(state, contributions(state)));
   await stopAck;
   assert.ok(lostReply, "The server's successful first reply was not interrupted");
   const duplicate = syncRequests.find(row => row.batchId === lostReply.batchId && row.body.batch.status === "duplicate");
@@ -367,10 +407,6 @@ try {
   await browserClock(student, second.serverNow);
   const secondReport = await showReport(second.serverNow, 2);
   await secondReport.getByRole("button", { name: "이 발행본 확인", exact: true }).waitFor();
-  const lateEvidence = late.flatMap(row => row.candidates).map(candidate => candidate.evidenceId);
-  const shown = await waitFor("late evidence ID in revision 2", () => secondReport.locator("li code").allTextContents(),
-    ids => ids.some(id => lateEvidence.includes(id)));
-  assert.ok(shown.length <= 3);
   const chosen = lateFiles.find(file => shown.includes(file.ref.evidenceId));
   assert.ok(chosen && basename(chosen.fileName) === chosen.fileName);
   assert.equal(await secondReport.locator("img, a[href^='file:']").count(), 0);
@@ -398,10 +434,11 @@ try {
   await waitFor("owned files removed by app", async () => Promise.all(files.map(file => exists(resolve(fixture.approvedFolder, file.fileName)))),
     found => found.every(value => !value));
   await waitFor("owned detailed records expired", snapshot,
-    state => !records(state, "details").some(row => row.run.slotIdPrefix === plan));
+    state => !records(state, "details").some(row => planIds.includes(row.run.slotIdPrefix)));
   const expired = await lookup(capture, chosen.ref.evidenceId);
   assert.match(expired, /보관 기간이 지났습니다|찾을 수 없습니다/);
   const retained = await showReport(expiry.serverNow, 2);
+  await retained.getByRole("button", { name: "이전 학생 발행본 보기", exact: true }).click();
   await retained.getByText(chosen.ref.evidenceId, { exact: true }).waitFor();
   checks.expiry = { removedPhotos: files.length, localResult: expired, retainedReportReference: true };
   await write("expiry-checked.json", checks.expiry);
