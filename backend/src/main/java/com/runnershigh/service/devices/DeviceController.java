@@ -32,8 +32,9 @@ public final class DeviceController {
         return response.body(result.view());
     }
     @PostMapping("/{deviceId}/connect") public Object connect(@AuthenticationPrincipal AccountPrincipal actor,@PathVariable String deviceId,HttpServletRequest request){
-        var b=input.body(request,"facilityId","studentId","requestId","expectedRegistrationRevision");
-        return service.connect(actor,request.getSession(false),proof(request),DeviceInput.id(b,"facilityId"),DeviceInput.id(b,"studentId"),DeviceInput.id(deviceId),DeviceInput.id(b,"requestId"),DeviceInput.revision(b,"expectedRegistrationRevision"));
+        var b=input.connectBody(request);
+        Long renewal=b.containsKey("renewalOfConnectionRevision")?DeviceInput.revision(b,"renewalOfConnectionRevision"):null;
+        return service.connect(actor,request.getSession(false),proof(request),DeviceInput.id(b,"facilityId"),DeviceInput.id(b,"studentId"),DeviceInput.id(deviceId),DeviceInput.id(b,"requestId"),DeviceInput.revision(b,"expectedRegistrationRevision"),renewal);
     }
     @GetMapping("/{deviceId}/connection") public Object connection(@AuthenticationPrincipal AccountPrincipal actor,@PathVariable String deviceId,HttpServletRequest request){
         DeviceInput.query(request,"facilityId","studentId");

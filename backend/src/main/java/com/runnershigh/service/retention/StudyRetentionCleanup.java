@@ -91,6 +91,13 @@ public final class StudyRetentionCleanup {
         });
     }
 
+    int expireConnectionRenewals(Instant eventLimit) {
+        return locked(() -> deleteBatch("""
+                DELETE FROM rhv_device_connection_renewal WHERE renewed_at_ms<?
+                ORDER BY renewed_at_ms,connection_id,from_revision
+                """, batchSize, eventLimit.toEpochMilli()));
+    }
+
     int expireReports(String cutoff) {
         return locked(() -> {
             var days = jdbc.query("""

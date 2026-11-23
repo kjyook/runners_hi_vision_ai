@@ -89,10 +89,10 @@ class DeviceIntegrationTest {
         final JdbcTemplate jdbc; final com.runnershigh.service.access.SessionBoundTransactions tx; final DevicePolicy policy;
         LimitProbe(JdbcTemplate j,com.runnershigh.service.access.SessionBoundTransactions t,DevicePolicy p){jdbc=j;tx=t;policy=p;}
         @org.springframework.web.bind.annotation.PostMapping("/api/student-devices/test-limits/{device}/{kind}") Object limited(@org.springframework.security.core.annotation.AuthenticationPrincipal com.runnershigh.service.auth.AccountPrincipal actor,jakarta.servlet.http.HttpServletRequest request,@org.springframework.web.bind.annotation.PathVariable String device,@org.springframework.web.bind.annotation.PathVariable String kind){
-            var limited=new DevicePolicy(policy.enrollmentTtl(),policy.connectionLease(),policy.receiptTtl(),policy.maxActivePerAccount(),kind.equals("records")?1:policy.maxRecords(),kind.equals("connections")?1:policy.maxConnections(),kind.equals("receipts")?1:policy.maxReceipts(),policy.maxJsonBytes(),policy.cookieName(),policy.cookieSecure());
+            var limited=new DevicePolicy(policy.enrollmentTtl(),policy.connectionLease(),policy.receiptTtl(),policy.maxActivePerAccount(),kind.equals("records")?1:policy.maxRecords(),kind.equals("connections")?1:policy.maxConnections(),Set.of("receipts","renewal-receipts").contains(kind)?1:policy.maxReceipts(),policy.maxJsonBytes(),policy.cookieName(),policy.cookieSecure());
             var service=new DeviceService(jdbc,tx,limited);String proof=Arrays.stream(request.getCookies()).filter(c->c.getName().equals(policy.cookieName())).map(jakarta.servlet.http.Cookie::getValue).findFirst().orElse(null);
             if(kind.equals("records"))return service.register(actor,request.getSession(false),proof,"facility-a","student-a",UUID.randomUUID().toString()).view();
-            return service.connect(actor,request.getSession(false),proof,"facility-a","student-a",device,UUID.randomUUID().toString(),1);
+            return service.connect(actor,request.getSession(false),proof,"facility-a","student-a",device,UUID.randomUUID().toString(),1,kind.equals("renewal-receipts")?1L:null);
         }
     }
     static final class MutableClock extends Clock{
@@ -156,6 +156,14 @@ class DeviceIntegrationTest {
         b.put("expectedRegistrationRevision",revision);
         return b;
     }
+    Map<String,Object> renewal(String request,Object revision){
+        var b=mutation(request,1);
+        b.put("renewalOfConnectionRevision",revision);
+        return b;
+    }
+    int renewalCount(){
+        return jdbc.queryForObject("SELECT COUNT(*) FROM rhv_device_connection_renewal",Integer.class);
+    }
     String register(Client c,String request)throws Exception{
         var r=post(c,"/api/student-devices/register",scope(request));
         assertThat(r.statusCode()).isIn(200,201);
@@ -167,7 +175,7 @@ class DeviceIntegrationTest {
     @BeforeEach void seed(){
         jdbc.update("DELETE FROM rhv_report_roster_history");
         clock.reset();
-        for(String table:List.of("rhv_device_receipt","rhv_device_connection","rhv_device_registration","rhv_device_enrollment","rhv_roster_snapshot_row","rhv_roster_snapshot","SPRING_SESSION_ATTRIBUTES","SPRING_SESSION","rhv_teacher_assignment","rhv_membership","rhv_student","rhv_facility","rhv_account"))jdbc.update("DELETE FROM "+table);
+        for(String table:List.of("rhv_device_connection_renewal","rhv_device_receipt","rhv_device_connection","rhv_device_registration","rhv_device_enrollment","rhv_roster_snapshot_row","rhv_roster_snapshot","SPRING_SESSION_ATTRIBUTES","SPRING_SESSION","rhv_teacher_assignment","rhv_membership","rhv_student","rhv_facility","rhv_account"))jdbc.update("DELETE FROM "+table);
         jdbc.update("UPDATE rhv_directory_version SET revision=1");
         if(hash==null)hash=encoder.encode(PASSWORD);
         for(String account:List.of("student","other","teacher","admin"))jdbc.update("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)",account,account+".login",hash,Timestamp.from(clock.instant().minusSeconds(10)));
@@ -222,6 +230,77 @@ class DeviceIntegrationTest {
         Path output=Path.of("build","test-fixtures","device-wire-responses.json");
         Files.createDirectories(output.getParent());
         Files.writeString(output,json.writeValueAsString(captures));
+    }
+    @Test void automaticRenewalArchivesAnActiveRevisionAndReplaysWithoutASecondMarker()throws Exception{
+        var c=login("student");
+        String id=register(c,"renewal-register");
+        assertThat(post(c,path(id,"connect"),mutation("plain-connect",1)).statusCode()).isEqualTo(200);
+        assertThat(renewalCount()).isZero();
+        clock.advance(policy.connectionLease().dividedBy(2));
+        var automatic=renewal("automatic",1);
+        var renewed=post(c,path(id,"connect"),automatic);
+        assertThat(renewed.statusCode()).isEqualTo(200);
+        assertThat(body(renewed)).containsEntry("connectionRevision",2).doesNotContainKey("renewalOfConnectionRevision");
+        var replay=post(c,path(id,"connect"),automatic);
+        assertThat(replay.statusCode()).isEqualTo(200);
+        assertThat(body(replay)).isEqualTo(body(renewed));
+        assertThat(renewalCount()).isEqualTo(1);
+        assertThat(jdbc.queryForMap("""
+                SELECT marker.from_revision, marker.to_revision, marker.renewed_at_ms, epoch.closed_at_ms
+                FROM rhv_device_connection_renewal marker JOIN rhv_device_connection_epoch epoch
+                    ON epoch.connection_id=marker.connection_id AND epoch.revision=marker.from_revision
+                """)).containsEntry("from_revision",1L).containsEntry("to_revision",2L)
+                        .containsEntry("renewed_at_ms",clock.instant().toEpochMilli())
+                        .containsEntry("closed_at_ms",clock.instant().toEpochMilli());
+        assertThat(body(post(c,path(id,"connect"),renewal("automatic",2))).get("code")).isEqualTo("request_conflict");
+        assertThat(body(post(c,path(id,"connect"),mutation("automatic",1))).get("code")).isEqualTo("request_conflict");
+        assertThat(body(post(c,path(id,"connect"),renewal("plain-connect",2))).get("code")).isEqualTo("request_conflict");
+        assertThat(post(c,path(id,"connect"),mutation("plain-next",1)).statusCode()).isEqualTo(200);
+        assertThat(renewalCount()).isEqualTo(1);
+    }
+    @Test void renewalRequiresTheCurrentUnexpiredConnectionAndStrictInput()throws Exception{
+        var c=login("student");
+        String id=register(c,"renewal-input");
+        String connect=path(id,"connect");
+        String disconnect=path(id,"disconnect");
+        assertThat(body(post(c,connect,renewal("no-connection",1))).get("code")).isEqualTo("not_connected");
+        assertThat(post(c,connect,mutation("connect-for-renewal",1)).statusCode()).isEqualTo(200);
+        for(Object invalid:Arrays.asList(null,"1",true,0,-1,1.5,9007199254740992L)){
+            assertThat(post(c,connect,renewal("invalid-input",invalid)).statusCode()).isEqualTo(400);
+        }
+        var extra=renewal("extra-key",1);
+        extra.put("future",true);
+        assertThat(post(c,connect,extra).statusCode()).isEqualTo(400);
+        var otherAction=renewal("wrong-action",1);
+        otherAction.put("expectedConnectionRevision",1);
+        assertThat(post(c,disconnect,otherAction).statusCode()).isEqualTo(400);
+        assertThat(body(post(c,connect,renewal("future-revision",2))).get("code")).isEqualTo("version_conflict");
+        var stop=mutation("disconnect-for-renewal",1);
+        stop.put("expectedConnectionRevision",1);
+        assertThat(post(c,disconnect,stop).statusCode()).isEqualTo(200);
+        assertThat(post(c,connect,renewal("disconnected-grant",2)).statusCode()).isEqualTo(403);
+        assertThat(body(post(c,connect,mutation("manual-reconnect",1))).get("connectionRevision")).isEqualTo(3);
+        assertThat(body(post(c,connect,renewal("stale-revision",2))).get("code")).isEqualTo("version_conflict");
+        clock.advance(policy.connectionLease());
+        assertThat(post(c,connect,renewal("expired-grant",3)).statusCode()).isEqualTo(403);
+        assertThat(jdbc.queryForObject("SELECT revision FROM rhv_device_connection",Long.class)).isEqualTo(3L);
+        assertThat(renewalCount()).isZero();
+    }
+    @Test void competingRenewalsCanAdvanceOnlyOneConnectionRevision()throws Exception{
+        var c=login("student");
+        String id=register(c,"competing-renewals");
+        String connect=path(id,"connect");
+        assertThat(post(c,connect,mutation("begin",1)).statusCode()).isEqualTo(200);
+        String token=csrf(c);
+        String aBody=json.writeValueAsString(renewal("renewal-a",1));
+        String bBody=json.writeValueAsString(renewal("renewal-b",1));
+        try(var executor=Executors.newVirtualThreadPerTaskExecutor()){
+            var a=executor.submit(()->request(c,"POST",connect,aBody,token,"application/json").statusCode());
+            var b=executor.submit(()->request(c,"POST",connect,bBody,token,"application/json").statusCode());
+            assertThat(List.of(a.get(20,TimeUnit.SECONDS),b.get(20,TimeUnit.SECONDS))).containsExactlyInAnyOrder(200,409);
+        }
+        assertThat(jdbc.queryForObject("SELECT revision FROM rhv_device_connection",Long.class)).isEqualTo(2L);
+        assertThat(renewalCount()).isEqualTo(1);
     }
     @Test void sameStudentOtherBrowserAndForeignActorsCannotClaimDevice()throws Exception{
         var owner=login("student");
@@ -425,6 +504,9 @@ class DeviceIntegrationTest {
         assertThat(post(a,"/api/student-devices/test-limits/"+first+"/receipts",Map.of()).statusCode()).isEqualTo(409);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_device_connection",Integer.class)).isEqualTo(0);
         assertThat(post(a,path(first,"connect"),mutation("caps-connect",1)).statusCode()).isEqualTo(200);
+        assertThat(post(a,"/api/student-devices/test-limits/"+first+"/renewal-receipts",Map.of()).statusCode()).isEqualTo(409);
+        assertThat(jdbc.queryForObject("SELECT revision FROM rhv_device_connection",Long.class)).isEqualTo(1L);
+        assertThat(renewalCount()).isZero();
         String second=register(b,"caps-second");assertThat(post(b,"/api/student-devices/test-limits/"+second+"/connections",Map.of()).statusCode()).isEqualTo(409);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_device_connection",Integer.class)).isEqualTo(1);
         assertThat(post(a,path(first,"revoke"),mutation("caps-revoke",1)).statusCode()).isEqualTo(200);

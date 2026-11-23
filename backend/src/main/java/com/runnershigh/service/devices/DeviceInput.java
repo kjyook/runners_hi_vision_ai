@@ -13,14 +13,22 @@ public final class DeviceInput {
     public DeviceInput(DevicePolicy policy){
         this.policy=policy;
     }
-    @SuppressWarnings("unchecked") public Map<String,Object> body(HttpServletRequest r,String...keys){
+    public Map<String,Object> body(HttpServletRequest r,String...keys){
+        var allowed=Set.of(keys);
+        return body(r,allowed,allowed);
+    }
+    public Map<String,Object> connectBody(HttpServletRequest r){
+        return body(r,Set.of("facilityId","studentId","requestId","expectedRegistrationRevision"),
+                Set.of("facilityId","studentId","requestId","expectedRegistrationRevision","renewalOfConnectionRevision"));
+    }
+    @SuppressWarnings("unchecked") private Map<String,Object> body(HttpServletRequest r,Set<String> keys,Set<String> alternateKeys){
         query(r);
         if(r.getContentType()==null||!r.getContentType().split(";",2)[0].trim().equalsIgnoreCase("application/json"))throw invalid();
         try{
             byte[] data=r.getInputStream().readNBytes(policy.maxJsonBytes()+1);
             if(data.length>policy.maxJsonBytes())throw invalid();
             Object v=json.readValue(data,Object.class);
-            if(!(v instanceof Map<?,?> m)||!m.keySet().equals(Set.of(keys)))throw invalid();
+            if(!(v instanceof Map<?,?> m)||(!m.keySet().equals(keys)&&!m.keySet().equals(alternateKeys)))throw invalid();
             return(Map<String,Object>)m;
         }
         catch(DeviceFailure f){

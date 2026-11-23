@@ -1,6 +1,7 @@
 import {
   parseLoginSession, parseDeviceRegistrationView, parseDeviceConnectionView, isServiceId,
   type LoginSessionView, type LoginMembership, type DeviceRegistrationView, type DeviceConnectionView, type SessionEventKind,
+  type ConnectStudentDeviceRequest,
 } from "@runners-high/contracts";
 import { StudentStudyController, type StudySessionTransport, type StudentStudyState, type StudyCaptureBinding } from "../../lib/study/controller.ts";
 import type { AuthSnapshot } from "../auth/controller.ts";
@@ -61,7 +62,7 @@ export class StudyWorkspaceController {
   private lastConnection: DeviceConnectionView | null = null;
   private writer: string | null = null;
   private registerRequestId: string | null = null;
-  private connectRequestId: string | null = null;
+  private connectRequest: ConnectStudentDeviceRequest | null = null;
   private generation = 0;
   private disposed = false;
   private available: boolean;
@@ -117,7 +118,7 @@ export class StudyWorkspaceController {
   private clearIdentity(): void {
     this.stop(); this.session = null; this.selected = null; this.registration = null; this.writer = null;
     this.lastConnection = null;
-    this.registerRequestId = this.connectRequestId = null; this.study.bindIdentity(null);
+    this.registerRequestId = null; this.connectRequest = null; this.study.bindIdentity(null);
   }
   private updateAuthentication(): void {
     if (this.disposed) return;
@@ -150,7 +151,7 @@ export class StudyWorkspaceController {
   private changeSelection(member: LoginMembership): void {
     this.stop(); this.selected = freeze({ ...member }); this.registration = null; this.writer = null;
     this.lastConnection = null;
-    this.registerRequestId = this.connectRequestId = null; this.study.bindIdentity(null);
+    this.registerRequestId = null; this.connectRequest = null; this.study.bindIdentity(null);
     this.publish({ selectedMembershipId: member.membershipId, connection: null, issue: null });
   }
   selectMembership(id: string): void {
@@ -198,9 +199,16 @@ export class StudyWorkspaceController {
           if (!current()) return;
           if (!this.authorized()) { this.closeConnection("connection_expired", "disconnected"); return; }
         }
-        const registration = this.registration; const requestId = this.connectRequestId ??= this.nextId();
+        const registration = this.registration;
+        const renewal = renewing ? this.lastConnection?.connectionRevision : undefined;
+        if (renewing && renewal === undefined) throw new CookieJsonError("invalid_response");
+        // An uncertain automatic request must never turn into an explicit reconnect with the same ID.
+        if (!this.connectRequest || this.connectRequest.renewalOfConnectionRevision !== renewal) {
+          this.connectRequest = freeze({ ...scope, requestId: this.nextId(), expectedRegistrationRevision: registration.registrationRevision,
+            ...(renewal === undefined ? {} : { renewalOfConnectionRevision: renewal }) });
+        }
         const started = this.clock.now();
-        const raw = await this.device.connect(registration.deviceId, { ...scope, requestId, expectedRegistrationRevision: registration.registrationRevision }, controller.signal);
+        const raw = await this.device.connect(registration.deviceId, this.connectRequest, controller.signal);
         if (!current()) return;
         const connection = parseDeviceConnectionView(raw);
         if (!connection || connection.facilityId !== scope.facilityId || connection.studentId !== scope.studentId || connection.deviceId !== registration.deviceId
@@ -209,7 +217,7 @@ export class StudyWorkspaceController {
         const elapsed = this.clock.now() - started;
         const remaining = Date.parse(connection.expiresAt) - Date.parse(connection.checkedAt) - elapsed;
         if (!Number.isFinite(elapsed) || elapsed < 0 || !Number.isFinite(remaining)) throw new CookieJsonError("invalid_response");
-        this.connectRequestId = null; this.lastConnection = freeze(connection);
+        this.connectRequest = null; this.lastConnection = freeze(connection);
         if (connection.status !== "connected" || remaining <= 0) {
           this.closeConnection(connection.status === "disconnected" ? "connection_disconnected" : "connection_expired", "disconnected"); return;
         }
@@ -229,7 +237,7 @@ export class StudyWorkspaceController {
       } catch (error) {
         if (!current()) return;
         const code = error instanceof CookieJsonError ? error.code : "network_error";
-        if (error instanceof CookieJsonError && error.status !== null) { this.registerRequestId = null; this.connectRequestId = null; }
+        if (error instanceof CookieJsonError && error.status !== null) { this.registerRequestId = null; this.connectRequest = null; }
         if (error instanceof CookieJsonError && error.status !== null && ["proof_required", "device_denied", "version_conflict"].includes(code)) this.registration = null;
         this.closeConnection(code, "error");
       } finally {
