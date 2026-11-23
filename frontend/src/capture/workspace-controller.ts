@@ -982,6 +982,7 @@ export class CaptureWorkspaceController {
     };
     const previous = predecessor?.plan;
     const compatiblePredecessor = predecessor && previous && previous.captureStreamId !== stream.captureStreamId
+      && previous.policyHash !== null && previous.policyHash === planIdentity.policyHash
       && previous.settingsVersion === planIdentity.settingsVersion && previous.samplingPolicyVersion === planIdentity.samplingPolicyVersion
       && previous.analysisScheduleVersion === planIdentity.analysisScheduleVersion && previous.cadenceMs === planIdentity.cadenceMs
       && sameBinding(previous.binding, binding);
