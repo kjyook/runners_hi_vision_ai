@@ -1,4 +1,5 @@
 import type {
+  AssessmentResultView, AssessmentSubmitRequest, AssessmentView, SubjectGuidanceView, SubjectRecommendationView, SubjectSelfReport,
   AvailabilityWindow, CurrentSessionResponse, DailyReport, MonthlyReport, NavigationResponse, NavStudySessionView, PlanCreateRequest,
   PlanUpdateRequest, ProgressResponse, ReflectionRequest, ReflectionView, RoutineResponse, RoutineView, SessionLinkRequest, StudentMe,
   StudyPlanView, SubjectView, WeeklyReport,
@@ -33,6 +34,12 @@ export interface StudentNavApi {
   generateRoutine(date: string): Promise<RoutineView>;
   updateBlock(blockId: string, body: { startsAt?: string; endsAt?: string; status?: string }): Promise<RoutineView>;
   breakDecision(sessionId: string, trigger: string, decision: "ACCEPTED" | "SKIPPED"): Promise<void>;
+  assessment(): Promise<AssessmentView>;
+  submitAssessment(body: AssessmentSubmitRequest): Promise<AssessmentResultView>;
+  subjectGuidance(): Promise<SubjectGuidanceView>;
+  saveSelfReports(items: readonly SubjectSelfReport[]): Promise<SubjectGuidanceView>;
+  saveCareers(careers: readonly string[]): Promise<SubjectGuidanceView>;
+  recommendSubjects(grade: number): Promise<SubjectRecommendationView>;
 }
 
 export function createStudentNavApi(): StudentNavApi {
@@ -61,6 +68,12 @@ export function createStudentNavApi(): StudentNavApi {
     generateRoutine: (date) => request(`${b}/routines?date=${q(date)}`, { method: "POST" }),
     updateBlock: (id, body) => request(`${b}/routines/blocks/${q(id)}`, { method: "PATCH", body }),
     breakDecision: (sessionId, trigger, decision) => request(`${b}/break-suggestions`, { method: "POST", body: { sessionId, trigger, decision } }),
+    assessment: () => request(`${b}/assessment`),
+    submitAssessment: (body) => request(`${b}/assessment/results`, { method: "POST", body }),
+    subjectGuidance: () => request(`${b}/subject-guidance`),
+    saveSelfReports: (items) => request(`${b}/subject-guidance/self-reports`, { method: "PUT", body: { items } }),
+    saveCareers: (careers) => request(`${b}/subject-guidance/careers`, { method: "PUT", body: { careers } }),
+    recommendSubjects: (grade) => request(`${b}/subject-guidance/recommendations`, { method: "POST", body: { grade } }),
   };
 }
 

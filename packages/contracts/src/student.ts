@@ -444,3 +444,127 @@ export interface AvailabilityWindow {
 export interface RoutineResponse {
   readonly routine: RoutineView | null;
 }
+
+// ---- 학습 성향 진단·선택과목 추천(SPEC-018-WI-07) ----
+// 문항·채점표·과목 카탈로그·진로 연계표는 서버의 버전 붙은 자료 파일에서 온다. example=true 면 "예시(검증 전)" 자료다.
+
+export interface AssessmentOptionView { readonly id: string; readonly text: string }
+export interface AssessmentQuestionView { readonly id: string; readonly text: string; readonly options: readonly AssessmentOptionView[] }
+
+export interface AssessmentTypeScore {
+  readonly code: string;
+  readonly label: string;
+  readonly description: string;
+  readonly points: number;
+  readonly maxPoints: number;
+  /** 0~1 (유형 점수 / 유형 최대 점수) */
+  readonly ratio: number;
+}
+
+export interface AssessmentResultView {
+  readonly resultId: string;
+  readonly version: string;
+  readonly submittedAt: string;
+  /** 지금 문항 버전으로 낸 결과인지 */
+  readonly currentVersion: boolean;
+  readonly top: readonly AssessmentTypeScore[];
+  readonly scores: readonly AssessmentTypeScore[];
+}
+
+export interface AssessmentView {
+  readonly version: string;
+  readonly title: string;
+  readonly example: boolean;
+  readonly notice: string;
+  readonly questions: readonly AssessmentQuestionView[];
+  readonly latest: AssessmentResultView | null;
+  readonly history: readonly AssessmentResultView[];
+}
+
+export interface AssessmentSubmitRequest { readonly version: string; readonly answers: Readonly<Record<string, string>> }
+
+export type AchievementScale = "SCORE_100" | "LEVEL_AE";
+
+export interface CatalogSubjectView {
+  readonly code: string;
+  readonly name: string;
+  readonly group: string;
+  readonly grades: readonly number[];
+  readonly prerequisites: readonly string[];
+  readonly description: string;
+}
+
+export interface CareerOptionView { readonly code: string; readonly name: string }
+
+export interface SubjectSelfReport {
+  readonly subjectCode: string;
+  /** 1~5 자기보고 흥미 */
+  readonly interest: number | null;
+  readonly achievementScale: AchievementScale | null;
+  /** SCORE_100: "0"~"100", LEVEL_AE: "A"~"E" */
+  readonly achievementValue: string | null;
+  readonly completed: boolean;
+}
+
+export interface SubjectCandidate {
+  readonly subjectCode: string;
+  readonly name: string;
+  readonly group: string;
+  /** 적합 점수(참고, 0~1). 근거가 부족하면 null */
+  readonly score: number | null;
+  readonly career: number | null;
+  readonly careerLevel: "CORE" | "RECOMMENDED" | "RELATED" | null;
+  readonly careerName: string | null;
+  readonly interest: number | null;
+  readonly achievement: number | null;
+  readonly engagement: number | null;
+  readonly engagementNote: string | null;
+  readonly signals: number;
+  readonly fewSignals: boolean;
+  readonly reasons: readonly string[];
+}
+
+export interface SubjectPathView {
+  readonly careerCode: string;
+  readonly careerName: string;
+  readonly name: string;
+  readonly subjectCodes: readonly string[];
+  readonly subjectNames: readonly string[];
+  readonly score: number;
+  readonly availableRatio: number;
+}
+
+export interface SubjectExcluded { readonly subjectCode: string; readonly name: string; readonly reason: string }
+
+export interface SubjectRecommendResult {
+  readonly status: "ok" | "needs_input";
+  readonly message: string | null;
+  readonly recommendations: readonly SubjectCandidate[];
+  readonly candidates: readonly SubjectCandidate[];
+  readonly paths: readonly SubjectPathView[];
+  readonly excluded: readonly SubjectExcluded[];
+}
+
+export interface SubjectRecommendationView {
+  readonly recommendationId: string;
+  readonly generatedAt: string;
+  readonly algorithmVersion: string;
+  readonly catalogVersion: string;
+  readonly currentCatalog: boolean;
+  readonly weights: Readonly<Record<"career" | "interest" | "achievement" | "engagement", number>>;
+  readonly input: { readonly grade: number; readonly careers: readonly string[] } & Readonly<Record<string, unknown>>;
+  readonly result: SubjectRecommendResult;
+}
+
+export interface SubjectGuidanceView {
+  readonly catalogVersion: string;
+  readonly example: boolean;
+  readonly curriculum: string;
+  readonly notice: string;
+  readonly subjects: readonly CatalogSubjectView[];
+  readonly careerOptions: readonly CareerOptionView[];
+  readonly selfReports: readonly SubjectSelfReport[];
+  readonly careers: readonly string[];
+  readonly weights: Readonly<Record<"career" | "interest" | "achievement" | "engagement", number>>;
+  readonly latest: SubjectRecommendationView | null;
+}
