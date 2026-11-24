@@ -4,7 +4,7 @@ const { structuredClone } = globalThis;
 import {createHash} from "node:crypto";
 import {
  canonicalStudyInterval,decodeStudyFactorState,encodeStudyFactorState,summarizeStudyInterval,validateStudyIntervalBatch,
- validateStudyIntervalResult,studyIntervalReceiptMatches,mergeStudyIntervals,STUDY_INTERVAL_LIMITS,summarizeStudyIntervalRuns,hasInconsistentStudyFactors,
+ validateStudyIntervalResult,studyIntervalReceiptMatches,mergeStudyIntervals,mergeStudyIntervalsForEvidence,STUDY_INTERVAL_LIMITS,summarizeStudyIntervalRuns,hasInconsistentStudyFactors,
 } from "../dist/index.js";
 import {at,header,sample,interval,analysisPolicy,factors,wireCases,proofBoundaryParts} from "./study-interval-fixtures.mjs";
 
@@ -94,6 +94,67 @@ test("absence grace spans interval boundaries and exact 15-minute equality is gr
  assert.equal(result.episodes[0].firstObservedAt,at(80));assert.equal(result.episodes[0].lastObservedAt,at(1180));
  assert.equal(result.findings.some(f=>f.kind==="single_prolonged"),true);assert.equal(result.findings.some(f=>f.kind==="repeated_across_periods"),false);
 });
+function renewedAbsence({ attested = true, gap = 0, missingBoundary = false } = {}) {
+ const absent = Object.fromEntries(Object.keys(factors).map(key => [key, "no"]));
+ const blocks = [];
+ for (let index = 0; index < 4; index++) {
+  const begin = index * 300 + (index === 1 ? gap : 0);
+  const end = (index + 1) * 300;
+  const count = Math.ceil((end - begin) / 20);
+  const scope = { ...header().scope, captureStreamId: "stream-" + index, planId: "plan-" + index, policyReceiptId: "policy-" + index };
+  const renewal = index && attested ? { previousCaptureStreamId: blocks.at(-1).scope.captureStreamId,
+   previousPlanId: blocks.at(-1).scope.planId, previousPlanStoppedAt: blocks.at(-1).window.end } : undefined;
+  const uncovered = missingBoundary && index === 0;
+  const points = Array.from({ length: count }, (_, ordinal) => {
+   if (uncovered && ordinal === count - 1) return sample(begin + ordinal * 20, ordinal, {
+    status: "missing", factors: null, captured: false, received: false, compatible: false,
+    historyOriginKnown: false, contiguousToPrevious: false, exclusionReasons: ["missing_expected_capture"],
+   });
+   return sample(begin + ordinal * 20, ordinal, index === 0 && ordinal < 4 ? {} : { factors: absent });
+  });
+  blocks.push(summarizeStudyInterval(header(begin, end, count, { scope, ...(renewal && { renewal }),
+   coverage: { expectedFirstSlotOrdinal: 0, expectedObservations: count,
+    expectedCapturedObservations: count - Number(uncovered), coveredPresenceObservations: count - Number(uncovered) } }), points));
+ }
+ return blocks;
+}
+test("verified lease boundaries preserve the same 15-minute absence and source-local evidence keys", () => {
+ const batches = renewedAbsence();
+ const merged = mergeStudyIntervals(batches, analysisPolicy());
+ assert.deepEqual(merged.absence, { grace: 46, charged: 10, unknown: 0 });
+ assert.equal(merged.episodes.length, 1);
+ assert.equal(merged.episodes[0].observationCount, 56);
+ assert.equal(merged.quality, "sufficient");
+ assert.ok(merged.findings.some(finding => finding.kind === "single_prolonged"));
+ const evidence = mergeStudyIntervalsForEvidence(batches, analysisPolicy());
+ assert.equal(evidence.quality, "sufficient");
+ assert.deepEqual(evidence.episodes.map(episode => episode.captureStreamId), ["stream-0","stream-1","stream-2","stream-3"]);
+});
+test("automatic renewal tolerates its bounded handover gap and never fills missing observations", () => {
+ const withGap = mergeStudyIntervals(renewedAbsence({ gap: 4 }), analysisPolicy());
+ assert.equal(withGap.episodes.length, 1);
+ assert.equal(withGap.summary.counts.observationsReceived, 60);
+ assert.equal(withGap.summary.captureCoverage.denominator, 60);
+ assert.ok(!withGap.limitations.includes("interval_gap"));
+ const aged = mergeStudyIntervals(renewedAbsence({ gap: 21 }), analysisPolicy());
+ assert.ok(aged.limitations.includes("interval_gap"));
+ assert.equal(aged.absence.charged, 0);
+ const missing = mergeStudyIntervals(renewedAbsence({ missingBoundary: true }), analysisPolicy());
+ assert.equal(missing.absence.charged, 0);
+ const manual = mergeStudyIntervals(renewedAbsence({ attested: false }), analysisPolicy());
+ assert.equal(manual.absence.charged, 0);
+ assert.equal(manual.episodes.length, 4);
+});
+test("renewal marker rejects nonzero first slots, self reference, or stop after the new start", () => {
+ const successor = renewedAbsence()[1];
+ for (const patch of [{ renewal: null },
+  { renewal: { ...successor.renewal, previousCaptureStreamId: successor.scope.captureStreamId } },
+  { renewal: { ...successor.renewal, previousPlanStoppedAt: at(301) } },
+  { coverage: { ...successor.coverage, expectedFirstSlotOrdinal: 1 } }]) {
+  assert.equal(validateStudyIntervalBatch({ ...successor, ...patch }).ok, false);
+ }
+});
+
 test("missing and isolated presence never issue a fresh absence grace",()=>{
  const absent={person_visible:"no",phone_interaction:"no",head_down:"no",reading_or_writing:"no",desk_resting:"no"};
  const points=Array.from({length:45},(_,i)=>sample(i*20,i,{factors:absent}));

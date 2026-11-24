@@ -88,6 +88,24 @@ class StudyRetentionCleanupMysqlTest {
     }
 
     @Test
+    void expiresOnlyAgedRenewalMarkersInBoundedBatches() {
+        var limit = POLICY.detailEventLimit(DETAIL_EXPIRY);
+        renewal("older-renewal", limit.minusMillis(2));
+        renewal("old-renewal", limit.minusMillis(1));
+        renewal("kept-renewal", limit);
+
+        assertEquals(0, cleanup.expireConnectionRenewals(POLICY.detailEventLimit(DETAIL_EXPIRY.minusMillis(1))));
+        assertEquals(1, cleanup.expireConnectionRenewals(limit));
+        assertEquals(List.of("kept-renewal", "old-renewal"),
+                jdbc.queryForList("SELECT connection_id FROM rhv_device_connection_renewal ORDER BY connection_id", String.class));
+        assertEquals(1, cleanup.expireConnectionRenewals(limit));
+        assertEquals(0, cleanup.expireConnectionRenewals(limit));
+        assertEquals(List.of("kept-renewal"),
+                jdbc.queryForList("SELECT connection_id FROM rhv_device_connection_renewal", String.class));
+        assertEquals(3, count("rhv_device_connection_epoch"));
+    }
+
+    @Test
     void removesAgedRawCaptureAndLinkedAuditStateAndAliasesAndAgedAnalysisWithoutCapture() {
         jdbc.update("""
                 INSERT INTO rhv_device_enrollment VALUES
@@ -127,6 +145,14 @@ class StudyRetentionCleanupMysqlTest {
         }
         assertEquals(0, count("rhv_observation_alias"));
         assertEquals(1, count("rhv_device_registration"));
+    }
+
+    private static void renewal(String connection, Instant renewedAt) {
+        long renewedAtMs = renewedAt.toEpochMilli();
+        jdbc.update("""
+                INSERT INTO rhv_device_connection_epoch VALUES ( ?,1,'device',?,1,?,?,NULL,?)
+                """, connection, HASH, renewedAtMs - 1_000, renewedAtMs + 1_000, renewedAtMs);
+        jdbc.update("INSERT INTO rhv_device_connection_renewal VALUES (?,1,2,?)", connection, renewedAtMs);
     }
 
     private static void report(String id, String date) {

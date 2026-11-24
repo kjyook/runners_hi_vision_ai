@@ -38,27 +38,29 @@ const issues: Readonly<Record<string, string>> = {
 function CaptureControls({ controller, photoLookupKey }: {controller: CaptureWorkspaceController; photoLookupKey: string}) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   if (!state.visible) return null;
-  const busy = state.phase === "preparing" || state.planPolicy === "preparing";
+  const busy = state.renewingCapture || state.phase === "preparing" || state.planPolicy === "preparing";
   const planIssue = state.producer.issue?.startsWith("plan_") ? state.producer.issue : null;
   const issue = planIssue ?? state.issue ?? state.interval?.issue ?? state.protocol.issue ?? ((state.planPolicy === "uncertain" || state.planPolicy === "blocked") ? "plan_policy_unavailable" : null) ?? state.delivery.issue ?? state.producer.issue ?? state.analysis.issue;
   const running = state.producer.phase === "running" || state.producer.phase === "acquiring";
   return <div className="capture-controls">
     <div className="capture-heading"><div><span className="eyebrow">사진 기록</span><h2 id="student-capture-title">내 학습 사진</h2></div>
-      <span className={state.producer.phase === "running" ? "capture-pill active" : "capture-pill"}>{state.producer.phase === "running" ? "촬영 중" : running || state.phase === "preparing" ? "준비 중" : "촬영 대기"}</span></div>
+      <span className={state.producer.phase === "running" ? "capture-pill active" : "capture-pill"}>{state.renewingCapture ? "촬영 연결 갱신 중" : state.producer.phase === "running" ? "촬영 중" : running || state.phase === "preparing" ? "준비 중" : "촬영 대기"}</span></div>
     <p className="capture-note">{state.interval ? "사진은 선택한 폴더에, 상세 판독은 이 기기에 보관합니다. 15분마다 학습 구간 요약을 보내며 촬영 시작·종료는 바로 확인합니다." : "사진은 이 기기의 선택한 폴더에 저장합니다. 촬영 기록과 준비된 모델의 판독 결과를 자동 전송하며, 사진 참조를 이용해 저장 폴더에서 원본을 찾을 수 있습니다."}</p>
     <div className="capture-checks"><span>저장 폴더 <strong>{state.folder === "ready" ? "준비됨" : state.folder === "permission_required" ? "권한 필요" : state.folder === "choosing" ? "선택 중" : "선택 필요"}</strong></span>
       <span>카메라 <strong>{state.camera === "ready" ? "준비됨" : state.camera === "starting" ? "준비 중" : "준비 필요"}</strong></span>
       <span>촬영 연결 <strong>{state.protocol.phase === "ready" ? "준비됨" : state.protocol.phase === "uncertain" ? "확인 필요" : "준비 필요"}</strong></span>
       <span>사진 판독 <strong>{state.analysis.behavior.phase === "ready" ? "준비됨" : state.analysis.behavior.phase === "preparing" ? "준비 중" : "준비 필요"}</strong></span></div>
-    {issue && <p className="capture-alert" role="alert">{issues[issue] ?? "촬영 또는 전송 상태를 확인하지 못했습니다. 연결·권한을 확인한 뒤 다시 시도해 주세요."}</p>}
+    {issue && !state.renewingCapture && <p className="capture-alert" role="alert">{issues[issue] ?? "촬영 또는 전송 상태를 확인하지 못했습니다. 연결·권한을 확인한 뒤 다시 시도해 주세요."}</p>}
     <div className="capture-actions">
       <button type="button" className="secondary-button" disabled={busy} onClick={() => void controller.prepare()}>{busy ? "준비 중…" : state.protocol.pendingStage || state.planPolicy === "uncertain" ? "같은 촬영 요청 확인" : "촬영 준비"}</button>
       <button type="button" className="secondary-button" disabled={state.phase !== "ready" || state.folder === "choosing"} onClick={() => void controller.chooseFolder()}>저장 폴더 선택</button>
       {state.folder === "permission_required" && <button type="button" className="secondary-button" onClick={() => void controller.grantFolderPermission()}>폴더 권한 허용</button>}
-      <button type="button" className="secondary-button" disabled={state.phase !== "ready" || state.camera === "starting"} onClick={() => void controller.prepareCamera()}>카메라 준비</button>
-      <button type="button" className="primary-button" disabled={!state.canCapture || running} onClick={() => void controller.start()}>사진 촬영 시작</button>
-      <button type="button" className="secondary-button" disabled={!running && state.camera === "idle"} onClick={() => controller.stop()}>촬영 중지</button>
+      <button type="button" className="secondary-button" disabled={state.phase !== "ready" || !state.canPrepareCamera} onClick={() => void controller.prepareCamera()}>카메라 준비</button>
+      <button type="button" className="primary-button" disabled={state.renewingCapture || !state.canCapture || running} onClick={() => void controller.start()}>사진 촬영 시작</button>
+      <button type="button" className="secondary-button" disabled={!running && !state.renewingCapture && state.camera === "idle"} onClick={() => controller.stop()}>촬영 중지</button>
     </div>
+    {state.phase === "ready" && !state.canPrepareCamera && !state.renewingCapture && state.camera === "idle" &&
+      <p className="capture-caption">학습 시작이나 재개가 확인되면 카메라를 준비할 수 있어요.</p>}
     <p className="capture-caption" role="status">이 화면에서 저장한 사진 {state.localSaved}장 · 촬영 누락 {state.skipped}회{state.lastPhoto === "failed" ? " · 마지막 사진 저장 확인 필요" : ""}</p>
     <div className="capture-delivery"><span>확인 대기·전송 중 <strong>{state.delivery.queued}</strong></span><span>서버 확인 <strong>{state.delivery.acknowledged}</strong></span>
       <span>실패 <strong>{state.delivery.failed}</strong></span><span>확인 기한 종료 <strong>{state.delivery.expired}</strong></span>

@@ -75,6 +75,37 @@ test('lease renewal uses monotonic server interval and failure closes existing p
  }});await flush();await h.host.command('start');assert.ok(h.host.captureBinding());h.clock.advance(50);await flush();assert.equal(h.calls.connect.length,2);assert.ok(h.host.captureBinding());
  fail=true;h.clock.advance(50);await flush();assert.equal(h.host.getSnapshot().phase,'error');assert.equal(h.host.captureBinding(),null);assert.equal(h.clock.timers.size,0);
 });
+test('automatic renewal waits for the prior capture boundary and aborts it on disconnect', async t=>{
+ const h=harness(t);await flush();await h.host.command('start');
+ const closing=deferred();let renewalSignal;
+ const unsubscribe=h.host.subscribeBeforeLeaseRenewal(signal=>{renewalSignal=signal;return closing.promise;});
+ try{
+  h.clock.advance(300000);await flush();
+  assert.ok(renewalSignal);assert.equal(h.calls.connect.length,1);
+  h.host.setAvailable(false);assert.equal(renewalSignal.aborted,true);
+  closing.resolve();await flush();
+  assert.equal(h.calls.connect.length,1);assert.equal(h.host.captureBinding(),null);
+ }finally{closing.resolve();unsubscribe();}
+});
+
+test('only automatic renewal sends the original connection revision and its uncertain ID is not reused for manual reconnect',async t=>{
+ const h=harness(t,{connect:async(id,body,_signal,revision)=>{
+  if(revision===2)throw new CookieJsonError('timeout');
+  return{schemaVersion:1,deviceId:id,facilityId:body.facilityId,studentId:body.studentId,registrationRevision:1,connectionRevision:revision,connectedAt:at,expiresAt:'2026-11-03T00:10:00.000Z',disconnectedAt:null,checkedAt:at,status:'connected'};
+ }});
+ await flush();
+ assert.equal(Object.hasOwn(h.calls.connect[0].body,'renewalOfConnectionRevision'),false);
+ h.clock.advance(300000);await flush();
+ const original=h.calls.connect[1].body;
+ assert.equal(original.renewalOfConnectionRevision,1);
+ assert.equal(h.host.getSnapshot().phase,'error');
+ await h.host.connect();
+ const manual=h.calls.connect[2].body;
+ assert.equal(Object.hasOwn(manual,'renewalOfConnectionRevision'),false);
+ assert.notEqual(manual.requestId,original.requestId);
+ assert.equal(h.host.getSnapshot().phase,'connected');
+});
+
 test('unknown registration result retries identical request and definitive scope mismatch never authorizes',async t=>{
  let first=true;const h=harness(t,{register:async()=>{if(first){first=false;throw new CookieJsonError('timeout');}return{schemaVersion:1,deviceId:'device-foreign',facilityId:'facility-b',studentId:'student-b',registrationRevision:1,registeredAt:at,expiresAt:'2026-11-10T00:00:00.000Z',revokedAt:null,checkedAt:at,status:'active'};}});await flush();await h.host.connect();
  assert.deepEqual(h.calls.register[0].body,h.calls.register[1].body);assert.equal(h.calls.connect.length,0);assert.equal(h.host.captureBinding(),null);assert.equal(h.host.getSnapshot().issue,'invalid_response');

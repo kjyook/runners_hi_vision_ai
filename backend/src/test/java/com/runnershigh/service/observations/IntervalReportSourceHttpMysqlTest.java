@@ -8,6 +8,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import java.util.concurrent.atomic.AtomicReference;
 import static com.runnershigh.service.reports.bounded.BoundedReportPorts.*;
+import com.runnershigh.service.intervals.StudyIntervalAggregation;
 import com.runnershigh.service.intervals.StudyIntervalSyncWire;
 import com.runnershigh.service.intervals.StudyIntervalWire;
 import com.runnershigh.service.shared.ServiceTime;
@@ -124,17 +125,70 @@ class IntervalReportSourceHttpMysqlTest {
     long currentStudyRevision(String student){var rows=jdbc.queryForList("SELECT revision FROM rhv_study_state WHERE facility_id='facility' AND student_id=?",student);return rows.isEmpty()?0:countValue(rows.getFirst().get("revision"));}
     record Run(String student,String planId,CaptureClockHttpIntegrationTest.Active active,Map<String,Object> policy,Map<String,Object> clock,long anchor,long uncertainty){}
     Run run()throws Exception {return run("student");}
-    Run run(String student)throws Exception {selectedStudent=student;
-        var probe=http.clock();var committed=http.post(probe.active().client(),CaptureClockHttpIntegrationTest.COMMIT,http.commitRequest(probe,"clock-commit"));assertEquals(200,committed.statusCode(),committed.body());
+    Run run(String student)throws Exception {
+        selectedStudent=student;
+        return startPlan(student,http.clock(),"clock-commit","plan-policy-");
+    }
+    private Run startPlan(String student,CaptureClockHttpIntegrationTest.ClockRun probe,String clockId,
+            String policyPrefix)throws Exception {
+        var active=probe.active();var client=active.client();
+        var committed=http.post(client,CaptureClockHttpIntegrationTest.COMMIT,http.commitRequest(probe,clockId));
+        assertEquals(200,committed.statusCode(),committed.body());
         var measured=object(ObservationCaptureClockWire.commitResult(http.body(committed)).get("measurement"));
-        var policyResponse=http.post(probe.active().client(),"/api/observations/capture-plan-policies",map("schemaVersion",1,"requestId","plan-policy-"+probe.active().device(),"facilityId","facility","studentId",student,"deviceId",probe.active().device(),"captureStreamId",probe.stream()));assertEquals(200,policyResponse.statusCode(),policyResponse.body());
-        var policy=object(CapturePlanPolicyWire.result(http.body(policyResponse)).get("policy"));long uncertainty=((Number)measured.get("uncertaintyMs")).longValue()+1000;
-        long anchor=Math.max(ms(measured.get("validFrom")),ms(policy.get("issuedAt")))+uncertainty+25;clock.advanceTo(anchor+100);
-        var reading=map("capturedAt",iso(anchor),"generation",measured.get("clientClockGeneration"),"observedMonotonicMs",((Number)measured.get("clientReceivedMonoMs")).doubleValue()+anchor-ms(measured.get("estimatedServerAtClientReceive")),"clockSyncId",measured.get("clockSyncId"),"clockUncertaintyMs",uncertainty);
-        String planId="http-plan-"+student+"-"+probe.stream();var event=new LinkedHashMap<>(pick(policy,"schemaVersion","facilityId","studentId","deviceId","sessionId","sessionRevision","clientInstanceId","captureStreamId","bindingRevision","settingsVersion","policyReceiptId","policyHash"));var capture=object(policy.get("capture"));
-        event.putAll(map("planId",planId,"kind","start","samplingPolicyVersion",capture.get("version"),"analysisScheduleVersion",capture.get("analysisScheduleVersion"),"cadenceMs",capture.get("cadenceMs"),"reading",reading));
-        var started=http.post(probe.active().client(),"/api/observations/capture-plan-events",event);assertEquals(201,started.statusCode(),started.body());var receipt=object(CapturePlanEventWire.result(http.body(started)).get("receipt"));assertEquals("verified",receipt.get("verification"),started.body());assertEquals(iso(anchor),receipt.get("occurredAt"));
-        return new Run(student,planId,probe.active(),policy,measured,anchor,uncertainty);
+        var policyResponse=http.post(client,"/api/observations/capture-plan-policies",map("schemaVersion",1,
+                "requestId",policyPrefix+active.device(),"facilityId","facility","studentId",student,
+                "deviceId",active.device(),"captureStreamId",probe.stream()));
+        assertEquals(200,policyResponse.statusCode(),policyResponse.body());
+        var policy=object(CapturePlanPolicyWire.result(http.body(policyResponse)).get("policy"));
+        long uncertainty=((Number)measured.get("uncertaintyMs")).longValue()+1_000;
+        long anchor=Math.max(ms(measured.get("validFrom")),ms(policy.get("issuedAt")))+uncertainty+25;
+        clock.advanceTo(anchor+100);
+        var run=new Run(student,"http-plan-"+student+"-"+probe.stream(),active,policy,measured,anchor,uncertainty);
+        submitPlanEvent(run,planEvent(run,"start",anchor),anchor);
+        return run;
+    }
+    private Map<String,Object> planEvent(Run run,String kind,long at){
+        var result=new LinkedHashMap<>(pick(run.policy,"schemaVersion","facilityId","studentId","deviceId","sessionId",
+                "sessionRevision","clientInstanceId","captureStreamId","bindingRevision","settingsVersion","policyReceiptId","policyHash"));
+        var reading=map("capturedAt",iso(at),"generation",run.clock.get("clientClockGeneration"),
+                "observedMonotonicMs",((Number)run.clock.get("clientReceivedMonoMs")).doubleValue()
+                    +at-ms(run.clock.get("estimatedServerAtClientReceive")),
+                "clockSyncId",run.clock.get("clockSyncId"),"clockUncertaintyMs",run.uncertainty);
+        var settings=object(run.policy.get("capture"));
+        result.putAll(map("planId",run.planId,"kind",kind,"samplingPolicyVersion",settings.get("version"),
+                "analysisScheduleVersion",settings.get("analysisScheduleVersion"),"cadenceMs",settings.get("cadenceMs"),"reading",reading));
+        return result;
+    }
+    private void submitPlanEvent(Run run,Map<String,Object> event,long at)throws Exception {
+        var response=post(run,"/api/observations/capture-plan-events",event);
+        assertEquals(201,response.statusCode(),response.body());
+        var receipt=object(CapturePlanEventWire.result(http.body(response)).get("receipt"));
+        assertEquals("verified",receipt.get("verification"),response.body());
+        assertEquals(iso(at),receipt.get("occurredAt"));
+    }
+    private Run rotate(Run previous,long stoppedAt)throws Exception {
+        clock.advanceTo(stoppedAt+4_000);
+        var stop=planEvent(previous,"stop",stoppedAt);
+        stop.putAll(map("reason","connection_renewed","captureEnabled",true));
+        submitPlanEvent(previous,stop,stoppedAt);
+        var active=previous.active;var client=active.client();
+        var connected=http.post(client,"/api/student-devices/"+active.device()+"/connect",map("facilityId","facility",
+                "studentId",previous.student,"requestId","automatic-report-renewal","expectedRegistrationRevision",1,
+                "renewalOfConnectionRevision",1));
+        assertEquals(200,connected.statusCode(),connected.body());
+        assertEquals(2L,countValue(http.body(connected).get("connectionRevision")));
+        assertEquals(1L,rows("rhv_device_connection_renewal"));
+
+        var issued=http.post(client,"/api/observations/capture-streams",http.issue(active,"renewed-stream"));
+        assertEquals(200,issued.statusCode(),issued.body());
+        String stream=(String)object(ObservationCaptureStreamWire.result(http.body(issued)).get("binding")).get("captureStreamId");
+        var request=http.probeRequest(active,stream,"renewed-probe");
+        var challenge=http.post(client,CaptureClockHttpIntegrationTest.PROBE,request);
+        var clientReceivedAt=http.wall();double receivedMono=http.mono();
+        assertEquals(200,challenge.statusCode(),challenge.body());
+        var probe=new CaptureClockHttpIntegrationTest.ClockRun(active,stream,request,
+                object(ObservationCaptureClockWire.probeResult(http.body(challenge)).get("challenge")),clientReceivedAt,receivedMono);
+        return startPlan(previous.student,probe,"renewed-clock","renewed-policy-");
     }
     Map<String,Object> request(Run r,Object model){return map("schemaVersion",1,"facilityId","facility","studentId",r.student,"deviceId",r.active.device(),"model",model);}
     Map<String,Object> prepare(Run r,Object model)throws Exception {var response=http.post(r.active.client(),PREPARE,request(r,model));assertEquals(200,response.statusCode(),response.body());return StudyIntervalSyncWire.prepareResult(http.body(response));}
@@ -199,6 +253,113 @@ class IntervalReportSourceHttpMysqlTest {
         var none=object(detail(teacher,target(idx,"quiet")).get("document"));assertEquals("no-data-v1",none.get("sourceKind"));assertEquals("unresolved",object(none.get("facts")).get("sessionState"));assertTrue(strings(object(none.get("facts")).get("limitations")).contains("incomplete_session_history"));assertNull(object(none.get("facts")).get("expectedObservations"));assertTrue(records(object(none.get("timeline")).get("entries")).isEmpty());assertEquals(1,rows("rhv_capture"));assertEquals(1,rows("rhv_observation"));
         var receipt=confirm(teacher,target(idx,"student"));assertEquals(receipt,confirm(teacher,target(idx,"student")));assertEquals(1,rows("rhv_report_confirmation"));var outsider=http.login("outsider");assertEquals(403,get(outsider,detailPath(target(idx,"student"))).statusCode());assertTrue(records(index(outsider).get("items")).isEmpty());
         assertEquals("duplicate",developmentJob().runDue().getFirst().get("status"));assertEquals(1,rows("rhv_report_bundle"));
+    }
+
+    @Test void predecessorArrivingAfter22OnlyJoinsTheRenewedEpisodeInThe02Report()throws Exception {
+        var previous=run();
+        long stoppedAt=previous.anchor+89_000;
+        var successor=rotate(previous,stoppedAt);
+        assertTrue(successor.anchor-stoppedAt<=20_000,"The observed handoff must fit one real sample cadence");
+        var old=phoneBatch(previous,"older-after-22",stoppedAt);
+        var renewed=phoneBatch(successor,"renewed-before-22",successor.anchor+89_000);
+        renewed.put("renewal",map("previousCaptureStreamId",previous.policy.get("captureStreamId"),
+                "previousPlanId",previous.planId,"previousPlanStoppedAt",iso(stoppedAt)));
+        clock.advanceTo(successor.anchor+90_000);
+        var renewedReceipt=accepted(successor,StudyIntervalWire.batch(renewed));
+        assertTrue(ms(renewedReceipt.get("receivedAt"))<FIRST);
+        assertEquals(1L,rows("rhv_study_interval_revision"));
+
+        anchor();clock.advanceTo(FIRST+1_000);publish();
+        var teacher=http.login("teacher");
+        var firstTarget=target(index(teacher),"student");
+        assertEquals(1L,countValue(firstTarget.get("revision")));
+        var first=detail(teacher,firstTarget);
+        var firstDocument=object(first.get("document"));
+        var originalConfirmation=confirm(teacher,firstTarget);
+        String persistedFirst=jdbc.queryForObject("SELECT record_json FROM rhv_report_student WHERE report_id=? AND revision=1",
+                String.class,firstTarget.get("reportId"));
+        assertOriginalReportEpisode(firstDocument,renewed,5);
+        assertCutoffSources(firstDocument,FIRST,Map.of((String)renewed.get("batchId"),renewedReceipt),List.of(renewed));
+        var selectedAt22=frozen();
+        assertEquals(List.of(renewed.get("batchId")),asOf(selectedAt22.dataCutoff(),selectedAt22.input().intervalMaxRowId())
+                .stream().map(v->v.body().get("batchId")).toList());
+
+        var oldReceipt=accepted(previous,StudyIntervalWire.batch(old));
+        assertTrue(ms(oldReceipt.get("receivedAt"))>FIRST&&ms(oldReceipt.get("receivedAt"))<SECOND);
+        assertEquals(List.of(renewed.get("batchId")),asOf(selectedAt22.dataCutoff(),selectedAt22.input().intervalMaxRowId())
+                .stream().map(v->v.body().get("batchId")).toList());
+        clock.advanceTo(SECOND+1_000);publish();
+        teacher=http.login("teacher");
+        var supplementTarget=target(index(teacher),"student");
+        assertEquals(2L,countValue(supplementTarget.get("revision")));
+        assertEquals("unconfirmed",http.body(get(teacher,confirmationPath(supplementTarget))).get("status"));
+        var supplement=object(detail(teacher,supplementTarget).get("document"));
+        assertOriginalReportEpisode(supplement,old,10);
+        assertCutoffSources(supplement,SECOND,Map.of((String)old.get("batchId"),oldReceipt,
+                (String)renewed.get("batchId"),renewedReceipt),List.of(old,renewed));
+        assertEquals(first,detail(teacher,firstTarget));
+        assertEquals(persistedFirst,jdbc.queryForObject("SELECT record_json FROM rhv_report_student WHERE report_id=? AND revision=1",
+                String.class,firstTarget.get("reportId")));
+        assertEquals(originalConfirmation,object(http.body(get(teacher,confirmationPath(firstTarget))).get("confirmation")));
+        assertEquals(1L,rows("rhv_report_confirmation"));
+        assertEquals(2L,rows("rhv_report_bundle"));
+        rawZero();
+    }
+
+    private Map<String,Object> phoneBatch(Run run,String suffix,long end){
+        var batch=mutable(batch(run,suffix,run.anchor,end));
+        var coverage=object(batch.get("coverage"));
+        coverage.put("expectedFirstSlotOrdinal",0);
+        long count=countValue(coverage.get("expectedObservations"));
+        assertEquals(5L,count);
+        // Joint code 108 records seated, phone, and head-down with a definitive non-reading/non-resting result.
+        records(batch.get("runs")).getFirst().put("code",108);
+        var summary=object(batch.get("summary"));
+        var phoneMetrics=mutable(metrics(count));phoneMetrics.putAll(map("phone_interaction",ratio(count,count),
+                "reading_or_writing",ratio(0,count)));
+        summary.putAll(map("metrics",phoneMetrics,"jointStudyObservation",ratio(0,count),"headWithReading",ratio(0,count)));
+        records(summary.get("periodMetrics")).getFirst().putAll(map("metrics",phoneMetrics,"positiveStudyObservations",0));
+        String episode=StudyIntervalAggregation.episodeKey(object(batch.get("scope")),"phone_interaction_observed",0);
+        batch.put("candidates",List.of(map("evidenceId","evidence-"+suffix,"captureId","capture-"+suffix,
+                "contentHash",manifestHash(List.of("fixture-photo",suffix)),"mimeType","image/jpeg","byteSize",12,
+                "capturedAt",iso(run.anchor),"reason","phone_interaction_observed","episodeKey",episode)));
+        return batch;
+    }
+
+    private static void assertOriginalReportEpisode(Map<String,Object> document,Map<String,Object> origin,long count){
+        var facts=object(document.get("facts"));
+        var episodes=records(facts.get("episodes"));
+        assertEquals(1,episodes.size());
+        var episode=episodes.getFirst();
+        assertEquals("phone_interaction_observed",episode.get("reason"));
+        assertEquals(StudyIntervalAggregation.episodeKey(object(origin.get("scope")),"phone_interaction_observed",0),
+                episode.get("episodeKey"));
+        assertEquals(count,countValue(episode.get("observationCount")));
+        var coverage=object(object(facts.get("summary")).get("captureCoverage"));
+        assertEquals(count,countValue(coverage.get("numerator")));
+        assertEquals(count,countValue(coverage.get("denominator")));
+        assertFalse(strings(facts.get("limitations")).contains("interval_gap"));
+    }
+
+    private static void assertCutoffSources(Map<String,Object> document,long cutoff,Map<String,Map<String,Object>> receipts,
+            List<Map<String,Object>> batches){
+        var manifest=object(document.get("sourceManifest"));
+        assertEquals(iso(cutoff),manifest.get("dataCutoff"));
+        assertEquals(manifestHash(manifest.get("selected")),manifest.get("manifestHash"));
+        var selected=records(manifest.get("selected")).stream().filter(ref->"interval-v1".equals(ref.get("sourceKind"))).toList();
+        assertEquals(batches.size(),selected.size());
+        var entries=records(object(document.get("timeline")).get("entries"));
+        assertEquals(batches.size(),entries.size());
+        for(var batch:batches){
+            var ref=selected.stream().filter(s->batch.get("batchId").equals(s.get("batchId"))).findFirst().orElseThrow();
+            var receipt=receipts.get(batch.get("batchId"));
+            assertEquals(canonical(pick(receipt,"batchId","intervalId","revision","contentHash","receivedAt")),
+                    canonical(pick(ref,"batchId","intervalId","revision","contentHash","receivedAt")));
+            assertEquals(canonical(batch.get("candidates")),canonical(ref.get("candidates")));
+            var timeline=entries.stream().filter(e->batch.get("intervalId").equals(object(e.get("sourceRef")).get("intervalId")))
+                    .findFirst().orElseThrow();
+            assertEquals(batch.get("window"),timeline.get("window"));
+        }
     }
 
     @Test void candidateOnlyLateRevisionIsAsOfFrozenAndDoesNotPublish02OrChangeFirstConfirmation()throws Exception {

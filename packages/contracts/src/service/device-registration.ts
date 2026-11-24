@@ -4,6 +4,9 @@ import type { CaptureSubmission } from './observation.js';
 export type DeviceOwnerScope = Pick<CaptureSubmission, 'facilityId' | 'studentId'>;
 export interface RegisterStudentDeviceRequest extends DeviceOwnerScope { readonly requestId: string }
 export interface DeviceRegistrationMutation extends RegisterStudentDeviceRequest { readonly expectedRegistrationRevision: number }
+export interface ConnectStudentDeviceRequest extends DeviceRegistrationMutation {
+  readonly renewalOfConnectionRevision?: number;
+}
 export interface DeviceConnectionMutation extends DeviceRegistrationMutation { readonly expectedConnectionRevision: number }
 export interface DeviceRegistrationView extends DeviceOwnerScope {
   readonly schemaVersion: 1; readonly deviceId: string; readonly registrationRevision: number;
@@ -30,6 +33,15 @@ export function parseRegisterStudentDeviceRequest(v: unknown): RegisterStudentDe
 export function parseDeviceRegistrationMutation(v: unknown): DeviceRegistrationMutation | null {
   if (!exact(v, ['facilityId','studentId','requestId','expectedRegistrationRevision']) || !owner(v) || !isServiceId(v.requestId) || !isDeviceRevision(v.expectedRegistrationRevision)) return null;
   return { facilityId: v.facilityId as string, studentId: v.studentId as string, requestId: v.requestId, expectedRegistrationRevision: v.expectedRegistrationRevision };
+}
+export function parseConnectStudentDeviceRequest(v: unknown): ConnectStudentDeviceRequest | null {
+  const legacy = parseDeviceRegistrationMutation(v);
+  if (legacy) return legacy;
+  if (!exact(v, ['facilityId','studentId','requestId','expectedRegistrationRevision','renewalOfConnectionRevision'])
+    || !isDeviceRevision(v.renewalOfConnectionRevision)) return null;
+  const { renewalOfConnectionRevision, ...registration } = v;
+  const request = parseDeviceRegistrationMutation(registration);
+  return request ? { ...request, renewalOfConnectionRevision } : null;
 }
 export function parseDeviceConnectionMutation(v: unknown): DeviceConnectionMutation | null {
   if (!exact(v, ['facilityId','studentId','requestId','expectedRegistrationRevision','expectedConnectionRevision']) || !owner(v) || !isServiceId(v.requestId) || !isDeviceRevision(v.expectedRegistrationRevision) || !isDeviceRevision(v.expectedConnectionRevision)) return null;

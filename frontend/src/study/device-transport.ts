@@ -1,13 +1,13 @@
 import {
-  parseRegisterStudentDeviceRequest, parseDeviceRegistrationMutation, parseDeviceConnectionMutation,
+  parseRegisterStudentDeviceRequest, parseConnectStudentDeviceRequest, parseDeviceConnectionMutation,
   parseDeviceRegistrationView, parseDeviceConnectionView, parseDeviceRegistrationError, deviceRegistrationErrorStatuses,
-  type DeviceOwnerScope, type RegisterStudentDeviceRequest, type DeviceRegistrationMutation, type DeviceConnectionMutation,
+  type DeviceOwnerScope, type RegisterStudentDeviceRequest, type ConnectStudentDeviceRequest, type DeviceConnectionMutation,
   type DeviceRegistrationView, type DeviceConnectionView,
 } from "@runners-high/contracts";
 import { CookieJsonError, createCookieJsonClient, type CookieJsonOptions, type CookieJsonResponse } from "../shared/cookie-json.ts";
 export interface StudentDeviceTransport {
   register(body: RegisterStudentDeviceRequest, signal: AbortSignal): Promise<DeviceRegistrationView>;
-  connect(deviceId: string, body: DeviceRegistrationMutation, signal: AbortSignal): Promise<DeviceConnectionView>;
+  connect(deviceId: string, body: ConnectStudentDeviceRequest, signal: AbortSignal): Promise<DeviceConnectionView>;
   connection(deviceId: string, scope: DeviceOwnerScope, signal: AbortSignal): Promise<DeviceConnectionView>;
   disconnect(deviceId: string, body: DeviceConnectionMutation, signal: AbortSignal): Promise<DeviceConnectionView>;
 }
@@ -30,7 +30,7 @@ export function createStudentDeviceTransport(options: CookieJsonOptions = {}): S
       return parse(await client.post("/api/student-devices/register", checked, signal), parseDeviceRegistrationView, [200, 201]);
     },
     async connect(deviceId, body, signal) {
-      const checked = parseDeviceRegistrationMutation(body); if (!checked) throw new CookieJsonError("invalid_input");
+      const checked = parseConnectStudentDeviceRequest(body); if (!checked) throw new CookieJsonError("invalid_input");
       return parse(await client.post(`${devicePath(deviceId)}/connect`, checked, signal), parseDeviceConnectionView, [200]);
     },
     async connection(deviceId, scope, signal) {

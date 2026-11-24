@@ -93,13 +93,15 @@ public final class DeviceService {
         }
         );
     }
-    public Map<String,Object> connect(AccountPrincipal actor,HttpSession session,String proof,String facility,String student,String device,String request,long expected){
+    public Map<String,Object> connect(AccountPrincipal actor,HttpSession session,String proof,String facility,String student,String device,String request,long expected,Long renewalOfConnectionRevision){
         return transactions.execute(actor,session,"study.write",facility,student,ctx->{
             cleanup(ctx.now());
             Enrollment e=proof(proof,ctx.now());
             Registration r=owned(actor,facility,student,device,e,ctx.now(),true);
             cleanupConnections(ctx.now());
-            String payload=digest("connect",facility,student,device,Long.toString(expected));
+            String payload=renewalOfConnectionRevision==null
+                    ?digest("connect",facility,student,device,Long.toString(expected))
+                    :digest("connect",facility,student,device,Long.toString(expected),Long.toString(renewalOfConnectionRevision));
             Receipt replay=receipt(actor.accountId(),request);
             if(replay!=null){
                 match(replay,"connect",device,ctx.sessionKeyHash(),payload);
@@ -111,15 +113,21 @@ public final class DeviceService {
             }
             if(r.revision!=expected)throw fail(409,"version_conflict");
             Connection old=loadConnection(device,ctx.sessionKeyHash());
+            if(renewalOfConnectionRevision!=null&&(old==null||old.revision!=renewalOfConnectionRevision))
+                throw fail(409,old==null?"not_connected":"version_conflict");
             if(old==null)capacity("rhv_device_connection",policy.maxConnections());
-            else validateConnection(old,r,actor,ctx,false);
+            else validateConnection(old,r,actor,ctx,renewalOfConnectionRevision!=null);
             Instant now=millis(ctx.now());
+            if(renewalOfConnectionRevision!=null&&!now.isBefore(old.expires))throw fail(403,"device_denied");
             Instant until=millis(min(r.expires,e.expires,ctx.sessionExpiresAt(),now.plus(policy.connectionLease())));
             if(!now.isBefore(until))throw fail(403,"device_denied");
             long rev=old==null?1:next(old.revision);
             Connection c=new Connection(old==null?id():old.id,device,ctx.sessionKeyHash(),actor.authVersion(),rev,now,until,null);
             if(old==null)jdbc.update("INSERT INTO rhv_device_connection VALUES (?,?,?,?,?,?,?,NULL)",c.id,device,c.session,c.authVersion,c.revision,ts(now),ts(until));
             else jdbc.update("UPDATE rhv_device_connection SET auth_version=?,revision=?,connected_at=?,expires_at=?,disconnected_at=NULL WHERE connection_id=?",c.authVersion,rev,ts(now),ts(until),c.id);
+            if(renewalOfConnectionRevision!=null)
+                jdbc.update("INSERT INTO rhv_device_connection_renewal (connection_id,from_revision,to_revision,renewed_at_ms) VALUES (?,?,?,?)",
+                        c.id,old.revision,c.revision,now.toEpochMilli());
             remember(actor.accountId(),request,"connect",device,c.session,payload,now);
             recheck(ctx,actor,facility,student,device,e,true);
             ctx.beforeCommit(()->validateConnection(loadConnection(device,ctx.sessionKeyHash()),loadRegistration(device),actor,ctx,true));
