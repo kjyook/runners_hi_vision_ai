@@ -97,18 +97,30 @@ class StudyIntervalHttpMysqlTest {
     }
     Run run()throws Exception {return run(SHORT_WINDOW_END_MS);}
     Run run(long requiredWindowMs)throws Exception {
-        var probe=http.clock();var committed=http.post(probe.active().client(),CaptureClockHttpIntegrationTest.COMMIT,http.commitRequest(probe,"clock-commit"));assertEquals(200,committed.statusCode(),committed.body());
+        return startPlan(http.clock(),"clock-commit","plan-policy","http-plan",requiredWindowMs);
+    }
+    private Run startPlan(CaptureClockHttpIntegrationTest.ClockRun probe,String clockRequest,String policyRequest,
+            String planId,long requiredWindowMs)throws Exception {
+        var active=probe.active();var client=active.client();
+        var committed=http.post(client,CaptureClockHttpIntegrationTest.COMMIT,http.commitRequest(probe,clockRequest));
+        assertEquals(200,committed.statusCode(),committed.body());
         var measured=object(ObservationCaptureClockWire.commitResult(http.body(committed)).get("measurement"));
-        var policyResponse=http.post(probe.active().client(),"/api/observations/capture-plan-policies",map("schemaVersion",1,"requestId","plan-policy","facilityId","facility","studentId","student","deviceId",probe.active().device(),"captureStreamId",probe.stream()));assertEquals(200,policyResponse.statusCode(),policyResponse.body());
-        var policy=object(CapturePlanPolicyWire.result(http.body(policyResponse)).get("policy"));long uncertainty=((Number)measured.get("uncertaintyMs")).longValue()+1000;
+        var prepared=http.post(client,"/api/observations/capture-plan-policies",map("schemaVersion",1,"requestId",policyRequest,
+                "facilityId","facility","studentId","student","deviceId",active.device(),"captureStreamId",probe.stream()));
+        assertEquals(200,prepared.statusCode(),prepared.body());
+        var policy=object(CapturePlanPolicyWire.result(http.body(prepared)).get("policy"));
+        long uncertainty=((Number)measured.get("uncertaintyMs")).longValue()+1_000;
         long earliest=Math.max(ms(measured.get("validFrom")),ms(policy.get("issuedAt")))+uncertainty+25;
-        long validUntil=Math.min(ms(period().get("end")),Math.min(ms(measured.get("validUntil")),ms(policy.get("validUntil"))));
-        long anchor=shortWindowAnchor(ms(period().get("start")),earliest,validUntil,requiredWindowMs);clock.advanceTo(anchor+100);
-        var reading=map("capturedAt",iso(anchor),"generation",measured.get("clientClockGeneration"),"observedMonotonicMs",((Number)measured.get("clientReceivedMonoMs")).doubleValue()+anchor-ms(measured.get("estimatedServerAtClientReceive")),"clockSyncId",measured.get("clockSyncId"),"clockUncertaintyMs",uncertainty);
-        var event=new LinkedHashMap<>(pick(policy,"schemaVersion","facilityId","studentId","deviceId","sessionId","sessionRevision","clientInstanceId","captureStreamId","bindingRevision","settingsVersion","policyReceiptId","policyHash"));var capture=object(policy.get("capture"));
-        event.putAll(map("planId","http-plan","kind","start","samplingPolicyVersion",capture.get("version"),"analysisScheduleVersion",capture.get("analysisScheduleVersion"),"cadenceMs",capture.get("cadenceMs"),"reading",reading));
-        var started=http.post(probe.active().client(),"/api/observations/capture-plan-events",event);assertEquals(201,started.statusCode(),started.body());var receipt=object(CapturePlanEventWire.result(http.body(started)).get("receipt"));assertEquals("verified",receipt.get("verification"),started.body());assertEquals(iso(anchor),receipt.get("occurredAt"));
-        return new Run(probe.active(),policy,measured,anchor,uncertainty);
+        long until=Math.min(ms(period().get("end")),Math.min(ms(measured.get("validUntil")),ms(policy.get("validUntil"))));
+        long anchor=shortWindowAnchor(ms(period().get("start")),earliest,until,requiredWindowMs);
+        clock.advanceTo(anchor+100);
+        var run=new Run(active,policy,measured,anchor,uncertainty);
+        var started=post(run,"/api/observations/capture-plan-events",planEvent(run,planId,"start",anchor));
+        assertEquals(201,started.statusCode(),started.body());
+        var receipt=object(CapturePlanEventWire.result(http.body(started)).get("receipt"));
+        assertEquals("verified",receipt.get("verification"),started.body());
+        assertEquals(iso(anchor),receipt.get("occurredAt"));
+        return run;
     }
     Map<String,Object> request(Run r,Object model){return map("schemaVersion",1,"facilityId","facility","studentId","student","deviceId",r.active.device(),"model",model);}
     Map<String,Object> prepare(Run r,Object model)throws Exception {var response=http.post(r.active.client(),PREPARE,request(r,model));assertEquals(200,response.statusCode(),response.body());return StudyIntervalSyncWire.prepareResult(http.body(response));}
@@ -141,6 +153,115 @@ class StudyIntervalHttpMysqlTest {
         var duplicate=sync(r,sent,200);assertEquals("duplicate",object(duplicate.get("batch")).get("status"));assertEquals(object(first.get("batch")).get("receipt"),object(duplicate.get("batch")).get("receipt"));assertEquals(object(first.get("recentState")).get("receipt"),object(duplicate.get("recentState")).get("receipt"));
         var after=prepare(r,MODEL);assertEquals(1,records(after.get("sources")).size());assertEquals(canonical(b),canonical(records(after.get("sources")).getFirst().get("batch")));assertEquals(1,rows("rhv_study_interval_revision"));assertEquals(1,rows("rhv_study_recent_receipt"));rawZero();
     }
+    @Test void automaticRenewalProofRetriesUntilOldStopArrivesAndThenCannotChangeRevision()throws Exception {
+        var previous=run(90_000);
+        long stoppedAt=previous.anchor+80_000;
+        clock.advanceTo(stoppedAt+4_000);
+        var rotation=http.post(previous.active.client(),"/api/student-devices/"+previous.active.device()+"/connect",
+                map("facilityId","facility","studentId","student","requestId","verified-rotation",
+                        "expectedRegistrationRevision",1,"renewalOfConnectionRevision",1));
+        assertEquals(200,rotation.statusCode(),rotation.body());
+        assertEquals(1L,rows("rhv_device_connection_renewal"));
+        var next=nextRun(previous.active,"http-renewed-plan");
+        var awaiting=mutable(batch(next,"first-on-renewal",next.anchor,next.anchor+2_000));
+        object(awaiting.get("scope")).put("planId","http-renewed-plan");
+        object(awaiting.get("coverage")).put("expectedFirstSlotOrdinal",0);
+        awaiting.put("renewal",map("previousCaptureStreamId",previous.policy.get("captureStreamId"),
+                "previousPlanId","http-plan","previousPlanStoppedAt",iso(stoppedAt)));
+        clock.advanceTo(next.anchor+2_200);
+
+        var retry=post(next,BASE,awaiting);
+        assertEquals(503,retry.statusCode(),retry.body());
+        assertEquals("dependency_failure",http.body(retry).get("reason"));
+        assertEquals(0L,rows("rhv_study_interval_revision"));
+
+        var stop=new LinkedHashMap<>(planEvent(previous,"http-plan","stop",stoppedAt));
+        stop.putAll(map("reason","connection_renewed","captureEnabled",true));
+        var stopResult=post(previous,"/api/observations/capture-plan-events",stop);
+        assertEquals(201,stopResult.statusCode(),stopResult.body());
+        assertEquals("verified",object(http.body(stopResult).get("receipt")).get("verification"),stopResult.body());
+
+        var forged=mutable(awaiting);
+        object(forged.get("renewal")).put("previousPlanStoppedAt",iso(stoppedAt-1));
+        var denied=post(next,BASE,forged);
+        assertEquals(403,denied.statusCode(),denied.body());
+        assertEquals("outside_session",http.body(denied).get("reason"));
+
+        var accepted=post(next,BASE,awaiting);
+        assertEquals(201,accepted.statusCode(),accepted.body());
+        assertEquals(1L,rows("rhv_study_interval_revision"));
+        var saved=object(http.body(accepted).get("receipt"));
+        var duplicate=post(next,BASE,awaiting);
+        assertEquals(200,duplicate.statusCode(),duplicate.body());
+        assertEquals(saved,object(http.body(duplicate).get("receipt")));
+
+        var withoutProof=mutable(awaiting);
+        withoutProof.remove("renewal");
+        withoutProof.putAll(map("batchId","without-original-proof","revision",2,"previousRevisionHash",saved.get("contentHash")));
+        var changed=post(next,BASE,withoutProof);
+        assertEquals(409,changed.statusCode(),changed.body());
+        assertEquals("identity_conflict",http.body(changed).get("reason"));
+
+        var predecessor=mutable(batch(previous,"arrived-after-renewal",previous.anchor,stoppedAt));
+        object(predecessor.get("coverage")).put("expectedFirstSlotOrdinal",0);
+        var older=post(previous,BASE,predecessor);
+        assertEquals(201,older.statusCode(),older.body());
+        assertEquals(2L,rows("rhv_study_interval_revision"));
+        rawZero();
+    }
+
+    @Test void ordinaryReconnectCannotClaimAContinuousObservationEvenWithAVerifiedStop()throws Exception {
+        var previous=run(90_000);long stoppedAt=previous.anchor+80_000;
+        clock.advanceTo(stoppedAt+4_000);
+        var stop=new LinkedHashMap<>(planEvent(previous,"http-plan","stop",stoppedAt));
+        stop.putAll(map("reason","connection_renewed","captureEnabled",true));
+        var stopped=post(previous,"/api/observations/capture-plan-events",stop);
+        assertEquals(201,stopped.statusCode(),stopped.body());
+        assertEquals("verified",object(http.body(stopped).get("receipt")).get("verification"),stopped.body());
+        var ordinary=http.post(previous.active.client(),"/api/student-devices/"+previous.active.device()+"/connect",
+                map("facilityId","facility","studentId","student","requestId","ordinary-reconnect","expectedRegistrationRevision",1));
+        assertEquals(200,ordinary.statusCode(),ordinary.body());
+        assertEquals(0L,rows("rhv_device_connection_renewal"));
+
+        var next=nextRun(previous.active,"http-renewed-plan");
+        var unproven=mutable(batch(next,"ordinary-reconnect-part",next.anchor,next.anchor+2_000));
+        object(unproven.get("scope")).put("planId","http-renewed-plan");
+        object(unproven.get("coverage")).put("expectedFirstSlotOrdinal",0);
+        unproven.put("renewal",map("previousCaptureStreamId",previous.policy.get("captureStreamId"),
+                "previousPlanId","http-plan","previousPlanStoppedAt",iso(stoppedAt)));
+        clock.advanceTo(next.anchor+2_200);
+        var denied=post(next,BASE,unproven);
+        assertEquals(403,denied.statusCode(),denied.body());
+        assertEquals("outside_session",http.body(denied).get("reason"));
+        assertEquals(0L,rows("rhv_study_interval_revision"));
+    }
+
+    private Run nextRun(CaptureClockHttpIntegrationTest.Active active,String id)throws Exception {
+        var issued=http.post(active.client(),"/api/observations/capture-streams",http.issue(active,"renewal-stream"));
+        assertEquals(200,issued.statusCode(),issued.body());
+        String stream=(String)object(ObservationCaptureStreamWire.result(http.body(issued)).get("binding")).get("captureStreamId");
+        var probe=http.probeRequest(active,stream,"renewal-probe");
+        var challenged=http.post(active.client(),CaptureClockHttpIntegrationTest.PROBE,probe);
+        var received=http.wall();double receivedMono=http.mono();
+        assertEquals(200,challenged.statusCode(),challenged.body());
+        var challenge=object(ObservationCaptureClockWire.probeResult(http.body(challenged)).get("challenge"));
+        var attempt=new CaptureClockHttpIntegrationTest.ClockRun(active,stream,probe,challenge,received,receivedMono);
+        return startPlan(attempt,"renewal-clock","renewal-policy",id,SHORT_WINDOW_END_MS);
+    }
+
+    private static Map<String,Object> planEvent(Run run,String plan,String kind,long at) {
+        var claim=new LinkedHashMap<>(pick(run.policy,"schemaVersion","facilityId","studentId","deviceId","sessionId",
+                "sessionRevision","clientInstanceId","captureStreamId","bindingRevision","settingsVersion","policyReceiptId","policyHash"));
+        var profile=run.clock;
+        var reading=map("capturedAt",iso(at),"generation",profile.get("clientClockGeneration"),
+                "observedMonotonicMs",((Number)profile.get("clientReceivedMonoMs")).doubleValue()+at-ms(profile.get("estimatedServerAtClientReceive")),
+                "clockSyncId",profile.get("clockSyncId"),"clockUncertaintyMs",run.uncertainty);
+        var capture=object(run.policy.get("capture"));
+        claim.putAll(map("planId",plan,"kind",kind,"samplingPolicyVersion",capture.get("version"),
+                "analysisScheduleVersion",capture.get("analysisScheduleVersion"),"cadenceMs",capture.get("cadenceMs"),"reading",reading));
+        return claim;
+    }
+
     @Test void validButFalseRecentClaimCannotUndoAcceptedBaseAndCorrectSnapshotCanRetry()throws Exception {
         var r=run();var prepared=prepare(r,MODEL);var b=batch(r,"claim",r.anchor,r.anchor+2000);clock.advanceTo(r.anchor+2500);var good=envelope(r,b,List.of(b),prepared,"recent-good");var bad=mutable(good);var snapshot=object(bad.get("recentState"));snapshot.put("snapshotId","recent-bad-policy");snapshot.put("policyHash","c".repeat(64));
         var first=sync(r,bad,201);assertEquals("accepted",object(first.get("batch")).get("status"));assertEquals("policy_mismatch",object(first.get("recentState")).get("reason"));assertEquals(1,rows("rhv_study_interval_revision"));assertEquals(0,rows("rhv_study_recent_receipt"));

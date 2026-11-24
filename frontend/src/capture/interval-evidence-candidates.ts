@@ -1,5 +1,5 @@
 import {
-  STUDY_INTERVAL_LIMITS, decodeStudyFactorState, mergeStudyIntervals, validateLocalEvidenceRef, validateStudyIntervalBatch,
+  STUDY_INTERVAL_LIMITS, decodeStudyFactorState, mergeStudyIntervalsForEvidence, validateLocalEvidenceRef, validateStudyIntervalBatch,
   type StudyIntervalAnalysisPolicy, type StudyIntervalBatch, type StudyIntervalCandidate,
 } from "@runners-high/contracts";
 import { sameOwner } from "../../lib/capture/policy.ts";
@@ -28,7 +28,7 @@ export function withIntervalEvidenceCandidates(input: StudyIntervalBatch, histor
   // The current contribution replaces its old revision; no duplicate interval revision is merged.
   const sources = history.filter(b => b.intervalId !== batch.intervalId && b.scope.facilityId === batch.scope.facilityId
     && b.scope.studentId === batch.scope.studentId && b.period.serviceDate === batch.period.serviceDate);
-  const merged = mergeStudyIntervals([...sources, batch], policy);
+  const merged = mergeStudyIntervalsForEvidence([...sources, batch], policy);
   const candidates: StudyIntervalCandidate[] = [];
   if (merged.quality === "sufficient") for (const episode of merged.episodes) {
     if (episode.status !== "candidate" || episode.observationCount < 2 || episode.sessionId !== batch.scope.sessionId

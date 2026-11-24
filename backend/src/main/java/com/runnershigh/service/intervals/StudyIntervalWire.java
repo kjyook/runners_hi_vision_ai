@@ -20,6 +20,7 @@ public final class StudyIntervalWire {
     private static final String[] HEADER = {"schemaVersion","mode","batchId","intervalId","revision","previousRevisionHash",
             "scope","period","window","policy","clock","coverage","sessionState","candidates","limitations"};
     private static final String[] BATCH = java.util.stream.Stream.concat(Arrays.stream(HEADER),java.util.stream.Stream.of("runs","summary")).toArray(String[]::new);
+    private static final String[] RENEWED_BATCH = java.util.stream.Stream.concat(Arrays.stream(BATCH),java.util.stream.Stream.of("renewal")).toArray(String[]::new);
     private static final String[] RUN = {"firstAt","stepMs","firstSlotOrdinal","count","status","code","captured","received",
             "targetEligible","compatible","authorizedPhoneStudy","contiguousToPrevious","historyOriginKnown","exclusionReasons"};
     private static final String[] BOOLEANS = {"captured","received","targetEligible","compatible","authorizedPhoneStudy","contiguousToPrevious","historyOriginKnown"};
@@ -60,7 +61,7 @@ public final class StudyIntervalWire {
     public static Map<String,Object> batch(Object input){
         try {
             var value=object(bounded(input,0,new int[]{0}));
-            require(keys(value,BATCH));header(value);
+            require(keys(value,BATCH)||keys(value,RENEWED_BATCH));header(value);
             require(canonical(value).getBytes(StandardCharsets.UTF_8).length<=MAX_BYTES);
             require(value.get("runs") instanceof List<?>);
             var runs=records(value.get("runs"));require(runs.size()<=MAX_RUNS);
@@ -110,6 +111,17 @@ public final class StudyIntervalWire {
         if(coverage.containsKey("expectedFirstSlotOrdinal"))require(coverage.get("expectedObservations")!=null
                 &&count(coverage.get("expectedFirstSlotOrdinal"),0)
                 &&n(coverage,"expectedFirstSlotOrdinal")<=MAX-Math.max(0,n(coverage,"expectedObservations")-1));
+        if(value.containsKey("renewal")){
+            var renewal=object(value.get("renewal"));
+            require(keys(renewal,"previousCaptureStreamId","previousPlanId","previousPlanStoppedAt")
+                    &&id(renewal.get("previousCaptureStreamId"))&&id(renewal.get("previousPlanId"))
+                    &&!Objects.equals(renewal.get("previousCaptureStreamId"),scope.get("captureStreamId"))
+                    &&!Objects.equals(renewal.get("previousPlanId"),scope.get("planId"))
+                    &&instant(renewal.get("previousPlanStoppedAt"))
+                    &&compare(renewal.get("previousPlanStoppedAt"),window.get("start"))<=0
+                    &&coverage.containsKey("expectedFirstSlotOrdinal")&&n(coverage,"expectedFirstSlotOrdinal")==0
+                    &&n(coverage,"expectedObservations")>0);
+        }
         require(member(value.get("sessionState"),"observed","not_started","end_unknown","unresolved")&&value.get("candidates") instanceof List<?>);
         require(value.get("limitations") instanceof List<?>);var limitations=strings(value.get("limitations"));
         require(limitations.size()<=32&&new HashSet<>(limitations).size()==limitations.size()

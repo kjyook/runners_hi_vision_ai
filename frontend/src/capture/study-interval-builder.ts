@@ -131,6 +131,8 @@ export function buildStudyIntervalPart(plan: StudyDetailPlan, policy: StudyInter
     scope: { facilityId: plan.owner.facilityId, studentId: plan.owner.studentId, deviceId: plan.owner.deviceId,
       sessionId: start.binding.sessionId, captureStreamId: start.captureStreamId, planId: start.planId, policyReceiptId: start.policyReceiptId },
     period: policy.period, window: part.window,
+    ...(start.renewal && part.window.start === start.reading.capturedAt && part.coverage.expectedFirstSlotOrdinal === 0
+      && part.coverage.expectedObservations ? { renewal: start.renewal } : {}),
     policy: { aggregationVersion: policy.aggregationVersion, samplingPolicyVersion: start.samplingPolicyVersion,
       analysisScheduleVersion: start.analysisScheduleVersion, cadenceMs: start.cadenceMs, qualityPeriodMinutes: policy.qualityPeriodMinutes, model: part.model },
     clock: part.clock, coverage: part.coverage, sessionState: part.sessionState, candidates: [], limitations: part.limitations }, part.samples);

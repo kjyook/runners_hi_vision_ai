@@ -113,6 +113,7 @@
 | 83 | SPEC-018 v1 / [SPEC-018-WI-05](018-develop-integration/workitem/wi-05.md) | 사용자 / Claude(Cowork) 부모 세션; 2026-11-23 "커밋했고 진행해줘" | SPEC-018-WI-01 | SPEC-018-WI-03, SPEC-018-WI-04 | implementing | [WI-05 구현·검증·리뷰](018-develop-integration/workitem/wi-05.md#구현-결과) | 미생성·미병합 | `integration/develop-merge` | 차단 없음 / 감독관·학생·학습하기 구현 완료, Mac 빌드·브라우저 확인 대기 |
 | 84 | SPEC-018 v1 / [SPEC-018-WI-06](018-develop-integration/workitem/wi-06.md) | 사용자 / Claude(Cowork) 부모 세션; 2026-11-23 "커밋했고 진행해줘" | SPEC-018-WI-02, SPEC-018-WI-03, SPEC-018-WI-04, SPEC-018-WI-05 | 없음 | pending | [WI-06 구현·검증·리뷰](018-develop-integration/workitem/wi-06.md#구현-결과) | 미생성·미병합 | `integration/develop-merge` | 차단 없음 / 선행 완료 후 착수 |
 | 85 | SPEC-018 v1 / [SPEC-018-WI-07](018-develop-integration/workitem/wi-07.md) | 사용자 / Claude(Cowork) 부모 세션; 2026-11-24 "예시 자료로 전부 구현" | SPEC-018-WI-04, SPEC-018-WI-05 | 없음 | implementing | [WI-07 구현·검증·리뷰](018-develop-integration/workitem/wi-07.md#구현-결과) | 미생성·미병합 | `integration/develop-merge` | 차단 없음 / 구현 완료, Mac Gradle·브라우저 확인 대기 |
+| 86 | SPEC-019 v1 / [SPEC-019-WI-01](019-integration-capture-continuity/workitem/wi-01.md) | 부모 세션 / 2026-11-24 사용자 지시 | 실제 develop #97~99 코드 | 대상 통합 학생 화면·A·Spring/MySQL | reviewing | [구현·검증](019-integration-capture-continuity/workitem/wi-01.md#구현-결과) | 미게시 | `codex/integrate-capture-continuity` | 시작 경계·반복 갱신 검증 후 게시 |
 
 의존성 상세와 개별 완료 조건은 각 WI가 원본입니다. `없음`은 추가 workitem 의존성이 없다는 뜻이며 스펙 승인·배정·개별 실제 검증을 생략하지 않습니다. 이번 로컬 환경/하네스 준비 결과는 [bootstrap](../reports/bootstrap.md)에서 별도로 관리합니다.
 

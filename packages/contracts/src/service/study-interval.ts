@@ -102,6 +102,11 @@ export interface StudyIntervalSummary {
     readonly presenceKnown: number; readonly positiveStudyObservations: number;
   }[];
 }
+export interface StudyIntervalRenewal {
+  readonly previousCaptureStreamId: string;
+  readonly previousPlanId: string;
+  readonly previousPlanStoppedAt: string;
+}
 export interface StudyIntervalHeader {
   readonly schemaVersion: 1; readonly mode: "interval-v1";
   readonly batchId: string; readonly intervalId: string; readonly revision: number;
@@ -111,6 +116,7 @@ export interface StudyIntervalHeader {
   readonly policy: StudyIntervalPolicy; readonly clock: StudyIntervalClock;
   readonly coverage: StudyIntervalCoverage; readonly sessionState: IntervalSessionState;
   readonly candidates: readonly StudyIntervalCandidate[];
+  readonly renewal?: StudyIntervalRenewal;
   readonly limitations: readonly string[];
 }
 export interface StudyIntervalBatch extends StudyIntervalHeader {
@@ -262,6 +268,15 @@ function validRun(v: unknown, header: StudyIntervalHeader): v is StudyIntervalRu
     || run.historyOriginKnown && (!run.targetEligible || !run.captured || run.contiguousToPrevious)) return false;
   return true;
 }
+export function isStudyIntervalRenewal(value: unknown): value is StudyIntervalRenewal {
+  return exact(value, ["previousCaptureStreamId", "previousPlanId", "previousPlanStoppedAt"])
+    && isServiceId(value.previousCaptureStreamId) && isServiceId(value.previousPlanId)
+    && isServiceInstant(value.previousPlanStoppedAt);
+}
+function exactHeader(value: unknown, extraKeys: readonly string[] = []): value is Record<string, unknown> {
+  const keys = [...headerKeys, ...extraKeys];
+  return exact(value, keys) || exact(value, [...keys, "renewal"]);
+}
 function validHeader(v: unknown): v is StudyIntervalHeader {
   if (!isServiceRecord(v) || !headerKeys.every(k => Object.hasOwn(v, k))
     || v.schemaVersion !== 1 || v.mode !== "interval-v1"
@@ -296,6 +311,10 @@ function validHeader(v: unknown): v is StudyIntervalHeader {
     || [...v.limitations].sort().some((value, i) => value !== (v.limitations as unknown[])[i])
     || !Array.isArray(v.candidates) || v.candidates.length > STUDY_INTERVAL_LIMITS.maxCandidates) return false;
   const h = v as unknown as StudyIntervalHeader;
+  if (Object.hasOwn(v, "renewal") && (!isStudyIntervalRenewal(h.renewal)
+    || h.renewal.previousCaptureStreamId === h.scope.captureStreamId || h.renewal.previousPlanId === h.scope.planId
+    || h.renewal.previousPlanStoppedAt > h.window.start || h.coverage.expectedFirstSlotOrdinal !== 0
+    || !h.coverage.expectedObservations)) return false;
   if (h.scope.facilityId !== h.period.facilityId || h.window.start < h.period.start || h.window.end > h.period.end
     || atMs(h.period.end) - atMs(h.period.start) > 172_800_000) return false;
   const bucket = Math.floor((atMs(h.window.start) - atMs(h.period.start)) / STUDY_INTERVAL_MS);
@@ -419,7 +438,7 @@ export function summarizeStudyIntervalRuns(header: Pick<StudyIntervalHeader, "pe
 export function validateStudyIntervalBatch(input: unknown): ServiceValidation<StudyIntervalBatch> {
   try {
     const v = snapshot(input);
-    if (!exact(v, [...headerKeys, "runs", "summary"]) || !validHeader(v)
+    if (!exactHeader(v, ["runs", "summary"]) || !validHeader(v)
       || !Array.isArray(v.runs) || v.runs.length > STUDY_INTERVAL_LIMITS.maxRuns) return bad("studyInterval");
     if (utf8Bytes(JSON.stringify(v)) > STUDY_INTERVAL_LIMITS.maxBatchBytes) return bad("studyInterval");
     const runs: StudyIntervalRun[] = [];
@@ -453,7 +472,7 @@ function stateFor(sample: StudyIntervalSample): Omit<StudyIntervalRun, "firstAt"
 /** Caller supplies server-approved scope/policy and scheduled-slot coverage; no implicit thresholds. */
 export function summarizeStudyInterval(headerInput: StudyIntervalHeader, sampleInput: readonly StudyIntervalSample[]): StudyIntervalBatch {
   const h = snapshot(headerInput) as StudyIntervalHeader;
-  requireValue(exact(h, headerKeys) && validHeader(h));
+  requireValue(exactHeader(h) && validHeader(h));
   requireValue(Array.isArray(sampleInput) && sampleInput.length <= STUDY_INTERVAL_LIMITS.maxSamples);
   const input = snapshot(sampleInput) as readonly StudyIntervalSample[];
   const sampleKeys = ["at", "slotOrdinal", "status", "factors", ...booleanKeys, "exclusionReasons"];

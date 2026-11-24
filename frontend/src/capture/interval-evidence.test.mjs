@@ -47,10 +47,41 @@ test("cookie/CSRF transport carries exact permit fence and enforces original ACK
  wrong=true;await assert.rejects(transport.upload(f.permit,bytes,signal),{code:"invalid_response"});
 });
 
-test("cancelled old flight cannot borrow a newer active epoch for a late photo continuation",async()=>{
- const f=fixture();let reads=0,finishOld,finishNew;const oldHold=new Promise(r=>{finishOld=r;}),newHold=new Promise(r=>{finishNew=r;});
- f.photos.read=async(_selected,consume,signal)=>{reads++;if(reads===1){await oldHold;await assert.rejects(consume(bytes,signal));return {status:"failed",reason:"cancelled"};}await newHold;await consume(bytes,signal);return {status:"consumed"};};
- const old=f.coordinator.afterAcknowledged(f.batch,f.accepted);for(let i=0;i<10&&reads<1;i++)await new Promise(r=>globalThis.setImmediate(r));assert.equal(reads,1);
- f.coordinator.cancelPending();f.state.grant={...f.state.grant,epoch:"replacement"};const next=f.coordinator.afterAcknowledged(f.batch,f.accepted);for(let i=0;i<10&&reads<2;i++)await new Promise(r=>globalThis.setImmediate(r));assert.equal(reads,2);
- finishOld();await old;assert.equal(f.state.uploads,0);finishNew();assert.equal((await next)[0].status,"stored");assert.equal(f.state.uploads,1);
+test("cancelled old flight cannot borrow a newer active epoch for a late photo continuation", {timeout:10000}, async()=>{
+ const f=fixture();
+ const oldRead=Promise.withResolvers(),newRead=Promise.withResolvers();
+ const releaseOld=Promise.withResolvers(),releaseNew=Promise.withResolvers();
+ let reads=0;
+ f.photos.read=async(_selected,consume,signal)=>{
+  reads++;
+  if(reads===1){
+   oldRead.resolve();
+   await releaseOld.promise;
+   await assert.rejects(consume(bytes,signal));
+   return {status:"failed",reason:"cancelled"};
+  }
+  newRead.resolve();
+  await releaseNew.promise;
+  await consume(bytes,signal);
+  return {status:"consumed"};
+ };
+ try{
+  const old=f.coordinator.afterAcknowledged(f.batch,f.accepted);
+  await oldRead.promise;
+  assert.equal(reads,1);
+  f.coordinator.cancelPending();
+  f.state.grant={...f.state.grant,epoch:"replacement"};
+  const next=f.coordinator.afterAcknowledged(f.batch,f.accepted);
+  await newRead.promise;
+  assert.equal(reads,2);
+  releaseOld.resolve();
+  await old;
+  assert.equal(f.state.uploads,0);
+  releaseNew.resolve();
+  assert.equal((await next)[0].status,"stored");
+  assert.equal(f.state.uploads,1);
+ }finally{
+  releaseOld.resolve();
+  releaseNew.resolve();
+ }
 });

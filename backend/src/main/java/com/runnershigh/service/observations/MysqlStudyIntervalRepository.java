@@ -95,7 +95,12 @@ public final class MysqlStudyIntervalRepository {
         }
         return null;
     }
-    private static String identity(Map<String,Object> batch){return AggregationSupport.manifestHash(map("scope",batch.get("scope"),"period",batch.get("period"),"window",batch.get("window"),"policy",batch.get("policy"),"clock",batch.get("clock")));}
+    private static String identity(Map<String,Object> batch){
+        var immutable=new LinkedHashMap<>(pick(batch,"scope","period","window","policy","clock"));
+        // Existing roots retain their original identity hash. A verified handoff cannot be edited by a revision.
+        if(batch.containsKey("renewal"))immutable.put("renewal",batch.get("renewal"));
+        return AggregationSupport.manifestHash(immutable);
+    }
     private static String date(Map<String,Object> period){return s(period,"serviceDate");}
     private static Map<String,Object> period(Object raw){return StudyReadModels.period(raw);}
     private static boolean scopeEquals(Map<String,Object> row,Map<String,Object> scope){return Objects.equals(row.get("facility_id"),scope.get("facilityId"))&&Objects.equals(row.get("student_id"),scope.get("studentId"))&&Objects.equals(row.get("device_id"),scope.get("deviceId"));}
