@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import type { OnObservation } from "./analysis-pipeline.ts";
 import type { FindLocalPhotoResult } from "../../lib/capture/types.ts";
 import type { AuthController } from "../auth/controller.ts";
 import type { StudyWorkspaceController } from "../study/controller.ts";
@@ -54,10 +55,12 @@ function CaptureControls({ controller, photoLookupKey }: {controller: CaptureWor
       <button type="button" className="secondary-button" disabled={busy} onClick={() => void controller.prepare()}>{busy ? "준비 중…" : state.protocol.pendingStage || state.planPolicy === "uncertain" ? "같은 촬영 요청 확인" : "촬영 준비"}</button>
       <button type="button" className="secondary-button" disabled={state.phase !== "ready" || state.folder === "choosing"} onClick={() => void controller.chooseFolder()}>저장 폴더 선택</button>
       {state.folder === "permission_required" && <button type="button" className="secondary-button" onClick={() => void controller.grantFolderPermission()}>폴더 권한 허용</button>}
-      <button type="button" className="secondary-button" disabled={state.renewingCapture || state.phase !== "ready" || state.camera === "starting"} onClick={() => void controller.prepareCamera()}>카메라 준비</button>
+      <button type="button" className="secondary-button" disabled={state.phase !== "ready" || !state.canPrepareCamera} onClick={() => void controller.prepareCamera()}>카메라 준비</button>
       <button type="button" className="primary-button" disabled={state.renewingCapture || !state.canCapture || running} onClick={() => void controller.start()}>사진 촬영 시작</button>
       <button type="button" className="secondary-button" disabled={!running && !state.renewingCapture && state.camera === "idle"} onClick={() => controller.stop()}>촬영 중지</button>
     </div>
+    {state.phase === "ready" && !state.canPrepareCamera && !state.renewingCapture && state.camera === "idle" &&
+      <p className="capture-caption">학습 시작이나 재개가 확인되면 카메라를 준비할 수 있어요.</p>}
     <p className="capture-caption" role="status">이 화면에서 저장한 사진 {state.localSaved}장 · 촬영 누락 {state.skipped}회{state.lastPhoto === "failed" ? " · 마지막 사진 저장 확인 필요" : ""}</p>
     <div className="capture-delivery"><span>확인 대기·전송 중 <strong>{state.delivery.queued}</strong></span><span>서버 확인 <strong>{state.delivery.acknowledged}</strong></span>
       <span>실패 <strong>{state.delivery.failed}</strong></span><span>확인 기한 종료 <strong>{state.delivery.expired}</strong></span>
@@ -116,7 +119,10 @@ function PhotoRetentionStatus({ controller }: {controller: PhotoRetentionControl
     <button type="button" className="text-button" disabled={state.phase === "cleaning" || state.phase === "unavailable" || state.phase === "destroyed"} onClick={() => void controller.run()}>지난 사진 정리 다시 확인</button>
   </div>;
 }
-export function StudentCaptureWorkspace({ auth, study }: {auth: AuthController; study: StudyWorkspaceController}) {
+export function StudentCaptureWorkspace({ auth, study, onObservation }: {auth: AuthController; study: StudyWorkspaceController;
+  /** SPEC-018-WI-05: 판독 저장 알림(선택). 바뀌어도 촬영 컨트롤러를 다시 만들지 않는다. */
+  onObservation?: OnObservation}) {
+  const observe = useRef(onObservation); observe.current = onObservation;
   const video = useRef<HTMLVideoElement>(null);
   const [controller, setController] = useState<CaptureWorkspaceController | null>(null);
   const [retention, setRetention] = useState<PhotoRetentionController | null>(null);
@@ -128,7 +134,8 @@ export function StudentCaptureWorkspace({ auth, study }: {auth: AuthController; 
     const owned = new CaptureWorkspaceController({ auth, study, video: video.current,
       requirePlanPolicy: import.meta.env?.VITE_CAPTURE_PLAN_POLICY_REQUIRED === "true",
       intervalSync: import.meta.env?.VITE_STUDENT_INTERVAL_SYNC === "true",
-      deliverPlanEvents: import.meta.env?.VITE_CAPTURE_PLAN_EVENT_DELIVERY === "true" });
+      deliverPlanEvents: import.meta.env?.VITE_CAPTURE_PLAN_EVENT_DELIVERY === "true",
+      onObservation: (envelope, capture) => observe.current?.(envelope, capture) });
     setController(owned);
     return () => { owned.destroy(); cleanup.destroy(); };
   }, [auth, study]);

@@ -3,6 +3,11 @@ package com.runnershigh.service.retention;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.runnershigh.service.observations.StudentNavIntervalReader;
+import com.runnershigh.service.studentnav.DayStatsService;
+import com.runnershigh.service.studentnav.NavFrameSource;
+import com.runnershigh.service.studentnav.NavRepository;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.function.IntSupplier;
@@ -39,7 +44,8 @@ class StudyRetentionCleanupMysqlTest {
         var data = new DriverManagerDataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
         Flyway.configure().dataSource(data).load().migrate();
         jdbc = new JdbcTemplate(data);
-        cleanup = new StudyRetentionCleanup(jdbc, new DataSourceTransactionManager(data), 1);
+        var studentDays = new DayStatsService(new NavRepository(jdbc), new NavFrameSource(new StudentNavIntervalReader(jdbc)), Clock.systemUTC());
+        cleanup = new StudyRetentionCleanup(jdbc, new DataSourceTransactionManager(data), 1, studentDays);
         jdbc.update("INSERT INTO rhv_facility VALUES ('facility','Fixture','active')");
         jdbc.update("INSERT INTO rhv_student VALUES ('student','facility','Fixture','active')");
         jdbc.update("INSERT INTO rhv_account VALUES ('account','account','unused','active',1,'2026-09-01 00:00:00.000')");
@@ -78,13 +84,52 @@ class StudyRetentionCleanupMysqlTest {
     void expiresOnlyTheEligibleCompactDayAndAllItsChildTables() {
         interval("old", OLD_DAY);
         interval("next", NEXT_DAY);
-        assertEquals(0, cleanup.expireIntervalStats(POLICY.detailCutoff(DETAIL_EXPIRY.minusMillis(1))));
-        drain(() -> cleanup.expireIntervalStats(POLICY.detailCutoff(DETAIL_EXPIRY)), 1);
+        jdbc.update("""
+                INSERT INTO rhv_nav_focus_day VALUES ('facility','student',?,120,1,20000,'2026-10-04 03:00:00')
+                """, java.sql.Date.valueOf(OLD_DAY));
+        legacyFocusHour("facility", "student", OLD_DAY);
+        jdbc.update("DELETE FROM rhv_study_interval_revision WHERE service_date=?", OLD_DAY);
+        assertEquals(0, cleanup.expireIntervalStats(DETAIL_EXPIRY.minusMillis(1), POLICY));
+        drain(() -> cleanup.expireIntervalStats(DETAIL_EXPIRY, POLICY), 1);
         for (var table : List.of("rhv_study_interval_student_day", "rhv_study_interval_root",
                 "rhv_study_interval_revision", "rhv_study_recent_receipt", "rhv_study_recent_projection")) {
             assertEquals(NEXT_DAY, jdbc.queryForObject("SELECT service_date FROM " + table, String.class), table);
         }
         assertEquals(1, count("rhv_study_interval_facility_gate"));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM rhv_nav_focus_archive WHERE facility_id='facility'", Integer.class),
+                "the partially purged legacy source was closed");
+        assertEquals(120, jdbc.queryForObject(
+                "SELECT longest_streak_seconds FROM rhv_nav_focus_day WHERE facility_id='facility'", Integer.class));
+        assertEquals(45, jdbc.queryForObject(
+                "SELECT focused_frames FROM rhv_nav_focus_archive WHERE facility_id='facility'", Integer.class));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM rhv_nav_focus_hourly WHERE facility_id='facility'", Integer.class));
+    }
+
+    @Test
+    void collapsesLegacyHourlyCacheWithNoRemainingSourceAtItsThirtyDayCutoff() {
+        jdbc.update("INSERT INTO rhv_facility VALUES ('legacy-facility','Legacy fixture','active')");
+        jdbc.update("INSERT INTO rhv_student VALUES ('legacy-student','legacy-facility','Legacy student','active')");
+        jdbc.update("""
+                INSERT INTO rhv_nav_focus_day VALUES ('legacy-facility','legacy-student',?,120,1,20000,'2026-10-04 03:00:00')
+                """, java.sql.Date.valueOf(OLD_DAY));
+        legacyFocusHour("legacy-facility", "legacy-student", OLD_DAY);
+        legacyFocusHour("legacy-facility", "legacy-student", NEXT_DAY);
+        assertEquals(0, cleanup.expireStudentFocusHours(DETAIL_EXPIRY.minusMillis(1), POLICY));
+        assertEquals(1, cleanup.expireStudentFocusHours(DETAIL_EXPIRY, POLICY));
+        assertEquals(0, cleanup.expireStudentFocusHours(DETAIL_EXPIRY, POLICY));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM rhv_nav_focus_hourly WHERE facility_id='legacy-facility'", Integer.class));
+        assertEquals(45, jdbc.queryForObject(
+                "SELECT focused_frames FROM rhv_nav_focus_archive WHERE facility_id='legacy-facility'", Integer.class));
+        assertEquals(900, jdbc.queryForObject(
+                "SELECT camera_net_seconds FROM rhv_nav_focus_archive WHERE facility_id='legacy-facility'", Integer.class));
+    }
+
+    private static void legacyFocusHour(String facility, String student, String date) {
+        jdbc.update("""
+                INSERT INTO rhv_nav_focus_hourly VALUES (?,?,?,9,45,0,0,0,0,880,880,900,900,900,'2026-10-04 03:00:00')
+                """, facility, student, java.sql.Date.valueOf(date));
     }
 
     @Test

@@ -187,7 +187,7 @@ async function login(page, account) {
   const response = responseFor(page, "/api/auth/login", "POST");
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   assert.equal((await response).status(), 204);
-  await page.getByRole("heading", { name: "반갑습니다.", exact: true }).waitFor();
+  await page.waitForURL(account === "student" ? "**/student" : "**/supervisor");
 }
 
 async function showReport(serverNow, revision) {
@@ -198,6 +198,7 @@ async function showReport(serverNow, revision) {
   observe(teacher);
   await teacher.goto(origin);
   await login(teacher, "teacher");
+  await teacher.goto(origin + "/supervisor/daily-report");
   const daily = teacher.getByRole("region", { name: "교사 일일 보고", exact: true });
   await daily.getByLabel("운영일", { exact: true }).fill(fixture.day);
   await daily.getByRole("button", { name: "보고 조회", exact: true }).click();
@@ -289,9 +290,9 @@ try {
   student.setDefaultTimeout(65_000);
   await student.goto(origin);
   await login(student, "student");
-  const study = student.getByRole("region", { name: "내 학습 시간", exact: true });
-  await study.getByRole("button", { name: "학습 시작", exact: true }).click();
-  await study.locator(".student-study-status").getByText("학습 중", { exact: true }).waitFor();
+  await student.goto(origin + "/student/study");
+  await student.getByRole("button", { name: "학습 시작", exact: true }).click();
+  await student.getByRole("button", { name: "휴식하기", exact: true }).waitFor();
   const capture = student.getByRole("region", { name: "내 학습 사진", exact: true });
   await capture.getByRole("button", { name: "저장 폴더 선택", exact: true }).waitFor();
   await student.bringToFront();
@@ -393,7 +394,7 @@ try {
   const stopAck = responseFor(student, "/api/observations/capture-plan-events", "POST",
     r => r.request().postDataJSON().kind === "stop" && r.request().postDataJSON().planId === restartedPlan && r.ok());
   await studentContext.setOffline(false);
-  await waitFor("browser authenticated and connected", () => study.locator(".student-study-status .ready").count(), count => count > 0);
+  await student.getByText("학습 기기 연결됨", { exact: true }).waitFor();
   await capture.getByRole("button", { name: "전송 다시 확인", exact: true }).click();
   const restored = await waitFor("native ACK archives after reconnect", snapshot,
     state => acked(state, contributions(state)));
@@ -439,8 +440,8 @@ try {
   // Authenticate again after the virtual week while preserving the same browser profile and folder grant.
   await student.reload();
   await login(student, "student");
-  await waitFor("registered student device restored", () => study.locator(".student-study-status .ready").count(),
-    count => count > 0);
+  await student.goto(origin + "/student/study");
+  await student.getByText("학습 기기 연결됨", { exact: true }).waitFor();
   const folder = capture.locator(".capture-checks > span").first();
   await folder.getByText(/^(준비됨|권한 필요)$/).waitFor();
   if (await folder.getByText("권한 필요", { exact: true }).count()) {

@@ -3,7 +3,11 @@ package com.runnershigh.service.retention;
 import com.runnershigh.service.reports.LegacyReportDetailStorage;
 import com.runnershigh.service.reports.bounded.BoundedReportDetailStorage;
 import com.runnershigh.service.shared.ServiceTime;
+import com.runnershigh.service.studentnav.DayStatsService;
+import com.runnershigh.service.supervision.metrics.StudyMetrics;
+import java.sql.Date;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -27,16 +31,22 @@ public final class StudyRetentionCleanup {
 
     private record ReportKey(String id, long revision) {}
 
+    private record FocusHourScope(String facility, String student, LocalDate date) {}
+
+    private record StudentArchive(String studentId, boolean archiveDay, boolean archiveSpill) {}
+
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
     private final int batchSize;
+    private final DayStatsService studentDays;
 
-    public StudyRetentionCleanup(JdbcTemplate jdbc, PlatformTransactionManager manager, int batchSize) {
+    public StudyRetentionCleanup(JdbcTemplate jdbc, PlatformTransactionManager manager, int batchSize, DayStatsService studentDays) {
         this.jdbc = Objects.requireNonNull(jdbc);
         if (batchSize < 1 || batchSize > 500) {
             throw new IllegalArgumentException("invalid_study_retention_batch_size");
         }
         this.batchSize = batchSize;
+        this.studentDays = Objects.requireNonNull(studentDays);
         transaction = new TransactionTemplate(Objects.requireNonNull(manager));
         transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
@@ -69,16 +79,20 @@ public final class StudyRetentionCleanup {
         });
     }
 
-    int expireIntervalStats(String cutoff) {
+    int expireIntervalStats(Instant now, StudyRetentionPolicy policy) {
         return locked(() -> {
             var days = jdbc.query("""
                     SELECT facility_id, service_date FROM rhv_study_interval_student_day
                     WHERE service_date<=? ORDER BY service_date, facility_id, student_id LIMIT 1
-                    """, (row, index) -> new Day(row.getString(1), row.getString(2)), cutoff);
+                    """, (row, index) -> new Day(row.getString(1), row.getString(2)), policy.detailCutoff(now));
             if (days.isEmpty()) return 0;
             var day = days.getFirst();
             lockSingleton("SELECT facility_id FROM rhv_study_interval_facility_gate WHERE facility_id=? FOR UPDATE",
                     day.facility());
+
+            // A separate committed poll precedes deletion. All source rows remain while any summary is missing.
+            int archived = archiveStudentDays(day, now, LocalDate.parse(policy.reportCutoff(now)));
+            if (archived > 0) return archived;
 
             // Remove the projection before its receipt; keep the day key until all child batches drain.
             int remaining = batchSize;
@@ -88,6 +102,57 @@ public final class StudyRetentionCleanup {
                 if (remaining == 0) break;
             }
             return batchSize - remaining;
+        });
+    }
+
+    private int archiveStudentDays(Day day, Instant now, LocalDate summaryCutoff) {
+        LocalDate date = LocalDate.parse(day.date());
+        LocalDate next = date.plusDays(1);
+        if (!next.isAfter(summaryCutoff)) return 0;
+        var nextRange = StudyMetrics.dayRange(next);
+        var students = jdbc.query("""
+                SELECT d.student_id, (? AND a.study_date IS NULL) AS archive_day,
+                       (b.study_date IS NULL AND EXISTS (
+                           SELECT 1 FROM rhv_study_interval_root r
+                           WHERE r.facility_id=d.facility_id AND r.student_id=d.student_id AND r.service_date=d.service_date
+                             AND r.latest_revision>0 AND r.window_end_ms>? AND r.window_start_ms<?
+                       )) AS archive_spill
+                FROM rhv_study_interval_student_day d
+                JOIN rhv_student s ON s.facility_id=d.facility_id AND s.student_id=d.student_id
+                LEFT JOIN rhv_nav_focus_archive a ON a.facility_id=d.facility_id AND a.student_id=d.student_id AND a.study_date=?
+                LEFT JOIN rhv_nav_focus_archive b ON b.facility_id=d.facility_id AND b.student_id=d.student_id AND b.study_date=?
+                WHERE d.facility_id=? AND d.service_date=? AND d.interval_count>0
+                HAVING archive_day OR archive_spill
+                ORDER BY d.student_id LIMIT ?
+                """, (row, index) -> new StudentArchive(row.getString(1), row.getBoolean(2), row.getBoolean(3)),
+                date.isAfter(summaryCutoff), nextRange[0].toEpochMilli(), nextRange[1].toEpochMilli(),
+                Date.valueOf(date), Date.valueOf(next), day.facility(), day.date(), Math.min(batchSize, 8));
+        for (var student : students) {
+            if (student.archiveDay()) studentDays.archive(day.facility(), student.studentId(), date, date, now);
+            // At the first physical source expiry, preserve the adjacent calendar day's overnight observations.
+            if (student.archiveSpill()) studentDays.archive(day.facility(), student.studentId(), next, date, now);
+        }
+        return students.size();
+    }
+
+    int expireStudentFocusHours(Instant now, StudyRetentionPolicy policy) {
+        var detailCutoff = Date.valueOf(policy.detailCutoff(now));
+        var summaryCutoff = LocalDate.parse(policy.reportCutoff(now));
+        return locked(() -> {
+            var candidates = jdbc.query("""
+                    SELECT DISTINCT facility_id, student_id, study_date FROM rhv_nav_focus_hourly
+                    WHERE study_date<=? ORDER BY study_date, facility_id, student_id LIMIT ?
+                    """, (row, index) -> new FocusHourScope(row.getString(1), row.getString(2), row.getObject(3, LocalDate.class)),
+                    detailCutoff, Math.min(batchSize, 8));
+            for (var scope : candidates) {
+                if (scope.date().isAfter(summaryCutoff)) {
+                    studentDays.archive(scope.facility(), scope.student(), scope.date(), scope.date(), now);
+                } else {
+                    jdbc.update("DELETE FROM rhv_nav_focus_hourly WHERE facility_id=? AND student_id=? AND study_date=?",
+                            scope.facility(), scope.student(), Date.valueOf(scope.date()));
+                }
+            }
+            return candidates.size();
         });
     }
 

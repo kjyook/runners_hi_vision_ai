@@ -114,6 +114,25 @@ test("constructor is inert; actual-shaped settings prepare owner stores, never c
  assert.equal(await f.calls.storePorts.freeBytes({}),null);assert.equal(await f.calls.storePorts.authorizeRequest({}),false);
  f.controller.destroy();assert.equal(f.calls.closedPhotos,1);assert.equal(f.calls.closedDelivery,1);assert.equal(f.timers.size,0);assert.equal(f.auth.listeners.size,0);assert.equal(f.host.listeners.size,0);
 });
+test("camera preparation waits until an owned study session START is acknowledged", async () => {
+ const f = fixture();
+ try {
+  f.setBinding(null);
+  await f.controller.prepare();
+  assert.equal(f.controller.getSnapshot().phase, "ready");
+  assert.equal(f.controller.getSnapshot().canPrepareCamera, false);
+  assert.equal(await f.controller.prepareCamera(), false);
+  assert.equal(f.calls.camera, 0);
+
+  f.setBinding(binding);
+  assert.equal(f.controller.getSnapshot().canPrepareCamera, true);
+  assert.equal(await f.controller.prepareCamera(), true);
+  assert.equal(f.controller.getSnapshot().camera, "ready");
+  assert.equal(f.calls.camera, 1);
+  f.controller.stop();
+  assert.equal(f.controller.getSnapshot().camera, "idle");
+ } finally { f.controller.destroy(); }
+});
 test("explicit folder/camera plus matching active protocol required to start; stop releases camera",async()=>{
  const f=fixture();await f.controller.prepare();assert.equal(await f.controller.start(),false);
  assert.equal(await f.controller.chooseFolder(),true);assert.equal(f.calls.remember.length,1);assert.equal(await f.controller.start(),false);

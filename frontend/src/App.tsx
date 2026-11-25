@@ -7,7 +7,11 @@ import { TeacherObservationsWorkspace } from "./teacher-observations/workspace";
 import { StudyWorkspaceController } from "./study/controller";
 import { StudentStudyWorkspace } from "./study/workspace";
 import { StudentCaptureWorkspace } from "./capture/workspace";
-import type { ServiceRole } from "@runners-high/contracts";
+import type { LoginSessionView, ServiceRole } from "@runners-high/contracts";
+import { SupervisionApp } from "./supervision-ui/app";
+import { StudentApp } from "./student-ui/app";
+import { navigate } from "./ui/router";
+import { resetCsrf } from "./ui/http";
 
 const roleNames: Record<ServiceRole, string> = { student: "학생", teacher: "선생님", facility_admin: "학습관 관리자" };
 const messages: Record<string, string> = {
@@ -31,6 +35,7 @@ const initialSubscribe = () => () => undefined;
 export function App() {
   const [controller, setController] = useState<AuthController | null>(null);
   const [study, setStudy] = useState<StudyWorkspaceController | null>(null);
+  const [revalidatingSession, setRevalidatingSession] = useState<LoginSessionView | null>(null);
   const auth = useSyncExternalStore(controller?.subscribe ?? initialSubscribe, controller?.getSnapshot ?? initialState, initialState);
   const [loginId, setLoginId] = useState("");
   const [password, setPassword] = useState("");
@@ -41,6 +46,10 @@ export function App() {
     const activeStudy = new StudyWorkspaceController({ auth: active });
     setController(active);
     setStudy(activeStudy);
+    const rememberForRefresh = active.subscribe(() => {
+      const next = active.getSnapshot();
+      if (next.phase !== "checking") setRevalidatingSession(next.session);
+    });
     void active.refresh();
     const refresh = () => {
       if (document.visibilityState === "visible" && navigator.onLine) void active.refresh();
@@ -53,7 +62,7 @@ export function App() {
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh, true);
       window.removeEventListener("online", refresh, true);
-      activeStudy.destroy(); active.destroy();
+      rememberForRefresh(); activeStudy.destroy(); active.destroy();
     };
   }, []);
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -63,6 +72,21 @@ export function App() {
   const busy = ["checking", "signing_in", "signing_out"].includes(auth.phase);
   const issue = auth.issue ? messages[auth.issue] : null;
   const canLogin = auth.phase === "signed_out" || auth.phase === "signing_in";
+  const session = auth.phase === "signed_in" ? auth.session : auth.phase === "checking" ? revalidatingSession : null;
+  const membership = session?.memberships.length === 1 ? session.memberships[0] : null;
+  const signOut = () => { resetCsrf(); void controller?.logout(); navigate("/", true); };
+  if (auth.phase === "signed_in" && auth.session && membership && membership.role !== "student") {
+    return <SupervisionApp session={auth.session} facilityId={membership.facilityId} facilityName={membership.facilityName}
+      role={membership.role} onLogout={signOut} />;
+  }
+  if (session && membership?.role === "student" && controller && study) {
+    return <>
+      {auth.phase === "checking" && <p role="status">로그인 상태를 확인하고 있습니다.</p>}
+      <div hidden={auth.phase === "checking"}>
+        <StudentApp key={JSON.stringify([session.accountId, membership.membershipId])} auth={controller} study={study} onLogout={signOut} />
+      </div>
+    </>;
+  }
   return <div className="app-shell">
     <header className="site-header"><a className="wordmark" href="/" aria-label="러너스하이 학습관 홈"><span className="brand-mark" aria-hidden="true">r</span>러너스하이<span className="wordmark-detail">학습관</span></a></header>
     <main className={auth.phase === "signed_in" ? "auth-layout signed-in-layout" : "auth-layout"}>
