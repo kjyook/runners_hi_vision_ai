@@ -3,6 +3,7 @@ package com.runnershigh.service.supervision;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.CookieManager;
@@ -236,6 +237,45 @@ class SupervisionHttpTest {
         var detail = get(teacher, "/api/supervision/facility/students/student");
         assertEquals(200, detail.statusCode());
         assertFalse(((List<?>) json(detail).get("timeline")).isEmpty());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void 같은_기기로_새_학습을_시작하면_이전_세션의_최신_상태를_표시하지_않는다() throws Exception {
+        String room = classroomWith(List.of("student"), List.of("teacher"));
+        Client student = login("student");
+        phoneReports(student, "previous", 4);
+        Client teacher = login("teacher");
+        String overviewPath = "/api/supervision/facility/classrooms/" + room;
+        String detailPath = "/api/supervision/facility/students/student";
+
+        Map<String, Object> previous = (Map<String, Object>) json(get(teacher, detailPath)).get("student");
+        assertEquals("PHONE_USAGE", previous.get("label"));
+        assertNotNull(previous.get("openAlertId"));
+
+        session("student", "session-2", "device-1", "active");
+        for (Map<String, Object> current : List.of(
+                (Map<String, Object>) json(get(teacher, detailPath)).get("student"),
+                ((List<Map<String, Object>>) json(get(teacher, overviewPath)).get("students")).get(0))) {
+            assertEquals("active", current.get("sessionState"));
+            for (String field : List.of("label", "status", "reason", "factors", "lastReportAt", "openAlertId")) {
+                assertNull(current.get(field), field);
+            }
+            assertEquals(false, current.get("attention"));
+            assertEquals(List.of(), current.get("progress"));
+            assertEquals(0, current.get("currentStreakSeconds"));
+        }
+        var alerts = get(teacher, "/api/supervision/facility/alerts?status=all");
+        assertEquals(200, alerts.statusCode());
+        assertEquals(1, ((List<?>) json(alerts).get("alerts")).size(), "과거 알림 이력을 보존한다");
+
+        Map<String, Object> firstCurrent = report("student", "current", Instant.now(), false, "photo-current");
+        firstCurrent.put("sessionId", "session-2");
+        assertEquals("applied", json(post(student, "/api/supervision/live-status", firstCurrent)).get("status"));
+        Map<String, Object> current = (Map<String, Object>) json(get(teacher, detailPath)).get("student");
+        assertEquals("FOCUSED", current.get("label"));
+        assertNotNull(current.get("lastReportAt"));
+        assertNull(current.get("openAlertId"));
     }
 
     @Test

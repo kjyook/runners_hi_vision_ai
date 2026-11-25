@@ -7,6 +7,7 @@ import com.runnershigh.service.supervision.SupervisionRepository.LiveRow;
 import com.runnershigh.service.supervision.SupervisionRepository.Sample;
 import com.runnershigh.service.supervision.SupervisionRepository.StudentName;
 import com.runnershigh.service.supervision.SupervisionRepository.StudentSample;
+import com.runnershigh.service.supervision.SupervisionRepository.StudySession;
 import com.runnershigh.service.supervision.engine.BehaviorProgress;
 import com.runnershigh.service.supervision.engine.MonitoringEngine;
 import com.runnershigh.service.supervision.engine.MonitoringStatus;
@@ -250,25 +251,37 @@ public class SupervisionQueryService {
         List<StudentName> students = repo.students(facilityId, ids);
         if (students.isEmpty()) return List.of();
         List<String> found = students.stream().map(StudentName::studentId).toList();
-        Map<String, String> sessions = repo.sessionStates(facilityId, found);
+        Map<String, StudySession> sessions = repo.studySessions(facilityId, found);
         Map<String, LiveRow> live = new HashMap<>();
-        for (LiveRow r : repo.liveRows(facilityId, found)) live.put(r.studentId(), r);
+        for (LiveRow r : repo.liveRows(facilityId, found)) {
+            StudySession session = sessions.get(r.studentId());
+            if (session != null && session.sessionId().equals(r.sessionId())) live.put(r.studentId(), r);
+        }
         Instant dayStart = StudyMetrics.dayRange(LocalDate.ofInstant(now, StudyMetrics.ZONE))[0];
         Map<String, List<Frame>> frames = new HashMap<>();
+        Map<String, List<Frame>> currentFrames = new HashMap<>();
         for (StudentSample s : repo.appliedSamples(facilityId, found, dayStart, now)) {
-            frames.computeIfAbsent(s.studentId(), k -> new ArrayList<>()).add(new Frame(s.sample().capturedAt(), s.sample().frameState()));
+            Sample sample = s.sample();
+            Frame frame = new Frame(sample.capturedAt(), sample.frameState());
+            frames.computeIfAbsent(s.studentId(), k -> new ArrayList<>()).add(frame);
+            StudySession session = sessions.get(s.studentId());
+            if (session != null && session.sessionId().equals(sample.sessionId())) {
+                currentFrames.computeIfAbsent(s.studentId(), k -> new ArrayList<>()).add(frame);
+            }
         }
         List<Map<String, Object>> rows = new ArrayList<>();
         for (StudentName s : students) {
-            rows.add(row(s, sessions.get(s.studentId()), live.get(s.studentId()), frames.getOrDefault(s.studentId(), List.of()), now));
+            StudySession session = sessions.get(s.studentId());
+            rows.add(row(s, session == null ? null : session.state(), live.get(s.studentId()),
+                    frames.getOrDefault(s.studentId(), List.of()), currentFrames.getOrDefault(s.studentId(), List.of()), now));
         }
         return rows;
     }
 
-    private Map<String, Object> row(StudentName s, String sessionState, LiveRow live, List<Frame> today, Instant now) {
+    private Map<String, Object> row(StudentName s, String sessionState, LiveRow live, List<Frame> today,
+                                    List<Frame> currentFrames, Instant now) {
         boolean active = "active".equals(sessionState);
         MonitoringStatus status = live == null ? null : live.snapshot().status();
-        boolean sameSession = live != null;
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("studentId", s.studentId());
         m.put("displayName", s.displayName());
@@ -277,7 +290,7 @@ public class SupervisionQueryService {
         m.put("status", active && status != null ? status.name() : null);
         m.put("reason", active && live != null && live.snapshot().reason() != null ? live.snapshot().reason().name() : null);
         m.put("attention", active && status != null && status != MonitoringStatus.FOCUSED);
-        m.put("progress", active && sameSession ? progress(engine.progress(live.snapshot())) : List.of());
+        m.put("progress", active && live != null ? progress(engine.progress(live.snapshot())) : List.of());
         m.put("factors", live == null ? null : factors(live.factors()));
         m.put("lastReportAt", live == null || live.lastReceivedAt() == null ? null : live.lastReceivedAt().toString());
         m.put("openAlertId", live == null ? null : live.openAlertId());
@@ -288,7 +301,7 @@ public class SupervisionQueryService {
         m.put("focusRateToday", today.isEmpty() ? null : StudyMetrics.focusRate(counts, expected));
         m.put("coverageToday", today.isEmpty() ? null : StudyMetrics.coverage(counts, expected));
         m.put("studySecondsToday", studySeconds);
-        m.put("currentStreakSeconds", active ? FocusMetrics.currentStreakSeconds(today, now, props.maxReportGap()) : 0);
+        m.put("currentStreakSeconds", active ? FocusMetrics.currentStreakSeconds(currentFrames, now, props.maxReportGap()) : 0);
         m.put("absenceCountToday", absences(today));
         return m;
     }

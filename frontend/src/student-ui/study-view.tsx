@@ -56,7 +56,7 @@ export function StudyView({ auth }: { auth: AuthController }) {
   useEffect(() => {
     if (team?.state === "active") reporter.start(); else reporter.stop();
     return () => reporter.stop();
-  }, [reporter, team?.state]);
+  }, [reporter, team?.sessionId, team?.state]);
   const report = useSyncExternalStore(reporter.subscribe, reporter.getSnapshot, reporter.getSnapshot);
 
   const start = async (link: SessionLinkRequest) => {
@@ -83,7 +83,7 @@ export function StudyView({ auth }: { auth: AuthController }) {
       <Card title="카메라 측정" extra={<span className={cx(styles.small, styles.muted)}>{reportText(report.phase, report.lastSentAt)}</span>}>
         <EstimateNote>사진은 이 기기에만 저장돼요. 감독관에게는 사진 없이 다섯 관찰 값과 사진 ID만 1분마다 전달돼요.</EstimateNote>
         <div style={{ marginTop: 10 }}>
-          <StudentCaptureWorkspace auth={auth} study={study} onObservation={(e) => reporter.observe(e)} />
+          <StudentCaptureWorkspace auth={auth} study={study} onObservation={(envelope, capture) => reporter.observe(envelope, capture)} />
         </div>
         {report.phase === "failed" && <p className={cx(styles.small, styles.error)}>감독관 상태 보고 재시도 중: {report.issue}</p>}
       </Card>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import type { ObservationEnvelope } from "@runners-high/contracts";
+import type { OnObservation } from "./analysis-pipeline.ts";
 import type { FindLocalPhotoResult } from "../../lib/capture/types.ts";
 import type { AuthController } from "../auth/controller.ts";
 import type { StudyWorkspaceController } from "../study/controller.ts";
@@ -121,7 +121,7 @@ function PhotoRetentionStatus({ controller }: {controller: PhotoRetentionControl
 }
 export function StudentCaptureWorkspace({ auth, study, onObservation }: {auth: AuthController; study: StudyWorkspaceController;
   /** SPEC-018-WI-05: 판독 저장 알림(선택). 바뀌어도 촬영 컨트롤러를 다시 만들지 않는다. */
-  onObservation?: (envelope: ObservationEnvelope) => void}) {
+  onObservation?: OnObservation}) {
   const observe = useRef(onObservation); observe.current = onObservation;
   const video = useRef<HTMLVideoElement>(null);
   const [controller, setController] = useState<CaptureWorkspaceController | null>(null);
@@ -135,7 +135,7 @@ export function StudentCaptureWorkspace({ auth, study, onObservation }: {auth: A
       requirePlanPolicy: import.meta.env?.VITE_CAPTURE_PLAN_POLICY_REQUIRED === "true",
       intervalSync: import.meta.env?.VITE_STUDENT_INTERVAL_SYNC === "true",
       deliverPlanEvents: import.meta.env?.VITE_CAPTURE_PLAN_EVENT_DELIVERY === "true",
-      onObservation: envelope => observe.current?.(envelope) });
+      onObservation: (envelope, capture) => observe.current?.(envelope, capture) });
     setController(owned);
     return () => { owned.destroy(); cleanup.destroy(); };
   }, [auth, study]);

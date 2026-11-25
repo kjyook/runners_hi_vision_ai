@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -51,16 +52,19 @@ public class SupervisionRepository {
                 facilityId, studentId).stream().filter(java.util.Objects::nonNull).findFirst();
     }
 
-    /** 여러 학생의 팀 학습 세션 상태(studentId → state) */
-    public Map<String, String> sessionStates(String facilityId, Collection<String> studentIds) {
-        Map<String, String> result = new java.util.HashMap<>();
+    /** 여러 학생의 현재 팀 학습 세션을 학생별로 읽는다. */
+    public Map<String, StudySession> studySessions(String facilityId, Collection<String> studentIds) {
+        Map<String, StudySession> result = new HashMap<>();
         if (studentIds.isEmpty()) return result;
-        named.query("SELECT student_id, JSON_UNQUOTE(JSON_EXTRACT(record_json,'$.session.state')) st FROM rhv_study_state"
+        named.query("SELECT student_id, session_id, JSON_UNQUOTE(JSON_EXTRACT(record_json,'$.session.deviceId')) did,"
+                        + " JSON_UNQUOTE(JSON_EXTRACT(record_json,'$.session.state')) st FROM rhv_study_state"
                         + " WHERE facility_id=:f AND student_id IN (:ids)",
                 new MapSqlParameterSource("f", facilityId).addValue("ids", studentIds),
                 (ResultSet r) -> {
-                    String st = r.getString("st");
-                    if (st != null && !"null".equals(st)) result.put(r.getString("student_id"), st);
+                    String state = r.getString("st");
+                    if (state != null && !"null".equals(state)) {
+                        result.put(r.getString("student_id"), new StudySession(r.getString("session_id"), r.getString("did"), state));
+                    }
                 });
         return result;
     }

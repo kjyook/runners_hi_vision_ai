@@ -1,7 +1,7 @@
 import {
   isFiveFactorObservation, isModelProvenance, isServiceId, isServiceInstant,
   validateCaptureSubmission, validateFocusObservation, validateLocalEvidenceRef, validateObservationEnvelope,
-  type FiveFactorObservation, type FocusObservation, type ModelProvenance, type ObservationEnvelope,
+  type CaptureSubmission, type FiveFactorObservation, type FocusObservation, type ModelProvenance, type ObservationEnvelope,
   type ObservationFailureReason,
 } from "@runners-high/contracts";
 import { isCaptureBinding, isCaptureRun, sameBinding, sameOwner } from "../../lib/capture/policy.ts";
@@ -32,6 +32,8 @@ export interface AnalysisPersistence {
   enqueueProduced?(owner: DeliveryOwner, produced: ProducedCapture, model: ModelProvenance | null): Promise<{ readonly status: "enqueued" | "duplicate"; readonly entry: Pick<DeliveryEntry, "kind" | "owner" | "body"> }>;
   markUnavailable?(owner: DeliveryOwner, captureId: string, reason: string): Promise<void>;
 }
+export type OnObservation = (envelope: ObservationEnvelope, capture: Pick<CaptureSubmission, "sessionId" | "capturedAt">) => void;
+
 interface Options {
   readonly behavior: BehaviorModelRunner;
   readonly focus: FocusModelRunner | null;
@@ -42,6 +44,7 @@ interface Options {
   readonly analysisTimeoutMs: number;
   readonly omitRawPhotoReferences?: boolean;
   readonly onCaptureQueued?: (produced: ProducedCapture) => void;
+  readonly onObservation?: OnObservation;
 }
 interface Flight {
   readonly kind: "prepare" | "consume";
@@ -325,7 +328,13 @@ export class StudentAnalysisPipeline {
         inferenceStatus: factors ? "success" : "failed", factors, failureReason: factors ? null : reason ?? "model_error", model, focus } }));
       if (!checked.ok) throw new StudentAnalysisError("model_error");
       const queued = await this.enqueue(f, "analysis", captureJsonSnapshot(checked.value));
-      this.check(f); this.publish({ phase: reason ? "error" : "ready", issue: reason ? reason === "unsupported_input" ? "unsupported_input" : "model_error" : null,
+      this.check(f);
+      if (queued === "enqueued") {
+        try { this.options.onObservation?.(checked.value, produced.capture); }
+        catch { /* An observer cannot change the stored result. */ }
+      }
+      this.check(f);
+      this.publish({ phase: reason ? "error" : "ready", issue: reason ? reason === "unsupported_input" ? "unsupported_input" : "model_error" : null,
         analysisQueued: this.state.analysisQueued + (queued === "enqueued" ? 1 : 0), focusStatus: focus.status === "success" ? "available" : "unavailable" });
     } catch (error) {
       const code = error instanceof StudentAnalysisError ? error.code : "model_error";

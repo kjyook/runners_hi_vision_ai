@@ -1,4 +1,4 @@
-import type { ObservationEnvelope, SupervisionLiveReport } from "@runners-high/contracts";
+import type { CaptureSubmission, ObservationEnvelope, SupervisionLiveReport } from "@runners-high/contracts";
 import type { StudyWorkspaceController } from "../study/controller.ts";
 import { request } from "../ui/http.ts";
 
@@ -18,8 +18,8 @@ type Send = (body: SupervisionLiveReport) => Promise<unknown>;
 const defaultSend: Send = (body) => request("/api/supervision/live-status", { method: "POST", body });
 
 export class LiveStatusReporter {
-  private latest: ObservationEnvelope | null = null;
-  private latestAt = 0;
+  private latest: { envelope: ObservationEnvelope; sessionId: string; capturedAt: string; receivedAt: number } | null = null;
+  private generation = 0;
   private sentObservationId: string | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private sending = false;
@@ -40,29 +40,39 @@ export class LiveStatusReporter {
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
-    this.publish({ phase: "idle" });
+    this.latest = null;
+    this.sentObservationId = null;
+    this.generation++;
+    this.publish({ phase: "idle", lastSentAt: null, issue: null });
   }
 
   /** 촬영 화면이 판독을 기기에 저장할 때마다 부른다. 첫 판독은 바로 보낸다. */
-  observe(envelope: ObservationEnvelope): void {
-    this.latest = envelope;
-    this.latestAt = this.now();
+  observe(envelope: ObservationEnvelope, capture: Pick<CaptureSubmission, "sessionId" | "capturedAt">): void {
+    const binding = this.study.captureBinding();
+    if (!this.timer || !binding || capture.sessionId !== binding.sessionId
+      || envelope.scope.facilityId !== binding.facilityId || envelope.scope.studentId !== binding.studentId
+      || envelope.scope.deviceId !== binding.deviceId) return;
+    this.latest = { envelope, sessionId: capture.sessionId, capturedAt: capture.capturedAt, receivedAt: this.now() };
     if (this.state.lastSentAt === null) void this.tick();
   }
 
   /** 새 판독이 있고 이 기기가 진행 중인 팀 학습 세션의 기록 기기일 때만 보낸다. */
   async tick(): Promise<boolean> {
-    const env = this.latest;
-    if (!this.timer || this.sending || !env || this.now() - this.latestAt > LIVE_REPORT_FRESH_MS) return false;
-    const sub = env.submission;
+    const latest = this.latest;
+    if (!this.timer || this.sending || !latest || this.now() - latest.receivedAt > LIVE_REPORT_FRESH_MS) return false;
+    const { envelope, sessionId, capturedAt } = latest;
+    const sub = envelope.submission;
     if (sub.observationId === this.sentObservationId) return false;
     const binding = this.study.captureBinding();
     if (!binding || this.study.getSnapshot().study.snapshot?.session?.state !== "active") return false;
-    if (env.scope.facilityId !== binding.facilityId || env.scope.studentId !== binding.studentId || env.scope.deviceId !== binding.deviceId) return false;
+    if (sessionId !== binding.sessionId || envelope.scope.facilityId !== binding.facilityId
+      || envelope.scope.studentId !== binding.studentId || envelope.scope.deviceId !== binding.deviceId) return false;
+    const generation = this.generation;
+    const current = () => this.generation === generation && this.study.captureBinding()?.sessionId === sessionId;
     const ok = sub.inferenceStatus === "success" && sub.factors !== null;
     const body: SupervisionLiveReport = {
       schemaVersion: 1, facilityId: binding.facilityId, studentId: binding.studentId, sessionId: binding.sessionId,
-      deviceId: binding.deviceId, reportId: sub.observationId, capturedAt: sub.analyzedAt,
+      deviceId: binding.deviceId, reportId: sub.observationId, capturedAt,
       analysis: ok ? "ok" : "unavailable",
       factors: ok && sub.factors ? {
         person_visible: sub.factors.person_visible, phone_interaction: sub.factors.phone_interaction, head_down: sub.factors.head_down,
@@ -73,11 +83,12 @@ export class LiveStatusReporter {
     this.sending = true;
     try {
       await this.send(body);
+      if (!current()) return false;
       this.sentObservationId = sub.observationId;
       this.publish({ phase: "sent", lastSentAt: this.now(), issue: null });
       return true;
     } catch (e) {
-      this.publish({ phase: "failed", issue: e instanceof Error ? e.message : "보고하지 못했습니다." });
+      if (current()) this.publish({ phase: "failed", issue: e instanceof Error ? e.message : "보고하지 못했습니다." });
       return false;
     } finally {
       this.sending = false;
