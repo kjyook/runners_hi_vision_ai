@@ -37,25 +37,25 @@ public class TendencyService {
         boolean weekend = isWeekend(target);
         long[] k = new long[24], n = new long[24];
         int[] dayCount = new int[24];
+        long focused = 0, determinate = 0;
         LocalDate last = target.minusDays(1);
         LocalDate today = LocalDate.now(clock.withZone(StudyMetrics.ZONE));
         if (last.isAfter(today)) last = today;
         for (LocalDate d = target.minusDays(TENDENCY_DAYS); !d.isAfter(last); d = d.plusDays(1)) {
             if (isWeekend(d) != weekend) continue;
             DayStats ds = days.summary(f, s, d);
+            var counts = ds.counts();
+            focused += counts.focused();
+            determinate += counts.determinate();
+            if (ds.detailExpired()) continue;
             for (HourStats h : ds.hours()) {
                 k[h.hour()] += h.counts().focused();
                 n[h.hour()] += h.counts().determinate();
                 if (h.counts().determinate() > 0) dayCount[h.hour()]++;
             }
         }
-        long sk = 0, sn = 0;
-        for (int h = 0; h < 24; h++) {
-            sk += k[h];
-            sn += n[h];
-        }
-        if (sn == 0) return new Tendency(null, Map.of());
-        double overall = (double) sk / sn;
+        if (determinate == 0) return new Tendency(null, Map.of());
+        double overall = (double) focused / determinate;
         Map<Integer, TendencyHour> out = new LinkedHashMap<>();
         for (int h = 0; h < 24; h++) {
             if (LearningRules.tendencyVisible(dayCount[h], n[h]))

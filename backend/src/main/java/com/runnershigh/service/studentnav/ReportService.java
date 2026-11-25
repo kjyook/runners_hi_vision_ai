@@ -73,13 +73,14 @@ public class ReportService {
         Map<String, String> names = repo.subjectNames(f);
         List<HourView> hourly = new ArrayList<>();
         for (HourStats h : d.hours()) {
-            hourly.add(new HourView(h.hour(), h.studySeconds(), h.netSeconds(), rate(h.counts(), h.cameraNetSeconds(), d.cadence()),
-                    h.counts().determinate(), h.cells() == null ? List.of() : h.cells().stream()
+            hourly.add(new HourView(h.hour(), h.studySeconds(), h.netSeconds(),
+                    d.detailExpired() ? null : rate(h.counts(), h.cameraNetSeconds(), d.cadence()),
+                    d.detailExpired() ? 0 : h.counts().determinate(), h.cells() == null ? List.of() : h.cells().stream()
                     .map(c -> new CellView(c.start(), c.state() == null ? null : c.state().name())).toList()));
         }
         List<SubjectDayView> subjects = d.subjects().stream().sorted(Comparator.comparingLong(SubjectStats::netSeconds).reversed())
                 .map(x -> new SubjectDayView(x.subjectId(), x.subjectId() == null ? null : names.get(x.subjectId()), x.studySeconds(),
-                        x.netSeconds(), rate(x.counts(), x.cameraNetSeconds(), d.cadence()))).toList();
+                        x.netSeconds(), d.detailExpired() ? null : rate(x.counts(), x.cameraNetSeconds(), d.cadence()))).toList();
         return new DailyReport(date, StudyMetrics.ZONE.getId(), completion(f, s, date, date), d.studySeconds(), d.breakSeconds(),
                 d.netSeconds(), focus(d), d.longestStreakSeconds(), d.absenceCount(), hourly, subjects,
                 new DaySummaryView(prev.date(), prev.studySeconds(), prev.netSeconds(), prev.longestStreakSeconds(), prev.absenceCount(),
@@ -129,7 +130,10 @@ public class ReportService {
             int bdays = 0;
             for (int i = 0; i < 7; i++) {
                 Counts c = Counts.EMPTY;
-                for (HourStats h : week.get(i).hours()) if (h.hour() >= hour && h.hour() < hour + 2) c = c.plus(h.counts());
+                DayStats day = week.get(i);
+                if (!day.detailExpired()) {
+                    for (HourStats h : day.hours()) if (h.hour() >= hour && h.hour() < hour + 2) c = c.plus(h.counts());
+                }
                 long minFrames = Math.max(1, MIN_CELL_OBSERVATION.toMillis() / week.get(i).cadence().toMillis());
                 heat.add(new HeatCell(i, hour, c.determinate() >= minFrames ? (double) c.focused() / c.determinate() : null, c.determinate()));
                 bf += c.focused();

@@ -1,5 +1,6 @@
 package com.runnershigh.service.retention;
 
+import com.runnershigh.service.studentnav.DayStatsService;
 import java.time.Clock;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,9 +23,9 @@ class StudyRetentionConfiguration {
     @EnableScheduling
     static class EnabledCleanup {
         @Bean
-        StudyRetentionCleanup studyRetentionCleanup(JdbcTemplate jdbc, PlatformTransactionManager manager,
+        StudyRetentionCleanup studyRetentionCleanup(JdbcTemplate jdbc, PlatformTransactionManager manager, DayStatsService studentDays,
                 @Value("${rhv.study-retention.batch-size:500}") int batchSize) {
-            return new StudyRetentionCleanup(jdbc, manager, batchSize);
+            return new StudyRetentionCleanup(jdbc, manager, batchSize, studentDays);
         }
 
         @Bean

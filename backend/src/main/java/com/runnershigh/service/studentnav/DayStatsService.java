@@ -1,5 +1,6 @@
 package com.runnershigh.service.studentnav;
 
+import com.runnershigh.service.observations.StudentNavIntervalReader.IncompleteHistory;
 import com.runnershigh.service.studentnav.NavFrameSource.Frames;
 import com.runnershigh.service.studentnav.NavModels.SessionSpan;
 import com.runnershigh.service.studentnav.NavModels.Span;
@@ -19,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -33,6 +35,7 @@ public class DayStatsService {
 
     static final Duration STABLE_AFTER = Duration.ofHours(3);
     static final Duration CELL = Duration.ofMinutes(5);
+    private enum Observations { NONE, LIVE, COMPLETE }
 
     public record HourStats(int hour, Counts counts, long focusedSeconds, long observedSeconds, long studySeconds, long netSeconds,
                             long cameraNetSeconds, Map<FrameState, Long> stateSeconds, List<Cell> cells) {
@@ -44,6 +47,11 @@ public class DayStatsService {
     public record DayStats(LocalDate date, List<HourStats> hours, long longestStreakSeconds, int absenceCount, long breakSeconds,
                            List<SubjectStats> subjects, Map<String, Long> studyByType, List<Long> sessionLongestStreaks,
                            boolean detailed, Duration cadence, Instant dataAsOf, boolean detailExpired) {
+        DayStats withoutDetail() {
+            return detailExpired ? this : new DayStats(date, hours, longestStreakSeconds, absenceCount, breakSeconds,
+                    subjects, studyByType, sessionLongestStreaks, false, cadence, dataAsOf, true);
+        }
+
         public long studySeconds() {
             return hours.stream().mapToLong(HourStats::studySeconds).sum();
         }
@@ -84,25 +92,54 @@ public class DayStatsService {
         this.clock = clock;
     }
 
-    /** 자세한 하루(시간별 상태 시간·5분 칸). 항상 원천에서 계산 */
+    /** 자세한 하루(시간별 상태 시간·5분 칸). 만료 뒤에는 보관된 요약만 공개한다. */
     public DayStats detailed(String f, String s, LocalDate date) {
-        DayStats d = compute(f, s, date, true);
-        maybeStore(f, s, d);
+        Instant now = clock.instant();
+        if (detailExpired(f, s, date, now)) return expiredSummary(f, s, date, now);
+        DayStats d = compute(f, s, date, true, Observations.LIVE, now);
+        maybeStore(f, s, d, now);
         return d;
     }
 
-    /** 요약 하루(주간·월간·경향). 확정된 날은 캐시 */
+    /** 요약 하루(주간·월간·경향). 확정된 날은 캐시한다. */
     public DayStats summary(String f, String s, LocalDate date) {
-        Instant[] r = StudyMetrics.dayRange(date);
         Instant now = clock.instant();
-        if (now.isBefore(r[1].plus(STABLE_AFTER))) return compute(f, s, date, false);
-        var day = repo.cachedDay(f, s, date).filter(x -> !((Instant) x[2]).isBefore(r[1].plus(STABLE_AFTER)));
-        if (day.isEmpty()) {
-            DayStats full = compute(f, s, date, false);
-            maybeStore(f, s, full);
-            return full;
+        if (detailExpired(f, s, date, now)) return expiredSummary(f, s, date, now);
+        Instant stableAt = StudyMetrics.dayRange(date)[1].plus(STABLE_AFTER);
+        if (now.isBefore(stableAt)) return compute(f, s, date, false, Observations.LIVE, now);
+        var cached = repo.cachedDay(f, s, date).filter(day -> !day.computedAt().isBefore(stableAt));
+        if (cached.isPresent() && !cached.get().archived()) return loadSummary(f, s, date, cached.get(), now);
+        DayStats full = compute(f, s, date, false, Observations.LIVE, now);
+        if (cached.isEmpty()) maybeStore(f, s, full, now);
+        return full;
+    }
+
+    private boolean detailExpired(String f, String s, LocalDate date, Instant now) {
+        if (NavFrameSource.expired(date, now)) return true;
+        return NavFrameSource.expired(date.minusDays(1), now)
+                && (repo.cachedDay(f, s, date).map(NavRepository.FocusDay::archived).orElse(false)
+                        || frames.overnight(f, s, date));
+    }
+
+    private DayStats expiredSummary(String f, String s, LocalDate date, Instant now) {
+        if (NavFrameSource.summaryExpired(date, now)) return compute(f, s, date, false, Observations.NONE, now).withoutDetail();
+        var cached = repo.cachedDay(f, s, date);
+        if (cached.isPresent() && cached.get().archived()) return loadSummary(f, s, date, cached.get(), now).withoutDetail();
+        // Serve the full summary while cleanup is pending. Data from an interrupted, older cleanup is incomplete.
+        boolean complete = !frames.incomplete(f, s, date)
+                && (!frames.overnight(f, s, date) || !frames.incomplete(f, s, date.minusDays(1)));
+        DayStats current;
+        try {
+            current = compute(f, s, date, false, complete ? Observations.COMPLETE : Observations.NONE, now);
+        } catch (IncompleteHistory incomplete) {
+            current = compute(f, s, date, false, Observations.NONE, now);
         }
-        DayStats sessionsOnly = compute(f, s, date, false, false);
+        if (current.dataAsOf() != null || cached.isEmpty()) return current.withoutDetail();
+        return loadSummary(f, s, date, cached.get(), now).withoutDetail();
+    }
+
+    private DayStats loadSummary(String f, String s, LocalDate date, NavRepository.FocusDay day, Instant now) {
+        DayStats sessionsOnly = compute(f, s, date, false, Observations.NONE, now);
         Map<Integer, long[]> hourly = repo.cachedHours(f, s, date);
         List<HourStats> hours = new ArrayList<>();
         for (HourStats h : sessionsOnly.hours()) {
@@ -110,9 +147,29 @@ public class DayStatsService {
             hours.add(new HourStats(h.hour(), new Counts(c[0], c[1], c[2], c[3], c[4]), c[5], c[6], h.studySeconds(), h.netSeconds(),
                     c[9], null, null));
         }
-        return new DayStats(date, hours, (Long) day.get()[0], (Integer) day.get()[1], sessionsOnly.breakSeconds(),
+        return new DayStats(date, hours, day.longestStreak(), day.absences(), sessionsOnly.breakSeconds(),
                 sessionsOnly.subjects(), sessionsOnly.studyByType(), sessionsOnly.sessionLongestStreaks(), false,
-                Duration.ofMillis((Integer) day.get()[3]), null, NavFrameSource.expired(date, now));
+                Duration.ofMillis(day.cadenceMs()), day.sourceAsOf(), sessionsOnly.detailExpired());
+    }
+
+    /** Joined to physical interval retention, with both directory and facility gates held by the caller. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void archive(String f, String s, LocalDate date, LocalDate expiringSourceDate, Instant now) {
+        if (!repo.lockUnarchivedDay(f, s, date, now)) return;
+        if (frames.incomplete(f, s, expiringSourceDate)
+                || !date.equals(expiringSourceDate) && frames.incomplete(f, s, date)) {
+            // Preserve any old cache verbatim. A partial source cannot establish a new complete summary.
+            repo.markArchived(f, s, date, null);
+            return;
+        }
+        try {
+            DayStats d = compute(f, s, date, false, Observations.COMPLETE, now);
+            storeSummary(f, s, d, now);
+            repo.markArchived(f, s, date, d.dataAsOf());
+        } catch (IncompleteHistory incomplete) {
+            // Corrupt or oversized history has no trustworthy replacement for a legacy cache.
+            repo.markArchived(f, s, date, null);
+        }
     }
 
     public List<DayStats> summaries(String f, String s, LocalDate from, LocalDate toInclusive) {
@@ -123,28 +180,25 @@ public class DayStatsService {
 
     /** 과목별 AI 지표가 필요한 월간용: 원천에서 계산(관찰 상세가 남아 있는 30일까지) */
     public DayStats withSubjects(String f, String s, LocalDate date) {
-        if (NavFrameSource.expired(date, clock.instant())) return summary(f, s, date);
-        DayStats d = compute(f, s, date, false);
-        maybeStore(f, s, d);
+        Instant now = clock.instant();
+        if (detailExpired(f, s, date, now)) return expiredSummary(f, s, date, now);
+        DayStats d = compute(f, s, date, false, Observations.LIVE, now);
+        maybeStore(f, s, d, now);
         return d;
     }
 
     // ------------------------------------------------------------------ 계산
 
-    DayStats compute(String f, String s, LocalDate date, boolean detailed) {
-        return compute(f, s, date, detailed, true);
-    }
-
-    DayStats compute(String f, String s, LocalDate date, boolean detailed, boolean withFrames) {
+    private DayStats compute(String f, String s, LocalDate date, boolean detailed, Observations observations, Instant now) {
         Instant[] r = StudyMetrics.dayRange(date);
-        Instant now = clock.instant();
         Instant end = now.isBefore(r[1]) ? now : r[1];
         long[] study = new long[24], net = new long[24], camNet = new long[24];
         long breakTotal = 0;
         Map<String, long[]> subj = new LinkedHashMap<>();
         Map<String, Long> byType = new LinkedHashMap<>();
         List<SessionSpan> ss = end.isAfter(r[0]) ? repo.sessions(f, s, r[0], end, now) : List.of();
-        Frames fr = withFrames && !ss.isEmpty() ? frames.frames(f, s, date.minusDays(1), date)
+        Frames fr = observations != Observations.NONE && !ss.isEmpty()
+                ? frames.frames(f, s, date.minusDays(1), date, observations == Observations.COMPLETE)
                 : new Frames(Map.of(), Duration.ofSeconds(20), null);
         Duration maxGap = NavFrameSource.maxGap(fr.cadence());
         Map<String, List<Frame>> perSession = new LinkedHashMap<>();
@@ -213,10 +267,13 @@ public class DayStatsService {
                 byType, sessionStreaks, detailed, fr.cadence(), fr.dataAsOf(), NavFrameSource.expired(date, now));
     }
 
-    private void maybeStore(String f, String s, DayStats d) {
-        Instant now = clock.instant();
-        Instant[] r = StudyMetrics.dayRange(d.date());
-        if (now.isBefore(r[1].plus(STABLE_AFTER)) || d.detailExpired()) return;
+    private void maybeStore(String f, String s, DayStats d, Instant now) {
+        Instant stableAt = StudyMetrics.dayRange(d.date())[1].plus(STABLE_AFTER);
+        if (now.isBefore(stableAt) || d.detailExpired() || !repo.lockUnarchivedDay(f, s, d.date(), now)) return;
+        storeSummary(f, s, d, now);
+    }
+
+    private void storeSummary(String f, String s, DayStats d, Instant now) {
         for (HourStats h : d.hours()) {
             Counts c = h.counts();
             repo.storeHour(f, s, d.date(), h.hour(), new long[] {c.focused(), c.lyingDown(), c.phoneUsage(), c.absence(), c.undetermined(),

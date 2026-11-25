@@ -61,9 +61,10 @@ function Daily({ report: r, onSaved }: { report: DailyReport; onSaved: () => voi
       </Card>
 
       <ForecastCard report={r} />
-      <Card title="시간대별 몰입도" className={styles["a-heat"]} extra={<span className={cx(styles.small, styles.muted)}>AI 추정 · 1칸 = 5분 · 몰입률</span>}>
-        <GroupLegend />
-        {r.focus.determinateFrames + r.focus.undeterminedFrames === 0 ? <Placeholder>카메라로 측정한 기록이 없어요.</Placeholder> : (
+      <Card title="시간대별 몰입도" className={styles["a-heat"]} extra={!r.detailExpired && <span className={cx(styles.small, styles.muted)}>AI 추정 · 1칸 = 5분 · 몰입률</span>}>
+        {!r.detailExpired && <GroupLegend />}
+        {r.detailExpired ? <Placeholder>상세 관찰의 30일 보관 기간이 지났어요.</Placeholder>
+          : r.focus.determinateFrames + r.focus.undeterminedFrames === 0 ? <Placeholder>카메라로 측정한 기록이 없어요.</Placeholder> : (
           <div className={styles.heat} style={{ flex: 1, alignContent: "space-evenly", marginTop: 10 }}>
             {r.hourly.filter((h) => (h.hour >= 8 && h.hour <= 22) || h.determinateFrames > 0).map((h) => (
               <div key={h.hour} className={styles.heatRow} style={{ gridTemplateColumns: "34px repeat(12, minmax(0, 1fr)) 40px" }}>
@@ -80,7 +81,7 @@ function Daily({ report: r, onSaved }: { report: DailyReport; onSaved: () => voi
             ))}
           </div>
         )}
-        <p className={cx(styles.small, styles.muted)}>몰입률 = 몰입 ÷ 판정 가능 측정(의심·측정 없음 제외). 측정이 부족한 시간은 "-" 예요.</p>
+        {!r.detailExpired && <p className={cx(styles.small, styles.muted)}>몰입률 = 몰입 ÷ 판정 가능 측정(의심·측정 없음 제외). 측정이 부족한 시간은 "-" 예요.</p>}
       </Card>
       <Card title="과목별 학습 현황" className={styles["a-subjects"]}>
         {r.subjects.length === 0 ? <Placeholder>과목별 기록이 없어요.</Placeholder> : (

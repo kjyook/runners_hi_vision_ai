@@ -305,10 +305,32 @@ public class NavRepository {
 
     // ------------------------------------------------------------------ 하루 요약 캐시(90일)
 
-    public Optional<Object[]> cachedDay(String f, String s, LocalDate d) {
-        return jdbc.query("SELECT longest_streak_seconds, absence_count, computed_at, cadence_ms FROM rhv_nav_focus_day WHERE facility_id=?"
-                        + " AND student_id=? AND study_date=?", (r, n) -> new Object[] {r.getLong(1), r.getInt(2), time(r, "computed_at"), r.getInt(4)},
-                f, s, Date.valueOf(d)).stream().findFirst();
+    record FocusDay(long longestStreak, int absences, int cadenceMs, Instant computedAt,
+                    boolean archived, Instant sourceAsOf) {}
+
+    Optional<FocusDay> cachedDay(String f, String s, LocalDate d) {
+        return jdbc.query("""
+                SELECT n.longest_streak_seconds, n.absence_count, n.cadence_ms, n.computed_at,
+                       a.study_date AS archived_date, a.source_as_of
+                FROM rhv_nav_focus_day n LEFT JOIN rhv_nav_focus_archive a USING (facility_id,student_id,study_date)
+                WHERE n.facility_id=? AND n.student_id=? AND n.study_date=?
+                """, (row, n) -> new FocusDay(row.getLong(1), row.getInt(2), row.getInt(3), time(row, "computed_at"),
+                        row.getDate("archived_date") != null, time(row, "source_as_of")), f, s, Date.valueOf(d)).stream().findFirst();
+    }
+
+    /** Serialize cached writes with the definitive archive before touching any hour rows. */
+    boolean lockUnarchivedDay(String f, String s, LocalDate d, Instant now) {
+        jdbc.update("""
+                INSERT INTO rhv_nav_focus_day VALUES (?,?,?,0,0,20000,?)
+                ON DUPLICATE KEY UPDATE computed_at=computed_at
+                """, f, s, Date.valueOf(d), ts(now));
+        return jdbc.queryForList("""
+                SELECT study_date FROM rhv_nav_focus_archive WHERE facility_id=? AND student_id=? AND study_date=? FOR UPDATE
+                """, Date.class, f, s, Date.valueOf(d)).isEmpty();
+    }
+
+    void markArchived(String f, String s, LocalDate d, Instant sourceAsOf) {
+        jdbc.update("INSERT INTO rhv_nav_focus_archive VALUES (?,?,?,?)", f, s, Date.valueOf(d), ts(sourceAsOf));
     }
 
     /** hour → [focused, lying, phone, absence, undetermined, focusedSec, observedSec, studySec, netSec, cameraNetSec] */
@@ -338,8 +360,8 @@ public class NavRepository {
     }
 
     public int purgeSummaries(LocalDate before) {
-        int n = jdbc.update("DELETE FROM rhv_nav_focus_hourly WHERE study_date < ? LIMIT 5000", Date.valueOf(before));
-        return n + jdbc.update("DELETE FROM rhv_nav_focus_day WHERE study_date < ? LIMIT 5000", Date.valueOf(before));
+        int n = jdbc.update("DELETE FROM rhv_nav_focus_hourly WHERE study_date <= ? LIMIT 5000", Date.valueOf(before));
+        return n + jdbc.update("DELETE FROM rhv_nav_focus_day WHERE study_date <= ? LIMIT 5000", Date.valueOf(before));
     }
 
     // ------------------------------------------------------------------ 공통

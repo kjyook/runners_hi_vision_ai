@@ -1,7 +1,7 @@
 package com.runnershigh.service.studentnav;
 
 import com.runnershigh.service.supervision.OwnedFixedDelayTimer;
-import com.runnershigh.service.supervision.metrics.StudyMetrics;
+import com.runnershigh.service.retention.StudyRetentionPolicy;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 @Component
 @ConditionalOnProperty(prefix = "rhv.student-nav", name = "retention-enabled", havingValue = "true")
 public class NavRetentionJob implements DisposableBean {
-    static final int SUMMARY_DAYS = 90;
+    private static final StudyRetentionPolicy REPORT_WINDOWS = new StudyRetentionPolicy(true);
     private final NavRepository repo;
     private final Clock clock;
     private final OwnedFixedDelayTimer timer;
@@ -26,7 +26,7 @@ public class NavRetentionJob implements DisposableBean {
     }
 
     public void purge() {
-        repo.purgeSummaries(LocalDate.now(clock.withZone(StudyMetrics.ZONE)).minusDays(SUMMARY_DAYS));
+        repo.purgeSummaries(LocalDate.parse(REPORT_WINDOWS.reportCutoff(clock.instant())));
     }
 
     @Override
