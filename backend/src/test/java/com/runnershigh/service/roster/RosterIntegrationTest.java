@@ -306,18 +306,25 @@ class RosterIntegrationTest {
  }
  @Test void cacheCapacityIsExplicitAndNeverSilentlyEvictsActivePages()throws Exception{
   var admin=login("admin");var snapshot=send(admin,"POST",api("roster-snapshots"),Map.of("limit",1));String id=(String)body(snapshot).get("snapshotId");
-  for(int n=1;n<1000;n++)jdbc.update("INSERT INTO rhv_roster_snapshot SELECT ?,owner_account_id,facility_id,roster_version,scope_key,effective_at,generated_at,expires_at,page_limit,0 FROM rhv_roster_snapshot WHERE snapshot_id=?","capacity-"+n,id);
+  for(int n=1;n<1000;n++)jdbc.update("INSERT INTO rhv_roster_snapshot SELECT ?,owner_account_id,facility_id,roster_version,scope_key,effective_at,generated_at,expires_at,page_limit,0,JSON_OBJECT() FROM rhv_roster_snapshot WHERE snapshot_id=?","capacity-"+n,id);
   var full=send(admin,"POST",api("roster-snapshots"),Map.of("limit",1));assertThat(full.statusCode()).as(full.body()).isEqualTo(409);assertThat(body(full).get("code")).isEqualTo("capacity_exceeded");assertThat(get(admin,api("roster-snapshots/"+id+"?offset=0")).statusCode()).isEqualTo(200);assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_roster_snapshot",Long.class)).isEqualTo(1000);
  }
 
  @Test void missingOrCorruptFixedSnapshotRowsNeverShiftOrLeakOtherStudents()throws Exception{
   var admin=login("admin");jdbc.update("INSERT INTO rhv_student VALUES ('foreign-student','facility-b','다른 학습관 학생','active')");
-  for(String mutation:List.of("DELETE FROM rhv_roster_snapshot_row WHERE snapshot_id=? AND row_offset=0", "DELETE FROM rhv_roster_snapshot_row WHERE snapshot_id=? AND row_offset=1", "UPDATE rhv_roster_snapshot_row SET row_payload=JSON_SET(row_payload,'$.studentId','student-b') WHERE snapshot_id=? AND row_offset=0", "UPDATE rhv_roster_snapshot_row SET row_payload=JSON_SET(row_payload,'$.facilityId','facility-b') WHERE snapshot_id=? AND row_offset=0", "UPDATE rhv_roster_snapshot_row SET row_offset=2 WHERE snapshot_id=? AND row_offset=1", "UPDATE rhv_roster_snapshot_row SET student_id='foreign-student',row_payload=JSON_SET(row_payload,'$.studentId','foreign-student') WHERE snapshot_id=? AND row_offset=0")) {
-   String id=(String)body(send(admin,"POST",api("roster-snapshots"),Map.of("limit",1))).get("snapshotId");jdbc.update(mutation,id);
+  for(String mutation:List.of(
+    "JSON_REMOVE(snapshot_rows,'$.\"0\"')",
+    "JSON_REMOVE(snapshot_rows,'$.\"1\"')",
+    "JSON_SET(snapshot_rows,'$.\"0\".payload.studentId','student-b')",
+    "JSON_SET(snapshot_rows,'$.\"0\".payload.facilityId','facility-b')",
+    "JSON_SET(JSON_REMOVE(snapshot_rows,'$.\"1\"'),'$.\"2\"',JSON_EXTRACT(snapshot_rows,'$.\"1\"'))",
+    "JSON_SET(snapshot_rows,'$.\"0\".studentId','foreign-student','$.\"0\".payload.studentId','foreign-student')",
+    "JSON_ARRAY()")) {
+   String id=(String)body(send(admin,"POST",api("roster-snapshots"),Map.of("limit",1))).get("snapshotId");jdbc.update("UPDATE rhv_roster_snapshot SET snapshot_rows="+mutation+" WHERE snapshot_id=?",id);
    var failed=get(admin,api("roster-snapshots/"+id+"?offset=0"));assertThat(failed.statusCode()).as(mutation+" => "+failed.body()).isEqualTo(503);assertThat(body(failed).get("reason")).isEqualTo("provider_error");assertThat(body(failed)).doesNotContainKey("items");
   }
   var teacher=login("teacher");String id=(String)body(send(teacher,"POST",api("roster-snapshots"),Map.of("limit",1))).get("snapshotId");
-  jdbc.update("UPDATE rhv_roster_snapshot_row SET student_id='student-b',row_payload=JSON_SET(row_payload,'$.studentId','student-b') WHERE snapshot_id=?",id);
+  jdbc.update("UPDATE rhv_roster_snapshot SET snapshot_rows=JSON_SET(snapshot_rows,'$.\"0\".studentId','student-b','$.\"0\".payload.studentId','student-b') WHERE snapshot_id=?",id);
   assertThat(get(teacher,api("roster-snapshots/"+id+"?offset=0")).statusCode()).isEqualTo(503);
  }
 

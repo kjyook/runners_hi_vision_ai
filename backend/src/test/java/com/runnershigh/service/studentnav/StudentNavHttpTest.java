@@ -308,13 +308,17 @@ class StudentNavHttpTest {
 
         testClock.fixed = detailExpiry.minusMillis(1);
         assertTrue(studyRetention.runOnce().failedPhases().isEmpty());
-        assertEquals(0, rows("rhv_nav_focus_archive"));
+        assertEquals(0, archivedDays());
         assertEquals(3, rows("rhv_study_interval_revision"));
 
         testClock.fixed = detailExpiry;
         jdbc.execute("""
-                CREATE TRIGGER reject_archive_fixture BEFORE INSERT ON rhv_nav_focus_archive
-                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test archive failure'
+                CREATE TRIGGER reject_archive_fixture BEFORE UPDATE ON rhv_nav_focus_day
+                FOR EACH ROW BEGIN
+                    IF NEW.archived AND NOT OLD.archived THEN
+                        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test archive failure';
+                    END IF;
+                END
                 """);
         try {
             assertTrue(studyRetention.runOnce().failedPhases().contains("interval_stats"));
@@ -326,7 +330,7 @@ class StudentNavHttpTest {
         }
 
         assertTrue(studyRetention.runOnce().failedPhases().isEmpty());
-        assertEquals(2, rows("rhv_nav_focus_archive"), "including the next calendar day crossed by a source window");
+        assertEquals(2, archivedDays(), "including the next calendar day crossed by a source window");
         assertEquals(0, rows("rhv_nav_focus_hourly"), "no time-of-day stats are materialized for either archive");
         assertEquals(3, rows("rhv_study_interval_revision"), "archive-only poll");
         assertTrue(studyRetention.runOnce().failedPhases().isEmpty());
@@ -351,7 +355,7 @@ class StudentNavHttpTest {
 
         testClock.fixed = summaryExpiry.minusMillis(1);
         navRetention.purge();
-        assertEquals(2, rows("rhv_nav_focus_archive"));
+        assertEquals(2, archivedDays());
         assertEquals(reportAfterDeletion.get("focus"), daily(login("student"), day).get("focus"));
 
         testClock.fixed = summaryExpiry;
@@ -360,7 +364,11 @@ class StudentNavHttpTest {
         assertNull(object(expired.get("focus")).get("coverage"));
         assertEquals(900, expired.get("studySeconds"), "regular session time still exists");
         navRetention.purge();
-        assertEquals(1, rows("rhv_nav_focus_archive"), "only the overnight calendar date still qualifies");
+        assertEquals(1, archivedDays(), "only the overnight calendar date still qualifies");
+    }
+
+    private int archivedDays() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM rhv_nav_focus_day WHERE archived=TRUE", Integer.class);
     }
 
     private static void assertRetainedFocus(Map<String, Object> report, Instant end, int determinateFrames) {

@@ -314,13 +314,13 @@ public class NavRepository {
 
     Optional<FocusDay> cachedDay(String f, String s, LocalDate d) {
         return jdbc.query("""
-                SELECT n.longest_streak_seconds, n.absence_count, n.cadence_ms, n.computed_at,
-                       a.study_date AS archived_date, a.focused_frames, a.lying_frames, a.phone_frames,
-                       a.absence_frames, a.undetermined_frames, a.focused_seconds, a.camera_net_seconds, a.source_as_of
-                FROM rhv_nav_focus_day n LEFT JOIN rhv_nav_focus_archive a USING (facility_id,student_id,study_date)
-                WHERE n.facility_id=? AND n.student_id=? AND n.study_date=?
+                SELECT longest_streak_seconds, absence_count, cadence_ms, computed_at, archived,
+                       focused_frames, lying_frames, phone_frames, absence_frames, undetermined_frames,
+                       focused_seconds, camera_net_seconds, source_as_of
+                FROM rhv_nav_focus_day
+                WHERE facility_id=? AND student_id=? AND study_date=?
                 """, (row, n) -> new FocusDay(row.getLong(1), row.getInt(2), row.getInt(3), time(row, "computed_at"),
-                        row.getDate("archived_date") == null ? null : focusTotals(row), time(row, "source_as_of")),
+                        row.getBoolean("archived") ? focusTotals(row) : null, time(row, "source_as_of")),
                 f, s, Date.valueOf(d)).stream().findFirst();
     }
 
@@ -343,20 +343,25 @@ public class NavRepository {
     /** Serialize cached writes with the definitive archive before touching any hour rows. */
     boolean lockUnarchivedDay(String f, String s, LocalDate d, Instant now) {
         jdbc.update("""
-                INSERT INTO rhv_nav_focus_day VALUES (?,?,?,0,0,20000,?)
-                ON DUPLICATE KEY UPDATE computed_at=computed_at
+                INSERT INTO rhv_nav_focus_day
+                    (facility_id, student_id, study_date, longest_streak_seconds, absence_count, cadence_ms, computed_at)
+                VALUES (?,?,?,0,0,20000,?) ON DUPLICATE KEY UPDATE computed_at=computed_at
                 """, f, s, Date.valueOf(d), ts(now));
-        return jdbc.queryForList("""
-                SELECT study_date FROM rhv_nav_focus_archive WHERE facility_id=? AND student_id=? AND study_date=? FOR UPDATE
-                """, Date.class, f, s, Date.valueOf(d)).isEmpty();
+        return Boolean.FALSE.equals(jdbc.queryForObject("""
+                SELECT archived FROM rhv_nav_focus_day WHERE facility_id=? AND student_id=? AND study_date=? FOR UPDATE
+                """, Boolean.class, f, s, Date.valueOf(d)));
     }
 
     void markArchived(String f, String s, LocalDate d, FocusTotals totals, Instant sourceAsOf) {
         Counts counts = totals.counts();
-        jdbc.update("""
-                INSERT INTO rhv_nav_focus_archive VALUES (?,?,?,?,?,?,?,?,?,?,?)
-                """, f, s, Date.valueOf(d), counts.focused(), counts.lyingDown(), counts.phoneUsage(), counts.absence(),
-                counts.undetermined(), totals.focusedSeconds(), totals.cameraNetSeconds(), ts(sourceAsOf));
+        int updated = jdbc.update("""
+                UPDATE rhv_nav_focus_day
+                SET archived=TRUE, focused_frames=?, lying_frames=?, phone_frames=?, absence_frames=?,
+                    undetermined_frames=?, focused_seconds=?, camera_net_seconds=?, source_as_of=?
+                WHERE facility_id=? AND student_id=? AND study_date=? AND archived=FALSE
+                """, counts.focused(), counts.lyingDown(), counts.phoneUsage(), counts.absence(), counts.undetermined(),
+                totals.focusedSeconds(), totals.cameraNetSeconds(), ts(sourceAsOf), f, s, Date.valueOf(d));
+        if (updated != 1) throw new IllegalStateException("student focus day was not archived");
     }
 
     void deleteCachedHours(String f, String s, LocalDate d) {
@@ -385,9 +390,12 @@ public class NavRepository {
     }
 
     public void storeDay(String f, String s, LocalDate d, long longest, int absences, long cadenceMs, Instant now) {
-        jdbc.update("INSERT INTO rhv_nav_focus_day VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE longest_streak_seconds=VALUES(longest_streak_seconds),"
-                + " absence_count=VALUES(absence_count), cadence_ms=VALUES(cadence_ms), computed_at=VALUES(computed_at)",
-                f, s, Date.valueOf(d), longest, absences, cadenceMs, ts(now));
+        jdbc.update("""
+                INSERT INTO rhv_nav_focus_day
+                    (facility_id, student_id, study_date, longest_streak_seconds, absence_count, cadence_ms, computed_at)
+                VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE longest_streak_seconds=VALUES(longest_streak_seconds),
+                    absence_count=VALUES(absence_count), cadence_ms=VALUES(cadence_ms), computed_at=VALUES(computed_at)
+                """, f, s, Date.valueOf(d), longest, absences, cadenceMs, ts(now));
     }
 
     public int purgeSummaries(LocalDate before) {

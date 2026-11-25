@@ -75,7 +75,7 @@ class StudyHttpTest {
     long commands() { return jdbc.queryForObject("SELECT COUNT(*) FROM rhv_study_command",Long.class); }
     @BeforeEach void seed() {
         jdbc.update("DELETE FROM rhv_report_roster_history");
-        for(String table:List.of("rhv_study_command","rhv_session_event_revision","rhv_session_event_identity","rhv_study_state","rhv_device_receipt","rhv_device_connection","rhv_device_registration","rhv_device_enrollment","rhv_roster_snapshot_row","rhv_roster_snapshot","SPRING_SESSION_ATTRIBUTES","SPRING_SESSION","rhv_teacher_assignment","rhv_membership","rhv_student","rhv_facility","rhv_account"))jdbc.update("DELETE FROM "+table);
+        for(String table:List.of("rhv_study_command","rhv_session_event_revision","rhv_session_event_identity","rhv_study_state","rhv_device_receipt","rhv_device_connection","rhv_device_registration","rhv_device_enrollment","rhv_roster_snapshot","SPRING_SESSION_ATTRIBUTES","SPRING_SESSION","rhv_teacher_assignment","rhv_membership","rhv_student","rhv_facility","rhv_account"))jdbc.update("DELETE FROM "+table);
         jdbc.update("UPDATE rhv_directory_version SET revision=1");if(passwordHash==null)passwordHash=encoder.encode(PASSWORD);Instant before=Instant.now().minusSeconds(60);
         for(String account:List.of("student","other","teacher","admin"))jdbc.update("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)",account,account+".login",passwordHash,Timestamp.from(before));
         jdbc.update("INSERT INTO rhv_facility VALUES ('facility','Fixture','active')");jdbc.update("INSERT INTO rhv_student VALUES ('student','facility','Student','active'),('other','facility','Other','active')");

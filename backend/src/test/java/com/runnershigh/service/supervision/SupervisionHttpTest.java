@@ -70,8 +70,8 @@ class SupervisionHttpTest {
     @BeforeEach
     void seed() {
         for (String t : List.of("rhv_supervision_alert", "rhv_supervision_status_sample", "rhv_supervision_live_state",
-                "rhv_supervision_classroom_teacher", "rhv_supervision_classroom_student", "rhv_supervision_classroom",
-                "rhv_study_state", "rhv_teacher_assignment", "rhv_membership", "rhv_student", "rhv_facility", "rhv_account")) {
+                "rhv_supervision_classroom_teacher", "rhv_study_state", "rhv_teacher_assignment", "rhv_membership",
+                "rhv_student", "rhv_supervision_classroom", "rhv_facility", "rhv_account")) {
             jdbc.update("DELETE FROM " + t);
         }
         jdbc.update("DELETE FROM SPRING_SESSION");
@@ -356,8 +356,17 @@ class SupervisionHttpTest {
         assertEquals(200, put(admin, "/api/supervision/facility/classrooms/" + id + "/students", Map.of("studentIds", List.of("student"))).statusCode());
         String other = (String) json(post(admin, "/api/supervision/facility/classrooms", Map.of("displayName", "3반"))).get("classroomId");
         assertEquals(200, put(admin, "/api/supervision/facility/classrooms/" + other + "/students", Map.of("studentIds", List.of("student"))).statusCode());
-        assertEquals(other, jdbc.queryForObject("SELECT classroom_id FROM rhv_supervision_classroom_student WHERE student_id='student'", String.class),
+        assertEquals(other, jdbc.queryForObject("SELECT supervision_classroom_id FROM rhv_student WHERE student_id='student'", String.class),
                 "학생은 한 반에만");
+        var roster = (List<?>) json(get(admin, "/api/supervision/facility/classrooms")).get("classrooms");
+        assertEquals(List.of(0, 1), roster.stream().map(room -> ((Map<?, ?>) room).get("studentCount")).toList());
+        var removed = put(admin, "/api/supervision/facility/classrooms/" + other + "/students", Map.of("studentIds", List.of()));
+        assertEquals(200, removed.statusCode());
+        assertEquals(List.of(), json(removed).get("studentIds"));
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT COUNT(*) FROM rhv_student
+                WHERE student_id='student' AND supervision_classroom_id IS NULL AND supervision_assigned_at IS NULL
+                """, Integer.class));
         var renamed = post(admin, "/api/supervision/facility/classrooms/" + id, Map.of("displayName", "2반(오후)", "status", "archived"));
         assertEquals(200, renamed.statusCode());
         assertEquals("archived", json(renamed).get("classroomStatus"));

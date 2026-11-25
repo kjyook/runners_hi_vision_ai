@@ -35,6 +35,7 @@ SPEC-001의 승인 대상은 버전 1의 목적·범위·관찰/평가 계약·A
 | [SPEC-019](019-integration-capture-continuity/spec.md) | v1 완료. 통합 학생 촬영 시작과 자동 갱신을 검증 |
 | [SPEC-020](020-main-release-preparation/spec.md) | v1 완료. 자동 복구 시험과 출시 후보 검사 절차. 과거 develop의 SPEC-015 |
 | [SPEC-021](021-renewal-observation-continuity/spec.md) | v1 완료. 자동 갱신 관찰 연속성. 과거 develop의 SPEC-016 |
+| [SPEC-022](022-study-schema-simplification/spec.md) | 동일 저장 단위의 테이블 통합과 V26 자료 이관 |
 
 승인 내용은 각 스펙의 사람 승인 기록, 현재 우선순위·배정·단계는 [TODO](todo.md), 수행 근거는 각 WI와 [보고서](../reports/README.md)를 확인합니다. 이 안내는 별도 승인·상태 원본이 아닙니다.
 
