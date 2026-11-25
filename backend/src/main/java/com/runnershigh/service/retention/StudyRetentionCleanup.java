@@ -31,6 +31,8 @@ public final class StudyRetentionCleanup {
 
     private record ReportKey(String id, long revision) {}
 
+    private record FocusHourScope(String facility, String student, LocalDate date) {}
+
     private record StudentArchive(String studentId, boolean archiveDay, boolean archiveSpill) {}
 
     private final JdbcTemplate jdbc;
@@ -131,6 +133,27 @@ public final class StudyRetentionCleanup {
             if (student.archiveSpill()) studentDays.archive(day.facility(), student.studentId(), next, date, now);
         }
         return students.size();
+    }
+
+    int expireStudentFocusHours(Instant now, StudyRetentionPolicy policy) {
+        var detailCutoff = Date.valueOf(policy.detailCutoff(now));
+        var summaryCutoff = LocalDate.parse(policy.reportCutoff(now));
+        return locked(() -> {
+            var candidates = jdbc.query("""
+                    SELECT DISTINCT facility_id, student_id, study_date FROM rhv_nav_focus_hourly
+                    WHERE study_date<=? ORDER BY study_date, facility_id, student_id LIMIT ?
+                    """, (row, index) -> new FocusHourScope(row.getString(1), row.getString(2), row.getObject(3, LocalDate.class)),
+                    detailCutoff, Math.min(batchSize, 8));
+            for (var scope : candidates) {
+                if (scope.date().isAfter(summaryCutoff)) {
+                    studentDays.archive(scope.facility(), scope.student(), scope.date(), scope.date(), now);
+                } else {
+                    jdbc.update("DELETE FROM rhv_nav_focus_hourly WHERE facility_id=? AND student_id=? AND study_date=?",
+                            scope.facility(), scope.student(), Date.valueOf(scope.date()));
+                }
+            }
+            return candidates.size();
+        });
     }
 
     int expireConnectionRenewals(Instant eventLimit) {

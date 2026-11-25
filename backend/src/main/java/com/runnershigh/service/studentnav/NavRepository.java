@@ -1,5 +1,7 @@
 package com.runnershigh.service.studentnav;
 
+import com.runnershigh.service.studentnav.DayStatsService.FocusTotals;
+import com.runnershigh.service.supervision.metrics.StudyMetrics.Counts;
 import com.runnershigh.service.studentnav.NavModels.Link;
 import com.runnershigh.service.studentnav.NavModels.Plan;
 import com.runnershigh.service.studentnav.NavModels.Progress;
@@ -306,16 +308,36 @@ public class NavRepository {
     // ------------------------------------------------------------------ 하루 요약 캐시(90일)
 
     record FocusDay(long longestStreak, int absences, int cadenceMs, Instant computedAt,
-                    boolean archived, Instant sourceAsOf) {}
+                    FocusTotals retained, Instant sourceAsOf) {
+        boolean archived() { return retained != null; }
+    }
 
     Optional<FocusDay> cachedDay(String f, String s, LocalDate d) {
         return jdbc.query("""
                 SELECT n.longest_streak_seconds, n.absence_count, n.cadence_ms, n.computed_at,
-                       a.study_date AS archived_date, a.source_as_of
+                       a.study_date AS archived_date, a.focused_frames, a.lying_frames, a.phone_frames,
+                       a.absence_frames, a.undetermined_frames, a.focused_seconds, a.camera_net_seconds, a.source_as_of
                 FROM rhv_nav_focus_day n LEFT JOIN rhv_nav_focus_archive a USING (facility_id,student_id,study_date)
                 WHERE n.facility_id=? AND n.student_id=? AND n.study_date=?
                 """, (row, n) -> new FocusDay(row.getLong(1), row.getInt(2), row.getInt(3), time(row, "computed_at"),
-                        row.getDate("archived_date") != null, time(row, "source_as_of")), f, s, Date.valueOf(d)).stream().findFirst();
+                        row.getDate("archived_date") == null ? null : focusTotals(row), time(row, "source_as_of")),
+                f, s, Date.valueOf(d)).stream().findFirst();
+    }
+
+    FocusTotals legacyTotals(String f, String s, LocalDate d) {
+        return jdbc.queryForObject("""
+                SELECT COALESCE(SUM(focused_frames),0) AS focused_frames, COALESCE(SUM(lying_frames),0) AS lying_frames,
+                       COALESCE(SUM(phone_frames),0) AS phone_frames, COALESCE(SUM(absence_frames),0) AS absence_frames,
+                       COALESCE(SUM(undetermined_frames),0) AS undetermined_frames, COALESCE(SUM(focused_seconds),0) AS focused_seconds,
+                       COALESCE(SUM(camera_net_seconds),0) AS camera_net_seconds
+                FROM rhv_nav_focus_hourly WHERE facility_id=? AND student_id=? AND study_date=?
+                """, (row, n) -> focusTotals(row), f, s, Date.valueOf(d));
+    }
+
+    private static FocusTotals focusTotals(ResultSet row) throws SQLException {
+        return new FocusTotals(new Counts(row.getLong("focused_frames"), row.getLong("lying_frames"), row.getLong("phone_frames"),
+                row.getLong("absence_frames"), row.getLong("undetermined_frames")), row.getLong("focused_seconds"),
+                row.getLong("camera_net_seconds"));
     }
 
     /** Serialize cached writes with the definitive archive before touching any hour rows. */
@@ -329,8 +351,17 @@ public class NavRepository {
                 """, Date.class, f, s, Date.valueOf(d)).isEmpty();
     }
 
-    void markArchived(String f, String s, LocalDate d, Instant sourceAsOf) {
-        jdbc.update("INSERT INTO rhv_nav_focus_archive VALUES (?,?,?,?)", f, s, Date.valueOf(d), ts(sourceAsOf));
+    void markArchived(String f, String s, LocalDate d, FocusTotals totals, Instant sourceAsOf) {
+        Counts counts = totals.counts();
+        jdbc.update("""
+                INSERT INTO rhv_nav_focus_archive VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                """, f, s, Date.valueOf(d), counts.focused(), counts.lyingDown(), counts.phoneUsage(), counts.absence(),
+                counts.undetermined(), totals.focusedSeconds(), totals.cameraNetSeconds(), ts(sourceAsOf));
+    }
+
+    void deleteCachedHours(String f, String s, LocalDate d) {
+        jdbc.update("DELETE FROM rhv_nav_focus_hourly WHERE facility_id=? AND student_id=? AND study_date=?",
+                f, s, Date.valueOf(d));
     }
 
     /** hour → [focused, lying, phone, absence, undetermined, focusedSec, observedSec, studySec, netSec, cameraNetSec] */

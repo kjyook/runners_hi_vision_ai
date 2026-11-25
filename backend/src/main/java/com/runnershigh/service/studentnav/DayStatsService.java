@@ -44,12 +44,20 @@ public class DayStatsService {
     public record SubjectStats(String subjectId, long studySeconds, long netSeconds, long cameraNetSeconds, Counts counts) {
     }
 
+    public record FocusTotals(Counts counts, long focusedSeconds, long cameraNetSeconds) {}
+
     public record DayStats(LocalDate date, List<HourStats> hours, long longestStreakSeconds, int absenceCount, long breakSeconds,
                            List<SubjectStats> subjects, Map<String, Long> studyByType, List<Long> sessionLongestStreaks,
-                           boolean detailed, Duration cadence, Instant dataAsOf, boolean detailExpired) {
+                           boolean detailed, Duration cadence, Instant dataAsOf, boolean detailExpired, FocusTotals retained) {
         DayStats withoutDetail() {
-            return detailExpired ? this : new DayStats(date, hours, longestStreakSeconds, absenceCount, breakSeconds,
-                    subjects, studyByType, sessionLongestStreaks, false, cadence, dataAsOf, true);
+            var studyHours = hours.stream().map(h -> new HourStats(h.hour(), Counts.EMPTY, 0, 0,
+                    h.studySeconds(), h.netSeconds(), 0, null, null)).toList();
+            return new DayStats(date, studyHours, longestStreakSeconds, absenceCount, breakSeconds,
+                    subjects, studyByType, sessionLongestStreaks, false, cadence, dataAsOf, true, totals());
+        }
+
+        FocusTotals totals() {
+            return retained == null ? new FocusTotals(counts(), focusedSeconds(), cameraNetSeconds()) : retained;
         }
 
         public long studySeconds() {
@@ -61,16 +69,19 @@ public class DayStatsService {
         }
 
         public long cameraNetSeconds() {
+            if (retained != null) return retained.cameraNetSeconds();
             return hours.stream().mapToLong(HourStats::cameraNetSeconds).sum();
         }
 
         public Counts counts() {
+            if (retained != null) return retained.counts();
             Counts c = Counts.EMPTY;
             for (HourStats h : hours) c = c.plus(h.counts());
             return c;
         }
 
         public long focusedSeconds() {
+            if (retained != null) return retained.focusedSeconds();
             return hours.stream().mapToLong(HourStats::focusedSeconds).sum();
         }
 
@@ -124,7 +135,7 @@ public class DayStatsService {
     private DayStats expiredSummary(String f, String s, LocalDate date, Instant now) {
         if (NavFrameSource.summaryExpired(date, now)) return compute(f, s, date, false, Observations.NONE, now).withoutDetail();
         var cached = repo.cachedDay(f, s, date);
-        if (cached.isPresent() && cached.get().archived()) return loadSummary(f, s, date, cached.get(), now).withoutDetail();
+        if (cached.isPresent() && cached.get().archived()) return loadRetained(f, s, date, cached.get(), now);
         // Serve the full summary while cleanup is pending. Data from an interrupted, older cleanup is incomplete.
         boolean complete = !frames.incomplete(f, s, date)
                 && (!frames.overnight(f, s, date) || !frames.incomplete(f, s, date.minusDays(1)));
@@ -135,7 +146,7 @@ public class DayStatsService {
             current = compute(f, s, date, false, Observations.NONE, now);
         }
         if (current.dataAsOf() != null || cached.isEmpty()) return current.withoutDetail();
-        return loadSummary(f, s, date, cached.get(), now).withoutDetail();
+        return loadRetained(f, s, date, cached.get(), now);
     }
 
     private DayStats loadSummary(String f, String s, LocalDate date, NavRepository.FocusDay day, Instant now) {
@@ -149,26 +160,42 @@ public class DayStatsService {
         }
         return new DayStats(date, hours, day.longestStreak(), day.absences(), sessionsOnly.breakSeconds(),
                 sessionsOnly.subjects(), sessionsOnly.studyByType(), sessionsOnly.sessionLongestStreaks(), false,
-                Duration.ofMillis(day.cadenceMs()), day.sourceAsOf(), sessionsOnly.detailExpired());
+                Duration.ofMillis(day.cadenceMs()), day.sourceAsOf(), sessionsOnly.detailExpired(), null);
     }
 
-    /** Joined to physical interval retention, with both directory and facility gates held by the caller. */
+    private DayStats loadRetained(String f, String s, LocalDate date, NavRepository.FocusDay day, Instant now) {
+        DayStats sessionsOnly = compute(f, s, date, false, Observations.NONE, now);
+        FocusTotals totals = day.archived() ? day.retained() : repo.legacyTotals(f, s, date);
+        return new DayStats(date, sessionsOnly.hours(), day.longestStreak(), day.absences(), sessionsOnly.breakSeconds(),
+                sessionsOnly.subjects(), sessionsOnly.studyByType(), sessionsOnly.sessionLongestStreaks(), false,
+                Duration.ofMillis(day.cadenceMs()), day.sourceAsOf(), true, totals);
+    }
+
+    /** Joined to physical retention with the directory gate held by the caller. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void archive(String f, String s, LocalDate date, LocalDate expiringSourceDate, Instant now) {
-        if (!repo.lockUnarchivedDay(f, s, date, now)) return;
-        if (frames.incomplete(f, s, expiringSourceDate)
-                || !date.equals(expiringSourceDate) && frames.incomplete(f, s, date)) {
-            // Preserve any old cache verbatim. A partial source cannot establish a new complete summary.
-            repo.markArchived(f, s, date, null);
+        if (!repo.lockUnarchivedDay(f, s, date, now)) {
+            repo.deleteCachedHours(f, s, date);
             return;
         }
+        DayStats d = completeArchive(f, s, date, expiringSourceDate, now);
+        if (d != null && d.dataAsOf() != null) {
+            repo.storeDay(f, s, date, d.longestStreakSeconds(), d.absenceCount(), d.cadence().toMillis(), now);
+            repo.markArchived(f, s, date, d.totals(), d.dataAsOf());
+        } else {
+            // A previously purged, corrupt or oversized source cannot replace a compatible legacy summary.
+            repo.markArchived(f, s, date, repo.legacyTotals(f, s, date), null);
+        }
+        repo.deleteCachedHours(f, s, date);
+    }
+
+    private DayStats completeArchive(String f, String s, LocalDate date, LocalDate expiringSourceDate, Instant now) {
+        if (frames.incomplete(f, s, date) || (!date.equals(expiringSourceDate) && frames.incomplete(f, s, expiringSourceDate))
+                || (frames.overnight(f, s, date) && frames.incomplete(f, s, date.minusDays(1)))) return null;
         try {
-            DayStats d = compute(f, s, date, false, Observations.COMPLETE, now);
-            storeSummary(f, s, d, now);
-            repo.markArchived(f, s, date, d.dataAsOf());
+            return compute(f, s, date, false, Observations.COMPLETE, now);
         } catch (IncompleteHistory incomplete) {
-            // Corrupt or oversized history has no trustworthy replacement for a legacy cache.
-            repo.markArchived(f, s, date, null);
+            return null;
         }
     }
 
@@ -264,7 +291,7 @@ public class DayStatsService {
         subj.forEach((k, v) -> subjects.add(new SubjectStats(k.isEmpty() ? null : k, v[0], v[1], v[2],
                 subjCounts.getOrDefault(k, Counts.EMPTY))));
         return new DayStats(date, hours, StudyMetrics.longestStreakSeconds(sessionLists, maxGap), absences, breakTotal, subjects,
-                byType, sessionStreaks, detailed, fr.cadence(), fr.dataAsOf(), NavFrameSource.expired(date, now));
+                byType, sessionStreaks, detailed, fr.cadence(), fr.dataAsOf(), NavFrameSource.expired(date, now), null);
     }
 
     private void maybeStore(String f, String s, DayStats d, Instant now) {

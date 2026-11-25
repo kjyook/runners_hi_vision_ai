@@ -327,6 +327,7 @@ class StudentNavHttpTest {
 
         assertTrue(studyRetention.runOnce().failedPhases().isEmpty());
         assertEquals(2, rows("rhv_nav_focus_archive"), "including the next calendar day crossed by a source window");
+        assertEquals(0, rows("rhv_nav_focus_hourly"), "no time-of-day stats are materialized for either archive");
         assertEquals(3, rows("rhv_study_interval_revision"), "archive-only poll");
         assertTrue(studyRetention.runOnce().failedPhases().isEmpty());
         assertEquals(1, rows("rhv_study_interval_revision"));

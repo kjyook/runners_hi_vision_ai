@@ -220,9 +220,11 @@ public class ReportService {
                 long[] a = subj.computeIfAbsent(key, k -> new long[3]);
                 a[0] += x.studySeconds();
                 a[1] += x.netSeconds();
-                a[2] += x.cameraNetSeconds();
-                subjExpected.merge(key, StudyMetrics.expectedFrames(x.cameraNetSeconds(), st.cadence()), Long::sum);
-                subjCounts.merge(key, x.counts(), Counts::plus);
+                if (!st.detailExpired()) {
+                    a[2] += x.cameraNetSeconds();
+                    subjExpected.merge(key, StudyMetrics.expectedFrames(x.cameraNetSeconds(), st.cadence()), Long::sum);
+                    subjCounts.merge(key, x.counts(), Counts::plus);
+                }
                 subjWeeks.computeIfAbsent(key, k -> new LinkedHashMap<>()).merge(wk, x.netSeconds(), Long::sum);
             }
         }
