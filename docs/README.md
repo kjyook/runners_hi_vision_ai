@@ -13,7 +13,7 @@
 | 위치 | 관리하는 내용 | 먼저 볼 문서 |
 | --- | --- | --- |
 | `agent/` | Markdown으로 관리하는 공통 규칙·작업 순서·역할·검사 기준·배정 | [공동 작업 지침](agent/README.md) |
-| `service/` | 제품 방향·사용자 요구·현재 결정과 미정 | [서비스 개요](service/overview.md) |
+| `service/` | 제품 방향·사용자 요구·현재 결정과 미정 | [서비스 개요](service/overview.md), [감독관 모니터링 아키텍처](service/supervisor-monitoring.md) |
 | `setup/` | 설치·실행·시험을 재현하는 방법 | [로컬 실행](setup/local-development.md), [웹 Vision 실험](setup/web-vision-lab.md) |
 | `spec/` | 기능별 승인 기준·WI·우선순위·진행 상태·양식 | [스펙 활용법](spec/README.md), [TODO](spec/todo.md) |
 | `adr/` | 채택하거나 보류한 결정의 이유·대안·영향 | [결정 목록](adr/README.md) |

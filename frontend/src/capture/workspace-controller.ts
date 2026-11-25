@@ -1,4 +1,4 @@
-import { type CaptureStreamBinding, type DeviceConnectionView, type StudyIntervalRenewal, isServiceId, validateStudentCaptureSettingsResult, type StudentCaptureSettings } from "@runners-high/contracts";
+import { type CaptureStreamBinding, type DeviceConnectionView, type ObservationEnvelope, type StudyIntervalRenewal, isServiceId, validateStudentCaptureSettingsResult, type StudentCaptureSettings } from "@runners-high/contracts";
 import type { AuthController } from "../auth/controller.ts";
 import type { StudyWorkspaceController } from "../study/controller.ts";
 import { createCaptureTimeSource, type CaptureTimeSource } from "../../lib/capture/capture-time.ts";
@@ -16,7 +16,7 @@ import { openDeliveryStore } from "./delivery-store.ts";
 import { DeliveryDispatcher, type DeliveryDispatcherOptions } from "./delivery-dispatcher.ts";
 import type { CaptureAcknowledgement, DeliveryOwner, DeliveryGrant, DeliveryStore, DeliveryTimer, DeliveryDispatcherSnapshot } from "./delivery-types.ts";
 import { createBrowserBehaviorModelRunner } from "./behavior-v15.ts";
-import { StudentAnalysisPipeline, type StudentAnalysisSnapshot } from "./analysis-pipeline.ts";
+import { StudentAnalysisPipeline, type AnalysisPersistence, type StudentAnalysisSnapshot } from "./analysis-pipeline.ts";
 import type { BehaviorModelRunner } from "./model-types.ts";
 import { createStudentCaptureSettingsTransport, type StudentCaptureSettingsTransport } from "./settings-transport.ts";
 
@@ -129,6 +129,7 @@ export interface CaptureWorkspaceSnapshot {
   readonly delivery: DeliveryDispatcherSnapshot;
   readonly analysis: StudentAnalysisSnapshot;
   readonly interval: StudentIntervalSnapshot | null;
+  readonly canPrepareCamera: boolean;
   readonly canCapture: boolean;
   readonly renewingCapture: boolean;
   readonly localSaved: number;
@@ -205,6 +206,22 @@ interface Options {
   /** Explicit migration mode; prepare/storage failure is blocked and never falls back to raw HTTP. */
   readonly intervalSync?: boolean;
   readonly onCaptureAcknowledged?: (event: CaptureAcknowledgement, scope: CaptureDeliveryScope) => void;
+  /** SPEC-018-WI-05: 판독 결과를 기기에 저장한 뒤 알린다(감독관 1분 최신 상태 보고용). 저장·전송 동작은 바꾸지 않는다. */
+  readonly onObservation?: (envelope: ObservationEnvelope) => void;
+}
+/** 판독 저장을 그대로 두고, 저장된 판독만 알린다. 알림 오류는 저장 결과에 영향을 주지 않는다. */
+function notifyingAnalysis(store: AnalysisPersistence, notify: (envelope: ObservationEnvelope) => void): AnalysisPersistence {
+  return {
+    enqueue: async (kind, owner, body) => {
+      const result = await store.enqueue(kind, owner, body);
+      if (kind === "analysis") { try { notify(body as ObservationEnvelope); } catch { /* 보고는 저장과 무관하다. */ } }
+      return result;
+    },
+    ...(store.list ? { list: store.list.bind(store) } : {}),
+    ...(store.findAnalysis ? { findAnalysis: store.findAnalysis.bind(store) } : {}),
+    ...(store.enqueueProduced ? { enqueueProduced: store.enqueueProduced.bind(store) } : {}),
+    ...(store.markUnavailable ? { markUnavailable: store.markUnavailable.bind(store) } : {}),
+  };
 }
 const sameDeliveryOwner = (a: DeliveryOwner | null, b: DeliveryOwner | null) => a === null || b === null ? a === b
   : ["accountId", "facilityId", "studentId", "deviceId"].every(key => a[key as keyof DeliveryOwner] === b[key as keyof DeliveryOwner]);
@@ -221,7 +238,7 @@ async function hasFolderWritePermission(folder: LocalFolderRecord): Promise<bool
 export class CaptureWorkspaceController {
   private readonly runtime: CaptureWorkspaceRuntime;
   private state: CaptureWorkspaceSnapshot = Object.freeze({ phase: "idle", visible: false, issue: null, folder: "missing", camera: "idle",
-    protocol: emptyProtocol, planPolicy: null, producer: emptyProducer, delivery: emptyDelivery, analysis: emptyAnalysis, interval: null, canCapture: false, renewingCapture: false, localSaved: 0, skipped: 0, lastPhoto: "none" });
+    protocol: emptyProtocol, planPolicy: null, producer: emptyProducer, delivery: emptyDelivery, analysis: emptyAnalysis, interval: null, canPrepareCamera: false, canCapture: false, renewingCapture: false, localSaved: 0, skipped: 0, lastPhoto: "none" });
   private readonly listeners = new Set<() => void>();
   private readonly unsubscribe: (() => void)[] = [];
   private disposed = false;
@@ -352,6 +369,7 @@ export class CaptureWorkspaceController {
       }
       const protocol = r.protocol.getSnapshot(), producer = r.producer.getSnapshot(), camera = r.camera.getState();
       const binding = this.binding(), stream = r.protocol.activeBinding();
+      const canPrepareCamera = !!binding && !this.renewalAttempt && camera.status !== "starting";
       const policy = this.usablePolicy(r, stream);
       const canCapture = !!binding && !!stream && sameBinding(binding, stream) && this.state.folder === "ready" && camera.status === "ready"
         && (!(this.options.requirePlanPolicy || this.options.intervalSync) || !!policy)
@@ -360,7 +378,7 @@ export class CaptureWorkspaceController {
       if (running && (!canCapture || producer.streamId !== stream?.captureStreamId)) r.producer.stop("readiness_changed");
       const policyState = r.planPolicy?.getSnapshot();
       this.publish({ protocol, planPolicy: policyState ? policyState.phase === "ready" && !policy ? "blocked" : policyState.phase : null,
-        producer: r.producer.getSnapshot(), renewingCapture: this.renewalAttempt?.resume ?? false, camera: r.camera.getState().status, delivery: r.dispatcher.getSnapshot(), analysis: r.analysis.getSnapshot(), interval: r.interval?.getSnapshot() ?? null, canCapture });
+        producer: r.producer.getSnapshot(), renewingCapture: this.renewalAttempt?.resume ?? false, camera: r.camera.getState().status, delivery: r.dispatcher.getSnapshot(), analysis: r.analysis.getSnapshot(), interval: r.interval?.getSnapshot() ?? null, canPrepareCamera, canCapture });
     } finally { this.updatingResources = false; }
   }
   private clearResources(resetEvidence = false): void {
@@ -414,7 +432,7 @@ export class CaptureWorkspaceController {
         this.renewalAttempt = null;
         this.invalidateSetup(); this.clearResources(true);
         this.publish({ phase: nextOwner ? "idle" : "unavailable", issue: null, folder: "missing", camera: "idle", protocol: emptyProtocol, planPolicy: null,
-          producer: emptyProducer, delivery: emptyDelivery, analysis: emptyAnalysis, interval: null, canCapture: false, renewingCapture: false, localSaved: 0, skipped: 0, lastPhoto: "none" });
+          producer: emptyProducer, delivery: emptyDelivery, analysis: emptyAnalysis, interval: null, canPrepareCamera: false, canCapture: false, renewingCapture: false, localSaved: 0, skipped: 0, lastPhoto: "none" });
       }
       const conn = host.connection;
       const connectionKey = conn && host.phase === "connected" ? JSON.stringify([conn.deviceId, conn.registrationRevision, conn.connectionRevision, conn.checkedAt, conn.expiresAt]) : null;
@@ -600,7 +618,9 @@ export class CaptureWorkspaceController {
         }catch{photoTransport?.cancelPending();intervalCoordinator?.cancelPending();intervalCoordinator=null;photoJournal.close();publish({phase:"failed",stored:0,pending:0,failed:0,issue:"interval_evidence_storage_unavailable"});return null;}
       }:undefined }) : null;
     if (interval) rollback.push(() => { void interval.close(); });
-    const analysis = new StudentAnalysisPipeline({ behavior, focus: null, store: details ? createStudyDetailPersistence(details) : delivery, timer: runtime.timer,
+    const analysisStore: AnalysisPersistence = details ? createStudyDetailPersistence(details) : delivery;
+    const analysis = new StudentAnalysisPipeline({ behavior, focus: null, timer: runtime.timer,
+      store: this.options.onObservation ? notifyingAnalysis(analysisStore, this.options.onObservation) : analysisStore,
       analysisTimeoutMs: settings.capture.processingTimeoutMs, nextId: () => this.nextId(),
       omitRawPhotoReferences: !this.options.deliverEvidence,
       currentAuthority: () => {
@@ -851,7 +871,9 @@ export class CaptureWorkspaceController {
     } catch { if (this.resourceCurrent(r) && epoch === this.epoch) this.publish({ issue: "permission_required", folder: "permission_required" }); return false; }
   }
   async prepareCamera(): Promise<boolean> {
-    const r = this.resources; if (!r || !this.resourceCurrent(r) || !this.grant() || this.renewalAttempt) return false;
+    const r = this.resources;
+    // Starting a camera before the study START reply puts it on the old authority epoch.
+    if (!r || !this.resourceCurrent(r) || !this.binding() || this.renewalAttempt) return false;
     const epoch = this.epoch;
     return this.openCamera(r, () => this.resourceCurrent(r) && epoch === this.epoch && !!this.grant());
   }
