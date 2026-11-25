@@ -175,7 +175,7 @@ class DeviceIntegrationTest {
     @BeforeEach void seed(){
         jdbc.update("DELETE FROM rhv_report_roster_history");
         clock.reset();
-        for(String table:List.of("rhv_device_connection_renewal","rhv_device_receipt","rhv_device_connection","rhv_device_registration","rhv_device_enrollment","rhv_roster_snapshot_row","rhv_roster_snapshot","SPRING_SESSION_ATTRIBUTES","SPRING_SESSION","rhv_teacher_assignment","rhv_membership","rhv_student","rhv_facility","rhv_account"))jdbc.update("DELETE FROM "+table);
+        for(String table:List.of("rhv_device_connection_renewal","rhv_device_receipt","rhv_device_connection","rhv_device_registration","rhv_device_enrollment","rhv_roster_snapshot","SPRING_SESSION_ATTRIBUTES","SPRING_SESSION","rhv_teacher_assignment","rhv_membership","rhv_student","rhv_facility","rhv_account"))jdbc.update("DELETE FROM "+table);
         jdbc.update("UPDATE rhv_directory_version SET revision=1");
         if(hash==null)hash=encoder.encode(PASSWORD);
         for(String account:List.of("student","other","teacher","admin"))jdbc.update("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)",account,account+".login",hash,Timestamp.from(clock.instant().minusSeconds(10)));

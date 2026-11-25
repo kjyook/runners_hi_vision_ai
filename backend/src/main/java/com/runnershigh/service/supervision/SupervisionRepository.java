@@ -308,7 +308,7 @@ public class SupervisionRepository {
     }
 
     public List<String> classroomStudentIds(String classroomId) {
-        return jdbc.queryForList("SELECT student_id FROM rhv_supervision_classroom_student WHERE classroom_id=? ORDER BY student_id",
+        return jdbc.queryForList("SELECT student_id FROM rhv_student WHERE supervision_classroom_id=? ORDER BY student_id",
                 String.class, classroomId);
     }
 
@@ -319,10 +319,16 @@ public class SupervisionRepository {
 
     /** 이 반의 학생 목록을 바꾼다. 다른 반에 있던 학생은 이 반으로 옮긴다. */
     public void replaceClassroomStudents(String facilityId, String classroomId, List<String> studentIds, Instant now) {
-        jdbc.update("DELETE FROM rhv_supervision_classroom_student WHERE classroom_id=?", classroomId);
+        jdbc.update("""
+                UPDATE rhv_student SET supervision_classroom_id=NULL, supervision_assigned_at=NULL
+                WHERE supervision_classroom_id=? AND facility_id=?
+                """, classroomId, facilityId);
         for (String id : studentIds) {
-            jdbc.update("INSERT INTO rhv_supervision_classroom_student VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE"
-                    + " classroom_id=VALUES(classroom_id), assigned_at=VALUES(assigned_at)", facilityId, id, classroomId, ts(now));
+            int updated = jdbc.update("""
+                    UPDATE rhv_student SET supervision_classroom_id=?, supervision_assigned_at=?
+                    WHERE student_id=? AND facility_id=?
+                    """, classroomId, ts(now), id, facilityId);
+            if (updated != 1) throw new IllegalStateException("classroom_student_unavailable");
         }
     }
 
@@ -335,7 +341,11 @@ public class SupervisionRepository {
 
     public Map<String, Integer> classroomSizes(String facilityId) {
         Map<String, Integer> sizes = new java.util.HashMap<>();
-        jdbc.query("SELECT classroom_id, COUNT(*) n FROM rhv_supervision_classroom_student WHERE facility_id=? GROUP BY classroom_id",
+        jdbc.query("""
+                SELECT supervision_classroom_id, COUNT(*)
+                FROM rhv_student WHERE facility_id=? AND supervision_classroom_id IS NOT NULL
+                GROUP BY supervision_classroom_id
+                """,
                 (ResultSet r) -> {
                     sizes.put(r.getString(1), r.getInt(2));
                 }, facilityId);

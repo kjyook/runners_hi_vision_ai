@@ -44,36 +44,57 @@ public class RosterService {
             var rows=students(facility).stream().filter(s->visible(c,(String)s.get("studentId"))).toList();
             if(rows.size()>policy.maxRows()) throw new RosterFailure(409,"capacity_exceeded");
             String id=UUID.randomUUID().toString();
-            jdbc.update("INSERT INTO rhv_roster_snapshot VALUES (?,?,?,?,?,?,?,?,?,?)",id,actor.accountId(),facility,c.directoryVersion(),scope(actor,facility,c),stamp(c.now()),stamp(c.now()),stamp(c.now().plus(policy.snapshotTtl())),limit,rows.size());
-            for(int i=0;i<rows.size();i++) { var row=new LinkedHashMap<>(rows.get(i)); row.put("teacherAccountIds",teachers(facility,(String)row.get("studentId"),c.now())); jdbc.update("INSERT INTO rhv_roster_snapshot_row VALUES (?,?,?,?)",id,i,row.get("studentId"),json.writeValueAsString(row)); }
+            Map<String,Object> snapshotRows = new LinkedHashMap<>();
+            for (int i = 0; i < rows.size(); i++) {
+                var payload = new LinkedHashMap<>(rows.get(i));
+                String studentId = (String) payload.get("studentId");
+                payload.put("teacherAccountIds", teachers(facility,studentId,c.now()));
+                snapshotRows.put(Integer.toString(i), map("studentId",studentId,"payload",payload));
+            }
+            jdbc.update("""
+                    INSERT INTO rhv_roster_snapshot
+                        (snapshot_id, owner_account_id, facility_id, roster_version, scope_key, effective_at,
+                         generated_at, expires_at, page_limit, total_count, snapshot_rows)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                    """, id, actor.accountId(), facility, c.directoryVersion(), scope(actor,facility,c), stamp(c.now()),
+                    stamp(c.now()), stamp(c.now().plus(policy.snapshotTtl())), limit, rows.size(), json.writeValueAsString(snapshotRows));
             return pageLocked(actor,facility,id,0,c);
         });
     }
     public Map<String,Object> page(AccountPrincipal actor,String facility,String snapshot,int offset) { return tx.read(actor,"roster.read",facility,null,c->pageLocked(actor,facility,snapshot,offset,c)); }
     @SuppressWarnings("unchecked") private Map<String,Object> pageLocked(AccountPrincipal actor,String facility,String snapshot,int offset,DirectoryTransactions.Context c) {
-        var metadata=jdbc.queryForList("SELECT * FROM rhv_roster_snapshot WHERE snapshot_id=?",snapshot);
+        var metadata=jdbc.queryForList("""
+                SELECT owner_account_id, facility_id, roster_version, scope_key, effective_at,
+                       generated_at, expires_at, page_limit, total_count
+                FROM rhv_roster_snapshot WHERE snapshot_id=?
+                """, snapshot);
         if(metadata.isEmpty()) throw new RosterFailure(409,"snapshot_expired"); var m=metadata.getFirst();
         if(!actor.accountId().equals(m.get("owner_account_id")) || !facility.equals(m.get("facility_id"))) throw denied();
         if(!time(m,"expires_at").isAfter(c.now()) || !scope(actor,facility,c).equals(m.get("scope_key"))) throw new RosterFailure(409,"snapshot_expired");
         int total=((Number)m.get("total_count")).intValue(), limit=((Number)m.get("page_limit")).intValue();
-        if(offset>total || offset%limit!=0) throw RosterInput.invalid();
         if(total<0 || total>policy.maxRows() || limit<1 || limit>100) throw new IllegalStateException("snapshot_metadata_unavailable");
+        if(offset>total || offset%limit!=0) throw RosterInput.invalid();
         // Validate the complete bounded snapshot before slicing. A missing row must never be
         // filled by a later student, and corruption outside this page cannot create partial success.
-        var stored=jdbc.queryForList("SELECT row_offset,student_id,row_payload FROM rhv_roster_snapshot_row WHERE snapshot_id=? ORDER BY row_offset",snapshot);
-        if(stored.size()!=total) throw new IllegalStateException("snapshot_rows_unavailable");
+        String snapshotRows = jdbc.queryForObject(
+                "SELECT snapshot_rows FROM rhv_roster_snapshot WHERE snapshot_id=?", String.class, snapshot);
+        Object rows = json.readValue(snapshotRows, Object.class);
+        if (!(rows instanceof Map<?,?> stored) || stored.size() != total)
+            throw new IllegalStateException("snapshot_rows_unavailable");
         List<Map<String,Object>> complete=new ArrayList<>(); Set<String> seen=new HashSet<>();
         Set<String> facilityStudents=new HashSet<>(jdbc.query("SELECT student_id FROM rhv_student WHERE facility_id=?",(rs,n)->rs.getString(1),facility));
-        for(int i=0;i<stored.size();i++) {
-            var row=stored.get(i); var payload=json.readValue((String)row.get("row_payload"),Map.class);
+        for (int i = 0; i < total; i++) {
+            if (!(stored.get(Integer.toString(i)) instanceof Map<?,?> row) || !row.keySet().equals(Set.of("studentId","payload"))
+                    || !(row.get("payload") instanceof Map<?,?> payload))
+                throw new IllegalStateException("snapshot_rows_unavailable");
             Object student=payload.get("studentId"),name=payload.get("displayName"),status=payload.get("status"),teachers=payload.get("teacherAccountIds");
-            if(((Number)row.get("row_offset")).intValue()!=i || !payload.keySet().equals(Set.of("studentId","facilityId","displayName","status","teacherAccountIds"))
-                    || !(student instanceof String id) || !id.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,127}") || !student.equals(row.get("student_id")) || !seen.add(id) || !facilityStudents.contains(id) || !visible(c,id)
+            if(!payload.keySet().equals(Set.of("studentId","facilityId","displayName","status","teacherAccountIds"))
+                    || !(student instanceof String id) || !id.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,127}") || !student.equals(row.get("studentId")) || !seen.add(id) || !facilityStudents.contains(id) || !visible(c,id)
                     || !facility.equals(payload.get("facilityId")) || !(name instanceof String label) || label.length()>200 || label.matches("[\\s\\p{Z}\\uFEFF]*") || label.chars().anyMatch(ch->ch<32 || ch==127)
                     || !("active".equals(status) || "inactive".equals(status)) || !(teachers instanceof List<?> teacherIds)
                     || teacherIds.stream().anyMatch(t->!(t instanceof String teacherId) || !teacherId.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")) || new HashSet<>(teacherIds).size()!=teacherIds.size())
                 throw new IllegalStateException("snapshot_rows_unavailable");
-            complete.add(payload);
+            complete.add((Map<String,Object>) payload);
         }
         var items=complete.subList(offset,Math.min(offset+limit,total));
         return map("status","ready","facilityId",facility,"snapshotId",snapshot,"rosterVersion",m.get("roster_version"),"scopeKey",m.get("scope_key"),"effectiveAt",ServiceTime.format(time(m,"effective_at")),"generatedAt",ServiceTime.format(time(m,"generated_at")),"totalCount",total,"offset",offset,"limit",limit,"nextOffset",offset+items.size()<total?offset+items.size():null,"items",items);

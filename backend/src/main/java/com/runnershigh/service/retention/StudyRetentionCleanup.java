@@ -111,16 +111,16 @@ public final class StudyRetentionCleanup {
         if (!next.isAfter(summaryCutoff)) return 0;
         var nextRange = StudyMetrics.dayRange(next);
         var students = jdbc.query("""
-                SELECT d.student_id, (? AND a.study_date IS NULL) AS archive_day,
-                       (b.study_date IS NULL AND EXISTS (
+                SELECT d.student_id, (? AND COALESCE(a.archived, FALSE)=FALSE) AS archive_day,
+                       (COALESCE(b.archived, FALSE)=FALSE AND EXISTS (
                            SELECT 1 FROM rhv_study_interval_root r
                            WHERE r.facility_id=d.facility_id AND r.student_id=d.student_id AND r.service_date=d.service_date
                              AND r.latest_revision>0 AND r.window_end_ms>? AND r.window_start_ms<?
                        )) AS archive_spill
                 FROM rhv_study_interval_student_day d
                 JOIN rhv_student s ON s.facility_id=d.facility_id AND s.student_id=d.student_id
-                LEFT JOIN rhv_nav_focus_archive a ON a.facility_id=d.facility_id AND a.student_id=d.student_id AND a.study_date=?
-                LEFT JOIN rhv_nav_focus_archive b ON b.facility_id=d.facility_id AND b.student_id=d.student_id AND b.study_date=?
+                LEFT JOIN rhv_nav_focus_day a ON a.facility_id=d.facility_id AND a.student_id=d.student_id AND a.study_date=?
+                LEFT JOIN rhv_nav_focus_day b ON b.facility_id=d.facility_id AND b.student_id=d.student_id AND b.study_date=?
                 WHERE d.facility_id=? AND d.service_date=? AND d.interval_count>0
                 HAVING archive_day OR archive_spill
                 ORDER BY d.student_id LIMIT ?
