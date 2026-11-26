@@ -7,6 +7,7 @@ import com.runnershigh.service.retention.StudyRetentionPolicy;
 import com.runnershigh.service.shared.ServiceTime;
 import java.time.*;
 import java.util.*;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -38,10 +39,16 @@ public class IntervalReportDevelopmentJob {
 
     @Autowired
     public IntervalReportDevelopmentJob(JdbcTemplate jdbc,PlatformTransactionManager transactions,
-            MysqlObservationRepository observations,MysqlStudyIntervalRepository intervals,MysqlCapturePlanEventRepository plans,
+            ObjectProvider<MysqlObservationRepository> observations,MysqlStudyIntervalRepository intervals,MysqlCapturePlanEventRepository plans,
             StudyIntervalPolicyRegistry intervalPolicies,Clock clock,
             @Value("${rhv.interval-report-publication.jobs-json}")String raw,
             @Value("${rhv.interval-report-publication.poll-delay}")Duration pollDelay, StudyRetentionPolicy retention){
+        this(jdbc,transactions,observations.getIfAvailable(),intervals,plans,intervalPolicies,clock,raw,pollDelay,retention);
+    }
+
+    public IntervalReportDevelopmentJob(JdbcTemplate jdbc,PlatformTransactionManager transactions,
+            MysqlObservationRepository observations,MysqlStudyIntervalRepository intervals,MysqlCapturePlanEventRepository plans,
+            StudyIntervalPolicyRegistry intervalPolicies,Clock clock,String raw,Duration pollDelay,StudyRetentionPolicy retention){
         this.clock=Objects.requireNonNull(clock);
         if(pollDelay.compareTo(Duration.ofSeconds(1))<0||pollDelay.compareTo(Duration.ofMinutes(5))>0||!pollDelay.equals(Duration.ofMillis(pollDelay.toMillis())))throw new IllegalArgumentException("invalid_interval_report_poll_delay");
         var doc=copy(json(raw));if(!keys(doc,"schemaVersion","version","entries","limits")||!count(doc.get("schemaVersion"),1)||countValue(doc.get("schemaVersion"))!=1||!version(doc.get("version"))||!(doc.get("entries") instanceof List<?> list)||list.isEmpty()||list.size()>32)throw new IllegalArgumentException("invalid_interval_report_jobs");

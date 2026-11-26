@@ -25,9 +25,14 @@ public final class SessionReportReadService {
         Map<String,Object> studentRevision(String date,String reportId,long revision);
     }
     interface Boundary {<T>T execute(AccountPrincipal actor,HttpSession session,String facilityId,String studentId,Function<Access,T> operation);}
+    interface EvidenceAvailability {
+        List<Map<String,Object>> read(SessionBoundTransactions.Context context, String facility,
+                String date, Map<String,Object> bundle, List<Map<String,Object>> visibleReports);
+    }
     private final Boundary boundary;
-    public SessionReportReadService(SessionBoundTransactions transactions,MysqlReportPublicationRepository repository){
-        Objects.requireNonNull(transactions);Objects.requireNonNull(repository);boundary=new Boundary(){
+    SessionReportReadService(SessionBoundTransactions transactions, MysqlReportPublicationRepository repository,
+            EvidenceAvailability evidence){
+        Objects.requireNonNull(transactions);Objects.requireNonNull(repository);Objects.requireNonNull(evidence);boundary=new Boundary(){
             public <T>T execute(AccountPrincipal actor,HttpSession session,String facility,String student,Function<Access,T> operation){return transactions.execute(actor,session,"report.read",facility,student,ctx->operation.apply(new Access(){
                 public AccessDecision.Allowed authorization(){return ctx.authorization();}
                 public Map<String,Object> latest(String date){return repository.readLatest(ctx,facility,date);}
@@ -35,7 +40,7 @@ public final class SessionReportReadService {
                 public boolean rosterUnavailable(String date){return repository.readRosterUnavailable(ctx,facility,date);}
                 public List<Map<String,Object>> evidenceAvailability(String date,Map<String,Object> bundle,
                         List<Map<String,Object>> visibleReports) {
-                    return repository.readEvidenceAvailability(ctx,facility,date,bundle,visibleReports);
+                    return evidence.read(ctx,facility,date,bundle,visibleReports);
                 }
                 public Map<String,Object> studentRevision(String date,String reportId,long revision){
                     return repository.readStudentRevision(ctx,facility,date,student,reportId,revision);

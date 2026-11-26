@@ -49,7 +49,7 @@ public final class MysqlStudyIntervalRepository {
     }
 
     public MysqlStudyIntervalRepository(JdbcTemplate jdbc,Limits limits,StudyInputModeGuard modes,StudyRetentionPolicy retention){
-        this.jdbc=Objects.requireNonNull(jdbc);this.limits=Objects.requireNonNull(limits);this.modes=Objects.requireNonNull(modes);
+        this.jdbc=Objects.requireNonNull(jdbc);this.limits=Objects.requireNonNull(limits);this.modes=modes;
         this.retention=Objects.requireNonNull(retention);
     }
     private static void require(boolean ok){if(!ok)throw new IllegalStateException("study_interval_dependency");}
@@ -74,9 +74,9 @@ public final class MysqlStudyIntervalRepository {
         String sql="""
                 SELECT root.interval_id,root.latest_revision,root.latest_hash,root.source_min_ordinal,root.source_max_ordinal,
                        r.row_id,r.canonical_bytes,OCTET_LENGTH(r.packed_payload) packed_bytes
-                FROM rhv_study_interval_root root FORCE INDEX(ix_study_interval_source_order)
+                FROM rhv_study_interval root FORCE INDEX(ix_study_interval_source_order)
                 LEFT JOIN rhv_study_interval_revision r ON r.interval_id=root.interval_id AND r.interval_revision=root.latest_revision
-                WHERE root.facility_id=? AND root.student_id=? AND root.device_id=? AND root.session_id=? AND root.capture_stream_id=? AND root.plan_id=?
+                WHERE root.interval_revision=0 AND root.facility_id=? AND root.student_id=? AND root.device_id=? AND root.session_id=? AND root.capture_stream_id=? AND root.plan_id=?
                   AND root.source_has_ordinals=1 AND root.interval_id<>? AND root.window_start_ms
                 """+(before?"<=? ORDER BY root.window_start_ms DESC LIMIT 1":">? ORDER BY root.window_start_ms ASC LIMIT 1");
         var result=jdbc.queryForList(sql,scope.get("facilityId"),scope.get("studentId"),scope.get("deviceId"),scope.get("sessionId"),scope.get("captureStreamId"),scope.get("planId"),batch.get("intervalId"),start);require(result.size()<=1);return result;
@@ -117,13 +117,13 @@ public final class MysqlStudyIntervalRepository {
     }
     private void jobScope(ReportJobTransactions.Context context,Map<String,Object> period,String student){context.requireJdbc(jdbc);require(id(student)&&context.facilityId().equals(period.get("facilityId"))&&context.serviceDate().equals(period.get("serviceDate")));}
     /** Called only by explicit server facility setup; normal intake must never create this shared lock row. */
-    public void initializeFacility(String facilityId){require(id(facilityId));jdbc.update("INSERT IGNORE INTO rhv_study_interval_facility_gate(facility_id) VALUES(?)",facilityId);}
-    private void gate(String facility,boolean exclusive){var found=jdbc.queryForList("SELECT facility_id FROM rhv_study_interval_facility_gate WHERE facility_id=? "+(exclusive?"FOR UPDATE":"FOR SHARE"),facility);require(found.size()==1&&Objects.equals(found.getFirst().get("facility_id"),facility));}
+    public void initializeFacility(String facilityId){require(id(facilityId));jdbc.update("INSERT IGNORE INTO rhv_study_sync_control(facility_id,student_id,service_date) VALUES(?,'','')",facilityId);}
+    private void gate(String facility,boolean exclusive){var found=jdbc.queryForList("SELECT facility_id FROM rhv_study_sync_control WHERE facility_id=? AND student_id='' AND service_date='' "+(exclusive?"FOR UPDATE":"FOR SHARE"),facility);require(found.size()==1&&Objects.equals(found.getFirst().get("facility_id"),facility));}
     private Map<String,Object> day(Map<String,Object> period,String student){
         // A duplicate INSERT IGNORE retains a shared lock which competing writers cannot
         // both upgrade below. Acquire the student/day exclusive lock in the first write.
-        jdbc.update("INSERT INTO rhv_study_interval_student_day(facility_id,student_id,service_date) VALUES(?,?,?) ON DUPLICATE KEY UPDATE student_id=student_id",period.get("facilityId"),student,date(period));
-        var rows=jdbc.queryForList("SELECT * FROM rhv_study_interval_student_day WHERE facility_id=? AND student_id=? AND service_date=? FOR UPDATE",period.get("facilityId"),student,date(period));require(rows.size()==1);var row=rows.getFirst();
+        jdbc.update("INSERT INTO rhv_study_sync_control(facility_id,student_id,service_date) VALUES(?,?,?) ON DUPLICATE KEY UPDATE student_id=student_id",period.get("facilityId"),student,date(period));
+        var rows=jdbc.queryForList("SELECT * FROM rhv_study_sync_control WHERE facility_id=? AND student_id=? AND service_date=? FOR UPDATE",period.get("facilityId"),student,date(period));require(rows.size()==1);var row=rows.getFirst();
         for(String key:List.of("interval_count","revision_count","stored_bytes","recent_receipt_count"))n(row,key);return row;
     }
     private List<Map<String,Object>> batchRows(String id){return jdbc.queryForList("SELECT * FROM rhv_study_interval_revision WHERE batch_id=?",id);}
@@ -174,16 +174,26 @@ public final class MysqlStudyIntervalRepository {
             var sourceRange=sourceRange(batch);
             var point=savepoint();
             try{
-                if(!modes.claimInterval(context,batch)){rollback(point);return response("conflict","input_mode_conflict");}
-                // The stream mode row serializes the same source across different student/day guards.
+                if(modes!=null){
+                    if(!modes.claimInterval(context,batch)){rollback(point);return response("conflict","input_mode_conflict");}
+                }else{
+                    // The same stream may contribute to two operating dates. Lock it before checking ordinals.
+                    var streams=jdbc.queryForList("""
+                            SELECT capture_stream_id FROM rhv_capture_stream_binding
+                            WHERE capture_stream_id=? AND account_id=? AND facility_id=? AND student_id=?
+                                AND device_id=? AND session_id=? FOR UPDATE
+                            """,scope.get("captureStreamId"),account,scope.get("facilityId"),scope.get("studentId"),
+                            scope.get("deviceId"),scope.get("sessionId"));
+                    require(streams.size()==1);
+                }
                 var ordinalFailure=ordinalConflict(batch,sourceRange);if(ordinalFailure!=null){rollback(point);return response("capacity_exceeded".equals(ordinalFailure)?"retryable_error":"conflict",ordinalFailure);}
                 if(root==null)jdbc.update("INSERT INTO rhv_study_interval_root(interval_id,account_id,facility_id,student_id,device_id,session_id,capture_stream_id,plan_id,service_date,window_start_ms,window_end_ms,source_min_ordinal,source_max_ordinal,identity_hash,latest_revision,latest_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,NULL)",batch.get("intervalId"),account,scope.get("facilityId"),scope.get("studentId"),scope.get("deviceId"),scope.get("sessionId"),scope.get("captureStreamId"),scope.get("planId"),date(period),ms(window.get("start")),ms(window.get("end")),sourceRange.min(),sourceRange.max(),identity(batch));
                 long received=context.now().toEpochMilli();require(received>=0);
                 jdbc.update("INSERT INTO rhv_study_interval_revision(interval_id,interval_revision,batch_id,account_id,facility_id,student_id,device_id,capture_stream_id,service_date,window_start_ms,window_end_ms,received_at_ms,content_hash,server_policy_hash,model_registry_version,canonical_bytes,packed_payload) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",batch.get("intervalId"),revision,batch.get("batchId"),account,scope.get("facilityId"),scope.get("studentId"),scope.get("deviceId"),scope.get("captureStreamId"),date(period),ms(window.get("start")),ms(window.get("end")),received,packed.hash(),provenance.serverPolicyHash(),provenance.modelRegistryVersion(),packed.canonicalBytes(),packed.bytes());
                 require(jdbc.update("UPDATE rhv_study_interval_root SET latest_revision=?,latest_hash=?,source_min_ordinal=?,source_max_ordinal=? WHERE interval_id=?",revision,packed.hash(),sourceRange.min(),sourceRange.max(),batch.get("intervalId"))==1);
-                require(jdbc.update("UPDATE rhv_study_interval_student_day SET interval_count=interval_count+?,revision_count=revision_count+1,stored_bytes=stored_bytes+? WHERE facility_id=? AND student_id=? AND service_date=?",root==null?1:0,packed.bytes().length,scope.get("facilityId"),scope.get("studentId"),date(period))==1);
+                require(jdbc.update("UPDATE rhv_study_sync_control SET interval_count=interval_count+?,revision_count=revision_count+1,stored_bytes=stored_bytes+? WHERE facility_id=? AND student_id=? AND service_date=?",root==null?1:0,packed.bytes().length,scope.get("facilityId"),scope.get("studentId"),date(period))==1);
                 // A new contribution or correction makes a previously derived range potentially obsolete.
-                jdbc.update("UPDATE rhv_study_recent_projection SET stale=TRUE WHERE facility_id=? AND student_id=? AND service_date=? AND window_start_ms<?",scope.get("facilityId"),scope.get("studentId"),date(period),ms(window.get("end")));
+                jdbc.update("UPDATE rhv_study_recent SET stale=TRUE WHERE facility_id=? AND student_id=? AND service_date=? AND current_payload=1 AND window_start_ms<?",scope.get("facilityId"),scope.get("studentId"),date(period),ms(window.get("end")));
                 var written=stored(batchRows(s(batch,"batchId")).getFirst());release(point);
                 context.beforeCommit(()->{context.requireJdbc(jdbc);var rows=batchRows(s(batch,"batchId"));require(rows.size()==1&&stored(rows.getFirst()).equals(written));});
                 bound.check();return StudyIntervalWire.result(map("status","accepted","receipt",written.receipt()));
@@ -225,8 +235,14 @@ public final class MysqlStudyIntervalRepository {
     }
     private Map<String,Object> recentReceipt(Map<String,Object> row){require(id(row.get("snapshot_id"))&&hash(row.get("content_hash")));return map("schemaVersion",1,"snapshotId",row.get("snapshot_id"),"contentHash",row.get("content_hash"),"receivedAt",iso(n(row,"received_at_ms")));}
     private static Map<String,Object> recentResponse(String status,String reason){return map("status",status,"reason",reason);}
+    private List<Map<String,Object>> recentReceiptRows(Object snapshotId) {
+        return jdbc.queryForList("""
+                SELECT snapshot_id,account_id,facility_id,student_id,device_id,service_date,content_hash,received_at_ms
+                FROM rhv_study_recent WHERE snapshot_id=?
+                """, snapshotId);
+    }
     private Map<String,Object> recentRetry(SessionBoundTransactions.Context context,Map<String,Object> snapshot,String hash){
-        var rows=jdbc.queryForList("SELECT * FROM rhv_study_recent_receipt WHERE snapshot_id=?",snapshot.get("snapshotId"));require(rows.size()<=1);if(rows.isEmpty())return null;var old=rows.getFirst();
+        var rows=recentReceiptRows(snapshot.get("snapshotId"));require(rows.size()<=1);if(rows.isEmpty())return null;var old=rows.getFirst();
         if(!scopeEquals(old,object(snapshot.get("scope")))||!Objects.equals(old.get("account_id"),context.authorization().accountId())||!Objects.equals(old.get("service_date"),date(object(snapshot.get("period"))))||!Objects.equals(old.get("content_hash"),hash))return recentResponse("rejected","identity_conflict");
         return map("status","duplicate","receipt",recentReceipt(old));
     }
@@ -266,13 +282,25 @@ public final class MysqlStudyIntervalRepository {
             Long confirmedEnd=jdbc.queryForObject("SELECT MAX(window_end_ms) FROM rhv_study_interval_root WHERE facility_id=? AND student_id=? AND service_date=?",Long.class,scope.get("facilityId"),scope.get("studentId"),date(p));require(confirmedEnd!=null&&confirmedEnd>=ms(snapshot.get("asOf")));boolean stale=confirmedEnd>ms(snapshot.get("asOf"));
             if(n(counters,"recent_receipt_count")>=limits.recentReceiptsPerDay())return recentResponse("deferred","capacity_exceeded");
             var point=savepoint();try{
-                jdbc.update("INSERT INTO rhv_study_recent_receipt(snapshot_id,account_id,facility_id,student_id,device_id,service_date,content_hash,received_at_ms) VALUES(?,?,?,?,?,?,?,?)",snapshot.get("snapshotId"),context.authorization().accountId(),scope.get("facilityId"),scope.get("studentId"),scope.get("deviceId"),date(p),packed.hash(),context.now().toEpochMilli());
-                var current=jdbc.queryForList("SELECT * FROM rhv_study_recent_projection WHERE facility_id=? AND student_id=? AND service_date=?",scope.get("facilityId"),scope.get("studentId"),date(p));require(current.size()<=1);if(!current.isEmpty())require(readRecent(context,p,s(scope,"studentId"))!=null);
-                if(current.isEmpty())jdbc.update("INSERT INTO rhv_study_recent_projection(facility_id,student_id,service_date,snapshot_id,as_of_ms,window_start_ms,window_end_ms,canonical_bytes,packed_payload,stale) VALUES(?,?,?,?,?,?,?,?,?,?)",scope.get("facilityId"),scope.get("studentId"),date(p),snapshot.get("snapshotId"),ms(snapshot.get("asOf")),ms(w.get("start")),ms(w.get("end")),packed.canonicalBytes(),packed.bytes(),stale);
-                else if(ms(snapshot.get("asOf"))>n(current.getFirst(),"as_of_ms")||ms(snapshot.get("asOf"))==n(current.getFirst(),"as_of_ms")&&ms(w.get("start"))<=n(current.getFirst(),"window_start_ms"))jdbc.update("UPDATE rhv_study_recent_projection SET snapshot_id=?,as_of_ms=?,window_start_ms=?,window_end_ms=?,canonical_bytes=?,packed_payload=?,stale=? WHERE facility_id=? AND student_id=? AND service_date=?",snapshot.get("snapshotId"),ms(snapshot.get("asOf")),ms(w.get("start")),ms(w.get("end")),packed.canonicalBytes(),packed.bytes(),stale,scope.get("facilityId"),scope.get("studentId"),date(p));
-                jdbc.update("UPDATE rhv_study_interval_student_day SET recent_receipt_count=recent_receipt_count+1 WHERE facility_id=? AND student_id=? AND service_date=?",scope.get("facilityId"),scope.get("studentId"),date(p));
-                var saved=jdbc.queryForList("SELECT * FROM rhv_study_recent_receipt WHERE snapshot_id=?",snapshot.get("snapshotId")).getFirst();var receipt=recentReceipt(saved);release(point);
-                context.beforeCommit(()->{context.requireJdbc(jdbc);var rows=jdbc.queryForList("SELECT * FROM rhv_study_recent_receipt WHERE snapshot_id=?",snapshot.get("snapshotId"));require(rows.size()==1&&rows.getFirst().equals(saved));});bound.check();return map("status","accepted","receipt",receipt);
+                jdbc.update("INSERT INTO rhv_study_recent(snapshot_id,account_id,facility_id,student_id,device_id,service_date,content_hash,received_at_ms) VALUES(?,?,?,?,?,?,?,?)",snapshot.get("snapshotId"),context.authorization().accountId(),scope.get("facilityId"),scope.get("studentId"),scope.get("deviceId"),date(p),packed.hash(),context.now().toEpochMilli());
+                var current=jdbc.queryForList("SELECT snapshot_id,as_of_ms,window_start_ms FROM rhv_study_recent WHERE facility_id=? AND student_id=? AND service_date=? AND current_payload=1",scope.get("facilityId"),scope.get("studentId"),date(p));require(current.size()<=1);
+                if(!current.isEmpty())require(readRecent(context,p,s(scope,"studentId"))!=null);
+                long nextEnd=ms(snapshot.get("asOf")),nextStart=ms(w.get("start"));
+                if(current.isEmpty()||nextEnd>n(current.getFirst(),"as_of_ms")||
+                        nextEnd==n(current.getFirst(),"as_of_ms")&&nextStart<=n(current.getFirst(),"window_start_ms")){
+                    if(!current.isEmpty())require(jdbc.update("""
+                            UPDATE rhv_study_recent SET as_of_ms=NULL,window_start_ms=NULL,window_end_ms=NULL,
+                                canonical_bytes=NULL,packed_payload=NULL,stale=FALSE WHERE snapshot_id=? AND current_payload=1
+                            """,current.getFirst().get("snapshot_id"))==1);
+                    require(jdbc.update("""
+                            UPDATE rhv_study_recent SET as_of_ms=?,window_start_ms=?,window_end_ms=?,
+                                canonical_bytes=?,packed_payload=?,stale=? WHERE snapshot_id=?
+                            """,nextEnd,nextStart,ms(w.get("end")),packed.canonicalBytes(),packed.bytes(),stale,
+                            snapshot.get("snapshotId"))==1);
+                }
+                jdbc.update("UPDATE rhv_study_sync_control SET recent_receipt_count=recent_receipt_count+1 WHERE facility_id=? AND student_id=? AND service_date=?",scope.get("facilityId"),scope.get("studentId"),date(p));
+                var saved=recentReceiptRows(snapshot.get("snapshotId")).getFirst();var receipt=recentReceipt(saved);release(point);
+                context.beforeCommit(()->{context.requireJdbc(jdbc);var rows=recentReceiptRows(snapshot.get("snapshotId"));require(rows.size()==1&&rows.getFirst().equals(saved));});bound.check();return map("status","accepted","receipt",receipt);
             }catch(DuplicateKeyException race){rollback(point);return recentResponse("rejected","identity_conflict");}
         }finally{bound.check();}}
     }
@@ -282,7 +310,7 @@ public final class MysqlStudyIntervalRepository {
         require(instant(receivedCutoff)&&ms(receivedCutoff)<=context.now().toEpochMilli());return readRecentThrough(context,rawPeriod,student,ms(receivedCutoff));
     }
     private Recent readRecentThrough(SessionBoundTransactions.Context context,Map<String,Object> rawPeriod,String student,Long receivedCutoff){var p=period(rawPeriod);readScope(context,p,student);try(var bound=ObservationJdbcBoundary.capture(jdbc)){try{
-        var rows=jdbc.queryForList("SELECT p.*,r.account_id,r.device_id,r.content_hash,r.received_at_ms FROM rhv_study_recent_projection p LEFT JOIN rhv_study_recent_receipt r ON r.snapshot_id=p.snapshot_id AND r.facility_id=p.facility_id AND r.student_id=p.student_id AND r.service_date=p.service_date WHERE p.facility_id=? AND p.student_id=? AND p.service_date=?",p.get("facilityId"),student,date(p));require(rows.size()<=1);if(rows.isEmpty())return null;var row=rows.getFirst();
+        var rows=jdbc.queryForList("SELECT * FROM rhv_study_recent WHERE facility_id=? AND student_id=? AND service_date=? AND current_payload=1",p.get("facilityId"),student,date(p));require(rows.size()<=1);if(rows.isEmpty())return null;var row=rows.getFirst();
         try{long receivedAt=n(row,"received_at_ms");if(receivedCutoff!=null&&receivedAt>receivedCutoff)return null;var snapshot=StudyIntervalSyncWire.recent(StudyIntervalPayload.unpack(bytes(row),size(row,"canonical_bytes",RECENT_MAX),RECENT_MAX,s(row,"content_hash")));var scope=object(snapshot.get("scope"));var w=object(snapshot.get("window"));require(scopeEquals(row,scope)&&Objects.equals(row.get("snapshot_id"),snapshot.get("snapshotId"))&&AggregationSupport.canonical(snapshot.get("period")).equals(AggregationSupport.canonical(p))&&n(row,"as_of_ms")==ms(snapshot.get("asOf"))&&n(row,"window_start_ms")==ms(w.get("start"))&&n(row,"window_end_ms")==ms(w.get("end")));Object stale=row.get("stale");require(stale instanceof Boolean||stale instanceof Number&&count(stale,0)&&countValue(stale)<=1);bound.check();return new Recent(snapshot,recentReceipt(row),Boolean.TRUE.equals(stale)||stale instanceof Number&&countValue(stale)==1);}catch(RuntimeException invalid){throw new IllegalStateException("study_interval_dependency");}
     }finally{bound.check();}}}
 }

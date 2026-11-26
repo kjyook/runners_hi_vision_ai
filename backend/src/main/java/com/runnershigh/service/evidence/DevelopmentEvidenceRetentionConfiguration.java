@@ -1,5 +1,6 @@
 package com.runnershigh.service.evidence;
 
+import com.runnershigh.service.shared.LegacyStorageFixtureOnly;
 import java.time.Clock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,6 +16,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 /** Explicitly enabled only in the local development profile. */
 @Configuration(proxyBeanMethods = false)
+@LegacyStorageFixtureOnly
 @Profile("local")
 @ConditionalOnProperty(prefix = "rhv.evidence-retention", name = "enabled", havingValue = "true")
 @EnableScheduling

@@ -1,6 +1,6 @@
 package com.runnershigh.service.access;
 
-import com.runnershigh.service.study.MysqlStudyRepository;
+import com.runnershigh.service.study.LegacyStudySchemaFixture;
 import com.runnershigh.service.study.StudyTransition;
 import com.runnershigh.service.study.StudyWire;
 import com.runnershigh.service.observations.ObservationValues;
@@ -48,13 +48,12 @@ class ObservationAuditMigrationMysqlTest {
         jdbc.update("INSERT INTO rhv_device_connection VALUES ('connection','device',SHA2('00000000-0000-0000-0000-000000000002',256),1,5,?,?,NULL)", Timestamp.from(Instant.parse(NOW)), Timestamp.from(Instant.parse(NOW).plusSeconds(600)));
         jdbc.update("INSERT INTO rhv_device_receipt VALUES ('account','request','connect','device',SHA2('00000000-0000-0000-0000-000000000002',256),?,?,?)", "b".repeat(64), Timestamp.from(Instant.parse(NOW)), Timestamp.from(Instant.parse(NOW).plusSeconds(3600)));
         var transactions = new TransactionTemplate(new DataSourceTransactionManager(data));
-        var repository = new MysqlStudyRepository(jdbc);
         transactions.execute(status -> {
             jdbc.queryForObject("SELECT revision FROM rhv_directory_version WHERE singleton=1 FOR UPDATE", Long.class);
             var command = StudyWire.command(StudyWire.map("schemaVersion",1L,"facilityId","facility","studentId","student","deviceId","device","clientInstanceId","tab","commandId","command","kind","start","expectedRevision",0L,"sessionId",null));
             var result = StudyTransition.decide(StudyWire.initial(command),command,NOW,null,"account","session","event");
             assertTrue(result.applied());
-            repository.append(result.state(),result.event(),StudyWire.stored(StudyWire.map("accountId","account","command",command,"receipt",result.receipt())));
+            LegacyStudySchemaFixture.append(jdbc,result.state(),result.event(),StudyWire.stored(StudyWire.map("accountId","account","command",command,"receipt",result.receipt())));
             return null;
         });
         seedLegacyObservations(jdbc);
@@ -70,7 +69,7 @@ class ObservationAuditMigrationMysqlTest {
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM rhv_assessment_legacy_boundary", Integer.class));
         for (String table : List.of("rhv_capture_assessment_audit", "rhv_observation_assessment_audit"))
             assertEquals(0L, jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Long.class), table);
-        transactions.execute(status -> { repository.assertHistory(StudyWire.map("facilityId","facility","studentId","student")); return null; });
+        transactions.execute(status -> { LegacyStudySchemaFixture.assertHistory(jdbc,"facility","student"); return null; });
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM rhv_capture_clock_receipt WHERE outcome='recorded' AND clock_sync_id='existing-sync'", Integer.class));
         assertEquals("existing-commit", jdbc.queryForObject("SELECT consumed_request_id FROM rhv_capture_clock_challenge WHERE challenge_id='existing-challenge'", String.class));
         assertLegacyAuditsAbsent(jdbc, transactions);

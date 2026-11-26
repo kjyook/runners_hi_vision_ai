@@ -49,16 +49,16 @@ class DirectoryTransactionsMysqlTest {
     }
     @AfterAll static void close() { if (pool != null) pool.close(); }
     @BeforeEach void seed() {
-        jdbc.update("DELETE FROM rhv_report_roster_history");
-        jdbc.update("DELETE FROM rhv_teacher_assignment"); jdbc.update("DELETE FROM rhv_membership");
+        jdbc.update("DELETE FROM rhv_report_roster_history WHERE directory_revision>0");
+        jdbc.update("DELETE FROM rhv_access_grant WHERE grant_kind='student_assignment'"); jdbc.update("DELETE FROM rhv_access_grant WHERE grant_kind='membership'");
         jdbc.update("DELETE FROM rhv_student"); jdbc.update("DELETE FROM rhv_facility"); jdbc.update("DELETE FROM rhv_account");
-        jdbc.update("UPDATE rhv_directory_version SET revision=1 WHERE singleton=1");
+        jdbc.update("UPDATE rhv_report_roster_history SET current_revision=1 WHERE directory_revision=0");
         jdbc.update("INSERT INTO rhv_account VALUES ('admin','admin','fixture-not-used-for-login','active',1,?)", Timestamp.from(NOW.minusSeconds(3600)));
         jdbc.update("INSERT INTO rhv_facility VALUES ('facility-a','Test A','active'),('facility-b','Test B','active')");
         jdbc.update("INSERT INTO rhv_student VALUES ('student-a','facility-a','Before','active')");
-        jdbc.update("INSERT INTO rhv_membership VALUES ('member-admin','admin','facility-a','facility_admin',NULL,?,NULL)", Timestamp.from(NOW.minusSeconds(3600)));
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','member-admin','admin','facility-a','facility_admin',NULL,?,NULL)", Timestamp.from(NOW.minusSeconds(3600)));
     }
-    static long revision() { return jdbc.queryForObject("SELECT revision FROM rhv_directory_version WHERE singleton=1", Long.class); }
+    static long revision() { return jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0", Long.class); }
     @Test void successfulWriteChecksScopeAndVersionOnSameConnectionAndIncrementsOnce() {
         var result = directory.write(ADMIN, "roster.manage", "facility-a", null, "directory-v1", c -> {
             assertEquals(NOW, c.now()); assertEquals("directory-v1", c.directoryVersion());
@@ -118,11 +118,11 @@ class DirectoryTransactionsMysqlTest {
         var locked = new CountDownLatch(1); var release = new CountDownLatch(1); var called = new AtomicBoolean();
         try(var executor = Executors.newFixedThreadPool(2)) {
             var revocation = executor.submit(() -> new TransactionTemplate(manager).executeWithoutResult(status -> {
-                jdbc.queryForObject("SELECT revision FROM rhv_directory_version WHERE singleton=1 FOR UPDATE",Long.class);
+                jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0 FOR UPDATE",Long.class);
                 locked.countDown();
                 try { assertTrue(release.await(10,TimeUnit.SECONDS)); } catch(InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException(e); }
                 jdbc.update("UPDATE rhv_account SET auth_version=2 WHERE account_id='admin'");
-                jdbc.update("UPDATE rhv_directory_version SET revision=2 WHERE singleton=1");
+                jdbc.update("UPDATE rhv_report_roster_history SET current_revision=2 WHERE directory_revision=0");
             }));
             assertTrue(locked.await(10,TimeUnit.SECONDS));
             var submitted = new CountDownLatch(1);

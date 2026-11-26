@@ -35,15 +35,18 @@ class RosterHistoryMigrationMysqlTest {
         jdbc.update("INSERT INTO rhv_membership VALUES ('membership','account','facility','student','student',?,NULL)",Timestamp.from(NOW.minusSeconds(3600)));
         var tables=jdbc.queryForList("SELECT TABLE_NAME FROM information_schema.tables WHERE table_schema=DATABASE() AND TABLE_NAME<>'flyway_schema_history' ORDER BY TABLE_NAME").stream().map(r->r.values().iterator().next().toString()).toList();var before=snapshot(jdbc,tables);
         var flyway=Flyway.configure().dataSource(data).target("13").load();assertEquals(1,flyway.migrate().migrationsExecuted);assertEquals(before,snapshot(jdbc,tables));assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_report_roster_history",Long.class));assertEquals(0,flyway.migrate().migrationsExecuted);
+        Flyway.configure().dataSource(data).target("35").load().migrate();
+        var runtimeTables=List.of("rhv_account","rhv_facility","rhv_student","rhv_access_grant");
+        var beforeRuntime=snapshot(jdbc,runtimeTables);
         var manager=new DataSourceTransactionManager(data);var clock=Clock.fixed(NOW,ZoneOffset.UTC);var registry=new ReportJobRegistry("test-v1",List.of(map("jobId","job","facilityId","facility","serviceDate","2026-11-03","policyHash","a".repeat(64),"validFrom","2026-11-03T12:00:00.000Z","validUntil","2026-11-03T14:00:00.000Z")));
         var jobs=new ReportJobTransactions(jdbc,manager,clock,()->registry);var history=new MysqlRosterHistoryRepository(jdbc);
         jobs.execute("facility","2026-11-03",ctx->{history.anchorForJob(ctx);return null;});
         assertEquals("unavailable",jobs.execute("facility","2026-11-03",ctx->history.readPagesForJob(ctx,"2026-11-03T12:59:59.999Z")).getFirst().get("status"));
         var pages=jobs.execute("facility","2026-11-03",ctx->history.readPagesForJob(ctx,"2026-11-03T13:00:00.000Z"));assertEquals("ready",pages.getFirst().get("status"));assertEquals("Before",object(((List<?>)pages.getFirst().get("items")).getFirst()).get("displayName"));
         var transaction=new TransactionTemplate(manager);assertThrows(IllegalStateException.class,()->transaction.execute(status->{
-            long rev=Objects.requireNonNull(jdbc.queryForObject("SELECT revision FROM rhv_directory_version WHERE singleton=1 FOR UPDATE",Long.class));history.beforeMutation(rev,NOW.plusMillis(1));
-            jdbc.update("UPDATE rhv_student SET display_name='After' WHERE student_id='student'");jdbc.update("UPDATE rhv_directory_version SET revision=revision+1 WHERE singleton=1");history.afterMutation(rev+1,NOW.plusMillis(1));throw new IllegalStateException("intentional_rollback");
+            long rev=Objects.requireNonNull(jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0 FOR UPDATE",Long.class));history.beforeMutation(rev,NOW.plusMillis(1));
+            jdbc.update("UPDATE rhv_student SET display_name='After' WHERE student_id='student'");jdbc.update("UPDATE rhv_report_roster_history SET current_revision=current_revision+1 WHERE directory_revision=0");history.afterMutation(rev+1,NOW.plusMillis(1));throw new IllegalStateException("intentional_rollback");
         }));
-        assertEquals(before,snapshot(jdbc,tables));assertEquals(1L,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_report_roster_history",Long.class));assertEquals(pages,jobs.execute("facility","2026-11-03",ctx->history.readPagesForJob(ctx,"2026-11-03T13:00:00.000Z")));assertEquals(0,flyway.migrate().migrationsExecuted);
+        assertEquals(beforeRuntime,snapshot(jdbc,runtimeTables));assertEquals(1L,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_report_roster_history WHERE directory_revision>0",Long.class));assertEquals(pages,jobs.execute("facility","2026-11-03",ctx->history.readPagesForJob(ctx,"2026-11-03T13:00:00.000Z")));
     }
 }

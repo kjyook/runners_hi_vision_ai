@@ -3,6 +3,9 @@ package com.runnershigh.service.reports;
 import com.runnershigh.service.access.SessionBoundTransactions;
 import com.runnershigh.service.reports.bounded.MysqlBoundedReportQueries;
 import com.runnershigh.service.retention.StudyRetentionPolicy;
+import com.runnershigh.service.shared.LegacyStorageFixtureOnly;
+import java.util.List;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.context.annotation.Bean;
@@ -22,7 +25,16 @@ class ReportReadConfiguration {
     }
     @Bean
     SessionReportReadService reportReadService(SessionBoundTransactions sessions,
+            MysqlReportPublicationRepository repository,
+            ObjectProvider<SessionReportReadService.EvidenceAvailability> evidence) {
+        return new SessionReportReadService(sessions, repository,
+                evidence.getIfAvailable(() -> (context, facility, date, bundle, visibleReports) -> List.of()));
+    }
+
+    @Bean
+    @LegacyStorageFixtureOnly
+    SessionReportReadService.EvidenceAvailability legacyReportEvidenceAvailability(
             MysqlReportPublicationRepository repository) {
-        return new SessionReportReadService(sessions, repository);
+        return repository::readEvidenceAvailability;
     }
 }

@@ -14,14 +14,14 @@ import static com.runnershigh.service.observations.CaptureStreamMysqlTest.*;
 class ObservationAuditMysqlTest {
     @Container static final MySQLContainer MYSQL=CaptureStreamMysqlTest.MYSQL;
     MysqlObservationRepository intake;MysqlCaptureClockRepository clocks;MysqlObservationAuditRepository audits;CaptureClockMysqlTest clockFixture;
-    @BeforeAll static void setup(){CaptureStreamMysqlTest.setup();}
+    @BeforeAll static void setup(){CaptureStreamMysqlTest.setup("44");}
     @AfterAll static void close(){CaptureStreamMysqlTest.close();}
     @BeforeEach void seed(){
         for(String table:List.of("rhv_capture_assessment_audit","rhv_observation_assessment_audit","rhv_intake_event_commit","rhv_observation_state","rhv_observation_alias","rhv_observation","rhv_observation_key","rhv_capture"))jdbc.update("DELETE FROM "+table);
         jdbc.update("UPDATE rhv_intake_revision SET revision=0 WHERE singleton=1");jdbc.update("UPDATE rhv_assessment_legacy_boundary SET legacy_max_revision=0 WHERE singleton=1");
         clockFixture=new CaptureClockMysqlTest();clockFixture.seed();clocks=clockFixture.clocks;intake=new MysqlObservationRepository(jdbc);audits=new MysqlObservationAuditRepository(jdbc,repository,clocks);
     }
-    <T>T tx(String now,Function<com.runnershigh.service.access.SessionBoundTransactions.Context,T> operation){return transaction.execute(status->{jdbc.queryForObject("SELECT revision FROM rhv_directory_version WHERE singleton=1 FOR UPDATE",Long.class);return operation.apply(context("observation.write",now));});}
+    <T>T tx(String now,Function<com.runnershigh.service.access.SessionBoundTransactions.Context,T> operation){return transaction.execute(status->{jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0 FOR UPDATE",Long.class);return operation.apply(context("observation.write",now));});}
     Map<String,Object> general(String received){var audit=new LinkedHashMap<>(ObservationAuditRecordsTest.captureFixture());audit.put("assessedAt",received);var stored=new LinkedHashMap<>(object(audit.get("capture")));stored.put("receivedAt",received);audit.put("capture",stored);return ObservationAuditRecords.capture(audit);}
     Map<String,Object> observation(String received){var audit=new LinkedHashMap<>(ObservationAuditRecordsTest.observationFixture());audit.put("assessedAt",received);var revision=new LinkedHashMap<>(object(audit.get("revision")));revision.put("receivedAt",received);audit.put("revision",revision);return ObservationAuditRecords.observation(audit);}
     Map<String,Object> pending(Map<String,Object> audit){return ObservationWire.scopedObservation(map("scope",audit.get("scope"),"revision",audit.get("revision"),"captureLink","pending_capture","captureReceivedAt",null));}
@@ -68,7 +68,15 @@ class ObservationAuditMysqlTest {
         var policy=new ObservationCaptureAssessment.Policy("assessment-v1",3000,1);var decision=ObservationCaptureAssessment.assess(sub,"account",LATER,stream,plus(NOW,300),receipt,policy);
         var result=decision.assessment();var stored=ObservationWire.storedCapture(map("submission",sub,"receivedAt",LATER,"associationStatus",result.get("associationStatus"),"assignmentRevision",result.get("assignmentRevision"),"timeTrust",result.get("timeTrust")));
         var audit=ObservationAuditRecords.capture(map("schemaVersion",1L,"accountId","account","assessmentPolicyVersion","assessment-v1","assessedAt",LATER,"capture",stored,"knownCaptureStreamId",decision.captureStreamId(),"knownClockSyncId",decision.clockSyncId(),"evidence",decision.evidence(),"policy",map("version","assessment-v1","maxUncertaintyMs",3000,"frameTimingBudgetMs",1)));
-        acceptCapture(audit,LATER,audits);jdbc.update("UPDATE rhv_device_connection SET revision=2,connected_at=?,expires_at=? WHERE connection_id='connection'",at(LATER),at(plus(NOW,900)));
+        acceptCapture(audit,LATER,audits);
+        jdbc.update("UPDATE rhv_device_connection_version SET is_current=FALSE,closed_at_ms=? WHERE is_current=TRUE AND connection_id='connection'",
+                java.time.Instant.parse(LATER).toEpochMilli());
+        jdbc.update("""
+                INSERT INTO rhv_device_connection_version
+                    (connection_id,revision,device_id,auth_session_key,auth_version,connected_at,expires_at)
+                SELECT connection_id,2,device_id,auth_session_key,auth_version,?,?
+                FROM rhv_device_connection_version WHERE connection_id='connection' AND revision=1
+                """,at(LATER),at(plus(NOW,900)));
         assertEquals(audit,tx(LATER,ctx->audits.access(ctx,a->a.capture("capture"))));
     }
     @Test void auditCapacityFailureRollsBackSecondCaptureWithoutDiscardingFirst(){

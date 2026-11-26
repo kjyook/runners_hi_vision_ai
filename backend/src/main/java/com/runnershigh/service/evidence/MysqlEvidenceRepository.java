@@ -1,5 +1,6 @@
 package com.runnershigh.service.evidence;
 
+import com.runnershigh.service.shared.LegacyStorageFixtureOnly;
 import com.runnershigh.service.access.AccessDecision;
 import com.runnershigh.service.access.SessionBoundTransactions;
 import com.runnershigh.service.reports.ReportJobTransactions;
@@ -13,6 +14,7 @@ import static com.runnershigh.service.observations.ObservationValues.*;
 
 /** Uses the current authoritative session transaction; never starts, commits or extends it. */
 @Repository
+@LegacyStorageFixtureOnly
 public class MysqlEvidenceRepository {
     private final JdbcTemplate jdbc;
     public MysqlEvidenceRepository(JdbcTemplate jdbc){this.jdbc=Objects.requireNonNull(jdbc);}

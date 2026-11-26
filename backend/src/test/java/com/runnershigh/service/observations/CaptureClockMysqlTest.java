@@ -22,11 +22,10 @@ class CaptureClockMysqlTest {
     @BeforeAll static void setup(){CaptureStreamMysqlTest.setup();}
     @AfterAll static void close(){CaptureStreamMysqlTest.close();}
     @BeforeEach void seed(){
-        jdbc.update("DELETE FROM rhv_capture_clock_receipt");jdbc.update("DELETE FROM rhv_capture_clock_challenge");
         var fixture=new CaptureStreamMysqlTest();fixture.seed();fixture.issue("stream-request","stream");
         clocks=new MysqlCaptureClockRepository(jdbc,repository);
     }
-    <T>T access(MysqlCaptureClockRepository selected,String now,Function<MysqlCaptureClockRepository.Access,T> action){return transaction.execute(status->{jdbc.queryForObject("SELECT revision FROM rhv_directory_version WHERE singleton=1 FOR UPDATE",Long.class);return selected.access(context("observation.write",now),action);});}
+    <T>T access(MysqlCaptureClockRepository selected,String now,Function<MysqlCaptureClockRepository.Access,T> action){return transaction.execute(status->{jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0 FOR UPDATE",Long.class);return selected.access(context("observation.write",now),action);});}
     <T>T access(String now,Function<MysqlCaptureClockRepository.Access,T> action){return access(clocks,now,action);}
     static Map<String,Object> challenge(String id){
         byte[] bytes=new byte[32];Arrays.fill(bytes,(byte)id.hashCode());String nonce=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
@@ -55,7 +54,7 @@ class CaptureClockMysqlTest {
         assertEquals(first,access(rebuilt,LATER,a->a.bySyncId("sync-commit")));
         assertEquals(challenge,access(LATER,a->a.byProbeRequest("probe-challenge")));
         assertThrows(UnsupportedOperationException.class,()->object(first.get("measurement")).put("policyVersion","new-policy"));
-        assertEquals(1,count("rhv_capture_clock_receipt"));
+        assertEquals(1,count("rhv_capture_clock_exchange WHERE consumed_request_id IS NOT NULL"));
     }
     @Test void eachTerminalRejectionConsumesOnceAndPersistsWithoutProfile(){
         for(String outcome:List.of("invalid_measurement","stream_inactive")){
@@ -65,40 +64,40 @@ class CaptureClockMysqlTest {
             assertNull(first.get("measurement"));assertEquals(first,commit(ch,"different-"+outcome,outcome,now));
             assertThrows(IllegalStateException.class,()->access(now,a->{a.insertReceipt(receipt(ch,"forced-"+outcome,outcome,now),100);return null;}));
         }
-        assertEquals(2,count("rhv_capture_clock_receipt"));
+        assertEquals(2,count("rhv_capture_clock_exchange WHERE consumed_request_id IS NOT NULL"));
     }
     @Test void competingNonceConsumptionSerializesToOneFirstReceipt() throws Exception {
         var ch=issue("challenge");var pool=Executors.newFixedThreadPool(4);
         try{var tasks=new ArrayList<Future<Map<String,Object>>>();for(int i=0;i<8;i++){final int index=i;tasks.add(pool.submit(()->commit(ch,"commit-"+index,"recorded",ASSESSED)));}
-            Map<String,Object> first=null;for(var task:tasks){var value=task.get(15,TimeUnit.SECONDS);if(first==null)first=value;else assertEquals(first,value);}assertEquals(1,count("rhv_capture_clock_receipt"));
+            Map<String,Object> first=null;for(var task:tasks){var value=task.get(15,TimeUnit.SECONDS);if(first==null)first=value;else assertEquals(first,value);}assertEquals(1,count("rhv_capture_clock_exchange WHERE consumed_request_id IS NOT NULL"));
         }finally{pool.shutdownNow();}
     }
     @Test void responseLossUsesOriginalReceiptAcrossRepositoryReconstruction(){
         var ch=issue("challenge");var first=commit(ch,"commit","recorded",ASSESSED);
         // Simulated lost application response after TX returns; storage has committed exactly once.
         clocks=new MysqlCaptureClockRepository(jdbc,new MysqlCaptureStreamRepository(jdbc));
-        assertEquals(first,access(LATER,a->a.byCommitRequest("commit")));assertEquals(1,count("rhv_capture_clock_receipt"));
+        assertEquals(first,access(LATER,a->a.byCommitRequest("commit")));assertEquals(1,count("rhv_capture_clock_exchange WHERE consumed_request_id IS NOT NULL"));
     }
     @Test void failureBetweenReceiptAndAnchorOrAfterAnchorRollsBackBoth(){
         var ch=issue("challenge");
         for(String stage:List.of("receipt","consumption")){
             var failing=new MysqlCaptureClockRepository(jdbc,repository,point->{if(point.equals(stage))throw new IllegalStateException("injected_failure");});
             assertThrows(IllegalStateException.class,()->access(failing,ASSESSED,a->{a.insertReceipt(receipt(ch,"commit","recorded",ASSESSED),100);return null;}));
-            assertEquals(0,count("rhv_capture_clock_receipt"));assertNull(jdbc.queryForObject("SELECT consumed_request_id FROM rhv_capture_clock_challenge",String.class));assertEquals(ch,access(NOW,a->a.byChallenge("challenge")));
+            assertEquals(0,count("rhv_capture_clock_exchange WHERE consumed_request_id IS NOT NULL"));assertNull(jdbc.queryForObject("SELECT consumed_request_id FROM rhv_capture_clock_exchange",String.class));assertEquals(ch,access(NOW,a->a.byChallenge("challenge")));
         }
         assertEquals("recorded",commit(ch,"commit","recorded",ASSESSED).get("outcome"));
     }
     @Test void deletedReceiptAndScalarOrJsonCorruptionAreNeverUnused(){
         var ch=issue("challenge");commit(ch,"commit","recorded",ASSESSED);
-        for(String sql:List.of("DELETE FROM rhv_capture_clock_receipt","UPDATE rhv_capture_clock_challenge SET consumed_request_id='other'","UPDATE rhv_capture_clock_challenge SET consumed_at_ms=consumed_at_ms+1","UPDATE rhv_capture_clock_challenge SET nonce_digest=REPEAT('0',64)","UPDATE rhv_capture_clock_receipt SET record_json=JSON_SET(record_json,'$.request.requestId','other')","UPDATE rhv_capture_clock_receipt SET record_json=JSON_SET(record_json,'$.measurement.policyVersion','changed')","UPDATE rhv_capture_clock_receipt SET base_at_ms=base_at_ms+1")){
+        for(String sql:List.of("UPDATE rhv_capture_clock_exchange SET receipt_record_json=NULL","UPDATE rhv_capture_clock_exchange SET consumed_request_id='other'","UPDATE rhv_capture_clock_exchange SET consumed_at_ms=consumed_at_ms+1","UPDATE rhv_capture_clock_exchange SET nonce_digest=REPEAT('0',64)","UPDATE rhv_capture_clock_exchange SET receipt_record_json=JSON_SET(receipt_record_json,'$.request.requestId','other')","UPDATE rhv_capture_clock_exchange SET receipt_record_json=JSON_SET(receipt_record_json,'$.measurement.policyVersion','changed')","UPDATE rhv_capture_clock_exchange SET base_at_ms=base_at_ms+1")){
             assertThrows(RuntimeException.class,()->transaction.execute(status->{jdbc.update(sql);return clocks.access(context("observation.write",LATER),a->a.receiptForChallenge("challenge"));}));
         }
         assertNotNull(access(LATER,a->a.byCommitRequest("commit")));
-        assertThrows(IllegalStateException.class,()->transaction.execute(status->{jdbc.update("DELETE FROM rhv_capture_clock_receipt");return clocks.access(context("observation.write",LATER),a->a.byCommitRequest("commit"));}));
+        assertThrows(org.springframework.dao.DataAccessException.class,()->transaction.execute(status->{jdbc.update("UPDATE rhv_capture_clock_exchange SET receipt_record_json=NULL");return clocks.access(context("observation.write",LATER),a->a.byCommitRequest("commit"));}));
     }
     @Test void streamRenewalShortensCurrentEndWithoutRewritingFirstProfile(){
         var ch=issue("challenge");var first=commit(ch,"commit","recorded",ASSESSED);
-        jdbc.update("UPDATE rhv_device_connection SET revision=2,connected_at=?,expires_at=? WHERE connection_id='connection'",at(LATER),at(plus(NOW,900)));
+        replaceConnection(2,at(LATER),at(plus(NOW,900)),null,null);
         assertEquals(first,access(LATER,a->a.bySyncId("sync-commit")));
         assertEquals(plus(NOW,300),object(first.get("measurement")).get("validUntil"));
     }
@@ -112,6 +111,6 @@ class CaptureClockMysqlTest {
             assertThrows(IllegalStateException.class,()->access(ASSESSED,a->{a.insertReceipt(changed,100);return null;}));
         }
         assertThrows(IllegalStateException.class,()->access(ASSESSED,a->{a.insertReceipt(first,0);return null;}));
-        assertEquals(0,count("rhv_capture_clock_receipt"));assertNull(access(ASSESSED,a->a.receiptForChallenge("challenge")));
+        assertEquals(0,count("rhv_capture_clock_exchange WHERE consumed_request_id IS NOT NULL"));assertNull(access(ASSESSED,a->a.receiptForChallenge("challenge")));
     }
 }

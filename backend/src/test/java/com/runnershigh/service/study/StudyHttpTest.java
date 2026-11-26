@@ -48,8 +48,8 @@ class StudyHttpTest {
         @org.springframework.web.bind.annotation.PostMapping("/api/study/test-commit/{device}/{mode}") Object mutate(@org.springframework.security.core.annotation.AuthenticationPrincipal com.runnershigh.service.auth.AccountPrincipal actor,jakarta.servlet.http.HttpServletRequest request,@org.springframework.web.bind.annotation.PathVariable("device") String device,@org.springframework.web.bind.annotation.PathVariable("mode") String mode) {
             String proof=Arrays.stream(request.getCookies()).filter(cookie->cookie.getName().equals(policy.cookieName())).map(jakarta.servlet.http.Cookie::getValue).findFirst().orElse(null);
             var repository=new MysqlStudyRepository(jdbc,stage->{if(stage.equals("command"))switch(mode){
-                case "grant"->jdbc.update("UPDATE rhv_device_connection SET expires_at=? WHERE device_id=?",Timestamp.from(Instant.now()),device);
-                case "membership"->jdbc.update("UPDATE rhv_membership SET valid_until=? WHERE account_id=?",Timestamp.from(Instant.now()),actor.accountId());
+                case "grant"->jdbc.update("UPDATE rhv_device_connection_version SET expires_at=? WHERE device_id=? AND is_current",Timestamp.from(Instant.now()),device);
+                case "membership"->jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE grant_kind='membership' AND account_id=?",Timestamp.from(Instant.now()),actor.accountId());
                 case "session"->jdbc.update("UPDATE SPRING_SESSION SET EXPIRY_TIME=0 WHERE PRINCIPAL_NAME=?",actor.accountId());
                 default->throw new IllegalArgumentException("unknown_test_mode");
             }});
@@ -72,14 +72,14 @@ class StudyHttpTest {
     void connect(Client c,String device) throws Exception { assertEquals(200,post(c,"/api/student-devices/"+device+"/connect",map("facilityId","facility","studentId","student","requestId",UUID.randomUUID().toString(),"expectedRegistrationRevision",1L)).statusCode()); }
     Map<String,Object> query(String device) { return map("facilityId","facility","studentId","student","deviceId",device,"clientInstanceId","tab"); }
     Map<String,Object> command(String device,String command,String kind,long revision,String session) { var result=new LinkedHashMap<>(query(device));result.putAll(map("schemaVersion",1L,"commandId",command,"kind",kind,"expectedRevision",revision,"sessionId",session));return result; }
-    long commands() { return jdbc.queryForObject("SELECT COUNT(*) FROM rhv_study_command",Long.class); }
+    long commands() { return jdbc.queryForObject("SELECT COUNT(*) FROM rhv_study_event WHERE command_id IS NOT NULL",Long.class); }
     @BeforeEach void seed() {
-        jdbc.update("DELETE FROM rhv_report_roster_history");
-        for(String table:List.of("rhv_study_command","rhv_session_event_revision","rhv_session_event_identity","rhv_study_state","rhv_device_receipt","rhv_device_connection","rhv_device_registration","rhv_device_enrollment","rhv_roster_snapshot","SPRING_SESSION_ATTRIBUTES","SPRING_SESSION","rhv_teacher_assignment","rhv_membership","rhv_student","rhv_facility","rhv_account"))jdbc.update("DELETE FROM "+table);
-        jdbc.update("UPDATE rhv_directory_version SET revision=1");if(passwordHash==null)passwordHash=encoder.encode(PASSWORD);Instant before=Instant.now().minusSeconds(60);
+        jdbc.update("DELETE FROM rhv_report_roster_history WHERE directory_revision>0");
+        for(String table:List.of("rhv_study_event","rhv_study_session","rhv_device_receipt","rhv_device_connection_version","rhv_device_registration","rhv_device_enrollment","rhv_roster_snapshot","SPRING_SESSION_ATTRIBUTES","SPRING_SESSION","rhv_access_grant WHERE grant_kind='student_assignment'","rhv_access_grant WHERE grant_kind='membership'","rhv_student","rhv_facility","rhv_account"))jdbc.update("DELETE FROM "+table);
+        jdbc.update("UPDATE rhv_report_roster_history SET current_revision=1 WHERE directory_revision=0");if(passwordHash==null)passwordHash=encoder.encode(PASSWORD);Instant before=Instant.now().minusSeconds(60);
         for(String account:List.of("student","other","teacher","admin"))jdbc.update("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)",account,account+".login",passwordHash,Timestamp.from(before));
         jdbc.update("INSERT INTO rhv_facility VALUES ('facility','Fixture','active')");jdbc.update("INSERT INTO rhv_student VALUES ('student','facility','Student','active'),('other','facility','Other','active')");
-        for(String account:List.of("student","other","teacher","admin"))jdbc.update("INSERT INTO rhv_membership VALUES (?,?,?,?,?,?,NULL)","membership-"+account,account,"facility",account.equals("teacher")?"teacher":account.equals("admin")?"facility_admin":"student",account.equals("student")||account.equals("other")?account:null,Timestamp.from(before));
+        for(String account:List.of("student","other","teacher","admin"))jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership',?,?,?,?,?,?,NULL)","membership-"+account,account,"facility",account.equals("teacher")?"teacher":account.equals("admin")?"facility_admin":"student",account.equals("student")||account.equals("other")?account:null,Timestamp.from(before));
     }
     @Test void realCookieLifecycleAndDuplicateExposeCanonicalPublicWire() throws Exception {
         var c=login("student");String device=register(c);connect(c,device);var captured=new ArrayList<Map<String,Object>>();
@@ -90,11 +90,11 @@ class StudyHttpTest {
         }
         var duplicate=post(c,"/api/study/session/commands",first);assertEquals("duplicate",body(duplicate).get("status"));assertEquals(body(start).get("eventId"),body(duplicate).get("eventId"));assertEquals("ended",object(object(body(duplicate).get("snapshot")).get("session")).get("state"));assertEquals(4,commands());
         captured.add(map("kind","command","httpStatus",200,"value",body(duplicate)));
-        var events=jdbc.query("SELECT record_json FROM rhv_session_event_revision ORDER BY occurred_at_ms,event_id",(r,n)->StudyWire.event(json(r.getString(1))));
+        var events=jdbc.query("SELECT record_json FROM rhv_study_event ORDER BY occurred_at_ms,event_id",(r,n)->StudyWire.event(json(r.getString(1))));
         Path file=Path.of("build","test-fixtures","study-wire-responses.json");
         Files.createDirectories(file.getParent());
         Files.writeString(file,encode(map("responses",captured,"events",events)));
-        assertEquals(1L,jdbc.queryForObject("SELECT revision FROM rhv_directory_version",Long.class));
+        assertEquals(1L,jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0",Long.class));
     }
     @Test void currentNewDeviceCanEndRevokedOldWriterWithoutChangingOriginalAttribution() throws Exception {
         var old=login("student");String firstDevice=register(old);connect(old,firstDevice);var start=post(old,"/api/study/session/commands",command(firstDevice,"start","start",0,null));assertEquals(200,start.statusCode());String session=text(body(start),"sessionId");
@@ -103,7 +103,7 @@ class StudyHttpTest {
         assertEquals(200,post(old,"/api/student-devices/"+firstDevice+"/revoke",map("facilityId","facility","studentId","student","requestId","revoke","expectedRegistrationRevision",1L)).statusCode());
         var pause=post(current,"/api/study/session/commands",command(newDevice,"pause","pause",1,session));assertEquals(409,pause.statusCode());assertEquals("writer_conflict",body(pause).get("reason"));
         var end=post(current,"/api/study/session/commands",command(newDevice,"recover-end","end",1,session));assertEquals(200,end.statusCode());assertEquals(firstDevice,object(object(body(end).get("snapshot")).get("session")).get("deviceId"));
-        assertEquals(firstDevice,jdbc.queryForObject("SELECT device_id FROM rhv_session_event_identity WHERE sequence=2",String.class));assertEquals(newDevice,jdbc.queryForObject("SELECT device_id FROM rhv_study_command WHERE applied_revision=2",String.class));
+        assertEquals(firstDevice,jdbc.queryForObject("SELECT device_id FROM rhv_study_event WHERE sequence=2",String.class));assertEquals(newDevice,jdbc.queryForObject("SELECT command_device_id FROM rhv_study_event WHERE applied_revision=2",String.class));
     }
     @Test void authenticationCsrfRolesAndForeignStudentCannotAuthorizeReadOrWrites() throws Exception {
         var c=login("student");String device=register(c);connect(c,device);
@@ -120,19 +120,19 @@ class StudyHttpTest {
     }
     @Test void leaseExpiryAndActualSessionExpiryBlockBeforeAnyStudyWrite() throws Exception {
         var c=login("student");String device=register(c);connect(c,device);String token=csrf(c);
-        jdbc.update("UPDATE rhv_device_connection SET expires_at=?",Timestamp.from(Instant.now().minusMillis(1)));
+        jdbc.update("UPDATE rhv_device_connection_version SET expires_at=? WHERE is_current",Timestamp.from(Instant.now().minusMillis(1)));
         var expired=send(c,"POST","/api/study/session/commands",encode(command(device,"expired","start",0,null)),token,"application/json");assertEquals(403,expired.statusCode());assertEquals("device_denied",body(expired).get("reason"));assertEquals(0,commands());
-        jdbc.update("UPDATE rhv_device_connection SET expires_at=? WHERE device_id=?",Timestamp.from(Instant.now().plusSeconds(60)),device);
+        jdbc.update("UPDATE rhv_device_connection_version SET expires_at=? WHERE device_id=? AND is_current",Timestamp.from(Instant.now().plusSeconds(60)),device);
         assertEquals(1,jdbc.update("UPDATE SPRING_SESSION SET LAST_ACCESS_TIME=0,EXPIRY_TIME=0 WHERE PRINCIPAL_NAME='student'"));
         var rejected=send(c,"POST","/api/study/session/read",encode(query(device)),token,"application/json");assertTrue(rejected.statusCode()==401||rejected.statusCode()==403);
         String code=(String)body(rejected).get("code");assertTrue("unauthenticated".equals(code)||"csrf_rejected".equals(code),rejected::body);assertEquals(0,commands());
     }
     @Test void membershipRevocationAndDatabaseCorruptionAreNeverEmptySuccess() throws Exception {
         var c=login("student");String device=register(c);connect(c,device);String token=csrf(c);
-        jdbc.update("UPDATE rhv_membership SET valid_until=? WHERE account_id='student'",Timestamp.from(Instant.now().minusMillis(1)));
+        jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE grant_kind='membership' AND account_id='student'",Timestamp.from(Instant.now().minusMillis(1)));
         assertEquals(403,send(c,"POST","/api/study/session/commands",encode(command(device,"revoked","start",0,null)),token,"application/json").statusCode());assertEquals(0,commands());
-        jdbc.update("UPDATE rhv_membership SET valid_until=NULL WHERE account_id='student'");assertEquals(200,post(c,"/api/study/session/commands",command(device,"start","start",0,null)).statusCode());
-        jdbc.update("UPDATE rhv_session_event_revision SET record_json=JSON_SET(record_json,'$.reason.code','tampered')");var corrupted=post(c,"/api/study/session/read",query(device));assertEquals(503,corrupted.statusCode());assertEquals("dependency_failure",body(corrupted).get("reason"));assertEquals(1,commands());
+        jdbc.update("UPDATE rhv_access_grant SET valid_until=NULL WHERE grant_kind='membership' AND account_id='student'");assertEquals(200,post(c,"/api/study/session/commands",command(device,"start","start",0,null)).statusCode());
+        jdbc.update("UPDATE rhv_study_event SET record_json=JSON_SET(record_json,'$.reason.code','tampered')");var corrupted=post(c,"/api/study/session/read",query(device));assertEquals(503,corrupted.statusCode());assertEquals("dependency_failure",body(corrupted).get("reason"));assertEquals(1,commands());
     }
     @Test void concurrentSameCommandHasOneEventAndCurrentDuplicatesWithPoolTwo() throws Exception {
         var c=login("student");String device=register(c);connect(c,device);String token=csrf(c),payload=encode(command(device,"same","start",0,null));
@@ -153,11 +153,11 @@ class StudyHttpTest {
         var read=post(c,"/api/study/session/read",query(device));assertEquals(200,read.statusCode());assertEquals(0,commands());
     }
     @Test void commitTimeGrantMembershipAndActualSessionExpiryRollBackEveryStudyRow() throws Exception {
-        var c=login("student");String device=register(c);connect(c,device);Timestamp original=jdbc.queryForObject("SELECT expires_at FROM rhv_device_connection WHERE device_id=?",Timestamp.class,device);
+        var c=login("student");String device=register(c);connect(c,device);Timestamp original=jdbc.queryForObject("SELECT expires_at FROM rhv_device_connection_version WHERE device_id=? AND is_current",Timestamp.class,device);
         for(String mode:List.of("grant","membership","session")) {
             var response=post(c,"/api/study/test-commit/"+device+"/"+mode,map());assertEquals(mode.equals("session")?401:403,response.statusCode(),mode);
-            for(String table:List.of("rhv_study_state","rhv_study_command","rhv_session_event_identity","rhv_session_event_revision"))assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM "+table,Long.class),mode+" "+table);
-            assertEquals(original,jdbc.queryForObject("SELECT expires_at FROM rhv_device_connection WHERE device_id=?",Timestamp.class,device));assertNull(jdbc.queryForObject("SELECT valid_until FROM rhv_membership WHERE account_id='student'",Timestamp.class));
+            for(String table:List.of("rhv_study_event","rhv_study_session"))assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM "+table,Long.class),mode+" "+table);
+            assertEquals(original,jdbc.queryForObject("SELECT expires_at FROM rhv_device_connection_version WHERE device_id=? AND is_current",Timestamp.class,device));assertNull(jdbc.queryForObject("SELECT valid_until FROM rhv_access_grant WHERE grant_kind='membership' AND account_id='student'",Timestamp.class));
         }
     }
     Socket partial(Client c,String token) throws Exception {

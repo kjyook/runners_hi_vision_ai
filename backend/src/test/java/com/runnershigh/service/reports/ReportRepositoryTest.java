@@ -40,7 +40,7 @@ class ReportRepositoryTest {
         List<Map<String,Object>> filter(String table,java.util.function.Predicate<Map<String,Object>>test){return store.table(table).values().stream().filter(test).map(com.runnershigh.service.observations.ObservationValues::copy).toList();}
         @Override public List<Map<String,Object>> queryForList(String sql){return queryForList(sql,new Object[0]);}
         @Override public List<Map<String,Object>> queryForList(String sql,Object...a){queries.add(sql);
-            if(sql.contains("FROM rhv_directory_version"))return List.of(map("singleton",1,"revision",1));
+            if(sql.contains("current_revision"))return List.of(map("singleton",1,"revision",1));
             if(sql.contains("FROM rhv_facility"))return List.of(map("facility_id",a[0],"status",store.facilityActive?"active":"disabled"));
             if(sql.contains("FROM rhv_intake_revision"))return List.of(map("singleton",1,"revision",0));
             if(sql.contains("FROM rhv_report_day"))return present(store.table("day").get(Store.key(a[0],a[1])));

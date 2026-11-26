@@ -1,5 +1,6 @@
 package com.runnershigh.service.observations;
 
+import com.runnershigh.service.shared.LegacyStorageFixtureOnly;
 import com.runnershigh.service.auth.AccountPrincipal;
 import com.runnershigh.service.devices.DeviceFailure;
 import com.runnershigh.service.devices.DevicePolicy;
@@ -12,6 +13,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.context.request.async.WebAsyncTask;
 
 @RestController
+@LegacyStorageFixtureOnly
 @RequestMapping("/api/observations")
 public final class ObservationIntakeController {
     private final ObservationIntakeService service;

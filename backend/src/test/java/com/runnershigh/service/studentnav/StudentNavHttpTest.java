@@ -113,11 +113,11 @@ class StudentNavHttpTest {
     @BeforeEach
     void seed() {
         testClock.fixed = null;
-        for (String t : List.of("rhv_study_interval_revision", "rhv_study_interval_root", "rhv_study_interval_student_day",
-                "rhv_study_interval_facility_gate", "rhv_nav_routine_block", "rhv_nav_routine", "rhv_nav_break_suggestion", "rhv_nav_session_link",
-                "rhv_nav_progress_event", "rhv_nav_study_plan", "rhv_nav_subject", "rhv_nav_daily_reflection", "rhv_nav_availability",
-                "rhv_nav_focus_hourly", "rhv_nav_focus_day", "rhv_session_event_revision", "rhv_session_event_identity", "rhv_study_state",
-                "rhv_device_registration", "rhv_device_enrollment", "rhv_teacher_assignment", "rhv_membership", "rhv_student",
+        for (String t : List.of("rhv_study_interval_revision", "rhv_study_interval_root", "rhv_study_sync_control WHERE facility_id<>''",
+                "rhv_nav_day_plan", "rhv_nav_break_suggestion", "rhv_study_event", "rhv_study_session",
+                "rhv_nav_progress_event", "rhv_nav_study_plan", "rhv_nav_subject", "rhv_nav_preferences",
+                "rhv_nav_focus_day",
+                "rhv_device_registration", "rhv_device_enrollment", "rhv_access_grant WHERE grant_kind='student_assignment'", "rhv_access_grant WHERE grant_kind='membership'", "rhv_student",
                 "rhv_facility", "rhv_account")) {
             jdbc.update("DELETE FROM " + t);
         }
@@ -129,10 +129,10 @@ class StudentNavHttpTest {
         }
         jdbc.update("INSERT INTO rhv_facility VALUES ('facility','Fixture','active')");
         jdbc.update("INSERT INTO rhv_student VALUES ('student','facility','학생','active'),('other','facility','다른 학생','active')");
-        jdbc.update("INSERT INTO rhv_membership VALUES ('m-s','student','facility','student','student',?,NULL)", Timestamp.from(before));
-        jdbc.update("INSERT INTO rhv_membership VALUES ('m-o','other','facility','student','other',?,NULL)", Timestamp.from(before));
-        jdbc.update("INSERT INTO rhv_membership VALUES ('m-t','teacher','facility','teacher',NULL,?,NULL)", Timestamp.from(before));
-        jdbc.update("UPDATE rhv_directory_version SET revision=revision+1");
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','m-s','student','facility','student','student',?,NULL)", Timestamp.from(before));
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','m-o','other','facility','student','other',?,NULL)", Timestamp.from(before));
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','m-t','teacher','facility','teacher',NULL,?,NULL)", Timestamp.from(before));
+        jdbc.update("UPDATE rhv_report_roster_history SET current_revision=current_revision+1 WHERE directory_revision=0");
         jdbc.update("INSERT INTO rhv_nav_subject VALUES ('subject-math',NULL,'수학',1,?)", Timestamp.from(before));
         jdbc.update("INSERT INTO rhv_device_enrollment VALUES ('enrollment',?,?,?,NULL)", "a".repeat(64), Timestamp.from(before),
                 Timestamp.from(before.plusSeconds(7 * 86_400)));
@@ -145,7 +145,7 @@ class StudentNavHttpTest {
         event("e1", 1, "start", start);
         event("e2", 2, "pause", pause);
         event("e3", 3, "resume", resume);
-        jdbc.update("INSERT INTO rhv_study_state VALUES ('facility','student',3,'session-1',?)",
+        jdbc.update("UPDATE rhv_study_session SET revision=3,record_json=?,is_current=TRUE WHERE session_id='session-1'",
                 "{\"facilityId\":\"facility\",\"studentId\":\"student\",\"revision\":3,\"session\":{\"sessionId\":\"session-1\",\"deviceId\":\"device\",\"state\":\"active\"}}");
     }
 
@@ -154,9 +154,16 @@ class StudentNavHttpTest {
     }
 
     void event(String id, String sessionId, int seq, String kind, Instant at) {
-        jdbc.update("INSERT INTO rhv_session_event_identity VALUES (?,?,?,?,?,?,'study_command')", id, sessionId, seq, "facility", "student", "device");
-        jdbc.update("INSERT INTO rhv_session_event_revision (event_id,event_revision,occurred_at_ms,received_at_ms,record_json) VALUES (?,1,?,?,?)",
-                id, at.toEpochMilli(), at.toEpochMilli(), JSON.writeValueAsString(Map.of("kind", kind, "sessionId", sessionId)));
+        if (seq == 1) jdbc.update("""
+                INSERT INTO rhv_study_session(session_id,facility_id,student_id) VALUES (?,'facility','student')
+                ON DUPLICATE KEY UPDATE session_id=session_id
+                """, sessionId);
+        jdbc.update("""
+                INSERT INTO rhv_study_event
+                (event_id,event_revision,session_id,sequence,facility_id,student_id,device_id,provenance,occurred_at_ms,received_at_ms,record_json)
+                VALUES (?,1,?,?,'facility','student','device','observation_intake',?,?,?)
+                """, id, sessionId, seq, at.toEpochMilli(), at.toEpochMilli(),
+                JSON.writeValueAsString(Map.of("kind", kind, "sessionId", sessionId)));
     }
 
     record Client(HttpClient http) {
@@ -288,6 +295,7 @@ class StudentNavHttpTest {
         assertFalse(blocks.isEmpty());
         var edited = call(s, "PATCH", "/api/student-nav/routines/blocks/" + blocks.get(0).get("blockId"), Map.of("status", "DONE"), null);
         assertEquals("EDITED", json(edited).get("generatedBy"));
+        assertEquals("좋았음", json(get(s, "/api/student-nav/reflections/" + today())).get("memo"));
         assertEquals(204, call(s, "POST", "/api/student-nav/break-suggestions", Map.of("sessionId", "session-1", "trigger", "TIME", "decision", "SKIPPED"), null).statusCode());
         assertEquals(404, call(s, "POST", "/api/student-nav/break-suggestions", Map.of("sessionId", "nope", "trigger", "TIME", "decision", "SKIPPED"), null).statusCode());
     }
@@ -323,7 +331,7 @@ class StudentNavHttpTest {
         try {
             assertTrue(studyRetention.runOnce().failedPhases().contains("interval_stats"));
             assertEquals(0, rows("rhv_nav_focus_day"), "failed archive rolls back the student day and its hours");
-            assertEquals(0, rows("rhv_nav_focus_hourly"));
+            assertEquals(0, daysWithHourlyStats());
             assertEquals(3, rows("rhv_study_interval_revision"), "durable summaries precede deletion");
         } finally {
             jdbc.execute("DROP TRIGGER reject_archive_fixture");
@@ -331,11 +339,11 @@ class StudentNavHttpTest {
 
         assertTrue(studyRetention.runOnce().failedPhases().isEmpty());
         assertEquals(2, archivedDays(), "including the next calendar day crossed by a source window");
-        assertEquals(0, rows("rhv_nav_focus_hourly"), "no time-of-day stats are materialized for either archive");
+        assertEquals(0, daysWithHourlyStats(), "no time-of-day stats are materialized for either archive");
         assertEquals(3, rows("rhv_study_interval_revision"), "archive-only poll");
         assertTrue(studyRetention.runOnce().failedPhases().isEmpty());
         assertEquals(1, rows("rhv_study_interval_revision"));
-        assertEquals(1, rows("rhv_study_interval_student_day"));
+        assertEquals(1, rows("rhv_study_sync_control WHERE student_id<>''"));
 
         var reportAfterDeletion = daily(login("student"), day);
         assertRetainedFocus(reportAfterDeletion, overnight.plusSeconds(900), 45);
@@ -365,6 +373,10 @@ class StudentNavHttpTest {
         assertEquals(900, expired.get("studySeconds"), "regular session time still exists");
         navRetention.purge();
         assertEquals(1, archivedDays(), "only the overnight calendar date still qualifies");
+    }
+
+    private int daysWithHourlyStats() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM rhv_nav_focus_day WHERE hourly_stats IS NOT NULL", Integer.class);
     }
 
     private int archivedDays() {
@@ -429,9 +441,9 @@ class StudentNavHttpTest {
 
         event(id + "-start", id, 1, "start", from);
         event(id + "-end", id, 2, "end", end);
-        jdbc.update("INSERT IGNORE INTO rhv_study_interval_facility_gate VALUES ('facility')");
+        jdbc.update("INSERT IGNORE INTO rhv_study_sync_control(facility_id,student_id,service_date) VALUES ('facility','','')");
         jdbc.update("""
-                INSERT INTO rhv_study_interval_student_day VALUES ('facility','student',?,1,1,?,0)
+                INSERT INTO rhv_study_sync_control VALUES ('facility','student',?,1,1,?,0)
                 ON DUPLICATE KEY UPDATE interval_count=interval_count+1,revision_count=revision_count+1,stored_bytes=stored_bytes+?
                 """, day.toString(), data.length, data.length);
         jdbc.update("""

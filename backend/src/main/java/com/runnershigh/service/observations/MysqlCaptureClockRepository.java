@@ -14,6 +14,15 @@ import static com.runnershigh.service.observations.ObservationValues.*;
 /** Append-only clock results, inside the caller's real authority/JDBC transaction. */
 @Repository
 public class MysqlCaptureClockRepository {
+    private static final String RECEIPT_SELECT="""
+            SELECT account_id,consumed_request_id AS request_id,challenge_id,capture_stream_id,facility_id,student_id,
+                   device_id,binding_revision,policy_version,receipt_auth_session_key AS auth_session_key,outcome,
+                   consumed_at_ms AS assessed_at_ms,binding_end_at_assessment_ms,clock_sync_id,base_at_ms,uncertainty_ms,
+                   valid_from_ms,valid_until_ms,received_mono_ms,max_drift_ppm,receipt_record_json AS record_json,
+                   receipt_payload_account_id AS payload_account_id,receipt_payload_request_id AS payload_request_id,
+                   receipt_payload_challenge_id AS payload_challenge_id,receipt_payload_clock_sync_id AS payload_clock_sync_id
+            FROM rhv_capture_clock_exchange WHERE receipt_record_json IS NOT NULL AND
+            """;
     private final JdbcTemplate jdbc;
     private final MysqlCaptureStreamRepository streams;
     private final Consumer<String> checkpoint;
@@ -71,8 +80,8 @@ public class MysqlCaptureClockRepository {
         public String accountId() {alive();return account;}
         public String now() {alive();return now;}
         public String authSessionKeyHash() {alive();return sessionHash;}
-        private Map<String,Object> challengeRow(String id) {return one(rows("SELECT * FROM rhv_capture_clock_challenge WHERE challenge_id=? OR payload_challenge_id=?",identifier(id),id));}
-        private Map<String,Object> receiptRow(String id) {return one(rows("SELECT * FROM rhv_capture_clock_receipt WHERE challenge_id=? OR payload_challenge_id=?",identifier(id),id));}
+        private Map<String,Object> challengeRow(String id) {return one(rows("SELECT * FROM rhv_capture_clock_exchange WHERE challenge_id=? OR payload_challenge_id=?",identifier(id),id));}
+        private Map<String,Object> receiptRow(String id) {return one(rows(RECEIPT_SELECT+"(challenge_id=? OR receipt_payload_challenge_id=?)",identifier(id),id));}
 
         private Map<String,Object> streamReference(Map<String,Object> request,String owner,String revision) {
             return streams.access(context,access->{
@@ -134,15 +143,15 @@ public class MysqlCaptureClockRepository {
             }catch(RuntimeException invalid){throw failure();}
         }
         public Map<String,Object> byProbeRequest(String id) {
-            identifier(id);var row=one(rows("SELECT * FROM rhv_capture_clock_challenge WHERE (account_id=? AND request_id=?) OR (payload_account_id=? AND payload_request_id=?)",account,id,account,id));
+            identifier(id);var row=one(rows("SELECT * FROM rhv_capture_clock_exchange WHERE (account_id=? AND request_id=?) OR (payload_account_id=? AND payload_request_id=?)",account,id,account,id));
             if(row==null)return null;var stored=checkedChallenge(row);require(Objects.equals(stored.get("accountId"),account)&&Objects.equals(object(stored.get("request")).get("requestId"),id));return stored;
         }
         public Map<String,Object> byChallenge(String id) {
             var row=challengeRow(id);if(row==null){require(receiptRow(id)==null);return null;}return checkedChallenge(row);
         }
         public Map<String,Object> byCommitRequest(String id) {
-            identifier(id);var row=one(rows("SELECT * FROM rhv_capture_clock_receipt WHERE (account_id=? AND request_id=?) OR (payload_account_id=? AND payload_request_id=?)",account,id,account,id));
-            if(row==null){require(rows("SELECT challenge_id FROM rhv_capture_clock_challenge WHERE account_id=? AND consumed_request_id=?",account,id).isEmpty());return null;}var stored=checkedReceipt(row,null,null);require(Objects.equals(stored.get("accountId"),account)&&Objects.equals(object(stored.get("request")).get("requestId"),id));return stored;
+            identifier(id);var row=one(rows(RECEIPT_SELECT+"((account_id=? AND consumed_request_id=?) OR (receipt_payload_account_id=? AND receipt_payload_request_id=?))",account,id,account,id));
+            if(row==null){require(rows("SELECT challenge_id FROM rhv_capture_clock_exchange WHERE account_id=? AND consumed_request_id=?",account,id).isEmpty());return null;}var stored=checkedReceipt(row,null,null);require(Objects.equals(stored.get("accountId"),account)&&Objects.equals(object(stored.get("request")).get("requestId"),id));return stored;
         }
         public Map<String,Object> receiptForChallenge(String id) {
             var challengeRow=challengeRow(id);var row=receiptRow(id);
@@ -150,7 +159,7 @@ public class MysqlCaptureClockRepository {
             var challenge=checkedChallengeBase(challengeRow);consumption(challengeRow,challenge,row);return row==null?null:checkedReceipt(row,challengeRow,challenge);
         }
         public Map<String,Object> bySyncId(String id) {
-            identifier(id);var row=one(rows("SELECT * FROM rhv_capture_clock_receipt WHERE clock_sync_id=? OR payload_clock_sync_id=?",id,id));
+            identifier(id);var row=one(rows(RECEIPT_SELECT+"(clock_sync_id=? OR receipt_payload_clock_sync_id=?)",id,id));
             if(row==null)return null;var stored=checkedReceipt(row,null,null);require("recorded".equals(stored.get("outcome"))&&Objects.equals(object(stored.get("measurement")).get("clockSyncId"),id));return stored;
         }
         private void capacity(String table,int maximum) {require(maximum>0);var rows=rows("SELECT COUNT(*) amount FROM "+table);require(rows.size()==1&&number(rows.getFirst(),"amount")<maximum);}
@@ -161,8 +170,8 @@ public class MysqlCaptureClockRepository {
             var reference=streamReference(request,account,text(stored,"bindingRevision"));var stream=object(reference.get("stored"));
             require(Objects.equals(stream.get("authSessionKeyHash"),sessionHash)&&compare(challenge.get("expiresAt"),reference.get("end"))<=0&&compare(challenge.get("expiresAt"),ServiceTime.format(context.sessionExpiresAt()))<=0);
             streams.access(context,access->{require(CaptureStreamService.usable(stream,object(stream.get("request")),access.facts(object(stream.get("request"))),access.effectiveEnd(stream),text(challenge,"serverSentAt"),sessionHash));return Boolean.TRUE;});
-            require(byProbeRequest(text(request,"requestId"))==null&&byChallenge(text(challenge,"challengeId"))==null);capacity("rhv_capture_clock_challenge",maximum);
-            require(update("INSERT INTO rhv_capture_clock_challenge(challenge_id,account_id,request_id,capture_stream_id,facility_id,student_id,device_id,client_clock_generation,binding_revision,policy_version,auth_session_key,nonce_digest,server_received_at_ms,server_sent_at_ms,expires_at_ms,record_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            require(byProbeRequest(text(request,"requestId"))==null&&byChallenge(text(challenge,"challengeId"))==null);capacity("rhv_capture_clock_exchange",maximum);
+            require(update("INSERT INTO rhv_capture_clock_exchange(challenge_id,account_id,request_id,capture_stream_id,facility_id,student_id,device_id,client_clock_generation,binding_revision,policy_version,auth_session_key,nonce_digest,server_received_at_ms,server_sent_at_ms,expires_at_ms,record_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     challenge.get("challengeId"),account,request.get("requestId"),request.get("captureStreamId"),request.get("facilityId"),request.get("studentId"),request.get("deviceId"),request.get("clientClockGeneration"),stored.get("bindingRevision"),object(stored.get("policy")).get("version"),sessionHash,CaptureClockRecords.nonceDigest(text(challenge,"nonce")),epoch(challenge.get("serverReceivedAt")),epoch(challenge.get("serverSentAt")),epoch(challenge.get("expiresAt")),encode(challengeStorage(stored,true)))==1);
             checkpoint.accept("challenge");require(byChallenge(text(challenge,"challengeId")).equals(stored));
         }
@@ -171,14 +180,21 @@ public class MysqlCaptureClockRepository {
             require(Objects.equals(stored.get("accountId"),account)&&Objects.equals(stored.get("authSessionKeyHash"),sessionHash));serverTime(stored.get("serverAssessedAt"));
             var challenge=byChallenge(text(request,"challengeId"));require(challenge!=null);stored=CaptureClockRecords.linkedReceipt(stored,challenge);
             var reference=streamReference(request,account,text(stored,"bindingRevision"));require(Objects.equals(stored.get("bindingEndAtAssessment"),reference.get("end")));
-            require(byCommitRequest(text(request,"requestId"))==null&&receiptForChallenge(text(request,"challengeId"))==null);capacity("rhv_capture_clock_receipt",maximum);
+            require(byCommitRequest(text(request,"requestId"))==null&&receiptForChallenge(text(request,"challengeId"))==null);capacity("rhv_capture_clock_exchange WHERE consumed_request_id IS NOT NULL",maximum);
             boolean recorded="recorded".equals(stored.get("outcome"));var profile=recorded?object(stored.get("measurement")):null;
             if(recorded)require(bySyncId(text(profile,"clockSyncId"))==null&&Objects.equals(stored.get("authSessionKeyHash"),challenge.get("authSessionKeyHash")));
-            require(update("INSERT INTO rhv_capture_clock_receipt(account_id,request_id,challenge_id,capture_stream_id,facility_id,student_id,device_id,binding_revision,policy_version,auth_session_key,outcome,assessed_at_ms,binding_end_at_assessment_ms,clock_sync_id,base_at_ms,uncertainty_ms,valid_from_ms,valid_until_ms,received_mono_ms,max_drift_ppm,record_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    account,request.get("requestId"),request.get("challengeId"),request.get("captureStreamId"),request.get("facilityId"),request.get("studentId"),request.get("deviceId"),stored.get("bindingRevision"),stored.get("policyVersion"),sessionHash,stored.get("outcome"),epoch(stored.get("serverAssessedAt")),epoch(stored.get("bindingEndAtAssessment")),
-                    recorded?profile.get("clockSyncId"):null,recorded?epoch(profile.get("estimatedServerAtClientReceive")):null,recorded?profile.get("uncertaintyMs"):null,recorded?epoch(profile.get("validFrom")):null,recorded?epoch(profile.get("validUntil")):null,recorded?profile.get("clientReceivedMonoMs"):null,recorded?profile.get("maxDriftPpm"):null,encode(receiptStorage(stored,true)))==1);
+            require(update("""
+                    UPDATE rhv_capture_clock_exchange
+                    SET consumed_request_id=?,consumed_at_ms=?,receipt_auth_session_key=?,outcome=?,binding_end_at_assessment_ms=?,
+                        clock_sync_id=?,base_at_ms=?,uncertainty_ms=?,valid_from_ms=?,valid_until_ms=?,received_mono_ms=?,
+                        max_drift_ppm=?,receipt_record_json=?
+                    WHERE challenge_id=? AND account_id=? AND consumed_request_id IS NULL AND consumed_at_ms IS NULL
+                    """,request.get("requestId"),epoch(stored.get("serverAssessedAt")),sessionHash,stored.get("outcome"),epoch(stored.get("bindingEndAtAssessment")),
+                    recorded?profile.get("clockSyncId"):null,recorded?epoch(profile.get("estimatedServerAtClientReceive")):null,
+                    recorded?profile.get("uncertaintyMs"):null,recorded?epoch(profile.get("validFrom")):null,recorded?epoch(profile.get("validUntil")):null,
+                    recorded?profile.get("clientReceivedMonoMs"):null,recorded?profile.get("maxDriftPpm"):null,encode(receiptStorage(stored,true)),
+                    request.get("challengeId"),account)==1);
             checkpoint.accept("receipt");
-            require(update("UPDATE rhv_capture_clock_challenge SET consumed_request_id=?,consumed_at_ms=? WHERE challenge_id=? AND account_id=? AND consumed_request_id IS NULL AND consumed_at_ms IS NULL",request.get("requestId"),epoch(stored.get("serverAssessedAt")),request.get("challengeId"),account)==1);
             checkpoint.accept("consumption");require(byCommitRequest(text(request,"requestId")).equals(stored));
         }
     }

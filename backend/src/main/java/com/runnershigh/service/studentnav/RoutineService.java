@@ -5,6 +5,7 @@ import com.runnershigh.service.studentnav.LearningRules.Eta;
 import com.runnershigh.service.studentnav.LearningRules.Task;
 import com.runnershigh.service.studentnav.LearningRules.Window;
 import com.runnershigh.service.studentnav.NavModels.Plan;
+import com.runnershigh.service.studentnav.NavRepository.RoutineBlock;
 import com.runnershigh.service.studentnav.NavViews.AvailabilityWindow;
 import com.runnershigh.service.studentnav.NavViews.RoutineBlockView;
 import com.runnershigh.service.studentnav.NavViews.RoutineView;
@@ -15,6 +16,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -68,21 +70,26 @@ public class RoutineService {
     public List<AvailabilityWindow> replaceAvailabilities(Me me, Map<String, Object> raw) {
         Map<String, Object> b = NavInput.body(raw, Set.of("windows"));
         List<AvailabilityWindow> ws = parseWindows(b.get("windows"));
+        if (ws.stream().anyMatch(w -> !w.end().withNano(0).isAfter(w.start().withNano(0)))) {
+            throw NavException.bad("invalid_window", "시작과 끝은 초 단위에서 서로 달라야 합니다.");
+        }
         repo.replaceAvailabilities(me.facilityId(), me.studentId(), ws.stream().map(w -> new Object[] {w.weekday(), w.start(), w.end()}).toList());
         return availabilities(me);
     }
 
     @Transactional(readOnly = true)
     public Optional<RoutineView> find(Me me, LocalDate date) {
-        Optional<String[]> r = repo.routine(me.facilityId(), me.studentId(), date);
-        if (r.isEmpty()) return Optional.empty();
-        Map<String, String> subjects = repo.subjectNames(me.facilityId());
-        Map<String, String> titles = new HashMap<>();
-        for (Plan p : repo.plans(me.facilityId(), me.studentId(), date, date)) titles.put(p.planId(), p.title());
-        List<RoutineBlockView> blocks = repo.blocks(r.get()[0]).stream().map(b -> new RoutineBlockView((String) b[0], (String) b[1],
-                b[1] == null ? null : titles.get(b[1]), (String) b[2], b[2] == null ? null : subjects.get(b[2]), (Instant) b[3], (Instant) b[4],
-                (String) b[5], (String) b[6], (String) b[7])).toList();
-        return Optional.of(new RoutineView(r.get()[0], date, r.get()[1], r.get()[2], blocks));
+        return repo.routine(me.facilityId(), me.studentId(), date).map(routine -> {
+            Map<String, String> subjects = repo.subjectNames(me.facilityId());
+            Map<String, String> titles = new HashMap<>();
+            for (Plan p : repo.plans(me.facilityId(), me.studentId(), date, date)) titles.put(p.planId(), p.title());
+            List<RoutineBlockView> blocks = routine.blocks().stream().map(b -> new RoutineBlockView(b.id(), b.planId(),
+                    b.planId() == null ? null : titles.get(b.planId()), b.subjectId(),
+                    b.subjectId() == null ? null : subjects.get(b.subjectId()),
+                    Instant.ofEpochMilli(b.startMs()), Instant.ofEpochMilli(b.endMs()), b.type(), b.label(), b.status()))
+                    .toList();
+            return new RoutineView(routine.id(), date, routine.generatedBy(), routine.algorithmVersion(), blocks);
+        });
     }
 
     /** 규칙으로 새로 만든다(같은 날짜 루틴은 바꿔 쓴다). windows 가 없으면 그 요일의 가능 시간 */
@@ -110,23 +117,29 @@ public class RoutineService {
         List<Block> blocks = LearningRules.routine(date, StudyMetrics.ZONE, source.stream().map(w -> new Window(w.start(), w.end())).toList(),
                 tasks, hourTendency, t.overall() == null ? 0.5 : t.overall(), lb[0], lb[1]);
         Instant now = clock.instant();
-        repo.deleteRoutine(f, s, date);
-        String id = NavIds.next("routine");
-        repo.insertRoutine(id, f, s, date, ALGORITHM_VERSION, now);
-        for (Block b : blocks) repo.insertBlock(id, b.planId(), b.subjectId(), b.startsAt(), b.endsAt(), b.type().name(), b.label());
+        List<RoutineBlock> saved = blocks.stream().map(b -> new RoutineBlock(NavIds.next("block"), b.planId(), b.subjectId(),
+                b.startsAt().toEpochMilli(), b.endsAt().toEpochMilli(), b.type().name(), b.label(), "PLANNED")).toList();
+        repo.putRoutine(f, s, date, NavIds.next("routine"), ALGORITHM_VERSION, saved, now);
         return find(me, date).orElseThrow();
     }
 
     public RoutineView updateBlock(Me me, String blockId, Map<String, Object> raw) {
         Map<String, Object> b = NavInput.body(raw, Set.of("startsAt", "endsAt", "status"));
         if (blockId == null || !NavInput.ID.matcher(blockId).matches()) throw NavException.notFound("루틴 블록");
-        Object[] row = repo.block(me.facilityId(), me.studentId(), blockId).orElseThrow(() -> NavException.notFound("루틴 블록"));
-        Instant start = b.get("startsAt") != null ? NavInput.instant(b.get("startsAt"), "startsAt") : (Instant) row[1];
-        Instant end = b.get("endsAt") != null ? NavInput.instant(b.get("endsAt"), "endsAt") : (Instant) row[2];
-        if (!end.isAfter(start)) throw NavException.bad("invalid_block_time", "끝 시각은 시작 시각보다 늦어야 합니다.");
+        String f = me.facilityId(), s = me.studentId();
+        var routine = repo.lockRoutineByBlock(f, s, blockId).orElseThrow(() -> NavException.notFound("루틴 블록"));
+        var block = routine.blocks().stream().filter(saved -> saved.id().equals(blockId)).findFirst().orElseThrow();
+        Instant start = b.get("startsAt") != null ? NavInput.instant(b.get("startsAt"), "startsAt") : Instant.ofEpochMilli(block.startMs());
+        Instant end = b.get("endsAt") != null ? NavInput.instant(b.get("endsAt"), "endsAt") : Instant.ofEpochMilli(block.endMs());
+        if (!end.truncatedTo(ChronoUnit.MILLIS).isAfter(start.truncatedTo(ChronoUnit.MILLIS))) {
+            throw NavException.bad("invalid_block_time", "끝 시각은 시작 시각보다 늦어야 합니다.");
+        }
         String status = NavInput.member(b, "status", BLOCK_STATUSES);
-        repo.updateBlock(blockId, (String) row[0], start, end, status, clock.instant());
-        return find(me, (LocalDate) row[3]).orElseThrow();
+        var edited = new RoutineBlock(block.id(), block.planId(), block.subjectId(), start.toEpochMilli(), end.toEpochMilli(),
+                block.type(), block.label(), status == null ? block.status() : status);
+        var blocks = routine.blocks().stream().map(saved -> saved.id().equals(blockId) ? edited : saved).toList();
+        repo.updateRoutineBlocks(f, s, routine, blocks, clock.instant());
+        return find(me, routine.date()).orElseThrow();
     }
 
     public void recordBreakDecision(Me me, Map<String, Object> raw) {

@@ -22,7 +22,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** rhv_supervision_* 테이블과 팀 rhv_study_state·rhv_student 읽기. 모든 시각은 UTC. */
+/** rhv_supervision_* 테이블과 팀 rhv_study_session·rhv_student 읽기. 모든 시각은 UTC. */
 @Repository
 public class SupervisionRepository {
 
@@ -46,7 +46,7 @@ public class SupervisionRepository {
         return jdbc.query("SELECT JSON_UNQUOTE(JSON_EXTRACT(record_json,'$.session.sessionId')) sid,"
                         + " JSON_UNQUOTE(JSON_EXTRACT(record_json,'$.session.deviceId')) did,"
                         + " JSON_UNQUOTE(JSON_EXTRACT(record_json,'$.session.state')) st"
-                        + " FROM rhv_study_state WHERE facility_id=? AND student_id=?",
+                        + " FROM rhv_study_session WHERE current_facility_id=? AND current_student_id=?",
                 (r, n) -> r.getString("sid") == null || "null".equals(r.getString("sid")) ? null
                         : new StudySession(r.getString("sid"), r.getString("did"), r.getString("st")),
                 facilityId, studentId).stream().filter(java.util.Objects::nonNull).findFirst();
@@ -57,8 +57,8 @@ public class SupervisionRepository {
         Map<String, StudySession> result = new HashMap<>();
         if (studentIds.isEmpty()) return result;
         named.query("SELECT student_id, session_id, JSON_UNQUOTE(JSON_EXTRACT(record_json,'$.session.deviceId')) did,"
-                        + " JSON_UNQUOTE(JSON_EXTRACT(record_json,'$.session.state')) st FROM rhv_study_state"
-                        + " WHERE facility_id=:f AND student_id IN (:ids)",
+                        + " JSON_UNQUOTE(JSON_EXTRACT(record_json,'$.session.state')) st FROM rhv_study_session"
+                        + " WHERE current_facility_id=:f AND current_student_id IN (:ids)",
                 new MapSqlParameterSource("f", facilityId).addValue("ids", studentIds),
                 (ResultSet r) -> {
                     String state = r.getString("st");
@@ -85,7 +85,7 @@ public class SupervisionRepository {
     }
 
     public boolean activeTeacher(String facilityId, String accountId, Instant now) {
-        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM rhv_membership WHERE facility_id=? AND account_id=? AND role='teacher'"
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM rhv_access_grant WHERE grant_kind='membership' AND facility_id=? AND account_id=? AND role='teacher'"
                 + " AND valid_from<=? AND (valid_until IS NULL OR valid_until>?)", Integer.class,
                 facilityId, accountId, ts(now), ts(now));
         return n != null && n > 0;
@@ -281,8 +281,9 @@ public class SupervisionRepository {
             return jdbc.query("SELECT * FROM rhv_supervision_classroom WHERE facility_id=? AND status='active'"
                     + " ORDER BY display_name, classroom_id", this::classroom, facilityId);
         }
-        return jdbc.query("SELECT c.* FROM rhv_supervision_classroom c JOIN rhv_supervision_classroom_teacher t"
-                + " ON t.classroom_id=c.classroom_id WHERE c.facility_id=? AND c.status='active' AND t.teacher_account_id=?"
+        return jdbc.query("SELECT c.* FROM rhv_supervision_classroom c JOIN rhv_access_grant t"
+                + " ON t.classroom_id=c.classroom_id AND t.facility_id=c.facility_id WHERE c.facility_id=? AND c.status='active'"
+                + " AND t.grant_kind='classroom_assignment' AND t.account_id=?"
                 + " ORDER BY c.display_name, c.classroom_id", this::classroom, facilityId, teacherAccountId);
     }
 
@@ -292,8 +293,8 @@ public class SupervisionRepository {
     }
 
     public boolean teacherOf(String classroomId, String accountId) {
-        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM rhv_supervision_classroom_teacher WHERE classroom_id=?"
-                + " AND teacher_account_id=?", Integer.class, classroomId, accountId);
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM rhv_access_grant WHERE grant_kind='classroom_assignment' AND classroom_id=?"
+                + " AND account_id=?", Integer.class, classroomId, accountId);
         return n != null && n > 0;
     }
 
@@ -313,8 +314,8 @@ public class SupervisionRepository {
     }
 
     public List<String> classroomTeacherIds(String classroomId) {
-        return jdbc.queryForList("SELECT teacher_account_id FROM rhv_supervision_classroom_teacher WHERE classroom_id=?"
-                + " ORDER BY teacher_account_id", String.class, classroomId);
+        return jdbc.queryForList("SELECT account_id FROM rhv_access_grant WHERE grant_kind='classroom_assignment' AND classroom_id=?"
+                + " ORDER BY account_id", String.class, classroomId);
     }
 
     /** 이 반의 학생 목록을 바꾼다. 다른 반에 있던 학생은 이 반으로 옮긴다. */
@@ -333,9 +334,9 @@ public class SupervisionRepository {
     }
 
     public void replaceClassroomTeachers(String facilityId, String classroomId, List<String> accountIds, Instant now) {
-        jdbc.update("DELETE FROM rhv_supervision_classroom_teacher WHERE classroom_id=?", classroomId);
+        jdbc.update("DELETE FROM rhv_access_grant WHERE grant_kind='classroom_assignment' AND facility_id=? AND classroom_id=?", facilityId, classroomId);
         for (String id : accountIds) {
-            jdbc.update("INSERT INTO rhv_supervision_classroom_teacher VALUES (?,?,?,?)", classroomId, facilityId, id, ts(now));
+            jdbc.update("INSERT INTO rhv_access_grant (grant_kind,classroom_id,facility_id,account_id,valid_from) VALUES ('classroom_assignment',?,?,?,?)", classroomId, facilityId, id, ts(now));
         }
     }
 

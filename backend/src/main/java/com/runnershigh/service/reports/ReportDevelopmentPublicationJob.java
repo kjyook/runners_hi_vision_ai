@@ -1,5 +1,6 @@
 package com.runnershigh.service.reports;
 
+import com.runnershigh.service.shared.LegacyStorageFixtureOnly;
 import com.runnershigh.service.observations.MysqlObservationRepository;
 import com.runnershigh.service.retention.StudyRetentionPolicy;
 import com.runnershigh.service.roster.MysqlRosterHistoryRepository;
@@ -29,6 +30,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import static com.runnershigh.service.observations.ObservationValues.*;
 
 @Configuration(proxyBeanMethods = false)
+@LegacyStorageFixtureOnly
 @Profile("report-publication-development & !report-development")
 @ConditionalOnProperty(prefix = "rhv.report-publication-development", name = "enabled", havingValue = "true")
 @EnableScheduling

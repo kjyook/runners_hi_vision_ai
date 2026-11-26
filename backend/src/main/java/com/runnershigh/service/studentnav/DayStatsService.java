@@ -27,7 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 학생 하루 집계(SPEC-017 WI-07·08 이식, SPEC-018-WI-04). 공부·순공·휴식은 팀 학습 세션(시작·일시정지·종료)에서,
  * AI 추정 지표는 팀 15분 구간의 관찰별 값에서 서울 시간별로 만든다. 시간대별 몰입도는 5분 칸·3분류(Q-01).
  * <p>
- * 확정된 지난 날짜(학습일 끝 + 3시간, 팀 02시 보완 이후)는 rhv_nav_focus_hourly·day 에 저장해 다시 쓴다(90일, Q-06).
+ * 확정된 지난 날짜(학습일 끝 + 3시간, 팀 02시 보완 이후)는 rhv_nav_focus_day 에 저장해 다시 쓴다(90일, Q-06).
  */
 @Service
 @Transactional
@@ -301,11 +301,13 @@ public class DayStatsService {
     }
 
     private void storeSummary(String f, String s, DayStats d, Instant now) {
+        Map<Integer, long[]> hours = new LinkedHashMap<>();
         for (HourStats h : d.hours()) {
             Counts c = h.counts();
-            repo.storeHour(f, s, d.date(), h.hour(), new long[] {c.focused(), c.lyingDown(), c.phoneUsage(), c.absence(), c.undetermined(),
-                    h.focusedSeconds(), h.observedSeconds(), h.studySeconds(), h.netSeconds(), h.cameraNetSeconds()}, now);
+            hours.put(h.hour(), new long[] {c.focused(), c.lyingDown(), c.phoneUsage(), c.absence(), c.undetermined(),
+                    h.focusedSeconds(), h.observedSeconds(), h.studySeconds(), h.netSeconds(), h.cameraNetSeconds(), now.toEpochMilli()});
         }
+        repo.storeHours(f, s, d.date(), hours);
         repo.storeDay(f, s, d.date(), d.longestStreakSeconds(), d.absenceCount(), d.cadence().toMillis(), now);
     }
 }

@@ -39,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @Testcontainers
 @Import(ReportRetentionHttpMysqlTest.TimeConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "spring.flyway.target=44",
     "rhv.study-retention.enabled=true", "rhv.study-retention.poll-delay=PT1H",
     // Spring Session writes its JDBC idle expiry with the wall clock. The app clock advances past 90 days.
     "spring.session.timeout=365d", "server.servlet.session.timeout=365d",
@@ -164,9 +165,9 @@ class ReportRetentionHttpMysqlTest {
         jdbc.update("INSERT INTO rhv_student VALUES ('student-a','facility-a','Fixture A','active'),('student-b','facility-a','Fixture B','active')");
         for (String account : List.of("teacher", "unassigned")) {
             jdbc.update("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)", account, account, hash, since);
-            jdbc.update("INSERT INTO rhv_membership VALUES (?,?,'facility-a','teacher',NULL,?,NULL)", "member-" + account, account, since);
+            jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership',?,?,'facility-a','teacher',NULL,?,NULL)", "member-" + account, account, since);
         }
-        jdbc.update("INSERT INTO rhv_teacher_assignment VALUES('assigned','teacher','facility-a','student-a',?,NULL)", since);
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until) VALUES ('student_assignment','assigned','teacher','facility-a','student-a',?,NULL)", since);
         jdbc.update("INSERT INTO rhv_report_day (facility_id,service_date,latest_revision) VALUES ('other','2027-02-01',0)");
 
         var fixture = ReportRepositoryTest.supplementFixture();

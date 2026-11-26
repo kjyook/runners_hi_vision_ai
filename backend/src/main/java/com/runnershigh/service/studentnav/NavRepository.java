@@ -11,7 +11,6 @@ import com.runnershigh.service.studentnav.NavModels.Subject;
 import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Time;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -19,6 +18,7 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,12 +28,18 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 /** rhv_nav_* 테이블 읽기·쓰기와 팀 학습 세션 기록 읽기(SPEC-018-WI-04). 시각은 UTC, 날짜는 서울 학습일. */
 @Repository
 public class NavRepository {
 
     private static final Calendar UTC = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final TypeReference<List<RoutineBlock>> ROUTINE_BLOCKS = new TypeReference<>() {};
+    private static final TypeReference<List<SavedAvailability>> AVAILABILITIES = new TypeReference<>() {};
+    private static final TypeReference<Map<Integer, long[]>> HOURS = new TypeReference<>() {};
 
     private final JdbcTemplate jdbc;
     private final NamedParameterJdbcTemplate named;
@@ -143,7 +149,8 @@ public class NavRepository {
     /** 현재 팀 학습 세션(sessionId, state). 없으면 empty */
     public Optional<String[]> currentSession(String f, String s) {
         return jdbc.query("SELECT JSON_UNQUOTE(JSON_EXTRACT(record_json,'$.session.sessionId')),"
-                        + " JSON_UNQUOTE(JSON_EXTRACT(record_json,'$.session.state')) FROM rhv_study_state WHERE facility_id=? AND student_id=?",
+                        + " JSON_UNQUOTE(JSON_EXTRACT(record_json,'$.session.state')) FROM rhv_study_session"
+                        + " WHERE current_facility_id=? AND current_student_id=?",
                 (r, n) -> new String[] {r.getString(1), r.getString(2)}, f, s).stream()
                 .filter(x -> x[0] != null && !"null".equals(x[0])).findFirst();
     }
@@ -151,18 +158,18 @@ public class NavRepository {
     /** [from, to) 와 겹칠 수 있는 이 학생의 팀 학습 세션(이벤트 순서대로 재구성) */
     public List<SessionSpan> sessions(String f, String s, Instant from, Instant to, Instant now) {
         List<String> ids = new ArrayList<>(jdbc.queryForList(
-                "SELECT DISTINCT i.session_id FROM rhv_session_event_identity i JOIN rhv_session_event_revision r ON r.event_id=i.event_id"
-                        + " WHERE i.facility_id=? AND i.student_id=? AND r.occurred_at_ms>=? AND r.occurred_at_ms<?",
+                "SELECT DISTINCT session_id FROM rhv_study_event"
+                        + " WHERE facility_id=? AND student_id=? AND occurred_at_ms>=? AND occurred_at_ms<?",
                 String.class, f, s, from.minusSeconds(86_400).toEpochMilli(), to.toEpochMilli()));
         currentSession(f, s).ifPresent(c -> {
             if (!ids.contains(c[0])) ids.add(c[0]);
         });
         if (ids.isEmpty()) return List.of();
         Map<String, List<Object[]>> events = new LinkedHashMap<>();
-        named.query("SELECT i.session_id, i.sequence, r.occurred_at_ms, JSON_UNQUOTE(JSON_EXTRACT(r.record_json,'$.kind')) kind"
-                        + " FROM rhv_session_event_identity i JOIN rhv_session_event_revision r ON r.event_id=i.event_id"
-                        + " AND r.event_revision=(SELECT MAX(x.event_revision) FROM rhv_session_event_revision x WHERE x.event_id=i.event_id)"
-                        + " WHERE i.facility_id=:f AND i.student_id=:s AND i.session_id IN (:ids) ORDER BY i.session_id, i.sequence",
+        named.query("SELECT e.session_id, e.sequence, e.occurred_at_ms, JSON_UNQUOTE(JSON_EXTRACT(e.record_json,'$.kind')) kind"
+                        + " FROM rhv_study_event e"
+                        + " WHERE e.event_revision=(SELECT MAX(x.event_revision) FROM rhv_study_event x WHERE x.event_id=e.event_id)"
+                        + " AND e.facility_id=:f AND e.student_id=:s AND e.session_id IN (:ids) ORDER BY e.session_id, e.sequence",
                 new MapSqlParameterSource("f", f).addValue("s", s).addValue("ids", ids), (ResultSet r) -> {
                     events.computeIfAbsent(r.getString(1), k -> new ArrayList<>())
                             .add(new Object[] {Instant.ofEpochMilli(r.getLong(3)), r.getString(4)});
@@ -199,17 +206,17 @@ public class NavRepository {
 
     /** 이 학생의 팀 학습 세션인지 */
     public boolean ownsSession(String f, String s, String sessionId) {
-        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM rhv_session_event_identity WHERE facility_id=? AND student_id=? AND session_id=?",
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM rhv_study_session WHERE facility_id=? AND student_id=? AND session_id=?",
                 Integer.class, f, s, sessionId);
-        if (n != null && n > 0) return true;
-        return currentSession(f, s).map(c -> c[0].equals(sessionId)).orElse(false);
+        return n != null && n > 0;
     }
 
     public Map<String, Link> links(String f, String s, Collection<String> sessionIds) {
         Map<String, Link> m = new LinkedHashMap<>();
         if (sessionIds.isEmpty()) return m;
-        named.query("SELECT session_id, plan_id, subject_id, session_type FROM rhv_nav_session_link WHERE facility_id=:f AND student_id=:s"
-                        + " AND session_id IN (:ids)", new MapSqlParameterSource("f", f).addValue("s", s).addValue("ids", sessionIds),
+        named.query("SELECT session_id, plan_id, subject_id, session_type FROM rhv_study_session WHERE facility_id=:f AND student_id=:s"
+                        + " AND session_id IN (:ids) AND session_type IS NOT NULL",
+                new MapSqlParameterSource("f", f).addValue("s", s).addValue("ids", sessionIds),
                 (ResultSet r) -> {
                     m.put(r.getString(1), new Link(r.getString(2), r.getString(3), r.getString(4)));
                 });
@@ -217,82 +224,96 @@ public class NavRepository {
     }
 
     public void upsertLink(String sessionId, String f, String s, Link l, Instant now) {
-        jdbc.update("INSERT INTO rhv_nav_session_link VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE plan_id=VALUES(plan_id),"
-                + " subject_id=VALUES(subject_id), session_type=VALUES(session_type), linked_at=VALUES(linked_at)",
-                sessionId, f, s, l.planId(), l.subjectId(), l.sessionType(), ts(now));
+        jdbc.update("""
+                UPDATE rhv_study_session SET plan_id=?,subject_id=?,session_type=?,linked_at=?
+                WHERE session_id=? AND facility_id=? AND student_id=?
+                """, l.planId(), l.subjectId(), l.sessionType(), ts(now), sessionId, f, s);
     }
 
     // ------------------------------------------------------------------ 하루 메모
 
     public Optional<Object[]> reflection(String f, String s, LocalDate d) {
-        return jdbc.query("SELECT satisfaction, memo, updated_at FROM rhv_nav_daily_reflection WHERE facility_id=? AND student_id=?"
-                        + " AND study_date=?", (r, n) -> new Object[] {r.getObject(1, Integer.class), r.getString(2), time(r, "updated_at")},
+        return jdbc.query("""
+                SELECT satisfaction, memo, reflection_updated_at
+                FROM rhv_nav_day_plan WHERE facility_id=? AND student_id=? AND study_date=? AND reflection_updated_at IS NOT NULL
+                """, (r, n) -> new Object[] {r.getObject(1, Integer.class), r.getString(2), time(r, "reflection_updated_at")},
                 f, s, Date.valueOf(d)).stream().findFirst();
     }
 
     public void putReflection(String f, String s, LocalDate d, Integer satisfaction, String memo, Instant now) {
-        jdbc.update("INSERT INTO rhv_nav_daily_reflection VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE satisfaction=VALUES(satisfaction),"
-                + " memo=VALUES(memo), updated_at=VALUES(updated_at)", f, s, Date.valueOf(d), satisfaction, memo, ts(now));
+        jdbc.update("""
+                INSERT INTO rhv_nav_day_plan (facility_id, student_id, study_date, satisfaction, memo, reflection_updated_at)
+                VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE satisfaction=VALUES(satisfaction), memo=VALUES(memo),
+                    reflection_updated_at=VALUES(reflection_updated_at)
+                """, f, s, Date.valueOf(d), satisfaction, memo, ts(now));
     }
 
     // ------------------------------------------------------------------ 가능 시간·루틴·휴식 제안
 
+    private record SavedAvailability(String id, int weekday, String start, String end) {}
+
     public List<Object[]> availabilities(String f, String s) {
-        return jdbc.query("SELECT weekday, start_time, end_time FROM rhv_nav_availability WHERE facility_id=? AND student_id=?"
-                        + " ORDER BY weekday, start_time",
-                (r, n) -> new Object[] {r.getInt(1), r.getTime(2).toLocalTime(), r.getTime(3).toLocalTime()}, f, s);
+        return jdbc.query("""
+                SELECT availability FROM rhv_nav_preferences WHERE facility_id=? AND student_id=? AND availability IS NOT NULL
+                """, (r, n) -> JSON.readValue(r.getString(1), AVAILABILITIES), f, s)
+                .stream().flatMap(List::stream)
+                .sorted(Comparator.comparingInt(SavedAvailability::weekday).thenComparing(SavedAvailability::start)
+                        .thenComparing(SavedAvailability::id))
+                .map(w -> new Object[] {w.weekday(), LocalTime.parse(w.start()), LocalTime.parse(w.end())})
+                .toList();
     }
 
     public void replaceAvailabilities(String f, String s, List<Object[]> windows) {
-        jdbc.update("DELETE FROM rhv_nav_availability WHERE facility_id=? AND student_id=?", f, s);
-        for (Object[] w : windows) {
-            jdbc.update("INSERT INTO rhv_nav_availability VALUES (?,?,?,?,?,?)", NavIds.next("avail"), f, s, w[0],
-                    Time.valueOf((LocalTime) w[1]), Time.valueOf((LocalTime) w[2]));
-        }
+        var rows = windows.stream().map(w -> new SavedAvailability(NavIds.next("avail"), (int) w[0],
+                ((LocalTime) w[1]).withNano(0).toString(), ((LocalTime) w[2]).withNano(0).toString())).toList();
+        jdbc.update("""
+                INSERT INTO rhv_nav_preferences (facility_id, student_id, availability)
+                VALUES (?,?,?) ON DUPLICATE KEY UPDATE availability=VALUES(availability)
+                """, f, s, JSON.writeValueAsString(rows));
     }
 
-    public Optional<String[]> routine(String f, String s, LocalDate d) {
-        return jdbc.query("SELECT routine_id, generated_by, algorithm_version FROM rhv_nav_routine WHERE facility_id=? AND student_id=?"
-                        + " AND routine_date=?", (r, n) -> new String[] {r.getString(1), r.getString(2), r.getString(3)}, f, s, Date.valueOf(d))
-                .stream().findFirst();
+    record RoutineBlock(String id, String planId, String subjectId, long startMs, long endMs, String type, String label, String status) {}
+
+    record SavedRoutine(String id, LocalDate date, String generatedBy, String algorithmVersion, List<RoutineBlock> blocks) {}
+
+    private static SavedRoutine routineRow(ResultSet r, int index) throws SQLException {
+        var blocks = JSON.readValue(r.getString("routine_blocks"), ROUTINE_BLOCKS).stream()
+                .sorted(Comparator.comparingLong(RoutineBlock::startMs).thenComparing(RoutineBlock::id)).toList();
+        return new SavedRoutine(r.getString("routine_id"), r.getDate("study_date").toLocalDate(),
+                r.getString("routine_generated_by"), r.getString("routine_algorithm_version"), blocks);
     }
 
-    public List<Object[]> blocks(String routineId) {
-        return jdbc.query("SELECT block_id, plan_id, subject_id, starts_at, ends_at, block_type, label, status FROM rhv_nav_routine_block"
-                        + " WHERE routine_id=? ORDER BY starts_at, block_id",
-                (r, n) -> new Object[] {r.getString(1), r.getString(2), r.getString(3), time(r, "starts_at"), time(r, "ends_at"),
-                        r.getString(6), r.getString(7), r.getString(8)}, routineId);
+    Optional<SavedRoutine> routine(String f, String s, LocalDate d) {
+        return jdbc.query("""
+                SELECT routine_id, study_date, routine_generated_by, routine_algorithm_version, routine_blocks
+                FROM rhv_nav_day_plan WHERE facility_id=? AND student_id=? AND study_date=? AND routine_id IS NOT NULL
+                """, NavRepository::routineRow, f, s, Date.valueOf(d)).stream().findFirst();
     }
 
-    public void deleteRoutine(String f, String s, LocalDate d) {
-        for (String id : jdbc.queryForList("SELECT routine_id FROM rhv_nav_routine WHERE facility_id=? AND student_id=? AND routine_date=?",
-                String.class, f, s, Date.valueOf(d))) {
-            jdbc.update("DELETE FROM rhv_nav_routine_block WHERE routine_id=?", id);
-            jdbc.update("DELETE FROM rhv_nav_routine WHERE routine_id=?", id);
-        }
+    void putRoutine(String f, String s, LocalDate d, String id, String version, List<RoutineBlock> blocks, Instant now) {
+        jdbc.update("""
+                INSERT INTO rhv_nav_day_plan (facility_id, student_id, study_date, routine_id, routine_generated_by,
+                    routine_algorithm_version, routine_created_at, routine_updated_at, routine_blocks)
+                VALUES (?,?,?,?,'RULE',?,?,?,?) ON DUPLICATE KEY UPDATE routine_id=VALUES(routine_id),
+                    routine_generated_by=VALUES(routine_generated_by), routine_algorithm_version=VALUES(routine_algorithm_version),
+                    routine_created_at=VALUES(routine_created_at), routine_updated_at=VALUES(routine_updated_at),
+                    routine_blocks=VALUES(routine_blocks)
+                """, f, s, Date.valueOf(d), id, version, ts(now), ts(now), JSON.writeValueAsString(blocks));
     }
 
-    public void insertRoutine(String id, String f, String s, LocalDate d, String version, Instant now) {
-        jdbc.update("INSERT INTO rhv_nav_routine VALUES (?,?,?,?,'RULE',?,?,?)", id, f, s, Date.valueOf(d), version, ts(now), ts(now));
+    Optional<SavedRoutine> lockRoutineByBlock(String f, String s, String blockId) {
+        return jdbc.query("""
+                SELECT routine_id, study_date, routine_generated_by, routine_algorithm_version, routine_blocks
+                FROM rhv_nav_day_plan WHERE facility_id=? AND student_id=?
+                    AND JSON_CONTAINS(routine_blocks, JSON_OBJECT('id', ?)) FOR UPDATE
+                """, NavRepository::routineRow, f, s, blockId).stream().findFirst();
     }
 
-    public void insertBlock(String routineId, String planId, String subjectId, Instant start, Instant end, String type, String label) {
-        jdbc.update("INSERT INTO rhv_nav_routine_block VALUES (?,?,?,?,?,?,?,?,'PLANNED')", NavIds.next("block"), routineId, planId,
-                subjectId, ts(start), ts(end), type, label);
-    }
-
-    /** 블록의 (routineId, startsAt, endsAt, routineDate). 다른 학생 블록이면 empty */
-    public Optional<Object[]> block(String f, String s, String blockId) {
-        return jdbc.query("SELECT b.routine_id, b.starts_at, b.ends_at, r.routine_date FROM rhv_nav_routine_block b"
-                        + " JOIN rhv_nav_routine r ON r.routine_id=b.routine_id WHERE b.block_id=? AND r.facility_id=? AND r.student_id=?",
-                (r, n) -> new Object[] {r.getString(1), time(r, "starts_at"), time(r, "ends_at"), r.getDate(4).toLocalDate()},
-                blockId, f, s).stream().findFirst();
-    }
-
-    public void updateBlock(String blockId, String routineId, Instant start, Instant end, String status, Instant now) {
-        jdbc.update("UPDATE rhv_nav_routine_block SET starts_at=?, ends_at=?, status=COALESCE(?, status) WHERE block_id=?",
-                ts(start), ts(end), status, blockId);
-        jdbc.update("UPDATE rhv_nav_routine SET generated_by='EDITED', updated_at=? WHERE routine_id=?", ts(now), routineId);
+    void updateRoutineBlocks(String f, String s, SavedRoutine routine, List<RoutineBlock> blocks, Instant now) {
+        jdbc.update("""
+                UPDATE rhv_nav_day_plan SET routine_blocks=?, routine_generated_by='EDITED', routine_updated_at=?
+                WHERE facility_id=? AND student_id=? AND study_date=? AND routine_id=?
+                """, JSON.writeValueAsString(blocks), ts(now), f, s, Date.valueOf(routine.date()), routine.id());
     }
 
     public void insertSuggestion(String f, String s, String sessionId, String trigger, String decision, Instant now) {
@@ -325,13 +346,11 @@ public class NavRepository {
     }
 
     FocusTotals legacyTotals(String f, String s, LocalDate d) {
-        return jdbc.queryForObject("""
-                SELECT COALESCE(SUM(focused_frames),0) AS focused_frames, COALESCE(SUM(lying_frames),0) AS lying_frames,
-                       COALESCE(SUM(phone_frames),0) AS phone_frames, COALESCE(SUM(absence_frames),0) AS absence_frames,
-                       COALESCE(SUM(undetermined_frames),0) AS undetermined_frames, COALESCE(SUM(focused_seconds),0) AS focused_seconds,
-                       COALESCE(SUM(camera_net_seconds),0) AS camera_net_seconds
-                FROM rhv_nav_focus_hourly WHERE facility_id=? AND student_id=? AND study_date=?
-                """, (row, n) -> focusTotals(row), f, s, Date.valueOf(d));
+        long[] totals = new long[10];
+        for (var hour : cachedHours(f, s, d).values()) {
+            for (int i = 0; i < totals.length; i++) totals[i] += hour[i];
+        }
+        return new FocusTotals(new Counts(totals[0], totals[1], totals[2], totals[3], totals[4]), totals[5], totals[9]);
     }
 
     private static FocusTotals focusTotals(ResultSet row) throws SQLException {
@@ -365,28 +384,22 @@ public class NavRepository {
     }
 
     void deleteCachedHours(String f, String s, LocalDate d) {
-        jdbc.update("DELETE FROM rhv_nav_focus_hourly WHERE facility_id=? AND student_id=? AND study_date=?",
+        jdbc.update("UPDATE rhv_nav_focus_day SET hourly_stats=NULL WHERE facility_id=? AND student_id=? AND study_date=?",
                 f, s, Date.valueOf(d));
     }
 
-    /** hour → [focused, lying, phone, absence, undetermined, focusedSec, observedSec, studySec, netSec, cameraNetSec] */
+    /** Hour data ends with its original computation timestamp in epoch milliseconds. */
     public Map<Integer, long[]> cachedHours(String f, String s, LocalDate d) {
-        Map<Integer, long[]> m = new LinkedHashMap<>();
-        jdbc.query("SELECT * FROM rhv_nav_focus_hourly WHERE facility_id=? AND student_id=? AND study_date=?", (ResultSet r) -> {
-            m.put(r.getInt("hour"), new long[] {r.getLong("focused_frames"), r.getLong("lying_frames"), r.getLong("phone_frames"),
-                    r.getLong("absence_frames"), r.getLong("undetermined_frames"), r.getLong("focused_seconds"),
-                    r.getLong("observed_seconds"), r.getLong("study_seconds"), r.getLong("net_seconds"), r.getLong("camera_net_seconds")});
-        }, f, s, Date.valueOf(d));
-        return m;
+        return jdbc.query("""
+                SELECT hourly_stats FROM rhv_nav_focus_day
+                WHERE facility_id=? AND student_id=? AND study_date=? AND hourly_stats IS NOT NULL
+                """, (r, n) -> JSON.readValue(r.getString(1), HOURS), f, s, Date.valueOf(d))
+                .stream().findFirst().orElse(Map.of());
     }
 
-    public void storeHour(String f, String s, LocalDate d, int hour, long[] v, Instant now) {
-        jdbc.update("INSERT INTO rhv_nav_focus_hourly VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE"
-                        + " focused_frames=VALUES(focused_frames), lying_frames=VALUES(lying_frames), phone_frames=VALUES(phone_frames),"
-                        + " absence_frames=VALUES(absence_frames), undetermined_frames=VALUES(undetermined_frames),"
-                        + " focused_seconds=VALUES(focused_seconds), observed_seconds=VALUES(observed_seconds), study_seconds=VALUES(study_seconds),"
-                        + " net_seconds=VALUES(net_seconds), camera_net_seconds=VALUES(camera_net_seconds), computed_at=VALUES(computed_at)",
-                f, s, Date.valueOf(d), hour, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], ts(now));
+    void storeHours(String f, String s, LocalDate d, Map<Integer, long[]> hours) {
+        jdbc.update("UPDATE rhv_nav_focus_day SET hourly_stats=? WHERE facility_id=? AND student_id=? AND study_date=?",
+                hours.isEmpty() ? null : JSON.writeValueAsString(hours), f, s, Date.valueOf(d));
     }
 
     public void storeDay(String f, String s, LocalDate d, long longest, int absences, long cadenceMs, Instant now) {
@@ -399,8 +412,7 @@ public class NavRepository {
     }
 
     public int purgeSummaries(LocalDate before) {
-        int n = jdbc.update("DELETE FROM rhv_nav_focus_hourly WHERE study_date <= ? LIMIT 5000", Date.valueOf(before));
-        return n + jdbc.update("DELETE FROM rhv_nav_focus_day WHERE study_date <= ? LIMIT 5000", Date.valueOf(before));
+        return jdbc.update("DELETE FROM rhv_nav_focus_day WHERE study_date <= ? LIMIT 5000", Date.valueOf(before));
     }
 
     // ------------------------------------------------------------------ 공통

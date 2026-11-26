@@ -44,7 +44,7 @@ public final class StudentNavIntervalReader {
     /** An older retention build may already have removed part of a day before the archive existed. */
     public boolean incomplete(String facilityId, String studentId, String serviceDate) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS (SELECT 1 FROM rhv_study_interval_student_day d
+                SELECT EXISTS (SELECT 1 FROM rhv_study_sync_control d
                     WHERE d.facility_id=? AND d.student_id=? AND d.service_date=? AND d.interval_count> (
                         SELECT COUNT(*) FROM rhv_study_interval_root r
                             JOIN rhv_study_interval_revision v ON v.interval_id=r.interval_id AND v.interval_revision=r.latest_revision

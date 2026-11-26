@@ -66,15 +66,14 @@ class CaptureClockHttpIntegrationTest {
     Map<String,Object> issue(Active active,String id) {return map("schemaVersion",1L,"requestId",id,"facilityId","facility","studentId","student","deviceId",active.device,"sessionId",active.session,"sessionRevision",1L,"clientInstanceId","tab");}
     long bindings(){return jdbc.queryForObject("SELECT COUNT(*) FROM rhv_capture_stream_binding",Long.class);}
     @BeforeEach void seed() {
-        jdbc.update("DELETE FROM rhv_report_roster_history");
-        // Connection DELETE writes an epoch, so clear epochs after deleting live connections.
-        for(String table:List.of("rhv_capture_clock_receipt","rhv_capture_clock_challenge","rhv_capture_stream_binding","rhv_study_command","rhv_session_event_revision","rhv_session_event_identity","rhv_study_state",
-                "rhv_device_receipt","rhv_device_connection","rhv_device_connection_epoch","rhv_device_registration","rhv_device_enrollment",
-                "rhv_roster_snapshot","SPRING_SESSION_ATTRIBUTES","SPRING_SESSION","rhv_teacher_assignment","rhv_membership","rhv_student","rhv_facility","rhv_account"))jdbc.update("DELETE FROM "+table);
-        jdbc.update("UPDATE rhv_directory_version SET revision=1");if(passwordHash==null)passwordHash=encoder.encode(PASSWORD);var before=Timestamp.from(Instant.now().minusSeconds(60));
+        jdbc.update("DELETE FROM rhv_report_roster_history WHERE directory_revision>0");
+        for(String table:List.of("rhv_capture_clock_exchange","rhv_capture_stream_binding","rhv_study_event","rhv_study_session",
+                "rhv_device_receipt","rhv_device_connection_version","rhv_device_registration","rhv_device_enrollment",
+                "rhv_roster_snapshot","SPRING_SESSION_ATTRIBUTES","SPRING_SESSION","rhv_access_grant WHERE grant_kind='student_assignment'","rhv_access_grant WHERE grant_kind='membership'","rhv_student","rhv_facility","rhv_account"))jdbc.update("DELETE FROM "+table);
+        jdbc.update("UPDATE rhv_report_roster_history SET current_revision=1 WHERE directory_revision=0");if(passwordHash==null)passwordHash=encoder.encode(PASSWORD);var before=Timestamp.from(Instant.now().minusSeconds(60));
         for(String account:List.of("student","other","teacher"))jdbc.update("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)",account,account+".login",passwordHash,before);
         jdbc.update("INSERT INTO rhv_facility VALUES ('facility','Fixture','active')");jdbc.update("INSERT INTO rhv_student VALUES ('student','facility','Student','active'),('other','facility','Other','active')");
-        for(String account:List.of("student","other","teacher"))jdbc.update("INSERT INTO rhv_membership VALUES (?,?,?,?,?,?,NULL)","membership-"+account,account,"facility",account.equals("teacher")?"teacher":"student",account.equals("teacher")?null:account,before);
+        for(String account:List.of("student","other","teacher"))jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership',?,?,?,?,?,?,NULL)","membership-"+account,account,"facility",account.equals("teacher")?"teacher":"student",account.equals("teacher")?null:account,before);
     }
     record ClockRun(Active active,String stream,Map<String,Object> probeRequest,Map<String,Object> challenge,String receivedWall,double receivedMono) {}
     String wall(){return com.runnershigh.service.shared.ServiceTime.format(Instant.now());}
@@ -91,10 +90,10 @@ class CaptureClockHttpIntegrationTest {
         return new ClockRun(active,stream,input,object(result.get("challenge")),received,receivedMono);
     }
     Map<String,Object> commitRequest(ClockRun run,String id){return map("schemaVersion",1L,"requestId",id,"facilityId","facility","studentId","student","deviceId",run.active.device,"captureStreamId",run.stream,"challengeId",run.challenge.get("challengeId"),"nonce",run.challenge.get("nonce"),"clientClockGeneration","generation","clientReceivedWallAt",run.receivedWall,"clientReceivedMonoMs",run.receivedMono);}
-    long challenges(){return jdbc.queryForObject("SELECT COUNT(*) FROM rhv_capture_clock_challenge",Long.class);}
-    long receipts(){return jdbc.queryForObject("SELECT COUNT(*) FROM rhv_capture_clock_receipt",Long.class);}
-    long profiles(){return jdbc.queryForObject("SELECT COUNT(*) FROM rhv_capture_clock_receipt WHERE clock_sync_id IS NOT NULL",Long.class);}
-    String storedReceipt(){return jdbc.queryForObject("SELECT record_json FROM rhv_capture_clock_receipt",String.class);}
+    long challenges(){return jdbc.queryForObject("SELECT COUNT(*) FROM rhv_capture_clock_exchange",Long.class);}
+    long receipts(){return jdbc.queryForObject("SELECT COUNT(*) FROM rhv_capture_clock_exchange WHERE consumed_request_id IS NOT NULL",Long.class);}
+    long profiles(){return jdbc.queryForObject("SELECT COUNT(*) FROM rhv_capture_clock_exchange WHERE clock_sync_id IS NOT NULL",Long.class);}
+    String storedReceipt(){return jdbc.queryForObject("SELECT receipt_record_json FROM rhv_capture_clock_exchange WHERE consumed_request_id IS NOT NULL",String.class);}
     private ClockRun clockAt(double sentMono, double receivedMono) throws Exception {
         var active=active();
         String stream=stream(active);
@@ -138,8 +137,8 @@ class CaptureClockHttpIntegrationTest {
         var commit=commitRequest(run,"legacy-commit");
         var first=post(run.active.client,COMMIT,commit);
         assertEquals(200,first.statusCode(),first.body());
-        jdbc.update("UPDATE rhv_capture_clock_challenge SET record_json=JSON_SET(record_json,'$.request.clientSentMonoMs',2000.125)");
-        jdbc.update("UPDATE rhv_capture_clock_receipt SET record_json=JSON_SET(record_json,'$.request.clientReceivedMonoMs',2400.125,'$.measurement.clientReceivedMonoMs',2400.125)");
+        jdbc.update("UPDATE rhv_capture_clock_exchange SET record_json=JSON_SET(record_json,'$.request.clientSentMonoMs',2000.125)");
+        jdbc.update("UPDATE rhv_capture_clock_exchange SET receipt_record_json=JSON_SET(receipt_record_json,'$.request.clientReceivedMonoMs',2400.125,'$.measurement.clientReceivedMonoMs',2400.125)");
         String stored=storedReceipt();
         var probe=post(run.active.client,PROBE,run.probeRequest);
         assertEquals(200,probe.statusCode(),probe.body());
@@ -186,7 +185,7 @@ class CaptureClockHttpIntegrationTest {
         try {
             var futures=new ArrayList<Future<HttpResponse<String>>>();for(int i=0;i<8;i++){String payload=encode(commitRequest(run,"concurrent-"+i));futures.add(pool.submit(()->send(run.active.client,"POST",COMMIT,payload,token,"application/json")));}
             int recorded=0,consumed=0;for(var future:futures){var response=future.get(20,TimeUnit.SECONDS);if(response.statusCode()==200){assertEquals("recorded",body(response).get("status"));recorded++;}else{assertEquals(409,response.statusCode());assertEquals("challenge_consumed",body(response).get("reason"));consumed++;}}
-            assertEquals(1,recorded);assertEquals(7,consumed);assertEquals(1,receipts());assertEquals(1,profiles());assertEquals(1L,jdbc.queryForObject("SELECT revision FROM rhv_directory_version",Long.class));
+            assertEquals(1,recorded);assertEquals(7,consumed);assertEquals(1,receipts());assertEquals(1,profiles());assertEquals(1L,jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0",Long.class));
         }finally{pool.shutdownNow();}
     }
     @Test void currentAuthCsrfScopeAndProofAreRequiredBeforeProbeCreation()throws Exception {

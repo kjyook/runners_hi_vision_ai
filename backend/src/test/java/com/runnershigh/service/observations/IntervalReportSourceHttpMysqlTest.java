@@ -41,6 +41,7 @@ import static com.runnershigh.service.aggregation.AggregationSupport.*;
 @org.springframework.test.annotation.DirtiesContext(classMode=org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 @Import(IntervalReportSourceHttpMysqlTest.Clocks.class)
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
+    "spring.flyway.target=44",
     "spring.datasource.hikari.maximum-pool-size=5","server.servlet.session.timeout=72h","server.servlet.session.cookie.secure=false","rhv.bootstrap.enabled=false",
     "rhv.auth.login-max-attempts=10000","rhv.auth.login-window=1m","rhv.auth.login-max-tracked-origins=100","rhv.auth.login-max-concurrent=5",
     "rhv.devices.connection-lease=24h","rhv.capture-streams.binding-ttl=24h","rhv.capture-clock.profile-validity=24h",
@@ -62,10 +63,15 @@ class IntervalReportSourceHttpMysqlTest {
     static final OffsetClock SHARED_CLOCK=new OffsetClock();
     static final Map<String,Object> MODEL=map("modelId","http-behavior-a","modelArtifactSha256","a".repeat(64),"preprocessVersion","http-preprocess-v1","decisionPolicyHash","b".repeat(64));
     static final String BASE="/api/study-intervals",SYNC=BASE+"/sync",PREPARE=BASE+"/prepare";
-    @DynamicPropertySource static void settings(DynamicPropertyRegistry r){
-        r.add("spring.datasource.url",MYSQL::getJdbcUrl);r.add("spring.datasource.username",MYSQL::getUsername);r.add("spring.datasource.password",MYSQL::getPassword);
-        r.add("rhv.study-intervals.policy-registry-json",()->encode(registry()));
-        r.add("rhv.observation-intake.model-registry-json",()->encode(map("schemaVersion",1,"registryVersion","http-model-registry-v1","entries",List.of(map("model",MODEL,"compatibility","compatible")))));
+    @DynamicPropertySource static void settings(DynamicPropertyRegistry registry){ jdbcSettings(registry,MYSQL); }
+
+    static void jdbcSettings(DynamicPropertyRegistry registry, MySQLContainer mysql){
+        registry.add("spring.datasource.url",mysql::getJdbcUrl);
+        registry.add("spring.datasource.username",mysql::getUsername);
+        registry.add("spring.datasource.password",mysql::getPassword);
+        registry.add("rhv.study-intervals.policy-registry-json",()->encode(registry()));
+        registry.add("rhv.observation-intake.model-registry-json",()->encode(map("schemaVersion",1,"registryVersion","http-model-registry-v1",
+                "entries",List.of(map("model",MODEL,"compatibility","compatible")))));
     }
     static Map<String,Object> period(){return map("facilityId","facility","serviceDate",DATE.toString(),"start",iso(DATE.atStartOfDay().toInstant(KST).toEpochMilli()),"end",iso(DATE.atTime(22,0).toInstant(KST).toEpochMilli()),"timezone","Asia/Seoul","dayPolicyVersion","http-day-v1");}
     static Map<String,Object> quality(){return map("minPresenceObservations",1,"minReceivedCoverage",0.5,"minPresenceCoverage",0.5,"minDistinctPeriods",1);}
@@ -83,7 +89,7 @@ class IntervalReportSourceHttpMysqlTest {
     CaptureClockHttpIntegrationTest http;
     String selectedStudent="student";
     @Autowired PlatformTransactionManager transactions;
-    @Autowired MysqlObservationRepository observations;
+    @Autowired(required=false) MysqlObservationRepository observations;
     @Autowired MysqlStudyIntervalRepository intervals;
     @Autowired MysqlCapturePlanEventRepository plans;
     @Autowired StudyIntervalPolicyRegistry intervalPolicies;
@@ -101,12 +107,20 @@ class IntervalReportSourceHttpMysqlTest {
     Map<String,Object> publish(){var result=developmentJob().runDue().getFirst();assertEquals("published",result.get("status"),result.toString()+diagnostic());return result;}
     String diagnostic(){return jdbc.queryForList("SELECT student_id,member_state,error_code FROM rhv_report_publication_member").toString();}
 
-    @BeforeEach void seed(){
+    @BeforeEach void seed(){ seed(true); }
+
+    void seed(boolean legacy){
         clock.reset();selectedStudent="student";
-        for(String table:List.of("rhv_report_confirmation","rhv_report_slot","rhv_report_publication_member","rhv_report_publication_job","rhv_report_student","rhv_report_bundle","rhv_report_day"))jdbc.update("DELETE FROM "+table);
-        for(String table:List.of("rhv_study_recent_projection","rhv_study_recent_receipt","rhv_study_interval_revision","rhv_study_interval_root","rhv_study_input_mode","rhv_study_interval_student_day",
-            "rhv_capture_plan_event","rhv_capture_plan_policy_request","rhv_capture_plan_policy","rhv_observation_assessment_audit","rhv_capture_assessment_audit","rhv_observation_alias","rhv_observation_state","rhv_observation","rhv_observation_key","rhv_capture","rhv_intake_event_commit"))jdbc.update("DELETE FROM "+table);
-        jdbc.update("UPDATE rhv_intake_revision SET revision=0 WHERE singleton=1");
+        for(String table:List.of("rhv_report_confirmation","rhv_report_slot","rhv_report_publication_member","rhv_report_publication_job",
+                "rhv_report_student_detail","rhv_report_student","rhv_report_bundle","rhv_report_day"))jdbc.update("DELETE FROM "+table);
+        for(String table:List.of("rhv_study_recent","rhv_study_interval_revision","rhv_study_interval_root",
+                "rhv_study_sync_control WHERE student_id<>''","rhv_capture_plan_event","rhv_capture_plan_policy_request"))jdbc.update("DELETE FROM "+table);
+        if(legacy){
+            for(String table:List.of("rhv_study_input_mode","rhv_observation_assessment_audit","rhv_capture_assessment_audit",
+                    "rhv_observation_alias","rhv_observation_state","rhv_observation","rhv_observation_key","rhv_capture","rhv_intake_event_commit"))
+                jdbc.update("DELETE FROM "+table);
+            jdbc.update("UPDATE rhv_intake_revision SET revision=0 WHERE singleton=1");
+        }
         http=new CaptureClockHttpIntegrationTest(){
             @Override Active active()throws Exception {var client=login(selectedStudent);var registration=post(client,"/api/student-devices/register",map("facilityId","facility","studentId",selectedStudent,"requestId",UUID.randomUUID().toString()));assertEquals(201,registration.statusCode(),registration.body());String device=(String)body(registration).get("deviceId");assertEquals(200,post(client,"/api/student-devices/"+device+"/connect",map("facilityId","facility","studentId",selectedStudent,"requestId",UUID.randomUUID().toString(),"expectedRegistrationRevision",1)).statusCode());var start=post(client,"/api/study/session/commands",command(device,"start-"+device,"start",currentStudyRevision(selectedStudent),null));assertEquals(200,start.statusCode(),start.body());return new Active(client,device,(String)body(start).get("sessionId"));}
             @Override Map<String,Object> command(String d,String id,String k,long rev,String session){var value=new LinkedHashMap<>(super.command(d,id,k,rev,session));value.put("studentId",selectedStudent);return value;}
@@ -117,12 +131,12 @@ class IntervalReportSourceHttpMysqlTest {
         http.jdbc=jdbc;http.encoder=encoder;http.port=port;http.seed();
         var before=Timestamp.from(INITIAL.minusSeconds(3600));jdbc.update("INSERT INTO rhv_student VALUES ('quiet','facility','무관찰 이름','active')");
         jdbc.update("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)","outsider","outsider.login",encoder.encode(CaptureClockHttpIntegrationTest.PASSWORD),before);
-        jdbc.update("INSERT INTO rhv_membership VALUES ('membership-outsider','outsider','facility','teacher',NULL,?,NULL)",before);
-        for(String student:List.of("student","other","quiet"))jdbc.update("INSERT INTO rhv_teacher_assignment VALUES (?,?,?,?,?,NULL)","assignment-"+student,"teacher","facility",student,before);
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','membership-outsider','outsider','facility','teacher',NULL,?,NULL)",before);
+        for(String student:List.of("student","other","quiet"))jdbc.update("INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until) VALUES ('student_assignment',?,?,?,?,?,NULL)","assignment-"+student,"teacher","facility",student,before);
         jdbc.update("UPDATE rhv_student SET display_name='구간 이름' WHERE student_id='student'");
 
     }
-    long currentStudyRevision(String student){var rows=jdbc.queryForList("SELECT revision FROM rhv_study_state WHERE facility_id='facility' AND student_id=?",student);return rows.isEmpty()?0:countValue(rows.getFirst().get("revision"));}
+    long currentStudyRevision(String student){var rows=jdbc.queryForList("SELECT revision FROM rhv_study_session WHERE is_current=TRUE AND facility_id='facility' AND student_id=?",student);return rows.isEmpty()?0:countValue(rows.getFirst().get("revision"));}
     record Run(String student,String planId,CaptureClockHttpIntegrationTest.Active active,Map<String,Object> policy,Map<String,Object> clock,long anchor,long uncertainty){}
     Run run()throws Exception {return run("student");}
     Run run(String student)throws Exception {
@@ -177,7 +191,7 @@ class IntervalReportSourceHttpMysqlTest {
                 "renewalOfConnectionRevision",1));
         assertEquals(200,connected.statusCode(),connected.body());
         assertEquals(2L,countValue(http.body(connected).get("connectionRevision")));
-        assertEquals(1L,rows("rhv_device_connection_renewal"));
+        assertEquals(1L,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_device_connection_version WHERE renewed_at_ms IS NOT NULL",Long.class));
 
         var issued=http.post(client,"/api/observations/capture-streams",http.issue(active,"renewed-stream"));
         assertEquals(200,issued.statusCode(),issued.body());
@@ -212,7 +226,12 @@ class IntervalReportSourceHttpMysqlTest {
     HttpResponse<String> post(Run r,String route,Object body)throws Exception {return http.post(r.active.client(),route,body);}
     Map<String,Object> sync(Run r,Object body,int status)throws Exception {var response=post(r,SYNC,body);assertEquals(status,response.statusCode(),response.body());assertEquals("private, no-store",response.headers().firstValue("Cache-Control").orElseThrow());return StudyIntervalSyncWire.result(http.body(response));}
     long rows(String table){return jdbc.queryForObject("SELECT COUNT(*) FROM "+table,Long.class);}
-    void rawZero(){for(String table:List.of("rhv_capture","rhv_observation","rhv_capture_assessment_audit","rhv_observation_assessment_audit"))assertEquals(0,rows(table),table);}
+    void rawZero(){
+        for(String table:List.of("rhv_capture","rhv_observation","rhv_capture_assessment_audit","rhv_observation_assessment_audit")){
+            long present=jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?",Long.class,table);
+            if(present!=0)assertEquals(0,rows(table),table);
+        }
+    }
     static Map<String,Object> mutable(Object raw){return object(json(encode(raw)));}
 
     Map<String,Object> accepted(Run r,Map<String,Object> batch)throws Exception {
@@ -230,13 +249,13 @@ class IntervalReportSourceHttpMysqlTest {
         selectedStudent=r.student;var end=http.post(r.active.client(),"/api/study/session/commands",http.command(r.active.device(),"raw-end-"+r.active.device(),"end",countValue(r.policy.get("sessionRevision")),r.active.session()));assertEquals(200,end.statusCode(),end.body());
     }
     HttpResponse<String> get(CaptureClockHttpIntegrationTest.Client who,String path)throws Exception {return http.send(who,"GET",path,null,null,null);}
-    Map<String,Object> index(CaptureClockHttpIntegrationTest.Client who)throws Exception {var response=get(who,REPORT+"/index");assertEquals(200,response.statusCode(),response.body());assertEquals("private, no-store",response.headers().firstValue("Cache-Control").orElseThrow());assertEquals("directory-v"+jdbc.queryForObject("SELECT revision FROM rhv_directory_version",Long.class),response.headers().firstValue("X-RHV-Directory-Version").orElseThrow());return http.body(response);}
+    Map<String,Object> index(CaptureClockHttpIntegrationTest.Client who)throws Exception {var response=get(who,REPORT+"/index");assertEquals(200,response.statusCode(),response.body());assertEquals("private, no-store",response.headers().firstValue("Cache-Control").orElseThrow());assertEquals("directory-v"+jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0",Long.class),response.headers().firstValue("X-RHV-Directory-Version").orElseThrow());return http.body(response);}
     static String detailPath(Map<String,Object> target){return REPORT+"/students/"+target.get("studentId")+"/"+target.get("reportId")+"/revisions/"+target.get("revision");}
     static String confirmationPath(Map<String,Object> target){return "/api/reports/facility/students/"+target.get("studentId")+"/"+target.get("reportId")+"/revisions/"+target.get("revision")+"/confirmation";}
-    Map<String,Object> detail(CaptureClockHttpIntegrationTest.Client teacher,Map<String,Object> target)throws Exception {var response=get(teacher,detailPath(target));assertEquals(200,response.statusCode(),response.body());assertEquals("directory-v"+jdbc.queryForObject("SELECT revision FROM rhv_directory_version",Long.class),response.headers().firstValue("X-RHV-Directory-Version").orElseThrow());var body=http.body(response);assertEquals(2,countValue(body.get("schemaVersion")));assertEquals(target,body.get("target"));return body;}
+    Map<String,Object> detail(CaptureClockHttpIntegrationTest.Client teacher,Map<String,Object> target)throws Exception {var response=get(teacher,detailPath(target));assertEquals(200,response.statusCode(),response.body());assertEquals("directory-v"+jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0",Long.class),response.headers().firstValue("X-RHV-Directory-Version").orElseThrow());var body=http.body(response);assertEquals(2,countValue(body.get("schemaVersion")));assertEquals(target,body.get("target"));return body;}
     Map<String,Object> target(Map<String,Object> index,String student){return object(records(index.get("items")).stream().filter(i->student.equals(i.get("studentId"))).findFirst().orElseThrow().get("target"));}
     Map<String,Object> confirm(CaptureClockHttpIntegrationTest.Client teacher,Map<String,Object> target)throws Exception {var response=http.send(teacher,"POST",confirmationPath(target),null,http.csrf(teacher),null);assertEquals(200,response.statusCode(),response.body());return object(http.body(response).get("confirmation"));}
-    void rename(String student,String name){new TransactionTemplate(transactions).executeWithoutResult(tx->{long rev=jdbc.queryForObject("SELECT revision FROM rhv_directory_version FOR UPDATE",Long.class);var history=new MysqlRosterHistoryRepository(jdbc);history.beforeMutation(rev,clock.instant());jdbc.update("UPDATE rhv_student SET display_name=? WHERE student_id=?",name,student);jdbc.update("UPDATE rhv_directory_version SET revision=revision+1");history.afterMutation(rev+1,clock.instant());});}
+    void rename(String student,String name){new TransactionTemplate(transactions).executeWithoutResult(tx->{long rev=jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0 FOR UPDATE",Long.class);var history=new MysqlRosterHistoryRepository(jdbc);history.beforeMutation(rev,clock.instant());jdbc.update("UPDATE rhv_student SET display_name=? WHERE student_id=?",name,student);jdbc.update("UPDATE rhv_report_roster_history SET current_revision=current_revision+1 WHERE directory_revision=0");history.afterMutation(rev+1,clock.instant());});}
     JobSnapshot frozen(){return MysqlBoundedReportStore.snapshot(jdbc.queryForList("SELECT * FROM rhv_report_publication_job WHERE slot='first_22'").getFirst());}
     List<MysqlStudyIntervalRepository.Stored> asOf(String cutoff,long max){return jobs().executeBounded("facility",DATE.toString(),c->intervals.asOf(c,period(),"student",cutoff,max));}
 
@@ -396,7 +415,7 @@ class IntervalReportSourceHttpMysqlTest {
         var before=jobs().executeBounded("facility",DATE.toString(),c->sources().student(c,j,member));assertEquals(1,before.sourceRefs().stream().filter(x->"session-event-v1".equals(x.get("sourceKind"))).count());assertEquals(1,before.sourceRefs().stream().filter(x->"capture-execution-v1".equals(x.get("sourceKind"))).count());
         var event=new LinkedHashMap<>(pick(r.policy,"schemaVersion","facilityId","studentId","deviceId","sessionId","sessionRevision","clientInstanceId","captureStreamId","bindingRevision","settingsVersion","policyReceiptId","policyHash"));var capture=object(r.policy.get("capture"));long at=r.anchor+2000;event.putAll(map("planId",r.planId,"kind","stop","samplingPolicyVersion",capture.get("version"),"analysisScheduleVersion",capture.get("analysisScheduleVersion"),"cadenceMs",capture.get("cadenceMs"),"reading",map("capturedAt",iso(at),"generation",r.clock.get("clientClockGeneration"),"observedMonotonicMs",((Number)r.clock.get("clientReceivedMonoMs")).doubleValue()+at-ms(r.clock.get("estimatedServerAtClientReceive")),"clockSyncId",r.clock.get("clockSyncId"),"clockUncertaintyMs",r.uncertainty),"reason","user_stopped","captureEnabled",true));
         var stopped=http.post(r.active.client(),"/api/observations/capture-plan-events",event);assertEquals(201,stopped.statusCode(),stopped.body());assertEquals(iso(FIRST),object(http.body(stopped).get("receipt")).get("receivedAt"));assertEquals("verified",object(http.body(stopped).get("receipt")).get("verification"));
-        selectedStudent="student";var ended=http.post(r.active.client(),"/api/study/session/commands",http.command(r.active.device(),"same-ms-end","end",1,r.active.session()));assertEquals(200,ended.statusCode(),ended.body());assertTrue(jdbc.queryForObject("SELECT MAX(report_source_seq) FROM rhv_session_event_revision",Long.class)>j.input().eventMaxSeq());assertTrue(jdbc.queryForObject("SELECT MAX(report_source_seq) FROM rhv_capture_plan_event",Long.class)>j.input().planEventMaxSeq());
+        selectedStudent="student";var ended=http.post(r.active.client(),"/api/study/session/commands",http.command(r.active.device(),"same-ms-end","end",1,r.active.session()));assertEquals(200,ended.statusCode(),ended.body());assertTrue(jdbc.queryForObject("SELECT MAX(report_source_seq) FROM rhv_study_event",Long.class)>j.input().eventMaxSeq());assertTrue(jdbc.queryForObject("SELECT MAX(report_source_seq) FROM rhv_capture_plan_event",Long.class)>j.input().planEventMaxSeq());
         var after=jobs().executeBounded("facility",DATE.toString(),c->sources().student(c,j,member));assertEquals(before.sourceRefs(),after.sourceRefs());
         var current=jobs().executeBounded("facility",DATE.toString(),c->plans.read(c,config(),"student",iso(FIRST)));assertEquals(2,current.events().size());assertEquals(1,current.scheduledRanges().size());
         assertTrue(store.snapshotPage(lease));assertFalse(store.snapshotPage(lease));var work=store.claimMembers(lease);assertFalse(work.isEmpty());var first=work.getFirst();store.stage(lease,first,BoundedReportPreparation.prepare(j,first,store.read(lease,first)));assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_report_student",Long.class));
@@ -418,10 +437,10 @@ class IntervalReportSourceHttpMysqlTest {
         jdbc.update("INSERT INTO rhv_observation_state(observation_id,commit_revision,transition_order,effective_at_ms,capture_link,capture_received_at_ms) VALUES(?,?,1,?,?,?)",id,revision,received,link,captureReceived);return revision;
     }
     void metadataTransition(String id,String link,long effective,Long captureReceived){long revision=fixtureCommit();jdbc.update("INSERT INTO rhv_observation_state(observation_id,commit_revision,transition_order,effective_at_ms,capture_link,capture_received_at_ms) VALUES(?,?,1,?,?,?)",id,revision,effective,link,captureReceived);jdbc.update("UPDATE rhv_observation SET latest_state_revision=?,latest_state_order=1,state_count=state_count+1 WHERE observation_id=?",revision,id);}
-    MysqlObservationRepository.BatchSnapshot boundedRaw(String cutoff,long watermark,MysqlObservationRepository.BatchLimits limits){long sequence=jdbc.queryForObject("SELECT COALESCE(MAX(report_source_seq),0) FROM rhv_session_event_revision",Long.class);return jobs().executeBounded("facility",DATE.toString(),c->observations.batchForJobStudent(c,period(),"student",cutoff,watermark,sequence,limits));}
+    MysqlObservationRepository.BatchSnapshot boundedRaw(String cutoff,long watermark,MysqlObservationRepository.BatchLimits limits){long sequence=jdbc.queryForObject("SELECT COALESCE(MAX(report_source_seq),0) FROM rhv_study_event",Long.class);return jobs().executeBounded("facility",DATE.toString(),c->observations.batchForJobStudent(c,period(),"student",cutoff,watermark,sequence,limits));}
 
     @Test void periodRawSelectionRunsBeforeIdentityBudgetAndKeepsExactCutoffsUndatedAndCarryIn()throws Exception {
-        long start=ms(period().get("start")),end=ms(period().get("end"));var before=Timestamp.from(INITIAL.minusSeconds(172800));jdbc.update("UPDATE rhv_account SET created_at=?",before);jdbc.update("UPDATE rhv_membership SET valid_from=?",before);jdbc.update("UPDATE rhv_teacher_assignment SET valid_from=?",before);clock.offset=start-60000-System.currentTimeMillis();var r=run();clock.advanceTo(start+60000);selectedStudent="student";var ended=http.post(r.active.client(),"/api/study/session/commands",http.command(r.active.device(),"carry-end","end",countValue(r.policy.get("sessionRevision")),r.active.session()));assertEquals(200,ended.statusCode(),ended.body());
+        long start=ms(period().get("start")),end=ms(period().get("end"));var before=Timestamp.from(INITIAL.minusSeconds(172800));jdbc.update("UPDATE rhv_account SET created_at=?",before);jdbc.update("UPDATE rhv_access_grant SET valid_from=?",before);jdbc.update("UPDATE rhv_access_grant SET valid_from=?",before);clock.offset=start-60000-System.currentTimeMillis();var r=run();clock.advanceTo(start+60000);selectedStudent="student";var ended=http.post(r.active.client(),"/api/study/session/commands",http.command(r.active.device(),"carry-end","end",countValue(r.policy.get("sessionRevision")),r.active.session()));assertEquals(200,ended.statusCode(),ended.body());
         var client=http.login("student");var registered=http.post(client,"/api/student-devices/register",map("facilityId","facility","studentId","student","requestId",UUID.randomUUID().toString()));assertEquals(201,registered.statusCode(),registered.body());String foreignDevice=(String)http.body(registered).get("deviceId");long foreignReceipt=clock.instant().toEpochMilli();
         long receipt=start+60000;for(int i=1;i<=4;i++)metadataCapture(r,"prior-"+i,start-i,receipt);metadataObservation(r,"late-prior-label","prior-1",end-1000,"linked",receipt);metadataCapture(r,"exact-start",start,receipt);metadataCapture(r,"last-millisecond",end-1,receipt);metadataCapture(r,"exact-end",end,receipt);clock.advanceTo(end+1000);long selected=jdbc.queryForObject("SELECT revision FROM rhv_intake_revision WHERE singleton=1",Long.class);
         var bounded=boundedRaw(iso(end),selected,new MysqlObservationRepository.BatchLimits(2,100,1000));assertEquals(Set.of("exact-start","last-millisecond"),bounded.captures().stream().map(x->(String)object(x.get("submission")).get("captureId")).collect(java.util.stream.Collectors.toSet()));assertTrue(bounded.observations().isEmpty());assertTrue(bounded.events().stream().anyMatch(e->"start".equals(e.get("kind"))&&ms(e.get("occurredAt"))<start));assertTrue(bounded.events().stream().anyMatch(e->"end".equals(e.get("kind"))&&ms(e.get("occurredAt"))>start));
@@ -454,7 +473,7 @@ class IntervalReportSourceHttpMysqlTest {
             }
         } finally {jdbc.update("UPDATE rhv_capture SET record_json=? WHERE capture_id='raw-capture'",original);}
         var leapDate=LocalDate.of(2024,2,29);var leapPeriod=mutable(period());leapPeriod.put("serviceDate",leapDate.toString());leapPeriod.put("start",iso(leapDate.atStartOfDay().toInstant(KST).toEpochMilli()));leapPeriod.put("end",iso(leapDate.atTime(22,0).toInstant(KST).toEpochMilli()));long start=ms(leapPeriod.get("start")),end=ms(leapPeriod.get("end")),received=clock.instant().toEpochMilli();metadataCapture(r,"leap-before",start-1,received);metadataCapture(r,"leap-start",start,received);metadataCapture(r,"leap-last",end-1,received);metadataCapture(r,"leap-end",end,received);
-        var leapConfig=new ReportInputConfiguration(map("period",leapPeriod,"firstDataCutoff",leapPeriod.get("end"),"supplementDataCutoff",iso(end+14400000)),config().aggregationPolicy(),null);long selected=jdbc.queryForObject("SELECT revision FROM rhv_intake_revision WHERE singleton=1",Long.class),sequence=jdbc.queryForObject("SELECT MAX(report_source_seq) FROM rhv_session_event_revision",Long.class);var leap=historicalJobs(leapConfig).executeBounded("facility",leapDate.toString(),c->observations.batchForJobStudent(c,leapPeriod,"student",iso(clock.instant().toEpochMilli()),selected,sequence,new MysqlObservationRepository.BatchLimits(2,100,1000)));assertEquals(Set.of("leap-start","leap-last"),leap.captures().stream().map(x->(String)object(x.get("submission")).get("captureId")).collect(java.util.stream.Collectors.toSet()));
+        var leapConfig=new ReportInputConfiguration(map("period",leapPeriod,"firstDataCutoff",leapPeriod.get("end"),"supplementDataCutoff",iso(end+14400000)),config().aggregationPolicy(),null);long selected=jdbc.queryForObject("SELECT revision FROM rhv_intake_revision WHERE singleton=1",Long.class),sequence=jdbc.queryForObject("SELECT MAX(report_source_seq) FROM rhv_study_event",Long.class);var leap=historicalJobs(leapConfig).executeBounded("facility",leapDate.toString(),c->observations.batchForJobStudent(c,leapPeriod,"student",iso(clock.instant().toEpochMilli()),selected,sequence,new MysqlObservationRepository.BatchLimits(2,100,1000)));assertEquals(Set.of("leap-start","leap-last"),leap.captures().stream().map(x->(String)object(x.get("submission")).get("captureId")).collect(java.util.stream.Collectors.toSet()));
     }
 
     ReportInputConfiguration historicalConfig(){var p=mutable(period());p.put("serviceDate",DATE.minusDays(1).toString());for(String key:List.of("start","end"))p.put(key,iso(ms(p.get(key))-86400000));return new ReportInputConfiguration(map("period",p,"firstDataCutoff",p.get("end"),"supplementDataCutoff",iso(ms(p.get("end"))+14400000)),config().aggregationPolicy(),null);}
@@ -468,7 +487,7 @@ class IntervalReportSourceHttpMysqlTest {
     }
     @Test void historicalRawDoesNotReplaceTodaysGenuineIntervalAndKeepsOriginalReportAndReceipts()throws Exception {
         // An isolated fictional facility exists before both operating days; no roster is backdated.
-        var before=Timestamp.from(INITIAL.minusSeconds(172800));jdbc.update("UPDATE rhv_account SET created_at=?",before);jdbc.update("UPDATE rhv_membership SET valid_from=?",before);jdbc.update("UPDATE rhv_teacher_assignment SET valid_from=?",before);clock.offset=INITIAL.toEpochMilli()-86400000-System.currentTimeMillis();
+        var before=Timestamp.from(INITIAL.minusSeconds(172800));jdbc.update("UPDATE rhv_account SET created_at=?",before);jdbc.update("UPDATE rhv_access_grant SET valid_from=?",before);jdbc.update("UPDATE rhv_access_grant SET valid_from=?",before);clock.offset=INITIAL.toEpochMilli()-86400000-System.currentTimeMillis();
         var prior=run();raw(prior);String captureBefore=jdbc.queryForObject("SELECT record_json FROM rhv_capture WHERE capture_id='raw-capture'",String.class),analysisBefore=jdbc.queryForObject("SELECT record_json FROM rhv_observation WHERE observation_id='raw-observation'",String.class);var old=historicalConfig();historicalJobs(old).execute("facility",DATE.minusDays(1).toString(),c->{new MysqlRosterHistoryRepository(jdbc).anchorForJob(c);return null;});clock.advanceTo(FIRST-86400000+1000);var oldBundle=publishHistoricalRaw(old);var oldDoc=records(oldBundle.get("reports")).stream().filter(d->"student".equals(object(d.get("facts")).get("studentId"))).findFirst().orElseThrow();assertEquals(canonical(ratio(1,1)),canonical(object(object(oldDoc.get("facts")).get("metrics")).get("reading_or_writing")));var oldTarget=map("studentId","student","reportId",oldDoc.get("reportId"),"revision",oldDoc.get("revision"));var oldReceipt=confirm(http.login("teacher"),oldTarget);String oldStored=jdbc.queryForObject("SELECT record_json FROM rhv_report_bundle WHERE facility_id='facility' AND service_date=?",String.class,DATE.minusDays(1).toString());
         clock.advanceTo(INITIAL.toEpochMilli());var today=run();var b=batch(today,"after-history",today.anchor,today.anchor+2000);clock.advanceTo(today.anchor+2500);var ack=accepted(today,b);anchor();clock.advanceTo(FIRST+1000);publish();var teacher=http.login("teacher");var idx=index(teacher);var document=object(detail(teacher,target(idx,"student")).get("document"));
         assertEquals("interval-v1",document.get("sourceKind"),"Retained raw captures from another operating day must not select today's mixed branch");assertEquals(canonical(ratio(1,1)),canonical(object(object(object(document.get("facts")).get("summary")).get("metrics")).get("reading_or_writing")));assertTrue(records(object(document.get("sourceManifest")).get("selected")).stream().noneMatch(r->"raw-capture-v1".equals(r.get("sourceKind"))||"raw-observation-v1".equals(r.get("sourceKind"))));
@@ -529,10 +548,49 @@ class IntervalReportSourceHttpMysqlTest {
         var builder=new ProcessBuilder(Objects.requireNonNull(System.getenv("RHV_CHROME_NODE")),root.resolve("backend/src/test/browser/interval-report-chrome.mjs").toString(),root.resolve("frontend").toString(),Integer.toString(port),DATE.toString(),output.toString(),legacyDate,encode(legacyTarget));builder.environment().put("RHV_BROWSER_FIXTURE_PASSWORD",CaptureClockHttpIntegrationTest.PASSWORD);builder.redirectErrorStream(true).redirectOutput(output.resolve("process.log").toFile());var process=builder.start();boolean revoked=false;long deadline=System.nanoTime()+Duration.ofMinutes(3).toNanos();
         try {
             while(process.isAlive()&&System.nanoTime()<deadline){
-                if(!revoked&&java.nio.file.Files.exists(output.resolve("revoke-request"))){new TransactionTemplate(transactions).executeWithoutResult(tx->{long rev=jdbc.queryForObject("SELECT revision FROM rhv_directory_version FOR UPDATE",Long.class);var history=new MysqlRosterHistoryRepository(jdbc);history.beforeMutation(rev,clock.instant());assertEquals(1,jdbc.update("DELETE FROM rhv_teacher_assignment WHERE assignment_id='assignment-student'"));jdbc.update("UPDATE rhv_directory_version SET revision=revision+1");history.afterMutation(rev+1,clock.instant());});revoked=true;java.nio.file.Files.writeString(output.resolve("revoke-complete"),"committed\n");}
+                if(!revoked&&java.nio.file.Files.exists(output.resolve("revoke-request"))){new TransactionTemplate(transactions).executeWithoutResult(tx->{long rev=jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0 FOR UPDATE",Long.class);var history=new MysqlRosterHistoryRepository(jdbc);history.beforeMutation(rev,clock.instant());assertEquals(1,jdbc.update("DELETE FROM rhv_access_grant WHERE assignment_id='assignment-student'"));jdbc.update("UPDATE rhv_report_roster_history SET current_revision=current_revision+1 WHERE directory_revision=0");history.afterMutation(rev+1,clock.instant());});revoked=true;java.nio.file.Files.writeString(output.resolve("revoke-complete"),"committed\n");}
                 Thread.sleep(50);
             }
             assertFalse(process.isAlive(),"native Chrome probe timed out");assertEquals(0,process.exitValue(),"See native Chrome result.json/process.log under requested output directory");assertTrue(revoked);assertEquals("pass",object(json(java.nio.file.Files.readString(output.resolve("result.json")))).get("status"));assertEquals(3,rows("rhv_report_confirmation"));assertEquals(0,rows("rhv_evidence_asset"));assertEquals(0,rows("rhv_interval_evidence_selection"));assertEquals(legacyStored,jdbc.queryForObject("SELECT record_json FROM rhv_report_bundle WHERE facility_id='facility' AND service_date=?",String.class,legacyDate));
         } finally {if(process.isAlive()){process.destroy();if(!process.waitFor(5,java.util.concurrent.TimeUnit.SECONDS))process.destroyForcibly();}}
+    }
+}
+
+
+/** Exercises interval-only reporting against the final physical schema and production bean conditions. */
+@Testcontainers
+@Import(IntervalReportSourceHttpMysqlTest.Clocks.class)
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
+    "spring.datasource.hikari.maximum-pool-size=5","server.servlet.session.timeout=72h","server.servlet.session.cookie.secure=false","rhv.bootstrap.enabled=false",
+    "rhv.auth.login-max-attempts=10000","rhv.auth.login-window=1m","rhv.auth.login-max-tracked-origins=100","rhv.auth.login-max-concurrent=5",
+    "rhv.devices.connection-lease=24h","rhv.capture-streams.binding-ttl=24h","rhv.capture-clock.profile-validity=24h",
+    "rhv.capture-clock.max-round-trip-ms=10000","rhv.capture-clock.max-commit-delay-ms=10000","rhv.capture-clock.max-uncertainty-ms=10000",
+    "rhv.observation-intake.max-uncertainty-ms=20000","rhv.observation-intake.frame-timing-budget-ms=10",
+    "rhv.capture-plan-policies.enabled=true","rhv.capture-plan-policies.max-json-bytes=4096","rhv.capture-plan-policies.max-concurrent-requests=8",
+    "rhv.capture-plan-policies.request-timeout=5s","rhv.capture-plan-policies.max-policies=100","rhv.capture-plan-policies.max-requests=100",
+    "rhv.capture-plan-events.enabled=true","rhv.capture-plan-events.max-records=200","rhv.capture-plan-events.max-report-rows=200",
+    "rhv.study-intervals.enabled=true","rhv.study-intervals.max-json-bytes=1048576","rhv.study-intervals.max-concurrent-requests=8","rhv.study-intervals.request-timeout=5s",
+    "rhv.study-intervals.max-intervals-per-day=500","rhv.study-intervals.max-revisions-per-interval=10","rhv.study-intervals.max-stored-bytes-per-day=8000000",
+    "rhv.study-intervals.max-read-rows=500","rhv.study-intervals.max-read-bytes=8000000","rhv.study-intervals.max-recent-receipts-per-day=500"
+})
+class ConsolidatedReportHttpMysqlTest {
+    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902")
+        .withCommand("--skip-log-bin").withDatabaseName("consolidated_report_http").withUsername("test").withPassword("fixture-only")
+        .withUrlParam("connectionTimeZone","UTC").withUrlParam("forceConnectionTimeZoneToSession","true");
+
+    @DynamicPropertySource static void settings(DynamicPropertyRegistry registry){
+        IntervalReportSourceHttpMysqlTest.jdbcSettings(registry,MYSQL);
+    }
+
+    @Autowired org.springframework.context.ConfigurableApplicationContext context;
+
+    @Test void publishesFirstAndSupplementAndKeepsOriginalConfirmationWithoutLegacyStorage()throws Exception {
+        var fixture=new IntervalReportSourceHttpMysqlTest();
+        context.getAutowireCapableBeanFactory().autowireBean(fixture);
+        assertNull(fixture.observations);
+        assertTrue(context.getBeansOfType(ObservationIntakeController.class).isEmpty());
+        assertEquals(37,fixture.jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type='BASE TABLE'",Long.class));
+        fixture.seed(false);
+        fixture.predecessorArrivingAfter22OnlyJoinsTheRenewedEpisodeInThe02Report();
     }
 }

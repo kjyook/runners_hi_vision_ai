@@ -38,7 +38,7 @@ class ReportJobTransactionsTest {
         final JdbcTemplate jdbc=new JdbcTemplate(source){
             @Override public List<Map<String,Object>> queryForList(String sql){return rows(sql);}
             @Override public List<Map<String,Object>> queryForList(String sql,Object...args){return rows(sql);}
-            List<Map<String,Object>> rows(String sql){assertTrue(TransactionSynchronizationManager.isActualTransactionActive());assertFalse(TransactionSynchronizationManager.isCurrentTransactionReadOnly());if(sql.contains("rhv_directory_version"))return List.of(map("singleton",1,"revision",1));if(sql.contains("rhv_facility"))return List.of(map("facility_id","facility-a","status",active?"active":"disabled"));throw new AssertionError("unexpected_scripted_statement");}
+            List<Map<String,Object>> rows(String sql){assertTrue(TransactionSynchronizationManager.isActualTransactionActive());assertFalse(TransactionSynchronizationManager.isCurrentTransactionReadOnly());if(sql.contains("current_revision"))return List.of(map("singleton",1,"revision",1));if(sql.contains("rhv_facility"))return List.of(map("facility_id","facility-a","status",active?"active":"disabled"));throw new AssertionError("unexpected_scripted_statement");}
         };
         final ReportJobTransactions jobs;
         Harness(){registry.set(new ReportJobRegistry("jobs-v1",List.of(descriptor())));jobs=new ReportJobTransactions(jdbc,new DataSourceTransactionManager(source),clock,registry::get);}

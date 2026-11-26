@@ -7,10 +7,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.sql.Timestamp;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -24,13 +22,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.transaction.PlatformTransactionManager;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
 
 import static com.runnershigh.service.aggregation.AggregationSupport.records;
 import static com.runnershigh.service.observations.ObservationValues.*;
+import static com.runnershigh.service.reports.ReportLedger.epoch;
 import static java.net.http.HttpRequest.BodyPublishers.noBody;
 import static java.net.http.HttpRequest.BodyPublishers.ofString;
 import static java.net.http.HttpResponse.BodyHandlers.ofString;
@@ -52,8 +50,7 @@ class ReportConfirmationHttpIntegrationTest {
 
     private static final String PASSWORD = "confirmation-http-fixture-password";
     private static final List<String> REPORT_TABLES = List.of(
-            "rhv_report_evidence_intent", "rhv_report_evidence_selection", "rhv_report_slot",
-            "rhv_report_student", "rhv_report_bundle", "rhv_report_day");
+            "rhv_report_slot", "rhv_report_student_detail", "rhv_report_student", "rhv_report_bundle", "rhv_report_day");
     private static final String EXACT_REPORT = "/api/reports/facility-a/2026-11-03/students/student-a/";
 
     @DynamicPropertySource
@@ -65,7 +62,6 @@ class ReportConfirmationHttpIntegrationTest {
 
     @Value("${local.server.port}") int port;
     @Autowired JdbcTemplate jdbc;
-    @Autowired PlatformTransactionManager transactions;
     @Autowired PasswordEncoder passwords;
 
     private String first, supplement, otherReport;
@@ -81,29 +77,15 @@ class ReportConfirmationHttpIntegrationTest {
             jdbc.update("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)", account, account, hash, since);
         }
         for (String teacher : List.of("teacher-a", "teacher-b")) {
-            jdbc.update("INSERT INTO rhv_membership VALUES (?,?,'facility-a','teacher',NULL,?,NULL)",
+            jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership',?,?,'facility-a','teacher',NULL,?,NULL)",
                     "member-" + teacher, teacher, since);
-            jdbc.update("INSERT INTO rhv_teacher_assignment VALUES (?,?,'facility-a','student-a',?,NULL)",
+            jdbc.update("INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until) VALUES ('student_assignment',?,?,'facility-a','student-a',?,NULL)",
                     "assignment-" + teacher, teacher, since);
         }
-        jdbc.update("INSERT INTO rhv_membership VALUES ('member-student','student-account','facility-a','student','student-a',?,NULL)", since);
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','member-student','student-account','facility-a','student','student-a',?,NULL)", since);
 
         var fixture = ReportRepositoryTest.supplementFixture();
-        Object policyHash = object(fixture.first().bundle().get("metadata")).get("policyHash");
-        var registry = new ReportJobRegistry("confirmation-http", List.of(map("jobId", "confirmation-http",
-                "facilityId", "facility-a", "serviceDate", "2026-11-03", "policyHash", policyHash,
-                "validFrom", "2026-11-03T12:00:00.000Z", "validUntil", "2026-11-04T00:00:00.000Z")));
-        var jobs = new ReportJobTransactions(jdbc, transactions,
-                Clock.fixed(Instant.parse("2026-11-03T17:00:00Z"), ZoneOffset.UTC), () -> registry);
-        var publisher = new MysqlReportPublicationRepository(jdbc, jobs);
-        for (var sample : List.of(fixture.first(), fixture.next())) {
-            publisher.transaction("facility-a", "2026-11-03", tx -> {
-                tx.putBundle(sample.bundle(), sample.intents());
-                if (sample.selection() != null) tx.putEvidenceSelection(sample.selection());
-                tx.putSlot(sample.slot());
-                return null;
-            });
-        }
+        for (var sample : List.of(fixture.first(), fixture.next())) insertPublishedData(sample);
         first = identity(fixture.first(), "student-a");
         supplement = identity(fixture.next(), "student-a");
         otherReport = identity(fixture.first(), "student-b");
@@ -113,13 +95,70 @@ class ReportConfirmationHttpIntegrationTest {
     @AfterEach
     void clear() {
         try {
-            if (beforeReports != null) assertEquals(beforeReports, reportRows(), "published report and evidence rows");
+            if (beforeReports != null) assertEquals(beforeReports, reportRows(), "published report rows");
         } finally {
             jdbc.update("DELETE FROM rhv_report_confirmation");
             for (String table : REPORT_TABLES) jdbc.update("DELETE FROM " + table);
-            for (String table : List.of("SPRING_SESSION", "rhv_teacher_assignment", "rhv_membership",
+            for (String table : List.of("SPRING_SESSION", "rhv_access_grant WHERE grant_kind='student_assignment'", "rhv_access_grant WHERE grant_kind='membership'",
                     "rhv_student", "rhv_facility", "rhv_account")) jdbc.update("DELETE FROM " + table);
         }
+    }
+
+    @Test
+    void legacyReportAndConfirmationOpenAfterEvidenceTransferStorageIsRetired() throws Exception {
+        for (String table : REPORT_TABLES) jdbc.update("DELETE FROM " + table);
+        var legacy = ReportLedgerTest.sample();
+        assertNotNull(object(legacy.bundle().get("metadata")).get("evidencePolicy"));
+        insertPublishedData(legacy);
+        beforeReports = reportRows();
+        String exact = identity(legacy, "student-a");
+        String reportId = exact.split("/")[0];
+        jdbc.update("""
+                INSERT INTO rhv_report_confirmation (report_id,report_revision,confirmed_by_account_id,confirmation_id,confirmed_at_ms)
+                VALUES (?,1,'teacher-a','00000000-0000-0000-0000-000000000001',1760000000000)
+                """, reportId);
+        assertEquals(0, jdbc.queryForObject("""
+                SELECT COUNT(*) FROM information_schema.tables
+                WHERE table_schema=DATABASE() AND table_name='rhv_report_evidence_selection'
+                """, Integer.class));
+
+        var teacher = login("teacher-a");
+        for (String path : List.of("/api/reports/facility-a/2026-11-03", EXACT_REPORT + exact)) {
+            var response = get(teacher, path);
+            assertEquals(200, response.statusCode(), response.body());
+            var report = object(body(response).get("report"));
+            assertEquals(List.of(), report.get("evidenceAvailability"));
+            var document = records(report.get("reports")).getFirst();
+            assertEquals(reportId, document.get("reportId"));
+            assertFalse(records(document.get("evidenceRefs")).isEmpty());
+        }
+        assertEquals("00000000-0000-0000-0000-000000000001",
+                confirmed(get(teacher, endpoint("facility-a", "student-a", exact))).get("confirmationId"));
+    }
+
+    private void insertPublishedData(ReportLedgerTest.Sample sample) {
+        var bundle = sample.bundle();
+        var facility = object(bundle.get("facility"));
+        var metadata = object(bundle.get("metadata"));
+        var revision = facility.get("revision");
+        jdbc.update("""
+                INSERT INTO rhv_report_day (facility_id,service_date,latest_revision) VALUES ('facility-a','2026-11-03',?)
+                ON DUPLICATE KEY UPDATE latest_revision=?
+                """, revision, revision);
+        jdbc.update("""
+                INSERT INTO rhv_report_bundle (facility_id,service_date,revision,facility_report_id,policy_hash,
+                    semantic_hash,data_cutoff_ms,published_at_ms,record_json)
+                VALUES ('facility-a','2026-11-03',?,?,?,?,?,?,?)
+                """, revision, facility.get("facilityReportId"), metadata.get("policyHash"), metadata.get("inputSemanticHash"),
+                epoch(facility.get("dataCutoff")), epoch(facility.get("publishedAt")), encode(bundle));
+        for (var doc : records(bundle.get("reports"))) jdbc.update("""
+                INSERT INTO rhv_report_student (report_id,revision,facility_id,service_date,facility_revision,student_id,record_json)
+                VALUES (?,?,'facility-a','2026-11-03',?,?,?)
+                """, doc.get("reportId"), doc.get("revision"), revision, object(doc.get("facts")).get("studentId"), encode(doc));
+        jdbc.update("""
+                INSERT INTO rhv_report_slot (facility_id,service_date,slot,facility_revision,record_json)
+                VALUES ('facility-a','2026-11-03',?,?,?)
+                """, sample.slot().get("slot"), revision, encode(sample.slot()));
     }
 
     @Test
@@ -212,7 +251,7 @@ class ReportConfirmationHttpIntegrationTest {
         assertEquals(0, count());
 
         var original = confirmed(teacher.send(post(path, token), ofString()));
-        jdbc.update("UPDATE rhv_teacher_assignment SET valid_until=? WHERE assignment_id='assignment-teacher-a'",
+        jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE grant_kind='student_assignment' AND assignment_id='assignment-teacher-a'",
                 Timestamp.from(Instant.now().minusSeconds(1)));
         assertEquals(403, get(teacher, path).statusCode());
         assertEquals(403, teacher.send(post(path, token), ofString()).statusCode());
@@ -225,7 +264,7 @@ class ReportConfirmationHttpIntegrationTest {
     void adminCanReadButOnlyTheAssignedTeacherCanWriteConfirmation() throws Exception {
         var since = Timestamp.from(Instant.now().minusSeconds(3600));
         jdbc.update("INSERT INTO rhv_account VALUES ('admin','admin',?,'active',1,?)", passwords.encode(PASSWORD), since);
-        jdbc.update("INSERT INTO rhv_membership VALUES ('member-admin','admin','facility-a','facility_admin',NULL,?,NULL)", since);
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','member-admin','admin','facility-a','facility_admin',NULL,?,NULL)", since);
 
         var admin = login("admin");
         String path = endpoint("facility-a", "student-a", first);
@@ -237,22 +276,22 @@ class ReportConfirmationHttpIntegrationTest {
         assertConfirmationWriteForbidden(admin, path, token);
         assertEquals(0, count());
 
-        jdbc.update("INSERT INTO rhv_membership VALUES ('member-admin-teacher','admin','facility-a','teacher',NULL,?,NULL)", since);
-        jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('assignment-admin-b','admin','facility-a','student-b',?,NULL)", since);
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','member-admin-teacher','admin','facility-a','teacher',NULL,?,NULL)", since);
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until) VALUES ('student_assignment','assignment-admin-b','admin','facility-a','student-b',?,NULL)", since);
         assertConfirmationWriteForbidden(admin, path, token);
         assertEquals(0, count());
 
-        jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('assignment-admin-a','admin','facility-a','student-a',?,NULL)", since);
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until) VALUES ('student_assignment','assignment-admin-a','admin','facility-a','student-a',?,NULL)", since);
         assertEquals(Map.of("status", "unconfirmed"), body(get(admin, path)));
         var original = confirmed(admin.send(post(path, token), ofString()));
         assertEquals("admin", original.get("confirmedByAccountId"));
         assertEquals(original, confirmed(get(admin, path)));
 
         var expired = Timestamp.from(Instant.now().minusSeconds(1));
-        jdbc.update("UPDATE rhv_membership SET valid_until=? WHERE membership_id='member-admin-teacher'", expired);
+        jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE grant_kind='membership' AND membership_id='member-admin-teacher'", expired);
         assertConfirmationWriteForbidden(admin, path, token);
-        jdbc.update("UPDATE rhv_membership SET valid_until=NULL WHERE membership_id='member-admin-teacher'");
-        jdbc.update("UPDATE rhv_teacher_assignment SET valid_until=? WHERE assignment_id='assignment-admin-a'", expired);
+        jdbc.update("UPDATE rhv_access_grant SET valid_until=NULL WHERE grant_kind='membership' AND membership_id='member-admin-teacher'");
+        jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE grant_kind='student_assignment' AND assignment_id='assignment-admin-a'", expired);
         assertEquals(200, get(admin, EXACT_REPORT + first).statusCode());
         assertEquals(original, confirmed(get(admin, path)));
         assertConfirmationWriteForbidden(admin, path, token);

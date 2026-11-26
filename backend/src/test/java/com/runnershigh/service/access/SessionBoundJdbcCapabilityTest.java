@@ -27,7 +27,7 @@ class SessionBoundJdbcCapabilityTest {
             if(m.getName().equals("equals"))return o==a[0];if(m.getName().equals("hashCode"))return System.identityHashCode(o);return zero(m.getReturnType());
         });
         final JdbcTemplate jdbc=new JdbcTemplate(source){
-            @Override public <T>T queryForObject(String sql,Class<T>type){assertTrue(sql.contains("rhv_directory_version"));return type.cast(1L);}
+            @Override public <T>T queryForObject(String sql,Class<T>type){assertTrue(sql.contains("current_revision"));return type.cast(1L);}
             @Override public <T>List<T>query(String sql,RowMapper<T>mapper,Object...args){assertTrue(sql.contains("SPRING_SESSION"));var result=(ResultSet)Proxy.newProxyInstance(ResultSet.class.getClassLoader(),new Class<?>[]{ResultSet.class},(r,m,a)->switch(m.getName()){case "getString"->"account";case "getLong"->NOW.plusSeconds(3600).toEpochMilli();default->throw new AssertionError(m.getName());});try{return List.of(mapper.mapRow(result,0));}catch(SQLException e){throw new AssertionError(e);}}
         };
         final DataSourceTransactionManager manager=new DataSourceTransactionManager(source);

@@ -50,6 +50,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @Testcontainers
 @Import(StudentEvidenceHttpIntegrationTest.SelectionFixture.class)
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
+    "spring.flyway.target=44",
     "server.servlet.session.cookie.secure=false","rhv.bootstrap.enabled=false","rhv.evidence.enabled=true",
     "server.servlet.session.timeout=8d",
     "rhv.auth.login-max-attempts=10000","rhv.auth.login-window=1m","rhv.auth.login-max-tracked-origins=100","rhv.auth.login-max-concurrent=2",
@@ -115,7 +116,7 @@ class StudentEvidenceHttpIntegrationTest {
     @BeforeEach void seed(){
         fixture=new CaptureClockHttpIntegrationTest();
         fixture.jdbc=jdbc;fixture.encoder=encoder;fixture.port=port;fixture.seed();
-        jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('assignment','teacher','facility','student',?,NULL)",
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until) VALUES ('student_assignment','assignment','teacher','facility','student',?,NULL)",
                 Timestamp.from(Instant.now().minusSeconds(30)));
     }
 
@@ -296,12 +297,12 @@ class StudentEvidenceHttpIntegrationTest {
         assertEquals(200,restoredPhoto.statusCode());
         assertArrayEquals(original,restoredPhoto.body());
 
-        assertEquals(1,jdbc.update("UPDATE rhv_teacher_assignment SET valid_until=? WHERE assignment_id='assignment'",
+        assertEquals(1,jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE assignment_id='assignment'",
                 Timestamp.from(Instant.now().minusSeconds(1))));
         try{
             assertReadError(getEvidence(teacher.http(),path),403,"forbidden");
         }finally{
-            jdbc.update("UPDATE rhv_teacher_assignment SET valid_until=NULL WHERE assignment_id='assignment'");
+            jdbc.update("UPDATE rhv_access_grant SET valid_until=NULL WHERE assignment_id='assignment'");
         }
         assertArrayEquals(original,getEvidence(teacher.http(),path).body());
 

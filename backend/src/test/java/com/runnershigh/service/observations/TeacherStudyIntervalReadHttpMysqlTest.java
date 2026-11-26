@@ -28,7 +28,7 @@ import static com.runnershigh.service.aggregation.AggregationSupport.*;
 @Testcontainers
 @Import(StudyIntervalHttpMysqlTest.Clocks.class)
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
-    "spring.datasource.hikari.maximum-pool-size=5","server.servlet.session.timeout=72h","server.servlet.session.cookie.secure=false","rhv.bootstrap.enabled=false",
+    "spring.flyway.target=44","spring.datasource.hikari.maximum-pool-size=5","server.servlet.session.timeout=72h","server.servlet.session.cookie.secure=false","rhv.bootstrap.enabled=false",
     "rhv.auth.login-max-attempts=10000","rhv.auth.login-window=1m","rhv.auth.login-max-tracked-origins=100","rhv.auth.login-max-concurrent=5",
     "rhv.devices.connection-lease=1h","rhv.capture-streams.binding-ttl=1h","rhv.capture-clock.profile-validity=1h",
     "rhv.capture-clock.max-round-trip-ms=10000","rhv.capture-clock.max-commit-delay-ms=10000","rhv.capture-clock.max-uncertainty-ms=10000",
@@ -58,14 +58,14 @@ class TeacherStudyIntervalReadHttpMysqlTest {
     String day(){return StudyIntervalHttpMysqlTest.DATE.toString();}
     String path(){return "/api/study-observations/facility/"+day();}
     @BeforeEach void seed(){sender=new StudyIntervalHttpMysqlTest();sender.port=port;sender.jdbc=jdbc;sender.encoder=encoder;sender.clock=clock;sender.seed();http=sender.http;jdbc.update("UPDATE rhv_student SET display_name='교사 담당 이름' WHERE student_id='student'");}
-    void assign(String student){jdbc.update("INSERT INTO rhv_teacher_assignment(assignment_id,teacher_account_id,facility_id,student_id,valid_from,valid_until) VALUES(?, 'teacher','facility',?,?,NULL)","assignment-"+student,student,Timestamp.from(clock.instant().minusSeconds(30)));}
+    void assign(String student){jdbc.update("INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until) VALUES ('student_assignment',?, 'teacher','facility',?,?,NULL)","assignment-"+student,student,Timestamp.from(clock.instant().minusSeconds(30)));}
     HttpResponse<String> get(CaptureClockHttpIntegrationTest.Client client,String route)throws Exception{return http.send(client,"GET",route,null,null,null);}
     Map<String,Object> read(CaptureClockHttpIntegrationTest.Client client,String route,int status)throws Exception{var response=get(client,route);assertEquals(status,response.statusCode(),response.body());assertTrue(response.headers().firstValue("Cache-Control").orElseThrow().contains("no-store"));return http.body(response);}
     Map<String,Object> detail(CaptureClockHttpIntegrationTest.Client client)throws Exception{return read(client,path()+"/students/student?queryVersion=1",200);}
     @Test void emptyTeacherScopeIsNormalAndNamedNoDataStillHasFullAxis()throws Exception {
         var teacher=http.login("teacher");var empty=read(teacher,path()+"?queryVersion=1",200);assertEquals("available",empty.get("status"));assertEquals("assigned_students",empty.get("scope"));assertTrue(records(empty.get("students")).isEmpty());
         assign("student");var page=read(teacher,path()+"?queryVersion=1",200);assertEquals("교사 담당 이름",records(page.get("students")).getFirst().get("displayName"));var detail=detail(teacher);var observation=object(detail.get("observation"));assertEquals("not_received",observation.get("baseStatus"));assertNull(observation.get("analysis"));assertEquals(88,records(observation.get("buckets")).size());assertEquals("not_received",object(observation.get("recent")).get("status"));assertNull(observation.get("focusValue"));
-        jdbc.update("INSERT INTO rhv_account VALUES('teacher-other','teacher-other.login',?,'active',1,?)",CaptureClockHttpIntegrationTest.passwordHash,Timestamp.from(clock.instant().minusSeconds(10)));jdbc.update("INSERT INTO rhv_membership VALUES('membership-teacher-other','teacher-other','facility','teacher',NULL,?,NULL)",Timestamp.from(clock.instant().minusSeconds(10)));var otherTeacher=http.login("teacher-other");assertTrue(records(read(otherTeacher,path()+"?queryVersion=1",200).get("students")).isEmpty());read(otherTeacher,path()+"/students/student?queryVersion=1",403);
+        jdbc.update("INSERT INTO rhv_account VALUES('teacher-other','teacher-other.login',?,'active',1,?)",CaptureClockHttpIntegrationTest.passwordHash,Timestamp.from(clock.instant().minusSeconds(10)));jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','membership-teacher-other','teacher-other','facility','teacher',NULL,?,NULL)",Timestamp.from(clock.instant().minusSeconds(10)));var otherTeacher=http.login("teacher-other");assertTrue(records(read(otherTeacher,path()+"?queryVersion=1",200).get("students")).isEmpty());read(otherTeacher,path()+"/students/student?queryVersion=1",403);
         read(teacher,path()+"/students/other?queryVersion=1",403);read(teacher,"/api/study-observations/another/"+day()+"?queryVersion=1",403);
         assertEquals("policy_unavailable",read(teacher,"/api/study-observations/facility/"+StudyIntervalHttpMysqlTest.DATE.plusDays(1)+"?queryVersion=1",200).get("status"));
     }
@@ -93,15 +93,15 @@ class TeacherStudyIntervalReadHttpMysqlTest {
             var response=reading.get(15,java.util.concurrent.TimeUnit.SECONDS);String output=System.getProperty("rhv.wi06.recent-cutoff-output");if(output!=null){var file=Path.of(output).resolve("race-"+(existing?"replaced":"first")+".json");java.nio.file.Files.createDirectories(file.getParent());java.nio.file.Files.writeString(file,encode(map("queryAt",queryAt.get(),"lateReceipt",acknowledged,"httpStatus",response.statusCode(),"body",http.body(response))));}
             assertEquals(200,response.statusCode(),response.body());var result=http.body(response);assertEquals(queryAt.get(),result.get("queryAt"));var observed=object(result.get("observation"));assertEquals("received",observed.get("baseStatus"));assertEquals(object(initial.get("observation")).get("analysis"),observed.get("analysis"));assertEquals(map("status","not_received"),observed.get("recent"));assertNull(observed.get("focusValue"));assertEquals(canonical(baseBefore),canonical(jdbc.queryForList("SELECT * FROM rhv_study_interval_revision ORDER BY row_id")));
             var next=object(object(detail(teacher).get("observation")).get("recent"));assertEquals("available",next.get("status"));assertEquals("after-query",object(next.get("snapshot")).get("snapshotId"));assertEquals(canonical(acknowledged),canonical(next.get("receipt")));assertEquals(false,next.get("sourceStale"));
-            if(existing)assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_study_recent_receipt WHERE snapshot_id='before-query'",Integer.class));
+            if(existing)assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_study_recent WHERE snapshot_id='before-query'",Integer.class));
         }
     }
     @Test void keysetDirectoryChangeRevocationExpiryAndStrictQueriesFailClosed()throws Exception {
         assign("student");assign("other");var teacher=http.login("teacher");var first=read(teacher,path()+"?queryVersion=1&limit=1",200);String after=(String)object(first.get("page")).get("nextAfter");assertNotNull(after);String version=(String)first.get("directoryVersion");
         var second=read(teacher,path()+"?queryVersion=1&limit=1&after="+after+"&directoryVersion="+version,200);assertEquals(1,records(second.get("students")).size());assertNotEquals(records(first.get("students")).getFirst().get("studentId"),records(second.get("students")).getFirst().get("studentId"));
         for(String query:List.of("queryVersion=1&limit=51","queryVersion=1&after=student","queryVersion=1&queryVersion=1","queryVersion=1&revision=1","queryVersion=2"))read(teacher,path()+"?"+query,400);
-        jdbc.update("UPDATE rhv_directory_version SET revision=revision+1");assertEquals("scope_changed",read(teacher,path()+"?queryVersion=1&limit=1&after="+after+"&directoryVersion="+version,409).get("status"));
-        jdbc.update("DELETE FROM rhv_teacher_assignment WHERE student_id='student'");jdbc.update("UPDATE rhv_directory_version SET revision=revision+1");read(teacher,path()+"/students/student?queryVersion=1",403);
+        jdbc.update("UPDATE rhv_report_roster_history SET current_revision=current_revision+1 WHERE directory_revision=0");assertEquals("scope_changed",read(teacher,path()+"?queryVersion=1&limit=1&after="+after+"&directoryVersion="+version,409).get("status"));
+        jdbc.update("DELETE FROM rhv_access_grant WHERE grant_kind='student_assignment' AND student_id='student'");jdbc.update("UPDATE rhv_report_roster_history SET current_revision=current_revision+1 WHERE directory_revision=0");read(teacher,path()+"/students/student?queryVersion=1",403);
         read(http.login("student"),path()+"?queryVersion=1",403);read(http.client(),path()+"?queryVersion=1",401);
         jdbc.update("UPDATE SPRING_SESSION SET EXPIRY_TIME=0 WHERE PRINCIPAL_NAME='teacher'");assertEquals(401,get(teacher,path()+"?queryVersion=1").statusCode());
     }
@@ -159,7 +159,7 @@ class TeacherStudyIntervalReadHttpMysqlTest {
         assign("student");var run=sender.run();var prepared=sender.prepare(run,StudyIntervalHttpMysqlTest.MODEL);var b=sender.batch(run,"chrome-read",run.anchor(),run.anchor()+2000);clock.advanceTo(run.anchor()+2500);
         sender.sync(run,sender.envelope(run,b,List.of(b),prepared,"chrome-recent"),201);run.active().client().http().close();
         var control=com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1",0),0);
-        control.createContext("/revoke",exchange->{jdbc.update("DELETE FROM rhv_teacher_assignment WHERE teacher_account_id='teacher'");jdbc.update("UPDATE rhv_directory_version SET revision=revision+1");exchange.sendResponseHeaders(204,-1);exchange.close();});control.start();
+        control.createContext("/revoke",exchange->{jdbc.update("DELETE FROM rhv_access_grant WHERE grant_kind='student_assignment' AND account_id='teacher'");jdbc.update("UPDATE rhv_report_roster_history SET current_revision=current_revision+1 WHERE directory_revision=0");exchange.sendResponseHeaders(204,-1);exchange.close();});control.start();
         try {
             var root=java.nio.file.Path.of("..").toAbsolutePath().normalize();var script=root.resolve("frontend/src/teacher-observations/chrome-probe.mjs");
             var supplied=System.getenv("RHV_STUDY_OBSERVATIONS_CHROME_OUTPUT");java.nio.file.Path out;

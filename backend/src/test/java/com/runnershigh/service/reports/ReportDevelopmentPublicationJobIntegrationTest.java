@@ -58,6 +58,7 @@ import static org.mockito.Mockito.mock;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 @Import(ReportDevelopmentPublicationJobIntegrationTest.FixtureConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "spring.flyway.target=44",
         "server.servlet.session.cookie.secure=false", "server.servlet.session.timeout=30d", "rhv.bootstrap.enabled=false",
         "rhv.auth.login-max-attempts=100", "rhv.auth.login-window=1m",
         "rhv.auth.login-max-tracked-origins=100", "rhv.auth.login-max-concurrent=2",
@@ -192,9 +193,9 @@ class ReportDevelopmentPublicationJobIntegrationTest {
         for (String account : List.of("teacher", "student")) {
             jdbc.update("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)", account, account, passwordHash, since);
         }
-        jdbc.update("INSERT INTO rhv_membership VALUES ('teacher-membership','teacher','facility','teacher',NULL,?,NULL)", since);
-        jdbc.update("INSERT INTO rhv_membership VALUES ('student-membership','student','facility','student','student-a',?,NULL)", since);
-        jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('assignment-a','teacher','facility','student-a',?,NULL)", since);
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','teacher-membership','teacher','facility','teacher',NULL,?,NULL)", since);
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','student-membership','student','facility','student','student-a',?,NULL)", since);
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until) VALUES ('student_assignment','assignment-a','teacher','facility','student-a',?,NULL)", since);
         jdbc.update("INSERT INTO rhv_device_enrollment VALUES (?,?,?,?,NULL)",
                 ENROLLMENT, sha256(PROOF.getBytes(StandardCharsets.UTF_8)), since, until);
         jdbc.update("""
@@ -207,15 +208,14 @@ class ReportDevelopmentPublicationJobIntegrationTest {
 
     @AfterEach void clear() {
         for (String table : List.of("rhv_report_evidence_intent", "rhv_report_evidence_selection", "rhv_report_slot",
-                "rhv_report_student", "rhv_report_bundle", "rhv_report_day", "rhv_report_roster_history",
+                "rhv_report_student_detail", "rhv_report_student", "rhv_report_bundle", "rhv_report_day", "rhv_report_roster_history WHERE directory_revision>0",
                 "rhv_evidence_request", "rhv_evidence_asset", "rhv_evidence_local", "rhv_intake_event_commit",
-                "rhv_session_event_revision", "rhv_session_event_identity", "rhv_observation_state", "rhv_observation",
-                "rhv_observation_key", "rhv_capture", "rhv_device_receipt", "rhv_device_connection",
-                "rhv_device_connection_epoch", "rhv_device_registration", "rhv_device_enrollment", "SPRING_SESSION",
-                "rhv_teacher_assignment", "rhv_membership", "rhv_student", "rhv_facility", "rhv_account")) {
+                "rhv_study_event", "rhv_study_session", "rhv_observation_state", "rhv_observation",
+                "rhv_observation_key", "rhv_capture", "rhv_device_receipt", "rhv_device_connection_version", "rhv_device_registration", "rhv_device_enrollment", "SPRING_SESSION",
+                "rhv_access_grant WHERE grant_kind='student_assignment'", "rhv_access_grant WHERE grant_kind='membership'", "rhv_student", "rhv_facility", "rhv_account")) {
             jdbc.update("DELETE FROM " + table);
         }
-        jdbc.update("UPDATE rhv_directory_version SET revision=1 WHERE singleton=1");
+        jdbc.update("UPDATE rhv_report_roster_history SET current_revision=1 WHERE directory_revision=0");
         jdbc.update("UPDATE rhv_intake_revision SET revision=0 WHERE singleton=1");
     }
 
@@ -392,7 +392,7 @@ class ReportDevelopmentPublicationJobIntegrationTest {
         var teacher=login("teacher");
         assertEquals(404,get(teacher,dayReport).statusCode());
         jdbc.update("INSERT INTO rhv_report_day (facility_id,service_date) VALUES (?,?)",FACILITY,"2026-11-04");
-        jdbc.update("DELETE FROM rhv_report_roster_history");
+        jdbc.update("DELETE FROM rhv_report_roster_history WHERE directory_revision>0");
 
         clock.at=FIRST;
         assertEquals("roster_unavailable",job.runDue().get("status"));
@@ -420,16 +420,16 @@ class ReportDevelopmentPublicationJobIntegrationTest {
         assertEquals(403,get(teacher,"/api/reports/foreign/" + DAY).statusCode());
         assertEquals(403,get(login("student"),dayReport).statusCode());
         assertEquals(401,get(HttpClient.newHttpClient(),dayReport).statusCode());
-        jdbc.update("UPDATE rhv_teacher_assignment SET valid_until=? WHERE assignment_id='assignment-a'",
+        jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE grant_kind='student_assignment' AND assignment_id='assignment-a'",
                 Timestamp.from(FIRST));
         assertEquals(403,get(teacher,REPORT).statusCode());
         // The existing role policy still permits the facility-level list with no assigned students.
         assertEquals(map("status","roster_unavailable"),body(get(teacher,dayReport)));
-        jdbc.update("UPDATE rhv_teacher_assignment SET valid_until=NULL WHERE assignment_id='assignment-a'");
-        jdbc.update("UPDATE rhv_membership SET valid_until=? WHERE membership_id='teacher-membership'",
+        jdbc.update("UPDATE rhv_access_grant SET valid_until=NULL WHERE grant_kind='student_assignment' AND assignment_id='assignment-a'");
+        jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE grant_kind='membership' AND membership_id='teacher-membership'",
                 Timestamp.from(FIRST));
         assertEquals(403,get(teacher,dayReport).statusCode());
-        jdbc.update("UPDATE rhv_membership SET valid_until=NULL WHERE membership_id='teacher-membership'");
+        jdbc.update("UPDATE rhv_access_grant SET valid_until=NULL WHERE grant_kind='membership' AND membership_id='teacher-membership'");
 
         // Restore a real roster at the first cutoff, so the same slot can retry without a fake revision.
         new TransactionTemplate(transactions).executeWithoutResult(status ->
@@ -444,7 +444,7 @@ class ReportDevelopmentPublicationJobIntegrationTest {
                 Integer.class));
 
         // Later missing roster input cannot replace an existing genuine report or complete the supplement.
-        jdbc.update("DELETE FROM rhv_report_roster_history");
+        jdbc.update("DELETE FROM rhv_report_roster_history WHERE directory_revision>0");
         clock.at=SECOND;
         assertEquals("roster_unavailable",job.runDue().get("status"));
         assertEquals(first,read(teacher,dayReport));
@@ -670,7 +670,7 @@ class ReportDevelopmentPublicationJobIntegrationTest {
         new TransactionTemplate(transactions).executeWithoutResult(status -> {
             history.beforeMutation(1, clock.instant());
             jdbc.update("INSERT INTO rhv_student VALUES ('student-b','facility','학생 나','active')");
-            jdbc.update("UPDATE rhv_directory_version SET revision=2 WHERE singleton=1");
+            jdbc.update("UPDATE rhv_report_roster_history SET current_revision=2 WHERE directory_revision=0");
             history.afterMutation(2, clock.instant());
         });
 
@@ -736,7 +736,7 @@ class ReportDevelopmentPublicationJobIntegrationTest {
         new TransactionTemplate(transactions).executeWithoutResult(status -> {
             history.beforeMutation(1, clock.instant());
             jdbc.update("INSERT INTO rhv_student VALUES ('student-b','facility','학생 나','active')");
-            jdbc.update("UPDATE rhv_directory_version SET revision=2 WHERE singleton=1");
+            jdbc.update("UPDATE rhv_report_roster_history SET current_revision=2 WHERE directory_revision=0");
             history.afterMutation(2, clock.instant());
         });
         var config = object(json(environment.getRequiredProperty("rhv.report-publication-development.job-json")));
@@ -829,11 +829,15 @@ class ReportDevelopmentPublicationJobIntegrationTest {
             }
             for (var event : records(object(input.get("sessions")).get("events"))) {
                 jdbc.update("""
-                        INSERT INTO rhv_session_event_identity
-                        (event_id,session_id,sequence,facility_id,student_id,device_id,provenance)
-                        VALUES (?,?,?,'facility','student-a',?,'observation_intake')
-                        """, event.get("eventId"), event.get("sessionId"), event.get("sequence"), DEVICE);
-                jdbc.update("INSERT INTO rhv_session_event_revision (event_id,event_revision,occurred_at_ms,received_at_ms,record_json) VALUES (?,1,?,?,?)", event.get("eventId"),
+                        INSERT INTO rhv_study_session (session_id,facility_id,student_id)
+                        VALUES (?,'facility','student-a') ON DUPLICATE KEY UPDATE session_id=session_id
+                        """, event.get("sessionId"));
+                jdbc.update("""
+                        INSERT INTO rhv_study_event
+                            (event_id,event_revision,session_id,sequence,facility_id,student_id,device_id,provenance,
+                             occurred_at_ms,received_at_ms,record_json)
+                        VALUES (?,1,?,?,'facility','student-a',?,'observation_intake',?,?,?)
+                        """, event.get("eventId"), event.get("sessionId"), event.get("sequence"), DEVICE,
                         ms(event.get("occurredAt")), ms(event.get("receivedAt")), encode(event));
                 jdbc.update("INSERT INTO rhv_intake_event_commit VALUES (?,1,?,?,'student')",
                         event.get("eventId"), event.get("sessionId"), ++revision);
@@ -936,8 +940,14 @@ class ReportDevelopmentPublicationJobIntegrationTest {
     }
 
     private void failWrites(String operation, String table) {
+        String failure = "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture failure'";
+        if ("rhv_report_slot".equals(table)) {
+            table = "rhv_report_publication";
+            failure = "BEGIN IF NEW.slot IS NOT NULL AND NEW.job_id IS NULL AND NEW.revision IS NULL THEN "
+                    + failure + "; END IF; END";
+        }
         jdbc.execute("CREATE TRIGGER fail_job_write BEFORE " + operation + " ON " + table
-                + " FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture failure'");
+                + " FOR EACH ROW " + failure);
     }
 
     private void restoreWrites() {

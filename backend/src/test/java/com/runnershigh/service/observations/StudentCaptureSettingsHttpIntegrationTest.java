@@ -58,9 +58,9 @@ class StudentCaptureSettingsHttpIntegrationTest {
         assertEquals(7L,object(settings.get("storage")).get("retentionDays"));assertTrue(instant(result.get("observedAt")));
         for(String secret:List.of("accountId","authSessionKeyHash","nonce","modelRegistry","facilities","localPath"))assertFalse(response.body().contains(secret));
         assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_capture_stream_binding",Long.class));
-        assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_capture_clock_challenge",Long.class));
-        assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_capture",Long.class));
-        assertEquals(1L,jdbc.queryForObject("SELECT revision FROM rhv_directory_version",Long.class));
+        assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_capture_clock_exchange",Long.class));
+        assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_study_interval",Long.class));
+        assertEquals(1L,jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0",Long.class));
     }
     @Test void pausedStudyCanReadSettingsWithoutReceivingAnActiveCaptureGrant()throws Exception {
         var active=fixture.active();assertEquals(200,fixture.post(active.client(),"/api/study/session/commands",fixture.command(active.device(),"pause","pause",1,active.session())).statusCode());
@@ -70,7 +70,7 @@ class StudentCaptureSettingsHttpIntegrationTest {
     @Test void authorizedButUnconfiguredFacilityReturnsUnavailableWithoutPolicyFallback()throws Exception {
         jdbc.update("INSERT INTO rhv_facility VALUES ('unconfigured','Unconfigured','active')");
         jdbc.update("INSERT INTO rhv_student VALUES ('new-student','unconfigured','New','active')");
-        jdbc.update("INSERT INTO rhv_membership VALUES ('new-membership','student','unconfigured','student','new-student',?,NULL)",Timestamp.from(Instant.now().minusSeconds(60)));
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','new-membership','student','unconfigured','student','new-student',?,NULL)",Timestamp.from(Instant.now().minusSeconds(60)));
         var client=fixture.login("student");var registration=fixture.post(client,"/api/student-devices/register",map("facilityId","unconfigured","studentId","new-student","requestId","new-registration"));
         assertTrue(registration.statusCode()==200||registration.statusCode()==201);String device=(String)fixture.body(registration).get("deviceId");
         assertEquals(200,fixture.post(client,"/api/student-devices/"+device+"/connect",map("facilityId","unconfigured","studentId","new-student","requestId","new-connect","expectedRegistrationRevision",1L)).statusCode());

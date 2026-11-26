@@ -58,7 +58,7 @@ class CapturePlanEventHttpMysqlTest {
     private static final String ROUTE = "/api/observations/capture-plan-events";
 
     @BeforeEach void seed() {
-        for (String table : List.of("rhv_capture_plan_event", "rhv_capture_plan_policy_request", "rhv_capture_plan_policy"))
+        for (String table : List.of("rhv_capture_plan_event", "rhv_capture_plan_policy_request"))
             jdbc.update("DELETE FROM " + table);
         fixture = new CaptureClockHttpIntegrationTest();
         fixture.port = port; fixture.jdbc = jdbc; fixture.encoder = encoder; fixture.seed();
@@ -181,8 +181,8 @@ class CapturePlanEventHttpMysqlTest {
         assertEquals(originalStop, receipt(fixture.post(relogin, ROUTE, stop), 200));
 
         var transfer = Timestamp.from(Instant.now());
-        jdbc.update("UPDATE rhv_membership SET valid_until=? WHERE membership_id IN ('membership-student','membership-other')", transfer);
-        jdbc.update("INSERT INTO rhv_membership VALUES ('second-account-same-student','other','facility','student','student',?,NULL)", transfer);
+        jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE grant_kind='membership' AND membership_id IN ('membership-student','membership-other')", transfer);
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','second-account-same-student','other','facility','student','student',?,NULL)", transfer);
         assertEquals(403, fixture.post(relogin, ROUTE, stop).statusCode());
         var other = fixture.login("other");
         other.cookies().getCookieStore().add(origin, cookie);

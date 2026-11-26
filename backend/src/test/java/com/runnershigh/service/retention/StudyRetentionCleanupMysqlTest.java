@@ -42,7 +42,7 @@ class StudyRetentionCleanupMysqlTest {
     @BeforeAll
     static void createDatabase() {
         var data = new DriverManagerDataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
-        Flyway.configure().dataSource(data).load().migrate();
+        Flyway.configure().dataSource(data).target("44").load().migrate();
         jdbc = new JdbcTemplate(data);
         var studentDays = new DayStatsService(new NavRepository(jdbc), new NavFrameSource(new StudentNavIntervalReader(jdbc)), Clock.systemUTC());
         cleanup = new StudyRetentionCleanup(jdbc, new DataSourceTransactionManager(data), 1, studentDays);
@@ -93,11 +93,14 @@ class StudyRetentionCleanupMysqlTest {
         jdbc.update("DELETE FROM rhv_study_interval_revision WHERE service_date=?", OLD_DAY);
         assertEquals(0, cleanup.expireIntervalStats(DETAIL_EXPIRY.minusMillis(1), POLICY));
         drain(() -> cleanup.expireIntervalStats(DETAIL_EXPIRY, POLICY), 1);
-        for (var table : List.of("rhv_study_interval_student_day", "rhv_study_interval_root",
-                "rhv_study_interval_revision", "rhv_study_recent_receipt", "rhv_study_recent_projection")) {
+        assertEquals(NEXT_DAY, jdbc.queryForObject(
+                "SELECT service_date FROM rhv_study_sync_control WHERE student_id<>''", String.class));
+        for (var table : List.of("rhv_study_interval_root", "rhv_study_interval_revision", "rhv_study_recent")) {
             assertEquals(NEXT_DAY, jdbc.queryForObject("SELECT service_date FROM " + table, String.class), table);
         }
-        assertEquals(1, count("rhv_study_interval_facility_gate"));
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT COUNT(*) FROM rhv_study_sync_control WHERE facility_id='facility' AND student_id=''
+                """, Integer.class));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM rhv_nav_focus_day WHERE facility_id='facility' AND archived=TRUE", Integer.class),
                 "the partially purged legacy source was closed");
         assertEquals(120, jdbc.queryForObject(
@@ -105,7 +108,7 @@ class StudyRetentionCleanupMysqlTest {
         assertEquals(45, jdbc.queryForObject(
                 "SELECT focused_frames FROM rhv_nav_focus_day WHERE facility_id='facility' AND archived=TRUE", Integer.class));
         assertEquals(0, jdbc.queryForObject(
-                "SELECT COUNT(*) FROM rhv_nav_focus_hourly WHERE facility_id='facility'", Integer.class));
+                "SELECT COUNT(*) FROM rhv_nav_focus_day WHERE facility_id='facility' AND hourly_stats IS NOT NULL", Integer.class));
     }
 
     @Test
@@ -123,7 +126,7 @@ class StudyRetentionCleanupMysqlTest {
         assertEquals(1, cleanup.expireStudentFocusHours(DETAIL_EXPIRY, POLICY));
         assertEquals(0, cleanup.expireStudentFocusHours(DETAIL_EXPIRY, POLICY));
         assertEquals(1, jdbc.queryForObject(
-                "SELECT COUNT(*) FROM rhv_nav_focus_hourly WHERE facility_id='legacy-facility'", Integer.class));
+                "SELECT COUNT(*) FROM rhv_nav_focus_day WHERE facility_id='legacy-facility' AND hourly_stats IS NOT NULL", Integer.class));
         assertEquals(45, jdbc.queryForObject(
                 "SELECT focused_frames FROM rhv_nav_focus_day WHERE facility_id='legacy-facility' AND archived=TRUE", Integer.class));
         assertEquals(900, jdbc.queryForObject(
@@ -132,7 +135,11 @@ class StudyRetentionCleanupMysqlTest {
 
     private static void legacyFocusHour(String facility, String student, String date) {
         jdbc.update("""
-                INSERT INTO rhv_nav_focus_hourly VALUES (?,?,?,9,45,0,0,0,0,880,880,900,900,900,'2026-10-04 03:00:00')
+                INSERT INTO rhv_nav_focus_day (facility_id, student_id, study_date, longest_streak_seconds,
+                    absence_count, cadence_ms, computed_at, hourly_stats)
+                VALUES (?,?,?,0,0,20000,'2026-10-04 03:00:00',
+                    JSON_OBJECT('9', JSON_ARRAY(45,0,0,0,0,880,880,900,900,900,1791082800000)))
+                ON DUPLICATE KEY UPDATE hourly_stats=VALUES(hourly_stats)
                 """, facility, student, java.sql.Date.valueOf(date));
     }
 
@@ -146,12 +153,12 @@ class StudyRetentionCleanupMysqlTest {
         assertEquals(0, cleanup.expireConnectionRenewals(POLICY.detailEventLimit(DETAIL_EXPIRY.minusMillis(1))));
         assertEquals(1, cleanup.expireConnectionRenewals(limit));
         assertEquals(List.of("kept-renewal", "old-renewal"),
-                jdbc.queryForList("SELECT connection_id FROM rhv_device_connection_renewal ORDER BY connection_id", String.class));
+                jdbc.queryForList("SELECT connection_id FROM rhv_device_connection_version WHERE renewed_at_ms IS NOT NULL ORDER BY connection_id", String.class));
         assertEquals(1, cleanup.expireConnectionRenewals(limit));
         assertEquals(0, cleanup.expireConnectionRenewals(limit));
         assertEquals(List.of("kept-renewal"),
-                jdbc.queryForList("SELECT connection_id FROM rhv_device_connection_renewal", String.class));
-        assertEquals(3, count("rhv_device_connection_epoch"));
+                jdbc.queryForList("SELECT connection_id FROM rhv_device_connection_version WHERE renewed_at_ms IS NOT NULL", String.class));
+        assertEquals(3, count("rhv_device_connection_version"));
     }
 
     @Test
@@ -199,9 +206,11 @@ class StudyRetentionCleanupMysqlTest {
     private static void renewal(String connection, Instant renewedAt) {
         long renewedAtMs = renewedAt.toEpochMilli();
         jdbc.update("""
-                INSERT INTO rhv_device_connection_epoch VALUES ( ?,1,'device',?,1,?,?,NULL,?)
-                """, connection, HASH, renewedAtMs - 1_000, renewedAtMs + 1_000, renewedAtMs);
-        jdbc.update("INSERT INTO rhv_device_connection_renewal VALUES (?,1,2,?)", connection, renewedAtMs);
+                INSERT INTO rhv_device_connection_version
+                    (connection_id,revision,device_id,auth_session_key,auth_version,connected_at,expires_at,
+                     is_current,closed_at_ms,renewed_at_ms)
+                VALUES (?,1,'device',?,1,FROM_UNIXTIME(? / 1000),FROM_UNIXTIME(? / 1000),FALSE,?,?)
+                """, connection, HASH, renewedAtMs - 1_000, renewedAtMs + 1_000, renewedAtMs, renewedAtMs);
     }
 
     private static void report(String id, String date) {
@@ -235,9 +244,9 @@ class StudyRetentionCleanupMysqlTest {
     }
 
     private static void interval(String id, String date) {
-        jdbc.update("INSERT IGNORE INTO rhv_study_interval_facility_gate VALUES ('facility')");
+        jdbc.update("INSERT IGNORE INTO rhv_study_sync_control(facility_id,student_id,service_date) VALUES ('facility','','')");
         jdbc.update("""
-                INSERT INTO rhv_study_interval_student_day VALUES ('facility','student',?,1,1,1,1)
+                INSERT INTO rhv_study_sync_control VALUES ('facility','student',?,1,1,1,1)
                 """, date);
         jdbc.update("""
                 INSERT INTO rhv_study_interval_root(interval_id,account_id,facility_id,student_id,device_id,session_id,
@@ -251,11 +260,11 @@ class StudyRetentionCleanupMysqlTest {
                 VALUES (?,1,?,'account','facility','student','device','stream',?,1,2,3,?,?,'fixture',1,X'00')
                 """, id, id, date, HASH, HASH);
         jdbc.update("""
-                INSERT INTO rhv_study_recent_receipt VALUES (?,'account','facility','student','device',?,?,3)
+                INSERT INTO rhv_study_recent
+                    (snapshot_id,account_id,facility_id,student_id,device_id,service_date,content_hash,received_at_ms,
+                     as_of_ms,window_start_ms,window_end_ms,canonical_bytes,packed_payload)
+                VALUES (?,'account','facility','student','device',?,?,3,2,1,2,1,X'00')
                 """, id, date, HASH);
-        jdbc.update("""
-                INSERT INTO rhv_study_recent_projection VALUES ('facility','student',?,?,2,1,2,1,X'00',FALSE)
-                """, date, id);
     }
 
     private static void capture(String id, String at, long received) {

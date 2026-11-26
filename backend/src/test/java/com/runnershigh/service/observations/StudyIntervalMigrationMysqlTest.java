@@ -5,7 +5,6 @@ import java.sql.Timestamp;
 import java.time.*;
 import com.runnershigh.service.reports.*;
 import static com.runnershigh.service.aggregation.AggregationSupport.records;
-import static com.runnershigh.service.aggregation.AggregationSupport.iso;
 import static com.runnershigh.service.aggregation.AggregationSupport.ms;
 import java.util.*;
 import org.flywaydb.core.Flyway;
@@ -28,7 +27,7 @@ class StudyIntervalMigrationMysqlTest {
   var data=new DriverManagerDataSource(MYSQL.getJdbcUrl(),MYSQL.getUsername(),MYSQL.getPassword());Flyway.configure().dataSource(data).target("17").load().migrate();var jdbc=new JdbcTemplate(data);long now=Instant.parse(AT).toEpochMilli();
   jdbc.update("INSERT INTO rhv_account VALUES('account','fixture.login','fixture','active',1,?)",Timestamp.from(Instant.parse(AT)));jdbc.update("INSERT INTO rhv_facility VALUES('facility','Fixture','active')");jdbc.update("INSERT INTO rhv_student VALUES('student','facility','Fixture','active')");jdbc.update("INSERT INTO rhv_membership VALUES('membership','account','facility','student','student',?,NULL)",Timestamp.from(Instant.parse(AT)));
   jdbc.update("INSERT INTO rhv_device_enrollment VALUES('enrollment',?,?,?,NULL)","a".repeat(64),Timestamp.from(Instant.parse(AT)),Timestamp.from(Instant.parse(AT).plusSeconds(3600)));jdbc.update("INSERT INTO rhv_device_registration VALUES('device','enrollment','account','facility','student','register',1,?,?,NULL)",Timestamp.from(Instant.parse(AT)),Timestamp.from(Instant.parse(AT).plusSeconds(3600)));
-  var tx=new TransactionTemplate(new DataSourceTransactionManager(data));tx.executeWithoutResult(status->{jdbc.queryForObject("SELECT revision FROM rhv_directory_version WHERE singleton=1 FOR UPDATE",Long.class);var command=StudyWire.command(StudyWire.map("schemaVersion",1,"facilityId","facility","studentId","student","deviceId","device","clientInstanceId","tab","commandId","command","kind","start","expectedRevision",0,"sessionId",null));var decided=StudyTransition.decide(StudyWire.initial(command),command,AT,null,"account","session","event");assertTrue(decided.applied());new MysqlStudyRepository(jdbc).append(decided.state(),decided.event(),StudyWire.stored(StudyWire.map("accountId","account","command",command,"receipt",decided.receipt())));});
+  var tx=new TransactionTemplate(new DataSourceTransactionManager(data));tx.executeWithoutResult(status->{jdbc.queryForObject("SELECT revision FROM rhv_directory_version WHERE singleton=1 FOR UPDATE",Long.class);var command=StudyWire.command(StudyWire.map("schemaVersion",1,"facilityId","facility","studentId","student","deviceId","device","clientInstanceId","tab","commandId","command","kind","start","expectedRevision",0,"sessionId",null));var decided=StudyTransition.decide(StudyWire.initial(command),command,AT,null,"account","session","event");assertTrue(decided.applied());LegacyStudySchemaFixture.append(jdbc,decided.state(),decided.event(),StudyWire.stored(StudyWire.map("accountId","account","command",command,"receipt",decided.receipt())));});
   // Immutable stream columns and payload are realistic historical records. Device liveness is not a migration concern.
   var request=map("schemaVersion",1,"requestId","request","facilityId","facility","studentId","student","deviceId","device","sessionId","session","sessionRevision",1,"clientInstanceId","tab");
   var binding=map("schemaVersion",1,"captureStreamId","stream","bindingRevision","binding-v1","facilityId","facility","studentId","student","deviceId","device","sessionId","session","sessionRevision",1,"clientInstanceId","tab","issuedAt",AT,"validUntil","2026-11-18T01:05:00.000Z");
@@ -45,9 +44,9 @@ class StudyIntervalMigrationMysqlTest {
   assertEquals("raw-full-v1",jdbc.queryForObject("SELECT writer_kind FROM rhv_report_day",String.class));assertEquals("raw-full-v1",jdbc.queryForObject("SELECT storage_kind FROM rhv_report_bundle",String.class));assertEquals("committed",jdbc.queryForObject("SELECT publication_state FROM rhv_report_bundle",String.class));
   assertEquals(List.of("legacy-report-v1","legacy-report-v1"),jdbc.queryForList("SELECT payload_schema FROM rhv_report_student ORDER BY report_id",String.class));assertEquals(1L,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_session_event_revision WHERE report_source_seq>0",Long.class));
   var f=object(legacy.get("facility"));var period=object(object(f.get("roster")).get("period"));String facility=(String)period.get("facilityId"),date=(String)period.get("serviceDate");
-  var registry=new ReportJobRegistry("migration-jobs-v1",List.of(map("jobId","migration-report-job","facilityId",facility,"serviceDate",date,"policyHash",object(legacy.get("metadata")).get("policyHash"),"validFrom",iso(now-1000),"validUntil",iso(now+3600000))));
-  var jobs=new ReportJobTransactions(jdbc,new DataSourceTransactionManager(data),Clock.fixed(Instant.parse(AT),ZoneOffset.UTC),()->registry);
-  assertEquals(legacy,new MysqlReportPublicationRepository(jdbc,jobs).getLatest(facility,date));assertEquals(original,projectedSnapshot(jdbc,columns));
+  String stored=jdbc.queryForObject("SELECT record_json FROM rhv_report_bundle WHERE facility_id=? AND service_date=?",String.class,facility,date);
+  assertEquals(legacy,ReportRecords.bundle(json(stored)));
+  assertEquals(original,projectedSnapshot(jdbc,columns));
  }
  static Map<String,Object> seedLegacyReports(JdbcTemplate jdbc,long now)throws Exception{
   final Map<String,Object> bundle;try(var input=Objects.requireNonNull(StudyIntervalMigrationMysqlTest.class.getResourceAsStream("/report-publication-golden.json"))){bundle=ReportRecords.bundle(object(records(object(json(input.readAllBytes())).get("cases")).getFirst().get("expected")).get("bundle"));}

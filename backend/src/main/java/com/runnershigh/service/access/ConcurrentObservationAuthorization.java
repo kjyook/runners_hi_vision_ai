@@ -38,16 +38,16 @@ final class ConcurrentObservationAuthorization {
     private static String placeholders(int size){require(size>0&&size<=2048);return String.join(",",Collections.nCopies(size,"?"));}
     private static List<Object> args(String facility,Collection<String> keys,int limit){var values=new ArrayList<Object>();values.add(facility);values.addAll(keys);values.add(limit);return values;}
     private List<AccessSnapshot.Membership> forAccount(String account,String facility,int maximum){
-        var rows=jdbc.query("SELECT "+COLUMNS+" FROM rhv_membership FORCE INDEX(ix_membership_account) WHERE account_id=? AND facility_id=? LIMIT ?",MEMBERSHIP,account,facility,maximum+1);require(rows.size()<=maximum);return rows;
+        var rows=jdbc.query("SELECT "+COLUMNS+" FROM rhv_access_grant FORCE INDEX(ix_membership_account) WHERE grant_kind='membership' AND account_id=? AND facility_id=? LIMIT ?",MEMBERSHIP,account,facility,maximum+1);require(rows.size()<=maximum);return rows;
     }
     private List<AccessSnapshot.Membership> forAccounts(Set<String> accounts,String facility){
         if(accounts.isEmpty())return List.of();
-        var rows=jdbc.query("SELECT "+COLUMNS+" FROM rhv_membership FORCE INDEX(ix_membership_account) WHERE facility_id=? AND account_id IN ("+placeholders(accounts.size())+") LIMIT ?",MEMBERSHIP,args(facility,accounts,limits.relatedMemberships()+1).toArray());require(rows.size()<=limits.relatedMemberships());return rows;
+        var rows=jdbc.query("SELECT "+COLUMNS+" FROM rhv_access_grant FORCE INDEX(ix_membership_account) WHERE grant_kind='membership' AND facility_id=? AND account_id IN ("+placeholders(accounts.size())+") LIMIT ?",MEMBERSHIP,args(facility,accounts,limits.relatedMemberships()+1).toArray());require(rows.size()<=limits.relatedMemberships());return rows;
     }
     private List<AccessSnapshot.Membership> forStudents(Set<String> students,String facility){
         if(students.isEmpty())return List.of();
-        // The V1 composite student/facility FK supplies the target index; no facility-wide ORDER BY.
-        var rows=jdbc.query("SELECT "+COLUMNS+" FROM rhv_membership WHERE facility_id=? AND student_id IN ("+placeholders(students.size())+") LIMIT ?",MEMBERSHIP,args(facility,students,limits.relatedMemberships()+1).toArray());require(rows.size()<=limits.relatedMemberships());return rows;
+        // The grant kind, facility and student index keeps the lookup bounded.
+        var rows=jdbc.query("SELECT "+COLUMNS+" FROM rhv_access_grant WHERE grant_kind='membership' AND facility_id=? AND student_id IN ("+placeholders(students.size())+") LIMIT ?",MEMBERSHIP,args(facility,students,limits.relatedMemberships()+1).toArray());require(rows.size()<=limits.relatedMemberships());return rows;
     }
     private static void membership(AccessSnapshot.Membership value){
         require(AccessPolicy.validId(value.membershipId())&&AccessPolicy.validId(value.accountId())
@@ -83,8 +83,8 @@ final class ConcurrentObservationAuthorization {
         if(rows.isEmpty())return;var values=new ArrayList<Object>();values.add(facility);rows.forEach(row->values.add(row.membershipId()));
         String anchors="anchor.facility_id=? AND anchor.membership_id IN ("+placeholders(rows.size())+")";
         String overlap=" AND (anchor.valid_until IS NULL OR other.valid_from<anchor.valid_until) AND (other.valid_until IS NULL OR anchor.valid_from<other.valid_until)";
-        var accountConflict=jdbc.query("SELECT anchor.membership_id FROM rhv_membership anchor WHERE "+anchors+" AND EXISTS(SELECT 1 FROM rhv_membership other FORCE INDEX(ix_membership_account) WHERE other.account_id=anchor.account_id AND other.facility_id=anchor.facility_id AND other.role=anchor.role AND other.membership_id<>anchor.membership_id"+overlap+") LIMIT 1",(row,index)->row.getString(1),values.toArray());require(accountConflict.isEmpty());
-        var studentConflict=jdbc.query("SELECT anchor.membership_id FROM rhv_membership anchor WHERE "+anchors+" AND anchor.role='student' AND EXISTS(SELECT 1 FROM rhv_membership other WHERE other.student_id=anchor.student_id AND other.facility_id=anchor.facility_id AND other.role='student' AND other.membership_id<>anchor.membership_id"+overlap+") LIMIT 1",(row,index)->row.getString(1),values.toArray());require(studentConflict.isEmpty());
+        var accountConflict=jdbc.query("SELECT anchor.membership_id FROM rhv_access_grant anchor WHERE anchor.grant_kind='membership' AND "+anchors+" AND EXISTS(SELECT 1 FROM rhv_access_grant other FORCE INDEX(ix_membership_account) WHERE other.grant_kind='membership' AND other.account_id=anchor.account_id AND other.facility_id=anchor.facility_id AND other.role=anchor.role AND other.membership_id<>anchor.membership_id"+overlap+") LIMIT 1",(row,index)->row.getString(1),values.toArray());require(accountConflict.isEmpty());
+        var studentConflict=jdbc.query("SELECT anchor.membership_id FROM rhv_access_grant anchor WHERE anchor.grant_kind='membership' AND "+anchors+" AND anchor.role='student' AND EXISTS(SELECT 1 FROM rhv_access_grant other WHERE other.grant_kind='membership' AND other.student_id=anchor.student_id AND other.facility_id=anchor.facility_id AND other.role='student' AND other.membership_id<>anchor.membership_id"+overlap+") LIMIT 1",(row,index)->row.getString(1),values.toArray());require(studentConflict.isEmpty());
     }
     /** Pure bounded decision boundary, shared with the old policy. It can never return a facility/other-student grant. */
     AccessDecision decide(AccessSnapshot selected,String facility,String student,Instant now){
@@ -100,7 +100,7 @@ final class ConcurrentObservationAuthorization {
         if(!AccessPolicy.validRequest("observation.write",facilityId,studentId,now))return AccessDecision.deny("invalid_request");
         if(!AccessPolicy.validId(accountId))return AccessDecision.deny("unauthenticated");
         try(var boundary=new Boundary(jdbc)){
-            var revision=jdbc.query("SELECT revision FROM rhv_directory_version WHERE singleton=1 FOR SHARE",(row,index)->row.getLong(1));require(revision.size()==1&&revision.getFirst()>0);
+            var revision=jdbc.query("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0 FOR SHARE",(row,index)->row.getLong(1));require(revision.size()==1&&revision.getFirst()>0);
             var account=jdbc.query("SELECT status FROM rhv_account WHERE account_id=? LIMIT 2",(row,index)->row.getString(1),accountId);require(account.size()<=1);
             var facility=jdbc.query("SELECT status,display_name FROM rhv_facility WHERE facility_id=? LIMIT 2",(row,index)->new String[]{row.getString(1),row.getString(2)},facilityId);require(facility.size()<=1);
             var studentIds=new LinkedHashSet<String>();var memberships=closure(accountId,facilityId,studentId,studentIds);var students=students(studentIds,facilityId);

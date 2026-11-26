@@ -1,5 +1,6 @@
 package com.runnershigh.service.observations;
 
+import com.runnershigh.service.shared.LegacyStorageFixtureOnly;
 import com.runnershigh.service.access.SessionBoundTransactions;
 import com.runnershigh.service.auth.AccountPrincipal;
 import com.runnershigh.service.devices.DeviceService;
@@ -13,6 +14,7 @@ import static com.runnershigh.service.observations.ObservationValues.*;
 
 /** Metadata-only intake and its first decision commit together in the caller's authority transaction. */
 @Service
+@LegacyStorageFixtureOnly
 public final class ObservationIntakeService {
     private final SessionBoundTransactions transactions;
     private final DeviceService devices;

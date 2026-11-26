@@ -27,11 +27,11 @@ class ObservationMysqlTest {
     static final String NOW="2026-11-03T03:00:00.000Z", LATER="2026-11-03T03:01:00.000Z";
     @BeforeAll static void setup() {
         var config=new HikariConfig();config.setJdbcUrl(MYSQL.getJdbcUrl());config.setUsername(MYSQL.getUsername());config.setPassword(MYSQL.getPassword());config.setMaximumPoolSize(2);config.setConnectionTimeout(5000);
-        data=new HikariDataSource(config);jdbc=new JdbcTemplate(data);transaction=new TransactionTemplate(new DataSourceTransactionManager(data));repository=new MysqlObservationRepository(jdbc);Flyway.configure().dataSource(data).load().migrate();
+        data=new HikariDataSource(config);jdbc=new JdbcTemplate(data);transaction=new TransactionTemplate(new DataSourceTransactionManager(data));repository=new MysqlObservationRepository(jdbc);Flyway.configure().dataSource(data).target("44").load().migrate();
     }
     @AfterAll static void close(){if(data!=null)data.close();}
     @BeforeEach void seed() {
-        for(String table:List.of("rhv_intake_event_commit","rhv_observation_state","rhv_observation_alias","rhv_observation","rhv_observation_key","rhv_capture","rhv_study_command","rhv_session_event_revision","rhv_session_event_identity","rhv_study_state","rhv_device_receipt","rhv_device_connection","rhv_device_registration","rhv_device_enrollment","rhv_membership","rhv_student","rhv_facility","rhv_account"))jdbc.update("DELETE FROM "+table);
+        for(String table:List.of("rhv_intake_event_commit","rhv_observation_state","rhv_observation_alias","rhv_observation","rhv_observation_key","rhv_capture","rhv_study_event","rhv_study_session","rhv_device_receipt","rhv_device_connection_version","rhv_device_registration","rhv_device_enrollment","rhv_access_grant","rhv_student","rhv_facility","rhv_account"))jdbc.update("DELETE FROM "+table);
         jdbc.update("UPDATE rhv_intake_revision SET revision=0 WHERE singleton=1");
         jdbc.update("INSERT INTO rhv_account VALUES ('account-a','student.a','fixture','active',1,?)",Timestamp.from(Instant.parse(NOW)));
         jdbc.update("INSERT INTO rhv_facility VALUES ('facility-a','Fixture','active')");jdbc.update("INSERT INTO rhv_student VALUES ('student-a','facility-a','Student','active'),('student-b','facility-a','Other','active')");
@@ -152,7 +152,7 @@ class ObservationMysqlTest {
         var base=new LinkedHashMap<>(fixture("event-valid"));base.put("eventId","event");base.put("sessionId","session");base.put("deviceId","fixture-device-a");base.put("receivedAt",NOW);base.put("timeTrust","unverified");
         var first=ObservationWire.event(base);
         transaction.execute(s->repository.sessionEvents(context("study.write","student-a",NOW),tx->{tx.putSessionEvent(first);assertEquals(first,tx.getSessionEvent("event",1));return null;}));
-        assertEquals(1,rows("rhv_session_event_identity"));assertEquals(1,rows("rhv_session_event_revision"));assertEquals(1,rows("rhv_intake_event_commit"));assertEquals(0,rows("rhv_study_state"));
+        assertEquals(1,rows("rhv_study_event"));assertEquals(1,rows("rhv_intake_event_commit"));assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM rhv_study_session WHERE is_current",Long.class));
         var command=com.runnershigh.service.study.StudyWire.command(map("schemaVersion",1L,"facilityId","facility-a","studentId","student-a","deviceId","fixture-device-a","clientInstanceId","tab","commandId","command","kind","start","expectedRevision",0L,"sessionId",null));
         transaction.execute(s->{
             var initial=com.runnershigh.service.study.StudyWire.initial(command);
@@ -161,7 +161,7 @@ class ObservationMysqlTest {
         });
         var second=new LinkedHashMap<>(first);second.put("eventId","other-event");second.put("sessionId","command-session");second.put("sequence",2L);
         assertThrows(IllegalStateException.class,()->transaction.execute(s->repository.sessionEvents(context("study.write","student-a",NOW),tx->{assertTrue(tx.isCommandOwnedEvent("command-event"));assertTrue(tx.isCommandOwnedSession("command-session"));tx.putSessionEvent(ObservationWire.event(second));return null;})));
-        assertEquals(2,rows("rhv_session_event_revision"));
-        assertThrows(IllegalStateException.class,()->transaction.execute(s->{jdbc.update("DELETE FROM rhv_study_command");return repository.sessionEvents(context("study.write","student-a",NOW),tx->tx.getSessionEvent("command-event",1));}));
+        assertEquals(2,rows("rhv_study_event"));
+        assertThrows(IllegalStateException.class,()->transaction.execute(s->{jdbc.update("UPDATE rhv_study_event SET command_json=JSON_OBJECT() WHERE command_id IS NOT NULL");return repository.sessionEvents(context("study.write","student-a",NOW),tx->tx.getSessionEvent("command-event",1));}));
     }
 }

@@ -1057,7 +1057,7 @@ class StudyIntervalLoadMysqlTest {
         for (var row :
                 jdbc.queryForList(
                         "SELECT TABLE_NAME FROM information_schema.TABLES WHERE"
-                            + " TABLE_SCHEMA=DATABASE()")) {
+                            + " TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE'")) {
             String table = (String) row.get("TABLE_NAME");
             if (table.matches("[A-Za-z_0-9]+"))
                 counts.put(
@@ -1071,7 +1071,7 @@ class StudyIntervalLoadMysqlTest {
                             + " TABLE_SCHEMA=DATABASE() AND DATA_TYPE IN"
                             + " ('longtext','mediumtext','text','json','mediumblob','blob','longblob')")) {
             String table = (String) col.get("TABLE_NAME"), column = (String) col.get("COLUMN_NAME");
-            if (table.matches("[A-Za-z_0-9]+") && column.matches("[A-Za-z_0-9]+"))
+            if (counts.containsKey(table) && column.matches("[A-Za-z_0-9]+"))
                 payloadBytes.put(
                         table + "." + column,
                         jdbc.queryForObject(
@@ -1090,7 +1090,7 @@ class StudyIntervalLoadMysqlTest {
         var stats =
                 jdbc.queryForList(
                         "SELECT TABLE_NAME,TABLE_ROWS,DATA_LENGTH,INDEX_LENGTH,DATA_FREE FROM"
-                            + " information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()");
+                            + " information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE'");
         var waits =
                 jdbc.queryForList(
                         "SHOW GLOBAL STATUS WHERE Variable_name IN"
@@ -1150,17 +1150,17 @@ class StudyIntervalLoadMysqlTest {
                         jdbc.queryForList(
                                 "SELECT"
                                     + " facility_id,student_id,service_date,interval_count,revision_count,stored_bytes,recent_receipt_count"
-                                    + " FROM rhv_study_interval_student_day ORDER BY"
+                                    + " FROM rhv_study_sync_control WHERE student_id<>'' ORDER BY"
                                     + " facility_id,student_id,service_date"),
                 "recentReceipts",
                         jdbc.queryForList(
                                 "SELECT snapshot_id,content_hash,received_at_ms FROM"
-                                    + " rhv_study_recent_receipt ORDER BY snapshot_id"),
+                                    + " rhv_study_recent ORDER BY snapshot_id"),
                 "latestRecent",
                         jdbc.queryForList(
                                 "SELECT"
                                     + " facility_id,student_id,snapshot_id,as_of_ms,canonical_bytes,SHA2(packed_payload,256)"
-                                    + " packed_hash,stale FROM rhv_study_recent_projection ORDER BY"
+                                    + " packed_hash,stale FROM rhv_study_recent WHERE current_payload=1 ORDER BY"
                                     + " facility_id,student_id"));
     }
 
@@ -1331,7 +1331,7 @@ class StudyIntervalLoadMysqlTest {
                 if (!teacher)
                     jdbc.update("INSERT INTO rhv_student VALUES(?,'facility',?,'active')", id, id);
                 jdbc.update(
-                        "INSERT INTO rhv_membership VALUES(?,?,'facility',?,?,?,NULL)",
+                        "INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership',?,?,'facility',?,?,?,NULL)",
                         "membership-" + id,
                         id,
                         teacher ? "teacher" : "student",
@@ -1339,8 +1339,9 @@ class StudyIntervalLoadMysqlTest {
                         before);
                 if (!teacher)
                     jdbc.update(
-                            "INSERT INTO rhv_teacher_assignment"
-                                + " VALUES(?,'teacher','facility',?,?,NULL)",
+                            "INSERT INTO rhv_access_grant"
+                                + " (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until)"
+                                + " VALUES('student_assignment',?,'teacher','facility',?,?,NULL)",
                             "assignment-" + id,
                             id,
                             before);
