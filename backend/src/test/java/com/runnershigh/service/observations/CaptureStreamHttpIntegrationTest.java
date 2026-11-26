@@ -64,15 +64,14 @@ class CaptureStreamHttpIntegrationTest {
     Map<String,Object> issue(Active active,String id) {return map("schemaVersion",1L,"requestId",id,"facilityId","facility","studentId","student","deviceId",active.device,"sessionId",active.session,"sessionRevision",1L,"clientInstanceId","tab");}
     long bindings(){return jdbc.queryForObject("SELECT COUNT(*) FROM rhv_capture_stream_binding",Long.class);}
     @BeforeEach void seed() {
-        jdbc.update("DELETE FROM rhv_report_roster_history");
-        // Connection DELETE writes an epoch, so clear epochs after deleting live connections.
-        for(String table:List.of("rhv_capture_stream_binding","rhv_study_command","rhv_session_event_revision","rhv_session_event_identity","rhv_study_state",
-                "rhv_device_receipt","rhv_device_connection","rhv_device_connection_epoch","rhv_device_registration","rhv_device_enrollment",
-                "rhv_roster_snapshot","SPRING_SESSION_ATTRIBUTES","SPRING_SESSION","rhv_teacher_assignment","rhv_membership","rhv_student","rhv_facility","rhv_account"))jdbc.update("DELETE FROM "+table);
-        jdbc.update("UPDATE rhv_directory_version SET revision=1");if(passwordHash==null)passwordHash=encoder.encode(PASSWORD);var before=Timestamp.from(Instant.now().minusSeconds(60));
+        jdbc.update("DELETE FROM rhv_report_roster_history WHERE directory_revision>0");
+        for(String table:List.of("rhv_capture_stream_binding","rhv_study_event","rhv_study_session",
+                "rhv_device_receipt","rhv_device_connection_version","rhv_device_registration","rhv_device_enrollment",
+                "rhv_roster_snapshot","SPRING_SESSION_ATTRIBUTES","SPRING_SESSION","rhv_access_grant WHERE grant_kind='student_assignment'","rhv_access_grant WHERE grant_kind='membership'","rhv_student","rhv_facility","rhv_account"))jdbc.update("DELETE FROM "+table);
+        jdbc.update("UPDATE rhv_report_roster_history SET current_revision=1 WHERE directory_revision=0");if(passwordHash==null)passwordHash=encoder.encode(PASSWORD);var before=Timestamp.from(Instant.now().minusSeconds(60));
         for(String account:List.of("student","other","teacher"))jdbc.update("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)",account,account+".login",passwordHash,before);
         jdbc.update("INSERT INTO rhv_facility VALUES ('facility','Fixture','active')");jdbc.update("INSERT INTO rhv_student VALUES ('student','facility','Student','active'),('other','facility','Other','active')");
-        for(String account:List.of("student","other","teacher"))jdbc.update("INSERT INTO rhv_membership VALUES (?,?,?,?,?,?,NULL)","membership-"+account,account,"facility",account.equals("teacher")?"teacher":"student",account.equals("teacher")?null:account,before);
+        for(String account:List.of("student","other","teacher"))jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership',?,?,?,?,?,?,NULL)","membership-"+account,account,"facility",account.equals("teacher")?"teacher":"student",account.equals("teacher")?null:account,before);
     }
     @Test void realIssuanceExactRetryAndPausedDuplicateKeepCanonicalPublicBinding()throws Exception {
         var active=active();var request=issue(active,"stream-request");var first=post(active.client,ROUTE,request);assertEquals(200,first.statusCode());
@@ -106,14 +105,14 @@ class CaptureStreamHttpIntegrationTest {
         try {
             var futures=new ArrayList<Future<HttpResponse<String>>>();for(int i=0;i<8;i++)futures.add(pool.submit(()->send(active.client,"POST",ROUTE,payload,token,"application/json")));
             var statuses=new ArrayList<String>();var streamIds=new HashSet<String>();for(var future:futures){var response=future.get(20,TimeUnit.SECONDS);assertEquals(200,response.statusCode());var result=ObservationCaptureStreamWire.result(body(response));statuses.add((String)result.get("status"));streamIds.add((String)object(result.get("binding")).get("captureStreamId"));}
-            assertEquals(1,Collections.frequency(statuses,"issued"));assertEquals(7,Collections.frequency(statuses,"duplicate"));assertEquals(1,streamIds.size());assertEquals(1,bindings());assertEquals(1L,jdbc.queryForObject("SELECT revision FROM rhv_directory_version",Long.class));
+            assertEquals(1,Collections.frequency(statuses,"issued"));assertEquals(7,Collections.frequency(statuses,"duplicate"));assertEquals(1,streamIds.size());assertEquals(1,bindings());assertEquals(1L,jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0",Long.class));
         }finally{pool.shutdownNow();}
     }
     @Test void actualLeaseAndSessionExpiryCannotCreateStreamRows()throws Exception {
         var active=active();String token=csrf(active.client),payload=encode(issue(active,"expired"));
-        jdbc.update("UPDATE rhv_device_connection SET expires_at=? WHERE device_id=?",Timestamp.from(Instant.now().minusMillis(1)),active.device);
+        jdbc.update("UPDATE rhv_device_connection_version SET expires_at=? WHERE device_id=? AND is_current",Timestamp.from(Instant.now().minusMillis(1)),active.device);
         var expired=send(active.client,"POST",ROUTE,payload,token,"application/json");assertEquals(403,expired.statusCode());assertEquals("device_denied",body(expired).get("reason"));assertEquals(0,bindings());
-        jdbc.update("UPDATE rhv_device_connection SET expires_at=? WHERE device_id=?",Timestamp.from(Instant.now().plusSeconds(60)),active.device);
+        jdbc.update("UPDATE rhv_device_connection_version SET expires_at=? WHERE device_id=? AND is_current",Timestamp.from(Instant.now().plusSeconds(60)),active.device);
         assertEquals(1,jdbc.update("UPDATE SPRING_SESSION SET LAST_ACCESS_TIME=0,EXPIRY_TIME=0 WHERE PRINCIPAL_NAME='student'"));
         var denied=send(active.client,"POST",ROUTE,payload,token,"application/json");assertTrue(denied.statusCode()==401||denied.statusCode()==403);String code=(String)body(denied).get("code");assertTrue("unauthenticated".equals(code)||"csrf_rejected".equals(code),denied::body);assertEquals(0,bindings());
     }

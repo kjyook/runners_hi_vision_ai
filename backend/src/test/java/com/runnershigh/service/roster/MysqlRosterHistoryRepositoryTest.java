@@ -43,7 +43,7 @@ class MysqlRosterHistoryRepositoryTest {
     static Object zero(Class<?>t){if(!t.isPrimitive())return null;if(t==boolean.class)return false;if(t==int.class)return 0;if(t==long.class)return 0L;return null;}
     static class Store {
         long revision=1;List<Map<String,Object>>journal=new ArrayList<>();List<Map<String,Object>>accounts=new ArrayList<>(),facilities=new ArrayList<>(),students=new ArrayList<>(),memberships=new ArrayList<>(),assignments=new ArrayList<>();
-        Store(boolean empty){if(!empty){accounts.add(map("account_id","teacher","status","active"));facilities.add(map("facility_id","facility","display_name","학습관","status","active"));students.add(map("student_id","student","facility_id","facility","display_name","학생","status","active"));memberships.add(map("membership_id","member","account_id","teacher","facility_id","facility","role","teacher","student_id",null,"valid_from",Timestamp.from(BASE),"valid_until",Timestamp.from(BASE.plusSeconds(3600))));assignments.add(map("assignment_id","assignment","teacher_account_id","teacher","facility_id","facility","student_id","student","valid_from",Timestamp.from(BASE),"valid_until",null));}}
+        Store(boolean empty){if(!empty){accounts.add(map("account_id","teacher","status","active"));facilities.add(map("facility_id","facility","display_name","학습관","status","active"));students.add(map("student_id","student","facility_id","facility","display_name","학생","status","active"));memberships.add(map("membership_id","member","account_id","teacher","facility_id","facility","role","teacher","student_id",null,"valid_from",Timestamp.from(BASE),"valid_until",Timestamp.from(BASE.plusSeconds(3600))));assignments.add(map("assignment_id","assignment","account_id","teacher","facility_id","facility","student_id","student","valid_from",Timestamp.from(BASE),"valid_until",null));}}
         Store snapshot(){var out=new Store(true);out.revision=revision;out.journal=new ArrayList<>(journal);out.accounts=new ArrayList<>(accounts);out.facilities=new ArrayList<>(facilities);out.students=new ArrayList<>(students);out.memberships=new ArrayList<>(memberships);out.assignments=new ArrayList<>(assignments);return out;}
         void restore(Store out){revision=out.revision;journal=new ArrayList<>(out.journal);accounts=new ArrayList<>(out.accounts);facilities=new ArrayList<>(out.facilities);students=new ArrayList<>(out.students);memberships=new ArrayList<>(out.memberships);assignments=new ArrayList<>(out.assignments);}
     }
@@ -58,25 +58,25 @@ class MysqlRosterHistoryRepositoryTest {
         final JdbcTemplate jdbc=new JdbcTemplate(source){
             @Override public List<Map<String,Object>>queryForList(String sql){return queryForList(sql,new Object[0]);}
             @Override public List<Map<String,Object>>queryForList(String sql,Object...args){assertTrue(TransactionSynchronizationManager.isActualTransactionActive());assertFalse(TransactionSynchronizationManager.isCurrentTransactionReadOnly());
-                if(sql.startsWith("SELECT singleton,revision FROM rhv_directory_version"))return List.of(map("singleton",1L,"revision",store.revision));
+                if(sql.startsWith("SELECT 1 AS singleton,current_revision AS revision FROM rhv_report_roster_history WHERE directory_revision=0"))return List.of(map("singleton",1L,"revision",store.revision));
                 if(sql.startsWith("SELECT * FROM rhv_report_roster_history")){var out=List.copyOf(store.journal);onHistory.run();return out;}
                 if(sql.startsWith("SELECT facility_id,status FROM rhv_facility WHERE"))return store.facilities.stream().filter(x->Objects.equals(x.get("facility_id"),args[0])).map(x->pick(x,"facility_id","status")).toList();
                 if(sql.startsWith("SELECT account_id,status FROM rhv_account"))return List.copyOf(store.accounts);
                 if(sql.startsWith("SELECT facility_id,display_name,status FROM rhv_facility"))return List.copyOf(store.facilities);
                 if(sql.startsWith("SELECT student_id,facility_id,display_name,status FROM rhv_student"))return List.copyOf(store.students);
-                if(sql.startsWith("SELECT membership_id,account_id,facility_id,role,student_id,valid_from,valid_until FROM rhv_membership"))return List.copyOf(store.memberships);
-                if(sql.startsWith("SELECT assignment_id,teacher_account_id,facility_id,student_id,valid_from,valid_until FROM rhv_teacher_assignment"))return List.copyOf(store.assignments);
+                if(sql.startsWith("SELECT membership_id,account_id,facility_id,role,student_id,valid_from,valid_until FROM rhv_access_grant WHERE grant_kind='membership'"))return List.copyOf(store.memberships);
+                if(sql.startsWith("SELECT assignment_id,account_id,facility_id,student_id,valid_from,valid_until FROM rhv_access_grant WHERE grant_kind='student_assignment'"))return List.copyOf(store.assignments);
                 throw new AssertionError("Unexpected scripted SQL "+sql);
             }
             @Override public <R>R queryForObject(String sql,Class<R>type){return queryForObject(sql,type,new Object[0]);}
-            @SuppressWarnings("unchecked") @Override public <R>R queryForObject(String sql,Class<R>type,Object...args){if(sql.startsWith("SELECT revision FROM rhv_directory_version"))return (R)Long.valueOf(store.revision);if(sql.equals("SELECT COUNT(*) FROM rhv_account"))return (R)Long.valueOf(store.accounts.size());if(sql.equals("SELECT COUNT(*) FROM rhv_facility"))return (R)Long.valueOf(store.facilities.size());throw new AssertionError(sql);}
+            @SuppressWarnings("unchecked") @Override public <R>R queryForObject(String sql,Class<R>type,Object...args){if(sql.startsWith("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0"))return (R)Long.valueOf(store.revision);if(sql.equals("SELECT COUNT(*) FROM rhv_account"))return (R)Long.valueOf(store.accounts.size());if(sql.equals("SELECT COUNT(*) FROM rhv_facility"))return (R)Long.valueOf(store.facilities.size());throw new AssertionError(sql);}
             @Override public int update(String sql){return update(sql,new Object[0]);}
             @Override public int update(String sql,Object...args){
                 if(sql.startsWith("INSERT INTO rhv_report_roster_history")){if(failAppend)throw new IllegalStateException("injected_journal_failure");store.journal.add(map("directory_revision",args[0],"captured_at_ms",args[1],"previous_revision",args[2],"previous_hash",args[3],"content_hash",args[4],"chain_hash",args[5],"record_json",args[6]));return 1;}
-                if(sql.equals("UPDATE rhv_directory_version SET revision=revision+1 WHERE singleton=1")){store.revision++;return 1;}
+                if(sql.equals("UPDATE rhv_report_roster_history SET current_revision=current_revision+1 WHERE directory_revision=0")){store.revision++;return 1;}
                 if(sql.startsWith("INSERT INTO rhv_account(")){store.accounts.add(map("account_id",args[0],"status","active"));return 1;}
                 if(sql.startsWith("INSERT INTO rhv_facility(")){store.facilities.add(map("facility_id",args[0],"display_name",args[1],"status","active"));return 1;}
-                if(sql.startsWith("INSERT INTO rhv_membership(")){store.memberships.add(map("membership_id",args[0],"account_id",args[1],"facility_id",args[2],"role","facility_admin","student_id",null,"valid_from",args[3],"valid_until",null));return 1;}
+                if(sql.startsWith("INSERT INTO rhv_access_grant (grant_kind,membership_id,")){store.memberships.add(map("membership_id",args[0],"account_id",args[1],"facility_id",args[2],"role","facility_admin","student_id",null,"valid_from",args[3],"valid_until",null));return 1;}
                 throw new AssertionError(sql);
             }
         };

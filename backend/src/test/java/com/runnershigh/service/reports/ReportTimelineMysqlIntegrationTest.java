@@ -49,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @Import(ReportTimelineMysqlIntegrationTest.JobFixture.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "spring.flyway.target=44",
         "server.servlet.session.cookie.secure=false", "rhv.bootstrap.enabled=false",
         "rhv.auth.login-max-attempts=100", "rhv.auth.login-window=1m",
         "rhv.auth.login-max-tracked-origins=100", "rhv.auth.login-max-concurrent=2",
@@ -148,10 +149,10 @@ class ReportTimelineMysqlIntegrationTest {
                 """);
         for (String account : List.of("teacher", "unassigned", "student")) {
             jdbc.update("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)", account, account, passwordHash, since);
-            jdbc.update("INSERT INTO rhv_membership VALUES (?,?,'facility-a',?,?,?,NULL)", account + "-membership",
+            jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership',?,?,'facility-a',?,?,?,NULL)", account + "-membership",
                     account, account.equals("student") ? "student" : "teacher", account.equals("student") ? STUDENT : null, since);
         }
-        jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('assigned','teacher','facility-a','student-a',?,NULL)", since);
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until) VALUES ('student_assignment','assigned','teacher','facility-a','student-a',?,NULL)", since);
         jdbc.update("INSERT INTO rhv_device_enrollment VALUES ('fixture-enrollment',?,?,?,NULL)", "a".repeat(64), since, expiry);
         jdbc.update("""
                 INSERT INTO rhv_device_registration
@@ -164,12 +165,12 @@ class ReportTimelineMysqlIntegrationTest {
     @AfterEach void clear() {
         fixture.close();
         for (String table : List.of("rhv_report_evidence_intent", "rhv_report_evidence_selection", "rhv_report_slot",
-                "rhv_report_student", "rhv_report_bundle", "rhv_report_day", "rhv_report_roster_history",
-                "rhv_capture_plan_event", "rhv_capture_stream_binding", "rhv_study_command", "rhv_study_state",
-                "rhv_intake_event_commit", "rhv_session_event_revision", "rhv_session_event_identity",
+                "rhv_report_student_detail", "rhv_report_student", "rhv_report_bundle", "rhv_report_day", "rhv_report_roster_history WHERE directory_revision>0",
+                "rhv_capture_plan_event", "rhv_capture_stream_binding",
+                "rhv_intake_event_commit", "rhv_study_event", "rhv_study_session",
                 "rhv_observation_state", "rhv_observation", "rhv_observation_key", "rhv_capture",
-                "rhv_device_registration", "rhv_device_enrollment", "SPRING_SESSION", "rhv_teacher_assignment",
-                "rhv_membership", "rhv_student", "rhv_facility", "rhv_account")) {
+                "rhv_device_registration", "rhv_device_enrollment", "SPRING_SESSION", "rhv_access_grant WHERE grant_kind='student_assignment'",
+                "rhv_access_grant WHERE grant_kind='membership'", "rhv_student", "rhv_facility", "rhv_account")) {
             jdbc.update("DELETE FROM " + table);
         }
         jdbc.update("UPDATE rhv_intake_revision SET revision=0 WHERE singleton=1");
@@ -235,7 +236,7 @@ class ReportTimelineMysqlIntegrationTest {
         assertEquals(403, get(login("unassigned"), exact).statusCode());
         assertEquals(403, get(login("student"), exact).statusCode());
         assertEquals(403, get(teacher, "/api/reports/foreign/" + DATE).statusCode());
-        jdbc.update("DELETE FROM rhv_teacher_assignment WHERE assignment_id='assigned'");
+        jdbc.update("DELETE FROM rhv_access_grant WHERE grant_kind='student_assignment' AND assignment_id='assigned'");
         assertEquals(403, get(teacher, exact).statusCode());
 
         var output = Path.of("build", "timeline-ui-fixture.json");
@@ -288,8 +289,8 @@ class ReportTimelineMysqlIntegrationTest {
         assertFalse(object(json(original)).containsKey("timeline"));
         clock.at = Instant.parse(SECOND);
         jdbc.execute("""
-                CREATE TRIGGER fail_timeline_publish BEFORE INSERT ON rhv_report_slot
-                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='timeline fixture failure'
+                CREATE TRIGGER fail_timeline_publish BEFORE INSERT ON rhv_report_publication
+                FOR EACH ROW BEGIN IF NEW.slot IS NOT NULL AND NEW.job_id IS NULL AND NEW.revision IS NULL THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='timeline fixture failure'; END IF; END
                 """);
         try {
             assertEquals("retryable_error", job.runDue().get("status"));

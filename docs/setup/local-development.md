@@ -138,7 +138,7 @@ test "$(git rev-parse --verify 'FETCH_HEAD^{commit}')" = "$release_develop_sha"
 
 ### 단말 15분 동기화의 개발 연결
 
-[SPEC-012](../spec/012-device-first-study-sync/spec.md)의 구간 수신은 `rhv.study-intervals.enabled=true`인 별도 경로다. 기본 비활성화 상태에서 기존 원장·보고를 유지하며 V18의 입력 모드 검사는 비활성화 뒤에도 유지한다. 같은 촬영 스트림의 raw/interval 전환으로 기여를 중복 생성하지 않는다. 새 단말 연결은 실제 capture stream·clock·capture-plan-policy·verified START 경로가 함께 필요하며, 관련 기능을 끈 상태에서는 사용할 수 없다.
+[SPEC-012](../spec/012-device-first-study-sync/spec.md)의 구간 수신은 V45부터 제품의 유일한 촬영 판독 수신 경로다. 서버 설정에 `rhv.study-intervals.enabled=true`와 학습관 정책이 필요하다. 구형 사진별 수신과 서버 사진 업로드는 퇴역했으며, 기기 촬영 시 15분 구간을 사용한다. 새 단말 연결은 실제 capture stream·clock·capture-plan-policy·verified START 경로가 함께 필요하며, 관련 기능을 끈 상태에서는 사용할 수 없다.
 
 - `POST /api/study-intervals/prepare`: 현재 로그인/학생/기기와 설정된 운영일을 확인하고 서버 소유 집계·최근 상태 정책, 모델 registry 판정, 확정된 최근 구간을 돌려준다. 운영일 미설정은 `policy_unavailable`이며 임의 기본값을 적용하지 않는다.
 - `POST /api/study-intervals/sync`: 기본 구간의 영속 ACK와 선택적 최근30분 상태의 결과를 분리해 반환한다. 단말은 동일 ID·동일 원문을 보관해 재전송하며, 최근 상태 실패를 기본 구간 실패로 바꾸지 않는다. 최근 상태는 마지막 관찰 기준 두15분 칸 및 부분 구간이고 하루 기여로 재합산하지 않는다.
@@ -150,7 +150,7 @@ test "$(git rev-parse --verify 'FETCH_HEAD^{commit}')" = "$release_develop_sha"
 
 ### 구간 자료로 하루 보고 발행·조회
 
-개발용 발행은 `interval-report-development` profile과 `RHV_INTERVAL_REPORT_PUBLICATION_ENABLED=true`를 함께 명시한다. 기존 `report-development`·`report-publication-development` profile과는 함께 활성화하지 않는다. 구간 수신, 실제 인증·현재 명부·촬영 제어와 MySQL/Flyway V19가 선행하며 운영 배포를 자동 활성화하지 않는다.
+개발용 발행은 `interval-report-development` profile과 `RHV_INTERVAL_REPORT_PUBLICATION_ENABLED=true`를 함께 명시한다. 기존 `report-development`·`report-publication-development` profile과는 함께 활성화하지 않는다. 구간 수신, 실제 인증·현재 명부·촬영 제어와 최신 MySQL/Flyway 이관을 적용한 개발 DB가 선행한다.
 
 `RHV_INTERVAL_REPORT_JOBS_JSON`은 `{schemaVersion:1, version, entries, limits}` 형태다. 각 entry에는 `jobId`, `validFrom`, `validUntil`, `schedule`, `aggregationPolicy`, `evidencePolicy`, `sessionCatalogCompleteFrom`을 제공한다. 앞의 세 정책은 해당 학습관·운영일의 수신 registry와 같은 `ReportInputConfiguration`이어야 하며 policyHash 불일치는 시작 시 거부한다. A 개발 경로는 research·검증 상태 명시·focus=null을 유지한다. 세션 원장이 운영일 처음부터 완전하다는 근거가 없으면 `sessionCatalogCompleteFrom`을 null 또는 실제 확보 시작 시각으로 둔다. 사진이 없다는 이유만으로 `not_started`라고 판정하지 않는다.
 

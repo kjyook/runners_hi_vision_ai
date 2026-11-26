@@ -27,7 +27,7 @@ public final class MysqlRosterHistoryRepository {
         public void close(){active=false;}
     }
     private List<Map<String,Object>> rows(Bound b,String sql,Object...args){b.check();var rows=jdbc.queryForList(sql+" FOR UPDATE",args);b.check();return rows;}
-    private long revision(Bound b){var rows=rows(b,"SELECT singleton,revision FROM rhv_directory_version WHERE singleton=1");require(rows.size()==1&&number(rows.getFirst().get("singleton"))==1);long revision=number(rows.getFirst().get("revision"));require(revision>=1);return revision;}
+    private long revision(Bound b){var rows=rows(b,"SELECT 1 AS singleton,current_revision AS revision FROM rhv_report_roster_history WHERE directory_revision=0");require(rows.size()==1&&number(rows.getFirst().get("singleton"))==1);long revision=number(rows.getFirst().get("revision"));require(revision>=1);return revision;}
     private static String stamp(Object raw){Instant at;if(raw instanceof Timestamp t)at=t.toInstant();else if(raw instanceof LocalDateTime d)at=d.toInstant(ZoneOffset.UTC);else throw new IllegalStateException("roster_history_unavailable");String result=ServiceTime.format(at);require(instant(result));return result;}
     private static String at(Instant value){String result=ServiceTime.format(Instant.ofEpochMilli(value.toEpochMilli()));require(instant(result));return result;}
     private static long epochValue(Object raw){require(raw instanceof Number);double n=((Number)raw).doubleValue();require(Double.isFinite(n)&&Math.floor(n)==n&&Math.abs(n)<=MAX);return ((Number)raw).longValue();}
@@ -36,13 +36,13 @@ public final class MysqlRosterHistoryRepository {
         var accounts=rows(b,"SELECT account_id,status FROM rhv_account ORDER BY account_id").stream().map(r->convert(r,"account_id","accountId","status","status")).toList();
         var facilities=rows(b,"SELECT facility_id,display_name,status FROM rhv_facility ORDER BY facility_id").stream().map(r->convert(r,"facility_id","facilityId","display_name","displayName","status","status")).toList();
         var students=rows(b,"SELECT student_id,facility_id,display_name,status FROM rhv_student ORDER BY student_id").stream().map(r->convert(r,"student_id","studentId","facility_id","facilityId","display_name","displayName","status","status")).toList();
-        var memberships=rows(b,"SELECT membership_id,account_id,facility_id,role,student_id,valid_from,valid_until FROM rhv_membership ORDER BY membership_id").stream().map(r->convert(r,"membership_id","membershipId","account_id","accountId","facility_id","facilityId","role","role","student_id","studentId","valid_from","validFrom","valid_until","validUntil")).toList();
-        var assignments=rows(b,"SELECT assignment_id,teacher_account_id,facility_id,student_id,valid_from,valid_until FROM rhv_teacher_assignment ORDER BY assignment_id").stream().map(r->convert(r,"assignment_id","assignmentId","teacher_account_id","teacherAccountId","facility_id","facilityId","student_id","studentId","valid_from","validFrom","valid_until","validUntil")).toList();
+        var memberships=rows(b,"SELECT membership_id,account_id,facility_id,role,student_id,valid_from,valid_until FROM rhv_access_grant WHERE grant_kind='membership' ORDER BY membership_id").stream().map(r->convert(r,"membership_id","membershipId","account_id","accountId","facility_id","facilityId","role","role","student_id","studentId","valid_from","validFrom","valid_until","validUntil")).toList();
+        var assignments=rows(b,"SELECT assignment_id,account_id,facility_id,student_id,valid_from,valid_until FROM rhv_access_grant WHERE grant_kind='student_assignment' ORDER BY assignment_id").stream().map(r->convert(r,"assignment_id","assignmentId","account_id","teacherAccountId","facility_id","facilityId","student_id","studentId","valid_from","validFrom","valid_until","validUntil")).toList();
         return state(map("accounts",accounts,"facilities",facilities,"students",students,"memberships",memberships,"assignments",assignments));
     }
     private List<Map<String,Object>> history(Bound b,long expectedTail,String now){
         var entries=new ArrayList<Map<String,Object>>();Map<String,Object>previous=null;
-        for(var row:rows(b,"SELECT * FROM rhv_report_roster_history ORDER BY directory_revision")){
+        for(var row:rows(b,"SELECT * FROM rhv_report_roster_history WHERE directory_revision>0 ORDER BY directory_revision")){
             require(row.get("record_json") instanceof String);var entry=stored(json((String)row.get("record_json")));
             require(number(row.get("directory_revision"))==number(entry.get("revision"))&&epochValue(row.get("captured_at_ms"))==Instant.parse(text(entry,"capturedAt")).toEpochMilli()
                 &&Objects.equals(row.get("content_hash"),entry.get("contentHash"))&&Objects.equals(row.get("chain_hash"),manifestHash(entry))

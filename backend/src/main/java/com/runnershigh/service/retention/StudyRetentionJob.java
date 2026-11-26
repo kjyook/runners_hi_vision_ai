@@ -54,8 +54,13 @@ public final class StudyRetentionJob {
         phase("interval_stats", () -> cleanup.expireIntervalStats(now, policy), updated, failed);
         phase("student_focus_hours", () -> cleanup.expireStudentFocusHours(now, policy), updated, failed);
         phase("connection_renewals", () -> cleanup.expireConnectionRenewals(eventLimit), updated, failed);
-        phase("raw_capture", () -> cleanup.expireRawCaptures(eventLimit), updated, failed);
-        phase("raw_orphan", () -> cleanup.expireOrphanObservations(eventLimit), updated, failed);
+        phase("legacy_raw_storage", () -> {
+            if (cleanup.legacyObservationStoragePresent()) {
+                phase("raw_capture", () -> cleanup.expireRawCaptures(eventLimit), updated, failed);
+                phase("raw_orphan", () -> cleanup.expireOrphanObservations(eventLimit), updated, failed);
+            }
+            return 0;
+        }, updated, failed);
         return new Result(updated, failed);
     }
 

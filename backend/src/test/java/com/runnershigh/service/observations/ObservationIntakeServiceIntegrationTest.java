@@ -28,6 +28,7 @@ import static com.runnershigh.service.observations.ObservationValues.*;
  * There is no new label HTTP endpoint here; these tests call the real intake service directly. */
 @Testcontainers
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
+    "spring.flyway.target=44",
     "spring.datasource.hikari.maximum-pool-size=2","server.servlet.session.cookie.secure=false","rhv.bootstrap.enabled=false",
     "rhv.auth.login-max-attempts=10000","rhv.auth.login-window=1m","rhv.auth.login-max-tracked-origins=100","rhv.auth.login-max-concurrent=2",
     "rhv.observation-intake.policy-version=intake-integration-v1","rhv.observation-intake.max-uncertainty-ms=20000",

@@ -70,7 +70,7 @@ class SupervisionHttpTest {
     @BeforeEach
     void seed() {
         for (String t : List.of("rhv_supervision_alert", "rhv_supervision_status_sample", "rhv_supervision_live_state",
-                "rhv_supervision_classroom_teacher", "rhv_study_state", "rhv_teacher_assignment", "rhv_membership",
+                "rhv_access_grant WHERE grant_kind='classroom_assignment'", "rhv_study_session", "rhv_access_grant WHERE grant_kind='student_assignment'", "rhv_access_grant WHERE grant_kind='membership'",
                 "rhv_student", "rhv_supervision_classroom", "rhv_facility", "rhv_account")) {
             jdbc.update("DELETE FROM " + t);
         }
@@ -87,21 +87,21 @@ class SupervisionHttpTest {
         member("teacher", "teacher", null, before);
         member("teacher2", "teacher", null, before);
         member("admin", "facility_admin", null, before);
-        jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('as-1','teacher','facility','student',?,NULL)", Timestamp.from(before));
-        jdbc.update("UPDATE rhv_directory_version SET revision=revision+1");
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until) VALUES ('student_assignment','as-1','teacher','facility','student',?,NULL)", Timestamp.from(before));
+        jdbc.update("UPDATE rhv_report_roster_history SET current_revision=current_revision+1 WHERE directory_revision=0");
         session("student", "session-1", "device-1", "active");
     }
 
     void member(String account, String role, String student, Instant from) {
-        jdbc.update("INSERT INTO rhv_membership VALUES (?,?,?,?,?,?,NULL)", "m-" + account, account, "facility", role, student,
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership',?,?,?,?,?,?,NULL)", "m-" + account, account, "facility", role, student,
                 Timestamp.from(from));
     }
 
     void session(String student, String sessionId, String deviceId, String state) {
         String json = "{\"facilityId\":\"facility\",\"studentId\":\"" + student + "\",\"revision\":1,\"session\":{\"sessionId\":\""
                 + sessionId + "\",\"deviceId\":\"" + deviceId + "\",\"state\":\"" + state + "\"}}";
-        jdbc.update("DELETE FROM rhv_study_state WHERE student_id=?", student);
-        jdbc.update("INSERT INTO rhv_study_state VALUES ('facility',?,1,?,?)", student, sessionId, json);
+        jdbc.update("DELETE FROM rhv_study_session WHERE student_id=?", student);
+        jdbc.update("INSERT INTO rhv_study_session (facility_id,student_id,revision,session_id,record_json,is_current) VALUES ('facility',?,1,?,?,TRUE)", student, sessionId, json);
     }
 
     // ------------------------------------------------------------------ HTTP 도구

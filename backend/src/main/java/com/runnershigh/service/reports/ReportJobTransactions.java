@@ -43,7 +43,7 @@ public final class ReportJobTransactions {
         require(id(facilityId)&&serviceDate!=null&&serviceDate.matches("\\d{4}-\\d{2}-\\d{2}")&&instant(serviceDate+"T00:00:00.000Z"));Objects.requireNonNull(operation);
         if(TransactionSynchronizationManager.isActualTransactionActive())throw new IllegalStateException("report_job_requires_outermost_transaction");
         return transaction.execute(status->{
-            var rows=jdbc.queryForList("SELECT singleton,revision FROM rhv_directory_version WHERE singleton=1 "+(shared?"FOR SHARE":"FOR UPDATE"));require(rows.size()==1&&count(rows.getFirst().get("singleton"),1)&&countValue(rows.getFirst().get("singleton"))==1&&count(rows.getFirst().get("revision"),1));
+            var rows=jdbc.queryForList("SELECT 1 AS singleton,current_revision AS revision FROM rhv_report_roster_history WHERE directory_revision=0 "+(shared?"FOR SHARE":"FOR UPDATE"));require(rows.size()==1&&count(rows.getFirst().get("singleton"),1)&&countValue(rows.getFirst().get("singleton"))==1&&count(rows.getFirst().get("revision"),1));
             activeFacility(facilityId,shared);Grant initial=grant(facilityId,serviceDate);var context=new Context(initial,now());
             try{T result=operation.apply(context);context.accepting=false;for(Runnable validator:List.copyOf(context.validators))validator.run();context.alive();activeFacility(facilityId,shared);Grant last=grant(facilityId,serviceDate);require(initial.equals(last)&&compare(now(),context.startedAt)>=0);return result;}
             finally{context.active=false;}

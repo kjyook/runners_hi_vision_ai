@@ -162,7 +162,7 @@ class DeviceIntegrationTest {
         return b;
     }
     int renewalCount(){
-        return jdbc.queryForObject("SELECT COUNT(*) FROM rhv_device_connection_renewal",Integer.class);
+        return jdbc.queryForObject("SELECT COUNT(*) FROM rhv_device_connection_version WHERE renewed_at_ms IS NOT NULL",Integer.class);
     }
     String register(Client c,String request)throws Exception{
         var r=post(c,"/api/student-devices/register",scope(request));
@@ -173,10 +173,10 @@ class DeviceIntegrationTest {
         return"/api/student-devices/"+id+"/"+op;
     }
     @BeforeEach void seed(){
-        jdbc.update("DELETE FROM rhv_report_roster_history");
+        jdbc.update("DELETE FROM rhv_report_roster_history WHERE directory_revision>0");
         clock.reset();
-        for(String table:List.of("rhv_device_connection_renewal","rhv_device_receipt","rhv_device_connection","rhv_device_registration","rhv_device_enrollment","rhv_roster_snapshot","SPRING_SESSION_ATTRIBUTES","SPRING_SESSION","rhv_teacher_assignment","rhv_membership","rhv_student","rhv_facility","rhv_account"))jdbc.update("DELETE FROM "+table);
-        jdbc.update("UPDATE rhv_directory_version SET revision=1");
+        for(String table:List.of("rhv_device_receipt","rhv_device_connection_version","rhv_device_registration","rhv_device_enrollment","rhv_roster_snapshot","SPRING_SESSION_ATTRIBUTES","SPRING_SESSION","rhv_access_grant WHERE grant_kind='student_assignment'","rhv_access_grant WHERE grant_kind='membership'","rhv_student","rhv_facility","rhv_account"))jdbc.update("DELETE FROM "+table);
+        jdbc.update("UPDATE rhv_report_roster_history SET current_revision=1 WHERE directory_revision=0");
         if(hash==null)hash=encoder.encode(PASSWORD);
         for(String account:List.of("student","other","teacher","admin"))jdbc.update("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)",account,account+".login",hash,Timestamp.from(clock.instant().minusSeconds(10)));
         for(String f:List.of("facility-a","facility-b"))jdbc.update("INSERT INTO rhv_facility VALUES (?,?,'active')",f,f);
@@ -193,7 +193,7 @@ class DeviceIntegrationTest {
         ,new String[]{
             "admin","facility-a","facility_admin",null
         }
-        ))jdbc.update("INSERT INTO rhv_membership VALUES (?,?,?,?,?,?,NULL)","m-"+m[0],m[0],m[1],m[2],m[3],Timestamp.from(clock.instant().minusSeconds(5)));
+        ))jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership',?,?,?,?,?,?,NULL)","m-"+m[0],m[0],m[1],m[2],m[3],Timestamp.from(clock.instant().minusSeconds(5)));
     }
     @Test void registerConnectReplayDisconnectRevokeAndPublicWire()throws Exception{
         var c=login("student");
@@ -225,7 +225,7 @@ class DeviceIntegrationTest {
         assertThat(revoked.statusCode()).isEqualTo(200);
         assertThat(body(revoked).get("status")).isEqualTo("revoked");
         assertThat(post(c,path(id,"connect"),mutation("after-revoke",2)).statusCode()).isEqualTo(403);
-        assertThat(jdbc.queryForObject("SELECT revision FROM rhv_directory_version",Long.class)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0",Long.class)).isEqualTo(1L);
         var captures=List.of(Map.of("kind","registration","data",body(reg)),Map.of("kind","connection","data",body(conn)),Map.of("kind","connection","data",body(disconnected)),Map.of("kind","registration","data",body(revoked)));
         Path output=Path.of("build","test-fixtures","device-wire-responses.json");
         Files.createDirectories(output.getParent());
@@ -246,9 +246,8 @@ class DeviceIntegrationTest {
         assertThat(body(replay)).isEqualTo(body(renewed));
         assertThat(renewalCount()).isEqualTo(1);
         assertThat(jdbc.queryForMap("""
-                SELECT marker.from_revision, marker.to_revision, marker.renewed_at_ms, epoch.closed_at_ms
-                FROM rhv_device_connection_renewal marker JOIN rhv_device_connection_epoch epoch
-                    ON epoch.connection_id=marker.connection_id AND epoch.revision=marker.from_revision
+                SELECT revision AS from_revision, revision+1 AS to_revision, renewed_at_ms,closed_at_ms
+                FROM rhv_device_connection_version WHERE renewed_at_ms IS NOT NULL
                 """)).containsEntry("from_revision",1L).containsEntry("to_revision",2L)
                         .containsEntry("renewed_at_ms",clock.instant().toEpochMilli())
                         .containsEntry("closed_at_ms",clock.instant().toEpochMilli());
@@ -292,7 +291,7 @@ class DeviceIntegrationTest {
         assertThat(body(post(c,connect,renewal("stale-revision",2))).get("code")).isEqualTo("version_conflict");
         clock.advance(policy.connectionLease());
         assertThat(post(c,connect,renewal("expired-grant",3)).statusCode()).isEqualTo(403);
-        assertThat(jdbc.queryForObject("SELECT revision FROM rhv_device_connection",Long.class)).isEqualTo(3L);
+        assertThat(jdbc.queryForObject("SELECT revision FROM rhv_device_connection_version WHERE is_current",Long.class)).isEqualTo(3L);
         assertThat(renewalCount()).isZero();
     }
     @Test void competingRenewalsCanAdvanceOnlyOneConnectionRevision()throws Exception{
@@ -308,7 +307,7 @@ class DeviceIntegrationTest {
             var b=executor.submit(()->request(c,"POST",connect,bBody,token,"application/json").statusCode());
             assertThat(List.of(a.get(20,TimeUnit.SECONDS),b.get(20,TimeUnit.SECONDS))).containsExactlyInAnyOrder(200,409);
         }
-        assertThat(jdbc.queryForObject("SELECT revision FROM rhv_device_connection",Long.class)).isEqualTo(2L);
+        assertThat(jdbc.queryForObject("SELECT revision FROM rhv_device_connection_version WHERE is_current",Long.class)).isEqualTo(2L);
         assertThat(renewalCount()).isEqualTo(1);
     }
     @Test void sameStudentOtherBrowserAndForeignActorsCannotClaimDevice()throws Exception{
@@ -414,7 +413,7 @@ class DeviceIntegrationTest {
         assertThat(body(verified)).containsEntry("facilityId","facility-a").containsEntry("studentId","student-a").containsEntry("deviceId",id).containsEntry("accountId","student");
         for(String mode:List.of("observation-study","study-observation","roster","roster-observation"))
             assertThat(post(c,authority+mode,Map.of()).statusCode()).as("action boundary %s",mode).isEqualTo(403);
-        assertThat(jdbc.queryForObject("SELECT revision FROM rhv_device_connection",Long.class)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT revision FROM rhv_device_connection_version WHERE is_current",Long.class)).isEqualTo(1L);
 
         // A current authenticated session without the registration cookie is not device authority.
         var proofCookie=c.cookies.getCookieStore().getCookies().stream().filter(cookie->cookie.getName().equals(policy.cookieName())).findFirst().orElseThrow();
@@ -429,12 +428,12 @@ class DeviceIntegrationTest {
         assertThat(post(c,authority+"observation",Map.of()).statusCode()).isEqualTo(403);
         assertThat(post(c,path(id,"connect"),mutation("observation-reconnect",1)).statusCode()).isEqualTo(200);
         assertThat(post(c,authority+"observation",Map.of()).statusCode()).isEqualTo(200);
-        assertThat(jdbc.queryForObject("SELECT revision FROM rhv_device_connection",Long.class)).isEqualTo(2L);
+        assertThat(jdbc.queryForObject("SELECT revision FROM rhv_device_connection_version WHERE is_current",Long.class)).isEqualTo(2L);
 
         var token=csrf(c);
         assertThat(request(c,"POST","/api/auth/logout",null,token,null).statusCode()).isEqualTo(204);
         assertThat(post(c,authority+"observation",Map.of()).statusCode()).isEqualTo(401);
-        assertThat(jdbc.queryForObject("SELECT revision FROM rhv_device_connection",Long.class)).isEqualTo(2L);
+        assertThat(jdbc.queryForObject("SELECT revision FROM rhv_device_connection_version WHERE is_current",Long.class)).isEqualTo(2L);
     }
     @Test void expiredGrantSurvivesCleanupWhileSessionLivesAndRejectsStaleDisconnect()throws Exception{
         var c=login("student");
@@ -472,9 +471,9 @@ class DeviceIntegrationTest {
         var c=login("student");
         String id=register(c,"scope-change");
         assertThat(post(c,path(id,"connect"),mutation("before-scope-change",1)).statusCode()).isEqualTo(200);
-        jdbc.update("UPDATE rhv_membership SET valid_until=? WHERE account_id='student'",Timestamp.from(clock.instant()));
+        jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE grant_kind='membership' AND account_id='student'",Timestamp.from(clock.instant()));
         assertThat(post(c,"/api/student-devices/test-authority/"+id+"/read",Map.of()).statusCode()).isEqualTo(403);
-        jdbc.update("UPDATE rhv_membership SET valid_until=NULL WHERE account_id='student'");
+        jdbc.update("UPDATE rhv_access_grant SET valid_until=NULL WHERE grant_kind='membership' AND account_id='student'");
         String token=csrf(c);
         jdbc.update("UPDATE rhv_account SET auth_version=auth_version+1 WHERE account_id='student'");
         assertThat(request(c,"POST",path(id,"connect"),json.writeValueAsString(mutation("after-password-reset",1)),token,"application/json").statusCode()).isEqualTo(401);
@@ -483,13 +482,13 @@ class DeviceIntegrationTest {
         var c=login("student");
         String id=register(c,"session-expiry");
         assertThat(post(c,path(id,"connect"),mutation("grant",1)).statusCode()).isEqualTo(200);
-        jdbc.update("UPDATE rhv_device_connection SET auth_version=auth_version+1");
+        jdbc.update("UPDATE rhv_device_connection_version SET auth_version=auth_version+1 WHERE is_current");
         assertThat(post(c,path(id,"connect"),mutation("bad-grant",1)).statusCode()).isEqualTo(503);
-        jdbc.update("UPDATE rhv_device_connection SET auth_version=1");
+        jdbc.update("UPDATE rhv_device_connection_version SET auth_version=1 WHERE is_current");
         String token=csrf(c);
         jdbc.update("UPDATE SPRING_SESSION SET EXPIRY_TIME=?",clock.instant().toEpochMilli());
         assertThat(request(c,"POST",path(id,"connect"),json.writeValueAsString(mutation("expired-session",1)),token,"application/json").statusCode()).isEqualTo(401);
-        assertThat(jdbc.queryForObject("SELECT revision FROM rhv_device_connection",Long.class)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT revision FROM rhv_device_connection_version WHERE is_current",Long.class)).isEqualTo(1L);
     }
     @Test void simultaneousConnectAndRevokeNeverLeaveActiveGrant()throws Exception{
         var c=login("student");
@@ -503,7 +502,7 @@ class DeviceIntegrationTest {
             assertThat(a.get(20,TimeUnit.SECONDS)).isIn(200,403);
             assertThat(b.get(20,TimeUnit.SECONDS)).isEqualTo(200);
         }
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_device_connection WHERE disconnected_at IS NULL",Integer.class)).isEqualTo(0);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_device_connection_version WHERE is_current AND disconnected_at IS NULL",Integer.class)).isEqualTo(0);
         assertThat(post(c,"/api/student-devices/test-authority/"+id+"/read",Map.of()).statusCode()).isEqualTo(403);
     }
     @Test void independentRecordReceiptAndConnectionCapsRollbackAtomically()throws Exception{
@@ -511,13 +510,13 @@ class DeviceIntegrationTest {
         var b=login("student");assertThat(post(b,"/api/student-devices/test-limits/unused/records",Map.of()).statusCode()).isEqualTo(409);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_device_enrollment",Integer.class)).isEqualTo(1);
         assertThat(post(a,"/api/student-devices/test-limits/"+first+"/receipts",Map.of()).statusCode()).isEqualTo(409);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_device_connection",Integer.class)).isEqualTo(0);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_device_connection_version WHERE is_current",Integer.class)).isEqualTo(0);
         assertThat(post(a,path(first,"connect"),mutation("caps-connect",1)).statusCode()).isEqualTo(200);
         assertThat(post(a,"/api/student-devices/test-limits/"+first+"/renewal-receipts",Map.of()).statusCode()).isEqualTo(409);
-        assertThat(jdbc.queryForObject("SELECT revision FROM rhv_device_connection",Long.class)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT revision FROM rhv_device_connection_version WHERE is_current",Long.class)).isEqualTo(1L);
         assertThat(renewalCount()).isZero();
         String second=register(b,"caps-second");assertThat(post(b,"/api/student-devices/test-limits/"+second+"/connections",Map.of()).statusCode()).isEqualTo(409);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_device_connection",Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_device_connection_version WHERE is_current",Integer.class)).isEqualTo(1);
         assertThat(post(a,path(first,"revoke"),mutation("caps-revoke",1)).statusCode()).isEqualTo(200);
         assertThat(post(a,"/api/student-devices/test-limits/unused/records",Map.of()).statusCode()).isEqualTo(409);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_device_registration",Integer.class)).isEqualTo(2);
@@ -526,7 +525,7 @@ class DeviceIntegrationTest {
         var a=login("student");String first=register(a,"cleanup-history");assertThat(post(a,path(first,"connect"),mutation("cleanup-connect",1)).statusCode()).isEqualTo(200);
         assertThat(request(a,"POST","/api/auth/logout","",csrf(a),"application/x-www-form-urlencoded").statusCode()).isEqualTo(204);
         clock.advance(Duration.ofMinutes(11));jdbc.update("UPDATE rhv_device_receipt SET created_at=?,expires_at=?",Timestamp.from(clock.instant().minus(Duration.ofDays(2))),Timestamp.from(clock.instant().minus(Duration.ofDays(1))));var b=login("student");String second=register(b,"cleanup-next");assertThat(post(b,path(second,"connect"),mutation("cleanup-next-connect",1)).statusCode()).isEqualTo(200);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_device_connection WHERE device_id=?",Integer.class,first)).isEqualTo(0);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_device_connection_version WHERE is_current AND device_id=?",Integer.class,first)).isEqualTo(0);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_device_registration WHERE device_id=? AND student_id='student-a'",Integer.class,first)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_device_enrollment",Integer.class)).isEqualTo(2);
     }
@@ -535,18 +534,18 @@ class DeviceIntegrationTest {
         assertThat(request(c,"GET",path(id,"connection")+"?facilityId=facility-a&facilityId=facility-a&studentId=student-a",null,null,null).statusCode()).isEqualTo(400);
         var proof=c.cookies.getCookieStore().getCookies().stream().filter(x->x.getName().equals(policy.cookieName())).findFirst().orElseThrow();String value=proof.getValue();char ch=value.charAt(37)=='A'?'B':'A';proof.setValue(value.substring(0,37)+ch+value.substring(38));
         assertThat(post(c,path(id,"connect"),mutation("tampered-connect",1)).statusCode()).isEqualTo(403);
-        assertThat(jdbc.queryForObject("SELECT revision FROM rhv_device_connection",Long.class)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT revision FROM rhv_device_connection_version WHERE is_current",Long.class)).isEqualTo(1L);
     }
 
     @Test void teacherReadContextCannotStandInForCurrentStudentWriteAuthority()throws Exception{
         var c=login("student");String id=register(c,"action-binding");
         assertThat(post(c,path(id,"connect"),mutation("action-connect",1)).statusCode()).isEqualTo(200);
-        jdbc.update("UPDATE rhv_membership SET valid_until=? WHERE account_id='student'",Timestamp.from(clock.instant()));
-        jdbc.update("INSERT INTO rhv_membership VALUES ('student-now-teacher','student','facility-a','teacher',NULL,?,NULL)",Timestamp.from(clock.instant().minusSeconds(5)));
-        jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('student-now-assigned','student','facility-a','student-a',?,NULL)",Timestamp.from(clock.instant().minusSeconds(5)));
+        jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE grant_kind='membership' AND account_id='student'",Timestamp.from(clock.instant()));
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','student-now-teacher','student','facility-a','teacher',NULL,?,NULL)",Timestamp.from(clock.instant().minusSeconds(5)));
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until) VALUES ('student_assignment','student-now-assigned','student','facility-a','student-a',?,NULL)",Timestamp.from(clock.instant().minusSeconds(5)));
         assertThat(post(c,"/api/student-devices/test-authority/"+id+"/roster-only",Map.of()).statusCode()).isEqualTo(200);
         assertThat(post(c,"/api/student-devices/test-authority/"+id+"/roster",Map.of()).statusCode()).isEqualTo(403);
-        assertThat(jdbc.queryForObject("SELECT revision FROM rhv_device_connection",Long.class)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT revision FROM rhv_device_connection_version WHERE is_current",Long.class)).isEqualTo(1L);
     }
 
 }

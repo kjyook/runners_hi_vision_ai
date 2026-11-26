@@ -34,7 +34,7 @@ import static com.runnershigh.service.aggregation.AggregationSupport.*;
 @Testcontainers
 @Import(StudyIntervalHttpMysqlTest.Clocks.class)
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
-    "spring.datasource.hikari.maximum-pool-size=5","server.servlet.session.timeout=72h","server.servlet.session.cookie.secure=false","rhv.bootstrap.enabled=false",
+    "spring.flyway.target=44","spring.datasource.hikari.maximum-pool-size=5","server.servlet.session.timeout=72h","server.servlet.session.cookie.secure=false","rhv.bootstrap.enabled=false",
     "rhv.auth.login-max-attempts=10000","rhv.auth.login-window=1m","rhv.auth.login-max-tracked-origins=100","rhv.auth.login-max-concurrent=5",
     "rhv.devices.connection-lease=1h","rhv.capture-streams.binding-ttl=1h","rhv.capture-clock.profile-validity=1h",
     "rhv.capture-clock.max-round-trip-ms=10000","rhv.capture-clock.max-commit-delay-ms=10000","rhv.capture-clock.max-uncertainty-ms=10000",
@@ -75,8 +75,8 @@ class StudyIntervalHttpMysqlTest {
     @Autowired JdbcTemplate jdbc;@Autowired PasswordEncoder encoder;@Autowired OffsetClock clock;
     CaptureClockHttpIntegrationTest http;
     @BeforeEach void seed(){
-        clock.reset();for(String table:List.of("rhv_study_recent_projection","rhv_study_recent_receipt","rhv_study_interval_revision","rhv_study_interval_root","rhv_study_input_mode","rhv_study_interval_student_day",
-            "rhv_capture_plan_event","rhv_capture_plan_policy_request","rhv_capture_plan_policy","rhv_observation_assessment_audit","rhv_capture_assessment_audit","rhv_observation_alias","rhv_observation_state","rhv_observation","rhv_observation_key","rhv_capture","rhv_intake_event_commit"))jdbc.update("DELETE FROM "+table);
+        clock.reset();for(String table:List.of("rhv_study_recent","rhv_study_interval_revision","rhv_study_interval_root","rhv_study_input_mode","rhv_study_sync_control WHERE student_id<>''",
+            "rhv_capture_plan_event","rhv_capture_plan_policy_request","rhv_observation_assessment_audit","rhv_capture_assessment_audit","rhv_observation_alias","rhv_observation_state","rhv_observation","rhv_observation_key","rhv_capture","rhv_intake_event_commit"))jdbc.update("DELETE FROM "+table);
         jdbc.update("UPDATE rhv_intake_revision SET revision=0 WHERE singleton=1");
         http=new CaptureClockHttpIntegrationTest(){@Override String wall(){return ServiceTime.format(clock.instant());}@Override double mono(){return super.mono()+clock.offset;}};
         http.jdbc=jdbc;http.encoder=encoder;http.port=port;http.seed();
@@ -151,7 +151,7 @@ class StudyIntervalHttpMysqlTest {
         var r=run();var prepared=prepare(r,MODEL);assertEquals("compatible",object(prepared.get("policy")).get("modelCompatibility"));assertTrue(records(prepared.get("sources")).isEmpty());
         var b=batch(r,"short",r.anchor,r.anchor+2000);clock.advanceTo(r.anchor+2500);var sent=envelope(r,b,List.of(b),prepared,"recent-short");var first=sync(r,sent,201);assertEquals("accepted",object(first.get("batch")).get("status"));assertEquals("accepted",object(first.get("recentState")).get("status"));
         var duplicate=sync(r,sent,200);assertEquals("duplicate",object(duplicate.get("batch")).get("status"));assertEquals(object(first.get("batch")).get("receipt"),object(duplicate.get("batch")).get("receipt"));assertEquals(object(first.get("recentState")).get("receipt"),object(duplicate.get("recentState")).get("receipt"));
-        var after=prepare(r,MODEL);assertEquals(1,records(after.get("sources")).size());assertEquals(canonical(b),canonical(records(after.get("sources")).getFirst().get("batch")));assertEquals(1,rows("rhv_study_interval_revision"));assertEquals(1,rows("rhv_study_recent_receipt"));rawZero();
+        var after=prepare(r,MODEL);assertEquals(1,records(after.get("sources")).size());assertEquals(canonical(b),canonical(records(after.get("sources")).getFirst().get("batch")));assertEquals(1,rows("rhv_study_interval_revision"));assertEquals(1,rows("rhv_study_recent"));rawZero();
     }
     @Test void automaticRenewalProofRetriesUntilOldStopArrivesAndThenCannotChangeRevision()throws Exception {
         var previous=run(90_000);
@@ -161,7 +161,7 @@ class StudyIntervalHttpMysqlTest {
                 map("facilityId","facility","studentId","student","requestId","verified-rotation",
                         "expectedRegistrationRevision",1,"renewalOfConnectionRevision",1));
         assertEquals(200,rotation.statusCode(),rotation.body());
-        assertEquals(1L,rows("rhv_device_connection_renewal"));
+        assertEquals(1L,rows("rhv_device_connection_version WHERE renewed_at_ms IS NOT NULL"));
         var next=nextRun(previous.active,"http-renewed-plan");
         var awaiting=mutable(batch(next,"first-on-renewal",next.anchor,next.anchor+2_000));
         object(awaiting.get("scope")).put("planId","http-renewed-plan");
@@ -221,7 +221,7 @@ class StudyIntervalHttpMysqlTest {
         var ordinary=http.post(previous.active.client(),"/api/student-devices/"+previous.active.device()+"/connect",
                 map("facilityId","facility","studentId","student","requestId","ordinary-reconnect","expectedRegistrationRevision",1));
         assertEquals(200,ordinary.statusCode(),ordinary.body());
-        assertEquals(0L,rows("rhv_device_connection_renewal"));
+        assertEquals(0L,rows("rhv_device_connection_version WHERE renewed_at_ms IS NOT NULL"));
 
         var next=nextRun(previous.active,"http-renewed-plan");
         var unproven=mutable(batch(next,"ordinary-reconnect-part",next.anchor,next.anchor+2_000));
@@ -264,7 +264,7 @@ class StudyIntervalHttpMysqlTest {
 
     @Test void validButFalseRecentClaimCannotUndoAcceptedBaseAndCorrectSnapshotCanRetry()throws Exception {
         var r=run();var prepared=prepare(r,MODEL);var b=batch(r,"claim",r.anchor,r.anchor+2000);clock.advanceTo(r.anchor+2500);var good=envelope(r,b,List.of(b),prepared,"recent-good");var bad=mutable(good);var snapshot=object(bad.get("recentState"));snapshot.put("snapshotId","recent-bad-policy");snapshot.put("policyHash","c".repeat(64));
-        var first=sync(r,bad,201);assertEquals("accepted",object(first.get("batch")).get("status"));assertEquals("policy_mismatch",object(first.get("recentState")).get("reason"));assertEquals(1,rows("rhv_study_interval_revision"));assertEquals(0,rows("rhv_study_recent_receipt"));
+        var first=sync(r,bad,201);assertEquals("accepted",object(first.get("batch")).get("status"));assertEquals("policy_mismatch",object(first.get("recentState")).get("reason"));assertEquals(1,rows("rhv_study_interval_revision"));assertEquals(0,rows("rhv_study_recent"));
         var fakePolicy=new LinkedHashMap<>(object(object(prepared.get("policy")).get("recentAnalysisPolicy")));fakePolicy.put("qualityApproved",true);
         var claimed=StudyIntervalSyncWire.buildRecent(map("snapshotId","recent-false-result","scope",pick(object(b.get("scope")),"facilityId","studentId","deviceId"),"policyHash",prepared.get("policyHash")),List.of(map("batch",b,"contentHash",StudyIntervalWire.contentHash(b))),fakePolicy);
         var second=sync(r,map("schemaVersion",1,"batch",b,"recentState",claimed),200);assertEquals("duplicate",object(second.get("batch")).get("status"));assertEquals("claim_mismatch",object(second.get("recentState")).get("reason"));
@@ -290,13 +290,13 @@ class StudyIntervalHttpMysqlTest {
         var proof=r.active.client().cookies().getCookieStore().getCookies().stream().filter(c->c.getName().equals("RHV_DEVICE_LOCAL")).findFirst().orElseThrow();assertEquals(204,http.send(r.active.client(),"POST","/api/auth/logout",null,http.csrf(r.active.client()),null).statusCode());var client=http.login("student");client.cookies().getCookieStore().add(URI.create("http://127.0.0.1:"+port),proof);
         assertEquals(200,http.post(client,"/api/student-devices/"+r.active.device()+"/connect",map("facilityId","facility","studentId","student","requestId","reconnected","expectedRegistrationRevision",1)).statusCode());
         var replay=http.post(client,SYNC,sent);assertEquals(200,replay.statusCode(),replay.body());var duplicate=StudyIntervalSyncWire.result(http.body(replay));assertEquals(object(first.get("batch")).get("receipt"),object(duplicate.get("batch")).get("receipt"));assertEquals(object(first.get("recentState")).get("receipt"),object(duplicate.get("recentState")).get("receipt"));
-        jdbc.update("UPDATE rhv_membership SET valid_until=? WHERE membership_id='membership-student'",Timestamp.from(clock.instant().minusMillis(1)));assertEquals(403,http.post(client,SYNC,sent).statusCode());assertEquals(1,rows("rhv_study_interval_revision"));assertEquals(1,rows("rhv_study_recent_receipt"));rawZero();
+        jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE grant_kind='membership' AND membership_id='membership-student'",Timestamp.from(clock.instant().minusMillis(1)));assertEquals(403,http.post(client,SYNC,sent).statusCode());assertEquals(1,rows("rhv_study_interval_revision"));assertEquals(1,rows("rhv_study_recent"));rawZero();
     }
     @Test void virtualFifteenMinutesUsesActualPolicyGridAndStoresTwoPartsInsteadOfFortyFiveRows()throws Exception {
         var r=run();var prepared=prepare(r,MODEL);long end=r.anchor+900000,edge=ms(period().get("start"))+((r.anchor-ms(period().get("start")))/900000+1)*900000;var parts=new ArrayList<Map<String,Object>>();long left=r.anchor;
         for(int i=0;left<end;i++){long right=Math.min(edge,end);parts.add(batch(r,"fifteen-"+i,left,right));left=right;edge+=900000;}
         assertEquals(2,parts.size());clock.advanceTo(end+100);for(int i=0;i<parts.size()-1;i++){var accepted=post(r,BASE,parts.get(i));assertEquals(201,accepted.statusCode(),accepted.body());}
-        var last=parts.getLast();var result=sync(r,envelope(r,last,parts,prepared,"recent-fifteen"),201);assertEquals("accepted",object(result.get("recentState")).get("status"));var available=prepare(r,MODEL);assertEquals(2,records(available.get("sources")).size());assertEquals(2,rows("rhv_study_interval_revision"));assertEquals(1,rows("rhv_study_recent_receipt"));long observed=parts.stream().mapToLong(p->countValue(object(object(p.get("summary")).get("counts")).get("capturesReceived"))).sum();assertEquals(45,observed);rawZero();
+        var last=parts.getLast();var result=sync(r,envelope(r,last,parts,prepared,"recent-fifteen"),201);assertEquals("accepted",object(result.get("recentState")).get("status"));var available=prepare(r,MODEL);assertEquals(2,records(available.get("sources")).size());assertEquals(2,rows("rhv_study_interval_revision"));assertEquals(1,rows("rhv_study_recent"));long observed=parts.stream().mapToLong(p->countValue(object(object(p.get("summary")).get("counts")).get("capturesReceived"))).sum();assertEquals(45,observed);rawZero();
     }
     Map<String,Object> rawCapture(Run r,String id){return map("schemaVersion",1,"captureId",id,"captureSequence",0,"facilityId","facility","studentId","student","deviceId",r.active.device(),"sessionId",r.active.session(),"capturedAt",iso(r.anchor),"captureStreamId",r.policy.get("captureStreamId"),"capturePurpose","study_analysis","samplingPolicyVersion",object(r.policy.get("capture")).get("version"),"analysisScheduleVersion",object(r.policy.get("capture")).get("analysisScheduleVersion"),"analysisSlotId",null,"analysisEligibility","eligible","clockSyncId",r.clock.get("clockSyncId"),"clockUncertaintyMs",r.uncertainty,"targetScope","assigned_study_place","imageRef",null);}
     @Test void intervalThenRawCannotDoubleContributeInOneStream()throws Exception {
@@ -413,16 +413,16 @@ class StudyIntervalHttpMysqlTest {
     }
     @Test void firstOldSnapshotAfterNewerBaseIsAcknowledgedWithoutBecomingAFreshCurrentCache()throws Exception {
         var r=run();var prepared=prepare(r,MODEL);long left=ms(period().get("start"))+((r.anchor-ms(period().get("start")))/900000+1)*900000;
-        var a=batch(r,"old-first",left,left+900000);var b=batch(r,"new-base",left+900000,left+1800000);clock.advanceTo(left+900000+100);var first=post(r,BASE,a);assertEquals(201,first.statusCode(),first.body());var original=StudyIntervalWire.result(http.body(first));assertEquals(0,rows("rhv_study_recent_receipt"));
-        clock.advanceTo(left+1800000+100);var newer=post(r,BASE,b);assertEquals(201,newer.statusCode(),newer.body());assertEquals(0,rows("rhv_study_recent_receipt"));
+        var a=batch(r,"old-first",left,left+900000);var b=batch(r,"new-base",left+900000,left+1800000);clock.advanceTo(left+900000+100);var first=post(r,BASE,a);assertEquals(201,first.statusCode(),first.body());var original=StudyIntervalWire.result(http.body(first));assertEquals(0,rows("rhv_study_recent"));
+        clock.advanceTo(left+1800000+100);var newer=post(r,BASE,b);assertEquals(201,newer.statusCode(),newer.body());assertEquals(0,rows("rhv_study_recent"));
         var late=sync(r,envelope(r,a,List.of(a),prepared,"first-old-recent"),200);assertEquals("duplicate",object(late.get("batch")).get("status"));assertEquals(original.get("receipt"),object(late.get("batch")).get("receipt"));assertEquals("accepted",object(late.get("recentState")).get("status"));
         // Read-only physical storage inspection after real HTTP intake. This is not a public student/report read API.
-        var projection=jdbc.queryForList("SELECT p.*,r.content_hash FROM rhv_study_recent_projection p JOIN rhv_study_recent_receipt r ON r.snapshot_id=p.snapshot_id WHERE p.facility_id=? AND p.student_id=? AND p.service_date=?","facility","student",DATE.toString());assertTrue(projection.size()<=1);
+        var projection=jdbc.queryForList("SELECT * FROM rhv_study_recent WHERE facility_id=? AND student_id=? AND service_date=? AND current_payload=1","facility","student",DATE.toString());assertTrue(projection.size()<=1);
         if(!projection.isEmpty()){
-            var row=projection.getFirst();assertEquals(Boolean.TRUE,jdbc.queryForObject("SELECT stale FROM rhv_study_recent_projection WHERE facility_id=? AND student_id=? AND service_date=?",Boolean.class,"facility","student",DATE.toString()));
+            var row=projection.getFirst();assertEquals(Boolean.TRUE,jdbc.queryForObject("SELECT stale FROM rhv_study_recent WHERE facility_id=? AND student_id=? AND service_date=? AND current_payload=1",Boolean.class,"facility","student",DATE.toString()));
             var payload=StudyIntervalPayload.unpack(assertInstanceOf(byte[].class,row.get("packed_payload")),Math.toIntExact(countValue(row.get("canonical_bytes"))),StudyIntervalSyncWire.MAX_BYTES,(String)row.get("content_hash"));var snapshot=StudyIntervalSyncWire.recent(payload);assertEquals("first-old-recent",snapshot.get("snapshotId"));assertEquals(object(a.get("window")).get("end"),snapshot.get("asOf"));
         }
-        assertEquals(1,rows("rhv_study_recent_receipt"));assertEquals(ms(object(b.get("window")).get("end")),jdbc.queryForObject("SELECT MAX(window_end_ms) FROM rhv_study_interval_root WHERE facility_id=? AND student_id=? AND service_date=?",Long.class,"facility","student",DATE.toString()));
+        assertEquals(1,rows("rhv_study_recent"));assertEquals(ms(object(b.get("window")).get("end")),jdbc.queryForObject("SELECT MAX(window_end_ms) FROM rhv_study_interval_root WHERE facility_id=? AND student_id=? AND service_date=?",Long.class,"facility","student",DATE.toString()));
         var latest=records(prepare(r,MODEL).get("sources"));assertEquals(2,latest.size());assertTrue(latest.stream().anyMatch(x->Objects.equals(object(x.get("batch")).get("batchId"),b.get("batchId"))));assertEquals(2,rows("rhv_study_interval_revision"));rawZero();
     }
 
@@ -441,7 +441,7 @@ class StudyIntervalHttpMysqlTest {
         var waiting=sync(r,sent,200);
         assertEquals(original,object(waiting.get("batch")).get("receipt"));
         assertEquals(first.get("recentState"),waiting.get("recentState"));
-        assertEquals(1,rows("rhv_study_interval_revision"));assertEquals(0,rows("rhv_study_recent_receipt"));
+        assertEquals(1,rows("rhv_study_interval_revision"));assertEquals(0,rows("rhv_study_recent"));
 
         // A missing source must not hide a contradictory reference to an already committed source.
         var forged=mutable(sent);var forgedSnapshot=object(forged.get("recentState"));
@@ -450,7 +450,7 @@ class StudyIntervalHttpMysqlTest {
         var rejected=sync(r,forged,200);
         assertEquals(map("status","rejected","reason","source_conflict"),rejected.get("recentState"));
         assertEquals(original,object(rejected.get("batch")).get("receipt"));
-        assertEquals(0,rows("rhv_study_recent_receipt"));
+        assertEquals(0,rows("rhv_study_recent"));
 
         assertEquals(201,post(r,BASE,a).statusCode());
         var recovered=sync(r,sent,200);
@@ -473,7 +473,7 @@ class StudyIntervalHttpMysqlTest {
 
         var omitted=sync(r,envelope(r,b,List.of(b),prepared,"recent-dependency-omitted"),200);
         assertEquals(map("status","rejected","reason","source_conflict"),omitted.get("recentState"));
-        assertEquals(3,rows("rhv_study_interval_revision"));assertEquals(2,rows("rhv_study_recent_receipt"));rawZero();
+        assertEquals(3,rows("rhv_study_interval_revision"));assertEquals(2,rows("rhv_study_recent"));rawZero();
     }
 
     @Test void originalStartSlotProofIsAcceptedButForgedFirstOrdinalNeverStoresAContribution()throws Exception {
@@ -484,7 +484,7 @@ class StudyIntervalHttpMysqlTest {
         var denied=post(r,BASE,wrong);assertEquals(403,denied.statusCode(),denied.body());assertEquals("unsupported_policy",http.body(denied).get("reason"));
         var duplicate=post(r,BASE,b);assertEquals(200,duplicate.statusCode(),duplicate.body());assertEquals(original,StudyIntervalWire.result(http.body(duplicate)).get("receipt"));
         var oldShape=mutable(b);object(oldShape.get("coverage")).remove("expectedFirstSlotOrdinal");assertEquals(409,post(r,BASE,oldShape).statusCode());
-        assertEquals(1,rows("rhv_study_interval_revision"));assertEquals(1,rows("rhv_study_recent_receipt"));assertEquals(0L,countValue(object(object(records(prepare(r,MODEL).get("sources")).getFirst().get("batch")).get("coverage")).get("expectedFirstSlotOrdinal")));rawZero();
+        assertEquals(1,rows("rhv_study_interval_revision"));assertEquals(1,rows("rhv_study_recent"));assertEquals(0L,countValue(object(object(records(prepare(r,MODEL).get("sources")).getFirst().get("batch")).get("coverage")).get("expectedFirstSlotOrdinal")));rawZero();
     }
 }
 

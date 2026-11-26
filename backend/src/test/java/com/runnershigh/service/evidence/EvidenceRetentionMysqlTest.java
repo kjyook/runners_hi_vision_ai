@@ -73,7 +73,7 @@ class EvidenceRetentionMysqlTest {
         datasource = new HikariDataSource(config);
         jdbc = new JdbcTemplate(datasource);
         manager = new DataSourceTransactionManager(datasource);
-        Flyway.configure().dataSource(datasource).load().migrate();
+        Flyway.configure().dataSource(datasource).target("44").load().migrate();
     }
 
     @AfterAll static void closeDatabase() {
@@ -244,7 +244,7 @@ class EvidenceRetentionMysqlTest {
         clock.current = Instant.parse(asset.serverExpiresAt());
         try (var context = new AnnotationConfigApplicationContext()) {
             context.getEnvironment().setActiveProfiles("local");
-            TestPropertyValues.of("rhv.evidence-retention.enabled=true", "rhv.evidence-retention.facility-id=" + FACILITY,
+            TestPropertyValues.of("spring.flyway.target=44", "rhv.evidence-retention.enabled=true", "rhv.evidence-retention.facility-id=" + FACILITY,
                     "rhv.evidence-retention.batch-size=1", "rhv.evidence-retention.interval-ms=60000",
                     "rhv.evidence.private-root=" + root, "rhv.evidence.max-image-bytes=4096").applyTo(context);
             context.registerBean(JdbcTemplate.class, () -> jdbc);
@@ -295,7 +295,7 @@ class EvidenceRetentionMysqlTest {
         var uploadMetadata = new EvidenceRepository() {
             @Override public <T> T transaction(Function<Transaction,T> operation) {
                 return transaction.execute(status -> {
-                    jdbc.queryForObject("SELECT revision FROM rhv_directory_version WHERE singleton=1 FOR UPDATE", Long.class);
+                    jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0 FOR UPDATE", Long.class);
                     return metadata.access(uploadContext(), operation);
                 });
             }

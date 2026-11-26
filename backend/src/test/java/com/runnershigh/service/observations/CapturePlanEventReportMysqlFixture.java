@@ -58,7 +58,7 @@ final class CapturePlanEventReportMysqlFixture {
 
         jdbc.update("INSERT INTO rhv_facility VALUES ('foreign-facility','Foreign fixture','active')");
         jdbc.update("INSERT INTO rhv_student VALUES ('foreign-student','foreign-facility','Foreign student','active')");
-        jdbc.update("INSERT INTO rhv_membership VALUES ('foreign-membership','student','foreign-facility','student','foreign-student',?,NULL)",
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','foreign-membership','student','foreign-facility','student','foreign-student',?,NULL)",
                 java.sql.Timestamp.from(Instant.parse(PREVIOUS + "T00:00:00.000Z")));
         jdbc.update("""
                 INSERT INTO rhv_device_registration
@@ -140,10 +140,15 @@ final class CapturePlanEventReportMysqlFixture {
                 "deviceId", s.device(), "clientInstanceId", "tab");
         var stored = StudyWire.stored(map("accountId", "student", "command", command,
                 "receipt", map("commandId", commandId, "appliedRevision", rev, "sessionId", session.id(), "eventId", eventId)));
-        jdbc.update("INSERT INTO rhv_session_event_identity VALUES (?,?,?,?,?,?, 'study_command')", eventId, session.id(),
-                event.get("sequence"), s.facility(), s.student(), s.device());
-        jdbc.update("INSERT INTO rhv_session_event_revision (event_id,event_revision,occurred_at_ms,received_at_ms,record_json) VALUES (?,1,?,?,?)", eventId, epoch(occurred), epoch(received), encode(event));
-        jdbc.update("INSERT INTO rhv_study_command VALUES (?,'student',?,?,?,?,?,1,?)", commandId, s.facility(), s.student(), s.device(), rev, eventId, encode(stored));
+        if("start".equals(kind))jdbc.update("INSERT INTO rhv_study_session(session_id,facility_id,student_id) VALUES (?,?,?)",
+                session.id(),s.facility(),s.student());
+        jdbc.update("""
+                INSERT INTO rhv_study_event
+                (event_id,event_revision,session_id,sequence,facility_id,student_id,device_id,provenance,occurred_at_ms,received_at_ms,
+                 record_json,command_id,account_id,command_device_id,applied_revision,command_json)
+                VALUES (?,1,?,?,?,?,?,'study_command',?,?,?,?,'student',?,?,?)
+                """,eventId,session.id(),event.get("sequence"),s.facility(),s.student(),s.device(),epoch(occurred),epoch(received),encode(event),
+                commandId,s.device(),rev,encode(stored));
     }
 
     private void pair(Session session, String plan, String start, String stop) {

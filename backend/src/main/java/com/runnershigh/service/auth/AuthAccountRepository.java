@@ -24,7 +24,7 @@ public class AuthAccountRepository {
     }
     void insertInitial(String accountId, String loginId, String hash, String facilityId,
                        String facilityName, String membershipId, Instant now, Clock clock) {
-        Long revision = jdbc.queryForObject("SELECT revision FROM rhv_directory_version WHERE singleton=1 FOR UPDATE", Long.class);
+        Long revision = jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0 FOR UPDATE", Long.class);
         Long accounts = jdbc.queryForObject("SELECT COUNT(*) FROM rhv_account", Long.class);
         Long facilities = jdbc.queryForObject("SELECT COUNT(*) FROM rhv_facility", Long.class);
         if (accounts == null || facilities == null || accounts != 0 || facilities != 0)
@@ -38,9 +38,9 @@ public class AuthAccountRepository {
         jdbc.update("INSERT INTO rhv_account(account_id,login_id,password_hash,status,auth_version,created_at) VALUES (?,?,?,'active',1,?)",
                 accountId, loginId, hash, Timestamp.from(now));
         jdbc.update("INSERT INTO rhv_facility(facility_id,display_name,status) VALUES (?,?,'active')", facilityId, facilityName);
-        jdbc.update("INSERT INTO rhv_membership(membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES (?,?,?,'facility_admin',NULL,?,NULL)",
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership',?,?,?,'facility_admin',NULL,?,NULL)",
                 membershipId, accountId, facilityId, Timestamp.from(now));
-        if (jdbc.update("UPDATE rhv_directory_version SET revision=revision+1 WHERE singleton=1") != 1)
+        if (jdbc.update("UPDATE rhv_report_roster_history SET current_revision=current_revision+1 WHERE directory_revision=0") != 1)
             throw new IllegalStateException("Invalid directory revision");
         Instant appliedAt = clock.instant();
         if (appliedAt.isBefore(preparedAt)) throw new IllegalStateException("Invalid directory snapshot time");

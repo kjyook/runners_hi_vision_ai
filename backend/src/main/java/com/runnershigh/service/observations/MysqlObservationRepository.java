@@ -1,5 +1,6 @@
 package com.runnershigh.service.observations;
 
+import com.runnershigh.service.shared.LegacyStorageFixtureOnly;
 import com.runnershigh.service.access.AccessDecision;
 import com.runnershigh.service.access.SessionBoundTransactions;
 import com.runnershigh.service.shared.ServiceTime;
@@ -19,6 +20,7 @@ import static com.runnershigh.service.observations.ObservationValues.*;
 
 /** Metadata only, in the caller's authoritative transaction. No independently committed writes. */
 @Repository
+@LegacyStorageFixtureOnly
 public class MysqlObservationRepository {
     /** Inspect the existing own-DataSource holder using Spring's protected extension API. Never starts a transaction. */
     private static final class TransactionPresence extends DataSourceTransactionManager {
@@ -135,7 +137,7 @@ public class MysqlObservationRepository {
             if(value.capture()!=null){var old=captures.putIfAbsent(identity.get(0),value.capture());require(old==null||old.equals(value.capture()));}
             for(var observation:value.observations()){String id=text(observationSubmission(observation),"observationId");var old=observations.putIfAbsent(id,observation);require(old==null||old.equals(observation));}
         }
-        var sessionIds=new TreeSet<String>();for(var row:reader.rows("SELECT session_id FROM rhv_session_event_identity WHERE facility_id=? ORDER BY session_id,event_id",facility)){
+        var sessionIds=new TreeSet<String>();for(var row:reader.rows("SELECT session_id FROM rhv_study_event WHERE facility_id=? GROUP BY session_id,event_id ORDER BY session_id,event_id",facility)){
             sessionIds.add(identifier(text(row,"session_id")));if(sessionIds.size()>limits.maxSessionIds())throw budget();
         }
         var events=new LinkedHashMap<String,Map<String,Object>>();for(String session:sessionIds)for(var event:reader.events("session_id=?",session)){
@@ -207,13 +209,13 @@ public class MysqlObservationRepository {
             for(var o:value.observations())if("scope_conflict".equals(o.get("captureLink"))||visible==null||!sameScope(submission(visible),object(o.get("scope")))||belongs)observations.put(text(observationSubmission(o),"observationId"),o);
         }
         var sessionIds=new TreeSet<String>();
-        for(var row:reader.rows("SELECT DISTINCT i.session_id FROM rhv_session_event_identity i JOIN rhv_session_event_revision r ON r.event_id=i.event_id WHERE i.facility_id=? AND i.student_id=? AND r.received_at_ms<=? AND r.report_source_seq<=? ORDER BY i.session_id",facility,studentId,at,eventMaxSeq)){
+        for(var row:reader.rows("SELECT DISTINCT session_id FROM rhv_study_event WHERE facility_id=? AND student_id=? AND received_at_ms<=? AND report_source_seq<=? ORDER BY session_id",facility,studentId,at,eventMaxSeq)){
             sessionIds.add(identifier(text(row,"session_id")));if(sessionIds.size()>limits.maxSessionIds())throw budget();
         }
         var events=new LinkedHashMap<String,Map<String,Object>>();
         for(String session:sessionIds)for(var event:reader.events("session_id=?",session)){
             require(Objects.equals(event.get("facilityId"),facility)&&Objects.equals(event.get("studentId"),studentId));if(epoch(event.get("receivedAt"))>at)continue;
-            var sequence=reader.rows("SELECT report_source_seq FROM rhv_session_event_revision WHERE event_id=? AND event_revision=?",event.get("eventId"),event.get("eventRevision"));require(sequence.size()==1);if(number(sequence.getFirst(),"report_source_seq")>eventMaxSeq)continue;
+            var sequence=reader.rows("SELECT report_source_seq FROM rhv_study_event WHERE event_id=? AND event_revision=?",event.get("eventId"),event.get("eventRevision"));require(sequence.size()==1);if(number(sequence.getFirst(),"report_source_seq")>eventMaxSeq)continue;
             var commits=reader.rows("SELECT commit_revision FROM rhv_intake_event_commit WHERE event_id=? AND event_revision=?",event.get("eventId"),event.get("eventRevision"));require(commits.size()<=1);if(!commits.isEmpty()&&number(commits.getFirst(),"commit_revision")>selected)continue;
             String key=text(event,"eventId")+":"+countValue(event.get("eventRevision"));var old=events.putIfAbsent(key,event);require(old==null||old.equals(event));
         }
@@ -310,34 +312,39 @@ public class MysqlObservationRepository {
             return candidates;
         }
         List<Map<String,Object>> events(String predicate,Object...arguments) {
-            var identities=rows("SELECT * FROM rhv_session_event_identity WHERE "+predicate+" ORDER BY event_id",arguments);var values=new ArrayList<Map<String,Object>>();
-            var identityIds=new HashSet<String>();for(var identity:identities)identityIds.add(text(identity,"event_id"));
-            for(var metadata:rows("SELECT * FROM rhv_intake_event_commit WHERE "+predicate,arguments))require(identityIds.contains(text(metadata,"event_id")));
-            if(predicate.equals("event_id=?")&&identities.isEmpty()) {
-                require(rows("SELECT event_id FROM rhv_session_event_revision WHERE event_id=?",arguments).isEmpty());
-                require(rows("SELECT event_id FROM rhv_study_command WHERE event_id=?",arguments).isEmpty());
+            var eventRows=rows("SELECT * FROM rhv_study_event WHERE "+predicate+" ORDER BY event_id,event_revision",arguments);
+            var metadata=new HashMap<List<Object>,Map<String,Object>>();
+            for(var row:rows("SELECT * FROM rhv_intake_event_commit WHERE "+predicate,arguments)) {
+                var key=List.of(row.get("event_id"),number(row,"event_revision"));
+                require(metadata.putIfAbsent(key,row)==null);
             }
-            for(var identity:identities) {
-                String id=text(identity,"event_id"),provenance=text(identity,"provenance");require(member(provenance,"study_command","observation_intake"));
-                var revisions=rows("SELECT r.*,m.commit_revision,m.account_id,m.session_id metadata_session FROM rhv_session_event_revision r LEFT JOIN rhv_intake_event_commit m ON m.event_id=r.event_id AND m.event_revision=r.event_revision WHERE r.event_id=? ORDER BY r.event_revision",id);require(!revisions.isEmpty());
-                for(var row:revisions) {
-                    try {
-                        var e=ObservationWire.event(json(text(row,"record_json")));
-                        for(String field:List.of("eventId","sessionId","facilityId","studentId","deviceId"))require(Objects.equals(e.get(field),identity.get(snake(field))));
-                        require(countValue(e.get("sequence"))==number(identity,"sequence")&&countValue(e.get("eventRevision"))==number(row,"event_revision")&&epoch(e.get("occurredAt"))==number(row,"occurred_at_ms")&&epoch(e.get("receivedAt"))==number(row,"received_at_ms"));
-                        if(provenance.equals("study_command")) {
-                            require(number(row,"event_revision")==1&&row.get("commit_revision")==null&&row.get("account_id")==null&&row.get("metadata_session")==null);ownerFromEvent(e);
-                            var commandScope=List.of(text(e,"facilityId"),text(e,"studentId"));
-                            if(validatedCommandScopes.add(commandScope))assertCommandHistory(map("facilityId",e.get("facilityId"),"studentId",e.get("studentId")));
-                            require(rows("SELECT event_id FROM rhv_session_event_identity WHERE session_id=? AND provenance<>'study_command'",e.get("sessionId")).isEmpty());
-                        } else {
-                            revision(number(row,"commit_revision"));owner(text(row,"account_id"),e);require(Objects.equals(row.get("metadata_session"),e.get("sessionId")));
-                            require(rows("SELECT event_id FROM rhv_session_event_identity WHERE session_id=? AND provenance='study_command'",e.get("sessionId")).isEmpty());
-                        }
-                        values.add(e);
-                    }catch(RuntimeException bad){if(bad instanceof MetadataReadBudget.Exceeded)throw bad;throw dependency();}
-                }
+            var values=new ArrayList<Map<String,Object>>();
+            var origins=new HashMap<String,String>();
+            for(var row:eventRows) {
+                try {
+                    var e=ObservationWire.event(json(text(row,"record_json")));
+                    for(String field:List.of("eventId","sessionId","facilityId","studentId","deviceId"))
+                        require(Objects.equals(e.get(field),row.get(snake(field))));
+                    require(countValue(e.get("sequence"))==number(row,"sequence")&&countValue(e.get("eventRevision"))==number(row,"event_revision")
+                            &&epoch(e.get("occurredAt"))==number(row,"occurred_at_ms")&&epoch(e.get("receivedAt"))==number(row,"received_at_ms"));
+                    String provenance=text(row,"provenance"),session=text(e,"sessionId");
+                    require(member(provenance,"study_command","observation_intake"));
+                    String previous=origins.putIfAbsent(session,provenance);
+                    require(previous==null||previous.equals(provenance));
+                    if(previous==null)require(rows("SELECT event_id FROM rhv_study_event WHERE session_id=? AND provenance<>?",session,provenance).isEmpty());
+                    var commit=metadata.remove(List.of(row.get("event_id"),number(row,"event_revision")));
+                    if(provenance.equals("study_command")) {
+                        require(number(row,"event_revision")==1&&commit==null);ownerFromEvent(e);
+                        var commandScope=List.of(text(e,"facilityId"),text(e,"studentId"));
+                        if(validatedCommandScopes.add(commandScope))assertCommandHistory(map("facilityId",e.get("facilityId"),"studentId",e.get("studentId")));
+                    } else {
+                        require(commit!=null);revision(number(commit,"commit_revision"));owner(text(commit,"account_id"),e);
+                        require(Objects.equals(commit.get("session_id"),session));
+                    }
+                    values.add(e);
+                }catch(RuntimeException bad){if(bad instanceof MetadataReadBudget.Exceeded)throw bad;throw dependency();}
             }
+            require(metadata.isEmpty());
             return List.copyOf(values);
         }
         void ownerFromEvent(Map<String,Object> event) {
@@ -431,8 +438,8 @@ public class MysqlObservationRepository {
         @Override public Map<String,Object> getSessionEvent(String id,long revision) {alive();require(count(revision,1));return listEventRevisions(id).stream().filter(e->countValue(e.get("eventRevision"))==revision).findFirst().orElse(null);}
         @Override public List<Map<String,Object>> listEventRevisions(String id) {alive();return events("event_id=?",identifier(id));}
         @Override public List<Map<String,Object>> listSessionEvents(String id) {alive();return events("session_id=?",identifier(id));}
-        @Override public boolean isCommandOwnedEvent(String id) {alive();identifier(id);var values=events("event_id=?",id);return !values.isEmpty()&&Objects.equals(one(rows("SELECT provenance FROM rhv_session_event_identity WHERE event_id=?",id)).get("provenance"),"study_command");}
-        @Override public boolean isCommandOwnedSession(String id) {alive();identifier(id);events("session_id=?",id);return !rows("SELECT event_id FROM rhv_session_event_identity WHERE session_id=? AND provenance='study_command'",id).isEmpty();}
+        @Override public boolean isCommandOwnedEvent(String id) {alive();identifier(id);var values=events("event_id=?",id);return !values.isEmpty()&&Objects.equals(one(rows("SELECT provenance FROM rhv_study_event WHERE event_id=? AND event_revision=1",id)).get("provenance"),"study_command");}
+        @Override public boolean isCommandOwnedSession(String id) {alive();identifier(id);events("session_id=?",id);return !rows("SELECT event_id FROM rhv_study_event WHERE session_id=? AND provenance='study_command'",id).isEmpty();}
         @Override public void putSessionEvent(Map<String,Object> input) {
             mode(true);var e=ObservationWire.event(input);scope(e);String id=text(e,"eventId");var existing=getSessionEvent(id,countValue(e.get("eventRevision")));
             if(existing!=null){require(existing.equals(e));return;}
@@ -441,9 +448,18 @@ public class MysqlObservationRepository {
                 var first=prior.getFirst();for(String field:List.of("eventId","sessionId","facilityId","studentId","deviceId","sequence"))require(Objects.equals(e.get(field),first.get(field)));
             } else {
                 for(var previous:listSessionEvents(text(e,"sessionId")))require(sameScope(previous,e)&&countValue(previous.get("sequence"))!=countValue(e.get("sequence")));
-                update("INSERT INTO rhv_session_event_identity(event_id,session_id,sequence,facility_id,student_id,device_id,provenance) VALUES (?,?,?,?,?,?,'observation_intake')",id,e.get("sessionId"),e.get("sequence"),e.get("facilityId"),e.get("studentId"),e.get("deviceId"));checkpoint.accept("event_identity");
+                var owner=one(rows("SELECT facility_id,student_id FROM rhv_study_session WHERE session_id=?",e.get("sessionId")));
+                if(owner==null)update("INSERT INTO rhv_study_session(session_id,facility_id,student_id) VALUES (?,?,?)",
+                        e.get("sessionId"),e.get("facilityId"),e.get("studentId"));
+                else require(Objects.equals(owner.get("facility_id"),e.get("facilityId"))&&Objects.equals(owner.get("student_id"),e.get("studentId")));
+                checkpoint.accept("event_identity");
             }
-            update("INSERT INTO rhv_session_event_revision(event_id,event_revision,occurred_at_ms,received_at_ms,record_json) VALUES (?,?,?,?,?)",id,e.get("eventRevision"),epoch(e.get("occurredAt")),received,encode(e));checkpoint.accept("event_revision");
+            update("""
+                    INSERT INTO rhv_study_event (event_id,event_revision,session_id,sequence,facility_id,student_id,device_id,
+                        provenance,occurred_at_ms,received_at_ms,record_json)
+                    VALUES (?,?,?,?,?,?,?,'observation_intake',?,?,?)
+                    """,id,e.get("eventRevision"),e.get("sessionId"),e.get("sequence"),e.get("facilityId"),e.get("studentId"),
+                    e.get("deviceId"),epoch(e.get("occurredAt")),received,encode(e));checkpoint.accept("event_revision");
             update("INSERT INTO rhv_intake_event_commit(event_id,event_revision,session_id,commit_revision,account_id) VALUES (?,?,?,?,?)",id,e.get("eventRevision"),e.get("sessionId"),change(),account);checkpoint.accept("event_commit");require(getSessionEvent(id,countValue(e.get("eventRevision"))).equals(e));
         }
     }

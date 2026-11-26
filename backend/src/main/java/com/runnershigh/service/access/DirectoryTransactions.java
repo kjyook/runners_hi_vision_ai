@@ -68,7 +68,7 @@ public class DirectoryTransactions {
         if (TransactionSynchronizationManager.isActualTransactionActive())
             throw new IllegalStateException("Directory transaction must be the outermost boundary");
         return transaction.execute(status -> {
-            Long revision = jdbc.queryForObject("SELECT revision FROM rhv_directory_version WHERE singleton=1 "
+            Long revision = jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0 "
                     + (sharedSnapshot ? "FOR SHARE" : "FOR UPDATE"), Long.class);
             Instant now = clock.instant();
             if (principal == null || !accounts.isCurrent(principal)
@@ -93,7 +93,7 @@ public class DirectoryTransactions {
             T result = operation.apply(context);
             if (mutation) {
                 Math.addExact(revision, 1);
-                if (jdbc.update("UPDATE rhv_directory_version SET revision=revision+1 WHERE singleton=1") != 1)
+                if (jdbc.update("UPDATE rhv_report_roster_history SET current_revision=current_revision+1 WHERE directory_revision=0") != 1)
                     throw new IllegalStateException("Invalid directory revision");
                 Instant appliedAt = clock.instant();
                 if (appliedAt.isBefore(preparedAt)) throw new IllegalStateException("Invalid directory snapshot time");

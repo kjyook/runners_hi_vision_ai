@@ -80,7 +80,7 @@ public class AccessService {
         if (!AccessPolicy.validId(accountId) || now == null) throw new BadCredentialsException("Authentication required");
         return Objects.requireNonNull(readTransaction.execute(ignored -> {
             if (!"active".equals(accountStatus(accountId))) throw new DisabledException("Account unavailable");
-            var facilityIds = jdbc.query("SELECT DISTINCT facility_id FROM rhv_membership WHERE account_id = ? ORDER BY facility_id",
+            var facilityIds = jdbc.query("SELECT DISTINCT facility_id FROM rhv_access_grant WHERE grant_kind='membership' AND account_id = ? ORDER BY facility_id",
                     (row, index) -> row.getString(1), accountId);
             List<MembershipView> result = new ArrayList<>();
             for (String facilityId : facilityIds) {
@@ -106,7 +106,7 @@ public class AccessService {
                 (row, index) -> row.getString(1), accountId).stream().findFirst().orElse(null);
     }
     private AccessSnapshot load(String accountId, String facilityId) {
-        Long revision = jdbc.queryForObject("SELECT revision FROM rhv_directory_version WHERE singleton = 1", Long.class);
+        Long revision = jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0", Long.class);
         if (revision == null || revision < 1) throw invalidRecords();
         var facility = jdbc.query("SELECT status, display_name FROM rhv_facility WHERE facility_id = ?",
                 (row, index) -> new String[] { row.getString("status"), row.getString("display_name") }, facilityId)
@@ -115,12 +115,12 @@ public class AccessService {
                 (row, index) -> new AccessSnapshot.Student(row.getString("student_id"), row.getString("status")), facilityId);
         // Include other bindings in this facility so ambiguous student/account bindings fail closed.
         var memberships = jdbc.query("SELECT membership_id, account_id, role, student_id, valid_from, valid_until "
-                        + "FROM rhv_membership WHERE facility_id = ? ORDER BY membership_id",
+                        + "FROM rhv_access_grant WHERE grant_kind='membership' AND facility_id = ? ORDER BY membership_id",
                 (row, index) -> new AccessSnapshot.Membership(row.getString("membership_id"), row.getString("account_id"),
                         row.getString("role"), row.getString("student_id"), time(row, "valid_from"), time(row, "valid_until")), facilityId);
-        var assignments = jdbc.query("SELECT assignment_id, teacher_account_id, student_id, valid_from, valid_until "
-                        + "FROM rhv_teacher_assignment WHERE facility_id = ? ORDER BY assignment_id",
-                (row, index) -> new AccessSnapshot.Assignment(row.getString("assignment_id"), row.getString("teacher_account_id"),
+        var assignments = jdbc.query("SELECT assignment_id, account_id, student_id, valid_from, valid_until "
+                        + "FROM rhv_access_grant WHERE grant_kind='student_assignment' AND facility_id = ? ORDER BY assignment_id",
+                (row, index) -> new AccessSnapshot.Assignment(row.getString("assignment_id"), row.getString("account_id"),
                         row.getString("student_id"), time(row, "valid_from"), time(row, "valid_until")), facilityId);
         return new AccessSnapshot("directory-v" + revision, accountId, accountStatus(accountId), facilityId,
                 facility == null ? null : facility[0], facility == null ? null : facility[1], students, memberships, assignments);

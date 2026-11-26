@@ -82,22 +82,22 @@ public final class StudyRetentionCleanup {
     int expireIntervalStats(Instant now, StudyRetentionPolicy policy) {
         return locked(() -> {
             var days = jdbc.query("""
-                    SELECT facility_id, service_date FROM rhv_study_interval_student_day
-                    WHERE service_date<=? ORDER BY service_date, facility_id, student_id LIMIT 1
+                    SELECT facility_id, service_date FROM rhv_study_sync_control
+                    WHERE service_date<>'' AND service_date<=? ORDER BY service_date, facility_id, student_id LIMIT 1
                     """, (row, index) -> new Day(row.getString(1), row.getString(2)), policy.detailCutoff(now));
             if (days.isEmpty()) return 0;
             var day = days.getFirst();
-            lockSingleton("SELECT facility_id FROM rhv_study_interval_facility_gate WHERE facility_id=? FOR UPDATE",
+            lockSingleton("SELECT facility_id FROM rhv_study_sync_control WHERE facility_id=? AND student_id='' AND service_date='' FOR UPDATE",
                     day.facility());
 
             // A separate committed poll precedes deletion. All source rows remain while any summary is missing.
             int archived = archiveStudentDays(day, now, LocalDate.parse(policy.reportCutoff(now)));
             if (archived > 0) return archived;
 
-            // Remove the projection before its receipt; keep the day key until all child batches drain.
+            // Keep the day key until all source and receipt rows have been removed.
             int remaining = batchSize;
-            for (var table : List.of("rhv_study_recent_projection", "rhv_study_recent_receipt",
-                    "rhv_study_interval_revision", "rhv_study_interval_root", "rhv_study_interval_student_day")) {
+            for (var table : List.of("rhv_study_recent",
+                    "rhv_study_interval_revision", "rhv_study_interval_root", "rhv_study_sync_control")) {
                 remaining -= deleteDayRows(table, remaining, day);
                 if (remaining == 0) break;
             }
@@ -117,7 +117,7 @@ public final class StudyRetentionCleanup {
                            WHERE r.facility_id=d.facility_id AND r.student_id=d.student_id AND r.service_date=d.service_date
                              AND r.latest_revision>0 AND r.window_end_ms>? AND r.window_start_ms<?
                        )) AS archive_spill
-                FROM rhv_study_interval_student_day d
+                FROM rhv_study_sync_control d
                 JOIN rhv_student s ON s.facility_id=d.facility_id AND s.student_id=d.student_id
                 LEFT JOIN rhv_nav_focus_day a ON a.facility_id=d.facility_id AND a.student_id=d.student_id AND a.study_date=?
                 LEFT JOIN rhv_nav_focus_day b ON b.facility_id=d.facility_id AND b.student_id=d.student_id AND b.study_date=?
@@ -140,15 +140,15 @@ public final class StudyRetentionCleanup {
         var summaryCutoff = LocalDate.parse(policy.reportCutoff(now));
         return locked(() -> {
             var candidates = jdbc.query("""
-                    SELECT DISTINCT facility_id, student_id, study_date FROM rhv_nav_focus_hourly
-                    WHERE study_date<=? ORDER BY study_date, facility_id, student_id LIMIT ?
+                    SELECT facility_id, student_id, study_date FROM rhv_nav_focus_day
+                    WHERE study_date<=? AND hourly_stats IS NOT NULL ORDER BY study_date, facility_id, student_id LIMIT ?
                     """, (row, index) -> new FocusHourScope(row.getString(1), row.getString(2), row.getObject(3, LocalDate.class)),
                     detailCutoff, Math.min(batchSize, 8));
             for (var scope : candidates) {
                 if (scope.date().isAfter(summaryCutoff)) {
                     studentDays.archive(scope.facility(), scope.student(), scope.date(), scope.date(), now);
                 } else {
-                    jdbc.update("DELETE FROM rhv_nav_focus_hourly WHERE facility_id=? AND student_id=? AND study_date=?",
+                    jdbc.update("UPDATE rhv_nav_focus_day SET hourly_stats=NULL WHERE facility_id=? AND student_id=? AND study_date=?",
                             scope.facility(), scope.student(), Date.valueOf(scope.date()));
                 }
             }
@@ -158,8 +158,8 @@ public final class StudyRetentionCleanup {
 
     int expireConnectionRenewals(Instant eventLimit) {
         return locked(() -> deleteBatch("""
-                DELETE FROM rhv_device_connection_renewal WHERE renewed_at_ms<?
-                ORDER BY renewed_at_ms,connection_id,from_revision
+                UPDATE rhv_device_connection_version SET renewed_at_ms=NULL WHERE renewed_at_ms<?
+                ORDER BY renewed_at_ms,connection_id,revision
                 """, batchSize, eventLimit.toEpochMilli()));
     }
 
@@ -192,15 +192,46 @@ public final class StudyRetentionCleanup {
                     """, remaining, day.args());
             if (remaining == 0) return batchSize;
 
-            // Jobs and confirmation/member dependencies own FK links to the still-bound student rows.
-            for (var table : List.of("rhv_report_evidence_intent", "rhv_report_evidence_selection",
-                    "rhv_report_slot", "rhv_report_publication_job", "rhv_report_student", "rhv_report_bundle",
-                    "rhv_report_day")) {
+            remaining -= deleteReportDetailsForDay(remaining, day);
+            if (remaining == 0) return batchSize;
+
+            if (legacyObservationStoragePresent()) {
+                for (var table : List.of("rhv_report_evidence_intent", "rhv_report_evidence_selection")) {
+                    remaining -= deleteDayRows(table, remaining, day);
+                    if (remaining == 0) return batchSize;
+                }
+            }
+            for (var table : List.of("rhv_report_slot", "rhv_report_publication_job", "rhv_report_student",
+                    "rhv_report_bundle", "rhv_report_day")) {
                 remaining -= deleteDayRows(table, remaining, day);
                 if (remaining == 0) break;
             }
             return batchSize - remaining;
         });
+    }
+
+    boolean legacyObservationStoragePresent() {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM information_schema.TABLES
+                    WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='rhv_intake_revision' AND TABLE_TYPE='BASE TABLE')
+                """, Boolean.class));
+    }
+
+    private int deleteReportDetailsForDay(int limit, Day day) {
+        var keys = jdbc.query("""
+                SELECT d.report_id, d.revision FROM rhv_report_student_detail d
+                JOIN rhv_report_student s ON s.report_id=d.report_id AND s.revision=d.revision
+                WHERE s.facility_id=? AND s.service_date=? ORDER BY d.report_id,d.revision LIMIT ?
+                """, (row, index) -> new ReportKey(row.getString(1), row.getLong(2)), day.facility(), day.date(), limit);
+        if (keys.isEmpty()) return 0;
+        var values = new ArrayList<Object>(keys.size() * 2);
+        for (var key : keys) {
+            values.add(key.id());
+            values.add(key.revision());
+        }
+        var tupleMarkers = String.join(",", Collections.nCopies(keys.size(), "(?,?)"));
+        return jdbc.update("DELETE FROM rhv_report_student_detail WHERE (report_id,revision) IN ("
+                + tupleMarkers + ")", values.toArray());
     }
 
     int expireRawCaptures(Instant eventLimit) {
@@ -281,7 +312,7 @@ public final class StudyRetentionCleanup {
         }
         return Objects.requireNonNull(transaction.execute(status -> {
             // Interactive reads/writes and publication acquire this barrier before any domain row.
-            lockSingleton("SELECT singleton FROM rhv_directory_version WHERE singleton=1 FOR UPDATE");
+            lockSingleton("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0 FOR UPDATE");
             return operation.get();
         }));
     }

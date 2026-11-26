@@ -67,8 +67,7 @@ class GuidanceHttpTest {
 
     @BeforeEach
     void seed() {
-        for (String t : List.of("rhv_nav_subject_recommendation", "rhv_nav_career_choice", "rhv_nav_subject_self_report",
-                "rhv_nav_assessment_result", "rhv_teacher_assignment", "rhv_membership", "rhv_student", "rhv_facility", "rhv_account")) {
+        for (String t : List.of("rhv_nav_guidance_history", "rhv_nav_preferences", "rhv_access_grant WHERE grant_kind='student_assignment'", "rhv_access_grant WHERE grant_kind='membership'", "rhv_student", "rhv_facility", "rhv_account")) {
             jdbc.update("DELETE FROM " + t);
         }
         jdbc.update("DELETE FROM SPRING_SESSION");
@@ -79,10 +78,10 @@ class GuidanceHttpTest {
         }
         jdbc.update("INSERT INTO rhv_facility VALUES ('facility','Fixture','active')");
         jdbc.update("INSERT INTO rhv_student VALUES ('student','facility','학생','active'),('other','facility','다른 학생','active')");
-        jdbc.update("INSERT INTO rhv_membership VALUES ('m-s','student','facility','student','student',?,NULL)", Timestamp.from(before));
-        jdbc.update("INSERT INTO rhv_membership VALUES ('m-o','other','facility','student','other',?,NULL)", Timestamp.from(before));
-        jdbc.update("INSERT INTO rhv_membership VALUES ('m-t','teacher','facility','teacher',NULL,?,NULL)", Timestamp.from(before));
-        jdbc.update("UPDATE rhv_directory_version SET revision=revision+1");
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','m-s','student','facility','student','student',?,NULL)", Timestamp.from(before));
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','m-o','other','facility','student','other',?,NULL)", Timestamp.from(before));
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','m-t','teacher','facility','teacher',NULL,?,NULL)", Timestamp.from(before));
+        jdbc.update("UPDATE rhv_report_roster_history SET current_revision=current_revision+1 WHERE directory_revision=0");
     }
 
     record Client(HttpClient http) {
@@ -173,7 +172,7 @@ class GuidanceHttpTest {
         assertEquals("INFO", recs.get(0).get("subjectCode"));
         assertEquals(1.0, ((Number) recs.get(0).get("score")).doubleValue());
         assertEquals(catalog.catalog().version(), json(rec).get("catalogVersion"));
-        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM rhv_nav_subject_recommendation WHERE student_id='student'", Integer.class));
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM rhv_nav_guidance_history WHERE student_id='student' AND kind='RECOMMENDATION'", Integer.class));
 
         Map<String, Object> g = json(send(s, "GET", "/api/student-nav/subject-guidance", null, null, null));
         assertEquals(List.of("AI_SW"), g.get("careers"));

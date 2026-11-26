@@ -1,5 +1,6 @@
 package com.runnershigh.service.reports;
 
+import com.runnershigh.service.shared.LegacyStorageFixtureOnly;
 import com.runnershigh.service.observations.MysqlObservationRepository;
 import com.runnershigh.service.retention.StudyRetentionPolicy;
 import com.runnershigh.service.roster.MysqlRosterHistoryRepository;
@@ -20,6 +21,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import static com.runnershigh.service.observations.ObservationValues.*;
 
 @Component
+@LegacyStorageFixtureOnly
 @Profile("report-development")
 final class ReportDevelopmentCommand implements ApplicationRunner {
     private final JdbcTemplate jdbc;

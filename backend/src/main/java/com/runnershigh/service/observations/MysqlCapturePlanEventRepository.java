@@ -85,13 +85,11 @@ public final class MysqlCapturePlanEventRepository implements CapturePlanEventRe
     // Resolve overlap in SQL before LIMIT. A late END is invisible to an earlier report cutoff.
     private static final String SESSIONS = """
             WITH ledger AS (
-                SELECT i.session_id,i.device_id,i.event_id,c.command_id,c.account_id,c.device_id command_device,c.record_json command_json,
-                       c.event_revision,c.applied_revision,r.occurred_at_ms,
+                SELECT r.session_id,r.device_id,r.event_id,r.command_id,r.account_id,r.command_device_id command_device,r.command_json,
+                       r.event_revision,r.applied_revision,r.occurred_at_ms,
                        r.received_at_ms,r.record_json,JSON_UNQUOTE(JSON_EXTRACT(r.record_json,'$.kind')) AS kind
-                FROM rhv_study_command c JOIN rhv_session_event_identity i ON i.event_id=c.event_id
-                  JOIN rhv_session_event_revision r ON r.event_id=c.event_id AND r.event_revision=c.event_revision
-                WHERE c.facility_id=? AND c.student_id=? AND i.facility_id=c.facility_id AND i.student_id=c.student_id
-                  AND i.provenance='study_command' AND r.received_at_ms<=?
+                FROM rhv_study_event r
+                WHERE r.facility_id=? AND r.student_id=? AND r.provenance='study_command' AND r.received_at_ms<=?
             ), eligible_sessions AS (
                 SELECT a.session_id,a.device_id FROM ledger a WHERE a.kind='start' AND a.occurred_at_ms<?
                 AND NOT EXISTS (SELECT 1 FROM ledger z WHERE z.session_id=a.session_id AND z.device_id=a.device_id

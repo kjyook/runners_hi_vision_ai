@@ -133,7 +133,7 @@ export function StudentCaptureWorkspace({ auth, study, onObservation }: {auth: A
     const cleanup = new PhotoRetentionController({ auth, study }); setRetention(cleanup);
     const owned = new CaptureWorkspaceController({ auth, study, video: video.current,
       requirePlanPolicy: import.meta.env?.VITE_CAPTURE_PLAN_POLICY_REQUIRED === "true",
-      intervalSync: import.meta.env?.VITE_STUDENT_INTERVAL_SYNC === "true",
+      intervalSync: true,
       deliverPlanEvents: import.meta.env?.VITE_CAPTURE_PLAN_EVENT_DELIVERY === "true",
       onObservation: (envelope, capture) => observe.current?.(envelope, capture) });
     setController(owned);

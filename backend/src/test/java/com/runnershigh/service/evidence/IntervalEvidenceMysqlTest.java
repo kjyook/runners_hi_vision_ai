@@ -43,12 +43,12 @@ class IntervalEvidenceMysqlTest {
             return current;
         }
     }
-    @BeforeAll static void setup(){var config=new HikariConfig();config.setJdbcUrl(MYSQL.getJdbcUrl());config.setUsername(MYSQL.getUsername());config.setPassword(MYSQL.getPassword());config.setMaximumPoolSize(8);ds=new HikariDataSource(config);Flyway.configure().dataSource(ds).load().migrate();jdbc=new JdbcTemplate(ds);manager=new DataSourceTransactionManager(ds);}
+    @BeforeAll static void setup(){var config=new HikariConfig();config.setJdbcUrl(MYSQL.getJdbcUrl());config.setUsername(MYSQL.getUsername());config.setPassword(MYSQL.getPassword());config.setMaximumPoolSize(8);ds=new HikariDataSource(config);Flyway.configure().dataSource(ds).target("44").load().migrate();jdbc=new JdbcTemplate(ds);manager=new DataSourceTransactionManager(ds);}
     @AfterAll static void close(){if(ds!=null)ds.close();}
     @BeforeEach void seed(){
-        for(String table:List.of("rhv_interval_evidence_selection","rhv_interval_evidence_day","rhv_evidence_request","rhv_evidence_asset","SPRING_SESSION_ATTRIBUTES","SPRING_SESSION","rhv_report_roster_history","rhv_teacher_assignment","rhv_membership","rhv_student","rhv_facility","rhv_account"))jdbc.update("DELETE FROM "+table);
-        jdbc.update("UPDATE rhv_directory_version SET revision=1");jdbc.update("INSERT INTO rhv_facility VALUES('f','Fixture','active')");jdbc.update("INSERT INTO rhv_student VALUES('s','f','Student','active')");
-        for(int i=1;i<=4;i++){jdbc.update("INSERT INTO rhv_account VALUES(?,?,'fixture','active',1,?)","a"+i,"login"+i,Timestamp.from(NOW));if(i==1)jdbc.update("INSERT INTO rhv_membership VALUES(?,?,'f','student','s',?,NULL)","m"+i,"a"+i,Timestamp.from(NOW.minusSeconds(60)));jdbc.update("INSERT INTO SPRING_SESSION VALUES(?,?,?,?,691200,?,?)",uuid(i*2-1),uuid(i*2),NOW.toEpochMilli(),NOW.toEpochMilli(),NOW.plus(Duration.ofDays(8)).toEpochMilli(),"a1");}
+        for(String table:List.of("rhv_interval_evidence_selection","rhv_interval_evidence_day","rhv_evidence_request","rhv_evidence_asset","SPRING_SESSION_ATTRIBUTES","SPRING_SESSION","rhv_access_grant","rhv_student","rhv_facility","rhv_account"))jdbc.update("DELETE FROM "+table);
+        jdbc.update("DELETE FROM rhv_report_roster_history WHERE directory_revision>0");jdbc.update("UPDATE rhv_report_roster_history SET current_revision=1 WHERE directory_revision=0");jdbc.update("INSERT INTO rhv_facility VALUES('f','Fixture','active')");jdbc.update("INSERT INTO rhv_student VALUES('s','f','Student','active')");
+        for(int i=1;i<=4;i++){jdbc.update("INSERT INTO rhv_account VALUES(?,?,'fixture','active',1,?)","a"+i,"login"+i,Timestamp.from(NOW));if(i==1)jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership',?,?,'f','student','s',?,NULL)","m"+i,"a"+i,Timestamp.from(NOW.minusSeconds(60)));jdbc.update("INSERT INTO SPRING_SESSION VALUES(?,?,?,?,691200,?,?)",uuid(i*2-1),uuid(i*2),NOW.toEpochMilli(),NOW.toEpochMilli(),NOW.plus(Duration.ofDays(8)).toEpochMilli(),"a1");}
         clock=new MutableClock();var access=new AccessService(jdbc,manager);var accounts=new AuthAccountRepository(jdbc);var policy=new AuthPolicy(Duration.ofDays(10),10,Duration.ofMinutes(1),100,2);
         transactions=new SessionBoundTransactions(new DirectoryTransactions(jdbc,access,accounts,policy,clock,manager),access,accounts,policy,jdbc,clock);store=new MysqlIntervalEvidenceRepository(jdbc);
     }
@@ -100,10 +100,10 @@ class IntervalEvidenceMysqlTest {
         assertEquals("permitted",reserve(1,2).get("status"));assertEquals("permitted",reserve(1,3).get("status"));assertEquals("quota_full",reserve(1,4).get("reason"));
     }
     @Test void foreignAccountWrongDeviceAndChangedHashCannotReusePermit(){
-        var p=object(reserve(1,1).get("permit"));var cmd=StudyIntervalEvidenceService.commandFor(p);jdbc.update("UPDATE rhv_membership SET valid_until=? WHERE membership_id='m1'",Timestamp.from(NOW.plusSeconds(1)));
-        jdbc.update("INSERT INTO rhv_membership VALUES('replacement','a2','f','student','s',?,NULL)",Timestamp.from(NOW.plusSeconds(1)));jdbc.update("UPDATE SPRING_SESSION SET PRINCIPAL_NAME='a2' WHERE SESSION_ID=?",uuid(4));clock.value=NOW.plusSeconds(2);
+        var p=object(reserve(1,1).get("permit"));var cmd=StudyIntervalEvidenceService.commandFor(p);jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE membership_id='m1'",Timestamp.from(NOW.plusSeconds(1)));
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','replacement','a2','f','student','s',?,NULL)",Timestamp.from(NOW.plusSeconds(1)));jdbc.update("UPDATE SPRING_SESSION SET PRINCIPAL_NAME='a2' WHERE SESSION_ID=?",uuid(4));clock.value=NOW.plusSeconds(2);
         var foreign=transactions.executeConcurrent(new AccountPrincipal("a2","login2",1,NOW.minusSeconds(1)),new MockHttpSession(null,uuid(4)),"observation.write","f","s",ctx->store.access(ctx,"f","s",tx->tx.receipt(cmd)));assertEquals("identity_conflict",foreign.get("reason"));
-        jdbc.update("DELETE FROM rhv_membership WHERE membership_id='replacement'");jdbc.update("UPDATE rhv_membership SET valid_until=NULL WHERE membership_id='m1'");
+        jdbc.update("DELETE FROM rhv_access_grant WHERE membership_id='replacement'");jdbc.update("UPDATE rhv_access_grant SET valid_until=NULL WHERE membership_id='m1'");
         var wrong=map("schemaVersion",1,"scope",map("facilityId","f","studentId","s","deviceId","other"),"permitId","permit1","fence",1);assertEquals("identity_conflict",call(tx->tx.release(wrong)).get("reason"));
         var changed=new LinkedHashMap<>(candidate(1).value());changed.put("contentHash","b".repeat(64));var c=new IntervalEvidenceAuthority.Candidate(changed,candidate(1).source(),"2026-11-18",1,"attention-fixture-v1");assertEquals("identity_conflict",call(tx->tx.reserve(List.of(c),"e1","other-permit")).get("reason"));
     }
@@ -143,10 +143,10 @@ class IntervalEvidenceMysqlTest {
         var p=object(reserve(1,1).get("permit"));var command=StudyIntervalEvidenceService.commandFor(p);
         var snapshot=call(tx->tx.begin(command));var receipt=blobs.put(IntervalEvidenceWire.binding(p),"image/jpeg",IMAGE,"server-fixture-v1",604800000);
         clock.value=NOW.plusMillis(IntervalEvidenceWire.RESERVATION_MS);
-        jdbc.update("UPDATE rhv_membership SET valid_until=? WHERE membership_id='m1'",Timestamp.from(clock.instant().minusMillis(1)));
+        jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE membership_id='m1'",Timestamp.from(clock.instant().minusMillis(1)));
         assertThrows(org.springframework.security.access.AccessDeniedException.class,()->call(2,tx->tx.releaseExpiredUpload(snapshot)));
         assertEquals("uploading",jdbc.queryForObject("SELECT state FROM rhv_interval_evidence_selection WHERE permit_id=?",String.class,p.get("permitId")));
-        jdbc.update("UPDATE rhv_membership SET valid_until=NULL WHERE membership_id='m1'");
+        jdbc.update("UPDATE rhv_access_grant SET valid_until=NULL WHERE membership_id='m1'");
         var ack=call(tx->tx.commit(command,receipt,"recovered-first",true));assertEquals("stored",ack.get("status"));
         assertEquals(Boolean.FALSE,call(2,tx->tx.releaseExpiredUpload(snapshot)));
         assertEquals(ack,call(tx->tx.receipt(command)));assertEquals("succeeded",jdbc.queryForObject("SELECT state FROM rhv_interval_evidence_selection WHERE permit_id=?",String.class,p.get("permitId")));

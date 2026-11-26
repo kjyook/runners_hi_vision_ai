@@ -39,19 +39,19 @@ class SessionBoundConcurrentTransactionsMysqlTest {
         var config=new HikariConfig();config.setJdbcUrl(MYSQL.getJdbcUrl());config.setUsername(MYSQL.getUsername());config.setPassword(MYSQL.getPassword());
         config.setMaximumPoolSize(3);config.setConnectionTimeout(5000);source=new HikariDataSource(config);
         // This test exercises the existing directory/session contract, independently of V18's storage implementation.
-        Flyway.configure().dataSource(source).target("17").load().migrate();
+        Flyway.configure().dataSource(source).target("35").load().migrate();
         jdbc=new JdbcTemplate(source);manager=new DataSourceTransactionManager(source);
         jdbc.execute("CREATE TABLE rhv_concurrent_authority_probe (student_id VARCHAR(128) PRIMARY KEY,value_count INT NOT NULL) ENGINE=InnoDB");
     }
     @AfterAll static void close(){if(source!=null)source.close();}
     @BeforeEach void seed(){
-        for(String table:List.of("rhv_concurrent_authority_probe","rhv_report_roster_history","SPRING_SESSION_ATTRIBUTES","SPRING_SESSION","rhv_teacher_assignment","rhv_membership","rhv_student","rhv_facility","rhv_account"))jdbc.update("DELETE FROM "+table);
-        jdbc.update("UPDATE rhv_directory_version SET revision=1");jdbc.update("INSERT INTO rhv_facility VALUES ('facility','Fixture','active')");
+        for(String table:List.of("rhv_concurrent_authority_probe","rhv_report_roster_history WHERE directory_revision>0","SPRING_SESSION_ATTRIBUTES","SPRING_SESSION","rhv_access_grant WHERE grant_kind='student_assignment'","rhv_access_grant WHERE grant_kind='membership'","rhv_student","rhv_facility","rhv_account"))jdbc.update("DELETE FROM "+table);
+        jdbc.update("UPDATE rhv_report_roster_history SET current_revision=1 WHERE directory_revision=0");jdbc.update("INSERT INTO rhv_facility VALUES ('facility','Fixture','active')");
         for(int i=0;i<2;i++){
             String account="account-"+i,student="student-"+i,username="student."+i;
             jdbc.update("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)",account,username,"fixture",Timestamp.from(NOW));
             jdbc.update("INSERT INTO rhv_student VALUES (?,'facility',?,'active')",student,"Fixture "+i);
-            jdbc.update("INSERT INTO rhv_membership VALUES (?,?,?,'student',?,?,NULL)","membership-"+i,account,"facility",student,Timestamp.from(NOW.minusSeconds(60)));
+            jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership',?,?,?,'student',?,?,NULL)","membership-"+i,account,"facility",student,Timestamp.from(NOW.minusSeconds(60)));
             String primary=UUID.nameUUIDFromBytes(("primary-"+i).getBytes(StandardCharsets.UTF_8)).toString();
             String sid=UUID.nameUUIDFromBytes(("session-"+i).getBytes(StandardCharsets.UTF_8)).toString();
             jdbc.update("INSERT INTO SPRING_SESSION VALUES (?,?,?,?,?,?,?)",primary,sid,NOW.toEpochMilli(),NOW.toEpochMilli(),1800,NOW.plusSeconds(300).toEpochMilli(),account);
@@ -77,7 +77,7 @@ class SessionBoundConcurrentTransactionsMysqlTest {
             try{assertTrue(both.await(5,TimeUnit.SECONDS),"a global exclusive lock must not serialize distinct students");}finally{release.countDown();}
             for(var task:tasks)assertEquals("directory-v1",task.get(10,TimeUnit.SECONDS));
         }finally{release.countDown();}
-        assertEquals(1,value(0));assertEquals(1,value(1));assertEquals(1L,jdbc.queryForObject("SELECT revision FROM rhv_directory_version",Long.class));
+        assertEquals(1,value(0));assertEquals(1,value(1));assertEquals(1L,jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0",Long.class));
     }
     @Test void identityMutationWaitsForSharedAuthorityToFinish() throws Exception {
         var held=new CountDownLatch(1);var release=new CountDownLatch(1);var attempted=new CountDownLatch(1);var readFinished=new AtomicBoolean();
@@ -89,11 +89,11 @@ class SessionBoundConcurrentTransactionsMysqlTest {
                 assertEquals("directory-v1",reader.get(10,TimeUnit.SECONDS));assertEquals("directory-v2",mutation.get(10,TimeUnit.SECONDS));
             }finally{release.countDown();}
         }
-        assertEquals(2L,jdbc.queryForObject("SELECT revision FROM rhv_directory_version",Long.class));
+        assertEquals(2L,jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0",Long.class));
     }
     @Test void expiryDuringBeforeCommitStillRollsBackDomainWrites(){
         assertThrows(AuthenticationException.class,()->call(0,true,ctx->{add(0);ctx.beforeCommit(()->clock.value=NOW.plusSeconds(300));return "not_committed";}));
-        assertEquals(0,value(0));assertEquals(1L,jdbc.queryForObject("SELECT revision FROM rhv_directory_version",Long.class));
+        assertEquals(0,value(0));assertEquals(1L,jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0",Long.class));
     }
     @Test void accountRevocationDuringCallbackStillRollsBackEverything(){
         assertThrows(AuthenticationException.class,()->call(0,true,ctx->{add(0);jdbc.update("UPDATE rhv_account SET auth_version=2 WHERE account_id='account-0'");return "not_committed";}));

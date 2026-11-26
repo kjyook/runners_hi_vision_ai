@@ -1,5 +1,6 @@
 package com.runnershigh.service.observations;
 
+import com.runnershigh.service.shared.LegacyStorageFixtureOnly;
 import com.runnershigh.service.access.AccessDecision;
 import com.runnershigh.service.access.SessionBoundTransactions;
 import com.runnershigh.service.shared.ServiceTime;
@@ -13,6 +14,7 @@ import static com.runnershigh.service.observations.ObservationValues.*;
 
 /** First assessments share the authoritative intake transaction. Never starts another transaction. */
 @Repository
+@LegacyStorageFixtureOnly
 public class MysqlObservationAuditRepository {
     private final JdbcTemplate jdbc;
     private final MysqlCaptureStreamRepository streams;

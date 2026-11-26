@@ -51,17 +51,17 @@ class AccessServiceMysqlTest {
     @BeforeEach void seed() { seed(GoldenFixture.CASES.getFirst().directory()); }
     private static void seed(GoldenFixture.Directory directory) {
         new TransactionTemplate(transactions).executeWithoutResult(ignored -> {
-            jdbc.update("DELETE FROM rhv_report_roster_history");
-            jdbc.update("DELETE FROM rhv_teacher_assignment"); jdbc.update("DELETE FROM rhv_membership");
+            jdbc.update("DELETE FROM rhv_report_roster_history WHERE directory_revision>0");
+            jdbc.update("DELETE FROM rhv_access_grant WHERE grant_kind='student_assignment'"); jdbc.update("DELETE FROM rhv_access_grant WHERE grant_kind='membership'");
             jdbc.update("DELETE FROM rhv_student"); jdbc.update("DELETE FROM rhv_facility"); jdbc.update("DELETE FROM rhv_account");
-            jdbc.update("UPDATE rhv_directory_version SET revision = 1 WHERE singleton = 1");
+            jdbc.update("UPDATE rhv_report_roster_history SET current_revision=1 WHERE directory_revision=0");
             for (var a : directory.accounts()) jdbc.update("INSERT INTO rhv_account VALUES (?,?,?,?,?,?)", a.accountId(), a.accountId(),
                     "not-an-authentication-credential", a.status(), 1, Timestamp.from(NOW.minusSeconds(86_400)));
             for (var f : directory.facilities()) jdbc.update("INSERT INTO rhv_facility VALUES (?,?,?)", f.facilityId(), "가상 학습관", f.status());
             for (var s : directory.students()) jdbc.update("INSERT INTO rhv_student VALUES (?,?,?,?)", s.studentId(), s.facilityId(), s.displayName(), s.status());
-            for (var m : directory.memberships()) jdbc.update("INSERT INTO rhv_membership VALUES (?,?,?,?,?,?,?)", m.membershipId(), m.accountId(),
+            for (var m : directory.memberships()) jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership',?,?,?,?,?,?,?)", m.membershipId(), m.accountId(),
                     m.facilityId(), m.role(), m.studentId(), timestamp(m.validFrom()), timestamp(m.validUntil()));
-            for (var a : directory.teacherAssignments()) jdbc.update("INSERT INTO rhv_teacher_assignment VALUES (?,?,?,?,?,?)", a.assignmentId(),
+            for (var a : directory.teacherAssignments()) jdbc.update("INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until) VALUES ('student_assignment',?,?,?,?,?,?)", a.assignmentId(),
                     a.teacherAccountId(), a.facilityId(), a.studentId(), timestamp(a.validFrom()), timestamp(a.validUntil()));
         });
     }
@@ -78,10 +78,10 @@ class AccessServiceMysqlTest {
     }
     @Test void currentMembershipsReflectRoleExpiryDisabledFacilityAndInactiveStudent() {
         assertEquals(1, service.currentMemberships("student-account-a", NOW).size());
-        jdbc.update("UPDATE rhv_membership SET valid_until = ? WHERE membership_id = 'member-student-a'", Timestamp.from(NOW));
+        jdbc.update("UPDATE rhv_access_grant SET valid_until = ? WHERE grant_kind='membership' AND membership_id = 'member-student-a'", Timestamp.from(NOW));
         assertTrue(service.currentMemberships("student-account-a", NOW).isEmpty());
         assertEquals(1, service.currentMemberships("student-account-a", NOW.minusMillis(1)).size());
-        jdbc.update("UPDATE rhv_membership SET valid_until = NULL WHERE membership_id = 'member-student-a'");
+        jdbc.update("UPDATE rhv_access_grant SET valid_until = NULL WHERE grant_kind='membership' AND membership_id = 'member-student-a'");
         jdbc.update("UPDATE rhv_student SET status = 'inactive' WHERE student_id = 'student-a'");
         assertTrue(service.currentMemberships("student-account-a", NOW).isEmpty());
         // The teacher role stays usable for historical assigned-student reports.
@@ -110,8 +110,8 @@ class AccessServiceMysqlTest {
     @Test void assignmentAndDirectoryVersionChangesAreVisibleOnNextRequest() {
         assertTrue(service.authorize("teacher-account-a", "report.read", "facility-a", "student-a", NOW).allowed());
         new TransactionTemplate(transactions).executeWithoutResult(ignored -> {
-            jdbc.update("UPDATE rhv_teacher_assignment SET valid_until = ? WHERE assignment_id = 'assignment-a'", Timestamp.from(NOW));
-            jdbc.update("UPDATE rhv_directory_version SET revision = revision + 1 WHERE singleton = 1");
+            jdbc.update("UPDATE rhv_access_grant SET valid_until = ? WHERE grant_kind='student_assignment' AND assignment_id = 'assignment-a'", Timestamp.from(NOW));
+            jdbc.update("UPDATE rhv_report_roster_history SET current_revision=current_revision + 1 WHERE directory_revision=0");
         });
         assertEquals(new AccessDecision.Denied(false, "forbidden"), service.authorize("teacher-account-a", "report.read", "facility-a", "student-a", NOW));
         var list = (AccessDecision.Allowed) service.authorize("teacher-account-a", "report.read", "facility-a", null, NOW);
@@ -119,15 +119,15 @@ class AccessServiceMysqlTest {
         assertTrue(((AccessDecision.StudentsScope) list.scope()).studentIds().isEmpty());
     }
     @Test void overlappingDatabaseBindingsFailClosed() {
-        jdbc.update("INSERT INTO rhv_membership VALUES ('ambiguous-binding','student-account-b','facility-a','student','student-a',?,NULL)", Timestamp.from(NOW));
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','ambiguous-binding','student-account-b','facility-a','student','student-a',?,NULL)", Timestamp.from(NOW));
         assertThrows(DataIntegrityViolationException.class, () -> service.authorize("student-account-a", "study.write", "facility-a", "student-a", NOW));
         assertThrows(DataIntegrityViolationException.class, () -> service.currentMemberships("student-account-a", NOW));
     }
     @Test void databaseFailureIsNotMisrepresentedAsAnEmptyMembershipListOrDeniedScope() {
-        jdbc.execute("RENAME TABLE rhv_teacher_assignment TO rhv_assignment_test_unavailable");
+        jdbc.execute("RENAME TABLE rhv_access_grant TO rhv_assignment_test_unavailable");
         try {
             assertThrows(DataAccessException.class, () -> service.currentMemberships("teacher-account-a", NOW));
             assertThrows(DataAccessException.class, () -> service.authorize("teacher-account-a", "report.read", "facility-a", "student-a", NOW));
-        } finally { jdbc.execute("RENAME TABLE rhv_assignment_test_unavailable TO rhv_teacher_assignment"); }
+        } finally { jdbc.execute("RENAME TABLE rhv_assignment_test_unavailable TO rhv_access_grant"); }
     }
 }

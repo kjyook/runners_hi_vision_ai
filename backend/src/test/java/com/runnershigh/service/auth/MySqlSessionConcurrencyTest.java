@@ -95,17 +95,17 @@ class MySqlSessionConcurrencyTest {
         }
     }
     @BeforeEach void seed() {
-        jdbc.update("DELETE FROM rhv_report_roster_history");
+        jdbc.update("DELETE FROM rhv_report_roster_history WHERE directory_revision>0");
         race.disarm();
         jdbc.update("DELETE FROM rhv_roster_snapshot"); jdbc.update("DELETE FROM SPRING_SESSION");
-        jdbc.update("DELETE FROM rhv_teacher_assignment"); jdbc.update("DELETE FROM rhv_membership");
+        jdbc.update("DELETE FROM rhv_access_grant WHERE grant_kind='student_assignment'"); jdbc.update("DELETE FROM rhv_access_grant WHERE grant_kind='membership'");
         jdbc.update("DELETE FROM rhv_student"); jdbc.update("DELETE FROM rhv_facility"); jdbc.update("DELETE FROM rhv_account");
-        jdbc.update("UPDATE rhv_directory_version SET revision=1 WHERE singleton=1");
+        jdbc.update("UPDATE rhv_report_roster_history SET current_revision=1 WHERE directory_revision=0");
         if (hash == null) hash = encoder.encode(PASSWORD);
         var before = Timestamp.from(Instant.now().minusSeconds(3600));
         jdbc.update("INSERT INTO rhv_account VALUES ('race-admin','race.admin',?,'active',1,?)", hash, before);
         jdbc.update("INSERT INTO rhv_facility VALUES ('race-facility','Synthetic Academy','active')");
-        jdbc.update("INSERT INTO rhv_membership VALUES ('race-membership','race-admin','race-facility','facility_admin',NULL,?,NULL)", before);
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','race-membership','race-admin','race-facility','facility_admin',NULL,?,NULL)", before);
     }
     private HttpClient client() {
         return HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL))
@@ -139,7 +139,7 @@ class MySqlSessionConcurrencyTest {
         return client;
     }
     private HttpResponse<String> createTeacher(HttpClient client, String token, String loginId) throws Exception {
-        String version = "directory-v" + jdbc.queryForObject("SELECT revision FROM rhv_directory_version WHERE singleton=1", Long.class);
+        String version = "directory-v" + jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0", Long.class);
         return post(client, "/api/facilities/race-facility/teachers", "application/json", json.writeValueAsString(Map.of(
                 "expectedDirectoryVersion", version, "loginId", loginId, "initialPassword", PASSWORD)), token);
     }

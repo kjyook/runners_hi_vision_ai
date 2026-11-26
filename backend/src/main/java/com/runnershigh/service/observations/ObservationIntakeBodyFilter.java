@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 
@@ -100,10 +101,16 @@ public final class ObservationIntakeBodyFilter implements Filter {
     }
     @Configuration(proxyBeanMethods=false)
     public static class Registration {
-        @Bean FilterRegistrationBean<ObservationIntakeBodyFilter> observationIntakeBodyBoundary(ObservationIntakeHttpPolicy policy) {
+        @Bean FilterRegistrationBean<ObservationIntakeBodyFilter> observationIntakeBodyBoundary(ObservationIntakeHttpPolicy policy,
+                ObjectProvider<ObservationIntakeService> legacy) {
+            return registration(policy,legacy.getIfAvailable()!=null);
+        }
+
+        static FilterRegistrationBean<ObservationIntakeBodyFilter> registration(ObservationIntakeHttpPolicy policy,boolean legacy) {
             var registration=new FilterRegistrationBean<>(new ObservationIntakeBodyFilter(policy));registration.setAsyncSupported(true);
             registration.setDispatcherTypes(DispatcherType.REQUEST,DispatcherType.ASYNC);
-            registration.addUrlPatterns(ROUTES.toArray(String[]::new));
+            var routes=ROUTES.stream().filter(path->legacy||!(path.equals("/api/observations/captures")||path.equals("/api/observations/analyses")));
+            registration.addUrlPatterns(routes.toArray(String[]::new));
             // Authentication and CSRF failures must not consume a metadata body/admission slot.
             registration.setOrder(Ordered.LOWEST_PRECEDENCE-100);return registration;
         }

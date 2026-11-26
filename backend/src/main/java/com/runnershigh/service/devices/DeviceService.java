@@ -6,6 +6,8 @@ import jakarta.servlet.http.HttpSession;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.*;
@@ -115,7 +117,7 @@ public final class DeviceService {
             Connection old=loadConnection(device,ctx.sessionKeyHash());
             if(renewalOfConnectionRevision!=null&&(old==null||old.revision!=renewalOfConnectionRevision))
                 throw fail(409,old==null?"not_connected":"version_conflict");
-            if(old==null)capacity("rhv_device_connection",policy.maxConnections());
+            if(old==null)capacity("rhv_device_connection_version WHERE is_current",policy.maxConnections());
             else validateConnection(old,r,actor,ctx,renewalOfConnectionRevision!=null);
             Instant now=millis(ctx.now());
             if(renewalOfConnectionRevision!=null&&!now.isBefore(old.expires))throw fail(403,"device_denied");
@@ -123,11 +125,8 @@ public final class DeviceService {
             if(!now.isBefore(until))throw fail(403,"device_denied");
             long rev=old==null?1:next(old.revision);
             Connection c=new Connection(old==null?id():old.id,device,ctx.sessionKeyHash(),actor.authVersion(),rev,now,until,null);
-            if(old==null)jdbc.update("INSERT INTO rhv_device_connection VALUES (?,?,?,?,?,?,?,NULL)",c.id,device,c.session,c.authVersion,c.revision,ts(now),ts(until));
-            else jdbc.update("UPDATE rhv_device_connection SET auth_version=?,revision=?,connected_at=?,expires_at=?,disconnected_at=NULL WHERE connection_id=?",c.authVersion,rev,ts(now),ts(until),c.id);
-            if(renewalOfConnectionRevision!=null)
-                jdbc.update("INSERT INTO rhv_device_connection_renewal (connection_id,from_revision,to_revision,renewed_at_ms) VALUES (?,?,?,?)",
-                        c.id,old.revision,c.revision,now.toEpochMilli());
+            if(old!=null)closeConnection(old,now,renewalOfConnectionRevision!=null);
+            insertConnection(c);
             remember(actor.accountId(),request,"connect",device,c.session,payload,now);
             recheck(ctx,actor,facility,student,device,e,true);
             ctx.beforeCommit(()->validateConnection(loadConnection(device,ctx.sessionKeyHash()),loadRegistration(device),actor,ctx,true));
@@ -166,7 +165,8 @@ public final class DeviceService {
             Instant now=millis(ctx.now());
             if(now.isBefore(c.created))throw corrupt();
             Connection updated=new Connection(c.id,c.device,c.session,c.authVersion,next(c.revision),c.created,c.expires,now);
-            jdbc.update("UPDATE rhv_device_connection SET revision=?,disconnected_at=? WHERE connection_id=?",updated.revision,ts(now),c.id);
+            closeConnection(c,now,false);
+            insertConnection(updated);
             remember(actor.accountId(),request,"disconnect",device,c.session,payload,now);
             recheck(ctx,actor,facility,student,device,e,true);
             return connectionView(r,updated,now);
@@ -189,10 +189,12 @@ public final class DeviceService {
             Instant now=millis(ctx.now());
             Registration updated=new Registration(r.id,r.enrollment,r.account,r.facility,r.student,r.request,next(r.revision),r.created,r.expires,r.revoked==null?now:r.revoked);
             jdbc.update("UPDATE rhv_device_registration SET revision=?,revoked_at=? WHERE device_id=?",updated.revision,ts(updated.revoked),device);
-            for(Connection c:jdbc.query("SELECT * FROM rhv_device_connection WHERE device_id=? FOR UPDATE",(row,n)->new Connection(row.getString("connection_id"),row.getString("device_id"),row.getString("auth_session_key"),row.getLong("auth_version"),row.getLong("revision"),time(row,"connected_at"),time(row,"expires_at"),time(row,"disconnected_at")),device)){
+            for(Connection c:jdbc.query("SELECT * FROM rhv_device_connection_version WHERE current_device_id=? FOR UPDATE",this::readConnection,device)){
                 valid(c);
                 if(!c.device.equals(r.id)||c.created.isBefore(r.created)||c.expires.isAfter(r.expires)||c.created.isAfter(now)||c.disconnected!=null&&c.disconnected.isAfter(now))throw corrupt();
-                jdbc.update("UPDATE rhv_device_connection SET revision=?,disconnected_at=? WHERE connection_id=?",next(c.revision),ts(c.disconnected==null?now:c.disconnected),c.id);
+                Instant disconnected=c.disconnected==null?now:c.disconnected;
+                closeConnection(c,disconnected,false);
+                insertConnection(new Connection(c.id,c.device,c.session,c.authVersion,next(c.revision),c.created,c.expires,disconnected));
             }
             remember(actor.accountId(),request,"revoke",device,ctx.sessionKeyHash(),payload,now);
             recheck(ctx,actor,facility,student,device,e,false);
@@ -295,7 +297,29 @@ public final class DeviceService {
         return jdbc.query("SELECT device_id FROM rhv_device_registration WHERE account_id=? AND registration_request_id=?",(r,n)->r.getString(1),actor,request).stream().findFirst().map(this::loadRegistration).orElse(null);
     }
     private Connection loadConnection(String device,String session){
-        return jdbc.query("SELECT * FROM rhv_device_connection WHERE device_id=? AND auth_session_key=? FOR UPDATE",(r,n)->new Connection(r.getString("connection_id"),r.getString("device_id"),r.getString("auth_session_key"),r.getLong("auth_version"),r.getLong("revision"),time(r,"connected_at"),time(r,"expires_at"),time(r,"disconnected_at")),device,session).stream().findFirst().orElse(null);
+        return jdbc.query("""
+                SELECT * FROM rhv_device_connection_version
+                WHERE current_device_id=? AND current_session_key=? FOR UPDATE
+                """,this::readConnection,device,session).stream().findFirst().orElse(null);
+    }
+    private Connection readConnection(ResultSet row,int index) throws SQLException{
+        return new Connection(row.getString("connection_id"),row.getString("device_id"),row.getString("auth_session_key"),
+                row.getLong("auth_version"),row.getLong("revision"),time(row,"connected_at"),time(row,"expires_at"),time(row,"disconnected_at"));
+    }
+    private void closeConnection(Connection prior,Instant at,boolean automaticRenewal){
+        long closedAt=(prior.disconnected==null?min(prior.expires,at):min(prior.expires,prior.disconnected,at)).toEpochMilli();
+        if(jdbc.update("""
+                UPDATE rhv_device_connection_version SET is_current=FALSE,closed_at_ms=?,renewed_at_ms=?
+                WHERE connection_id=? AND revision=? AND is_current
+                """,closedAt,automaticRenewal?at.toEpochMilli():null,prior.id,prior.revision)!=1)throw corrupt();
+    }
+    private void insertConnection(Connection connection){
+        jdbc.update("""
+                INSERT INTO rhv_device_connection_version
+                (connection_id,revision,device_id,auth_session_key,auth_version,connected_at,expires_at,disconnected_at)
+                VALUES (?,?,?,?,?,?,?,?)
+                """,connection.id,connection.revision,connection.device,connection.session,connection.authVersion,
+                ts(connection.created),ts(connection.expires),connection.disconnected==null?null:ts(connection.disconnected));
     }
     private Receipt receipt(String actor,String request){
         return jdbc.query("SELECT * FROM rhv_device_receipt WHERE account_id=? AND request_id=? FOR UPDATE",(r,n)->new Receipt(r.getString("operation"),r.getString("device_id"),r.getString("auth_session_key"),r.getString("payload_digest"),time(r,"created_at"),time(r,"expires_at")),actor,request).stream().findFirst().orElse(null);
@@ -314,7 +338,13 @@ public final class DeviceService {
     }
     // Never recycle a live session grant: its monotonic revision rejects delayed disconnects.
     private void cleanupConnections(Instant now){
-        jdbc.update("DELETE FROM rhv_device_connection WHERE (expires_at<=? OR disconnected_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM rhv_device_receipt r WHERE r.device_id=rhv_device_connection.device_id AND r.auth_session_key=rhv_device_connection.auth_session_key) AND NOT EXISTS(SELECT 1 FROM SPRING_SESSION s WHERE SHA2(s.SESSION_ID,256)=rhv_device_connection.auth_session_key AND s.EXPIRY_TIME>?)",ts(now),now.toEpochMilli());
+        jdbc.update("""
+                UPDATE rhv_device_connection_version c
+                SET is_current=FALSE,closed_at_ms=CAST(UNIX_TIMESTAMP(LEAST(expires_at,COALESCE(disconnected_at,expires_at)))*1000 AS SIGNED)
+                WHERE is_current AND (expires_at<=? OR disconnected_at IS NOT NULL)
+                    AND NOT EXISTS(SELECT 1 FROM rhv_device_receipt r WHERE r.device_id=c.device_id AND r.auth_session_key=c.auth_session_key)
+                    AND NOT EXISTS(SELECT 1 FROM SPRING_SESSION s WHERE SHA2(s.SESSION_ID,256)=c.auth_session_key AND s.EXPIRY_TIME>?)
+                """,ts(now),now.toEpochMilli());
     }
     private void capacity(String table,int max){
         Integer count=jdbc.queryForObject("SELECT COUNT(*) FROM "+table,Integer.class);

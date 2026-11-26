@@ -92,7 +92,7 @@ public class MysqlCaptureStreamRepository {
         }
         private Map<String,Object> references(Map<String,Object> stored){
             var binding=object(stored.get("binding"));String facility=text(binding,"facilityId"),student=text(binding,"studentId"),ownerAccount=text(stored,"accountId");
-            var membership=one(rows("SELECT * FROM rhv_membership WHERE membership_id=?",stored.get("membershipId")));require(membership!=null);
+            var membership=one(rows("SELECT * FROM rhv_access_grant WHERE grant_kind='membership' AND membership_id=?",stored.get("membershipId")));require(membership!=null);
             owner(membership,ownerAccount,facility,student);require(Objects.equals(membership.get("role"),"student")&&Objects.equals(time(membership,"valid_from"),stored.get("membershipValidFrom")));
             String membershipUntil=optionalTime(membership,"valid_until");require(membershipUntil==null||time(membership,"valid_from").compareTo(membershipUntil)<0);
             var registration=one(rows("SELECT * FROM rhv_device_registration WHERE device_id=?",binding.get("deviceId")));require(registration!=null);owner(registration,ownerAccount,facility,student);
@@ -107,7 +107,7 @@ public class MysqlCaptureStreamRepository {
             return map("membershipUntil",membershipUntil,"registrationEnd",minimum(time(registration,"expires_at"),revoked));
         }
         private Map<String,Object> opening(String facility,String student,long revision){
-            var row=one(rows("SELECT c.record_json command_json,r.record_json event_json FROM rhv_study_command c JOIN rhv_session_event_revision r ON r.event_id=c.event_id AND r.event_revision=c.event_revision WHERE c.facility_id=? AND c.student_id=? AND c.applied_revision=?",facility,student,revision));require(row!=null);
+            var row=one(rows("SELECT command_json,record_json event_json FROM rhv_study_event WHERE facility_id=? AND student_id=? AND applied_revision=?",facility,student,revision));require(row!=null);
             var stored=StudyWire.stored(json(text(row,"command_json")));var command=object(stored.get("command"));var receipt=object(stored.get("receipt"));var event=StudyWire.event(json(text(row,"event_json")));
             require(member(command.get("kind"),"start","resume")&&Objects.equals(command.get("facilityId"),facility)&&Objects.equals(command.get("studentId"),student)
                     &&countValue(receipt.get("appliedRevision"))==revision&&Objects.equals(receipt.get("eventId"),event.get("eventId"))&&countValue(event.get("eventRevision"))==1);
@@ -116,12 +116,12 @@ public class MysqlCaptureStreamRepository {
         }
         public Map<String,Object> facts(Map<String,Object> input){
             var request=ObservationCaptureStreamWire.request(input);String facility=text(request,"facilityId"),student=text(request,"studentId"),device=text(request,"deviceId");scope(facility,student);
-            var memberships=rows("SELECT * FROM rhv_membership WHERE account_id=? AND facility_id=? AND student_id=? AND role='student' AND valid_from<=? AND (valid_until IS NULL OR valid_until>?) ORDER BY valid_from DESC,membership_id",account,facility,student,Timestamp.from(Instant.parse(now)),Timestamp.from(Instant.parse(now)));
+            var memberships=rows("SELECT * FROM rhv_access_grant WHERE grant_kind='membership' AND account_id=? AND facility_id=? AND student_id=? AND role='student' AND valid_from<=? AND (valid_until IS NULL OR valid_until>?) ORDER BY valid_from DESC,membership_id",account,facility,student,Timestamp.from(Instant.parse(now)),Timestamp.from(Instant.parse(now)));
             require(!memberships.isEmpty());var membership=memberships.getFirst();owner(membership,account,facility,student);
             String memberFrom=time(membership,"valid_from"),memberUntil=optionalTime(membership,"valid_until");require(memberFrom.compareTo(now)<=0&&(memberUntil==null||now.compareTo(memberUntil)<0));
             var registration=one(rows("SELECT * FROM rhv_device_registration WHERE device_id=?",device));require(registration!=null);owner(registration,account,facility,student);
             String registered=time(registration,"registered_at"),registrationEnd=time(registration,"expires_at");require(registered.compareTo(now)<=0&&now.compareTo(registrationEnd)<0&&registration.get("revoked_at")==null&&count(number(registration,"revision"),1));
-            var connection=one(rows("SELECT * FROM rhv_device_connection WHERE device_id=? AND auth_session_key=?",device,sessionHash));require(connection!=null);
+            var connection=one(rows("SELECT * FROM rhv_device_connection_version WHERE current_device_id=? AND current_session_key=?",device,sessionHash));require(connection!=null);
             String connected=time(connection,"connected_at"),connectionEnd=time(connection,"expires_at");
             require(connected.compareTo(now)<=0&&registered.compareTo(connected)<=0&&now.compareTo(connectionEnd)<0&&connectionEnd.compareTo(registrationEnd)<=0
                     &&connection.get("disconnected_at")==null&&count(number(connection,"revision"),1)&&number(connection,"auth_version")>0);
@@ -137,18 +137,17 @@ public class MysqlCaptureStreamRepository {
         }
         private String connectionEnd(Map<String,Object> stored){
             var binding=object(stored.get("binding"));String connectionId=text(stored,"connectionId");long revision=countValue(stored.get("connectionRevision"));
-            var archived=one(rows("SELECT * FROM rhv_device_connection_epoch WHERE connection_id=? AND revision=?",connectionId,revision));
-            var live=one(rows("SELECT * FROM rhv_device_connection WHERE connection_id=?",connectionId));
-            if(live!=null)require(Objects.equals(live.get("device_id"),binding.get("deviceId"))&&Objects.equals(live.get("auth_session_key"),stored.get("authSessionKeyHash"))&&number(live,"revision")>=revision);
-            if(archived!=null){
-                require(Objects.equals(archived.get("connection_id"),connectionId)&&number(archived,"revision")==revision&&Objects.equals(archived.get("device_id"),binding.get("deviceId"))
-                        &&Objects.equals(archived.get("auth_session_key"),stored.get("authSessionKeyHash"))&&Long.toString(number(archived,"auth_version")).equals(stored.get("connectionAuthVersion"))
-                        &&number(archived,"connected_at_ms")==epoch(stored.get("connectionConnectedAt"))&&number(archived,"expires_at_ms")==epoch(stored.get("connectionExpiresAt"))&&archived.get("disconnected_at_ms")==null);
-                long closed=number(archived,"closed_at_ms");require(closed>=number(archived,"connected_at_ms")&&closed<=number(archived,"expires_at_ms"));return formatted(closed);
-            }
-            require(live!=null&&number(live,"revision")==revision&&live.get("disconnected_at")==null
-                    &&Long.toString(number(live,"auth_version")).equals(stored.get("connectionAuthVersion"))&&Objects.equals(time(live,"connected_at"),stored.get("connectionConnectedAt"))&&Objects.equals(time(live,"expires_at"),stored.get("connectionExpiresAt")));
-            return time(live,"expires_at");
+            var version=one(rows("SELECT * FROM rhv_device_connection_version WHERE connection_id=? AND revision=?",connectionId,revision));
+            require(version!=null&&Objects.equals(version.get("device_id"),binding.get("deviceId"))
+                    &&Objects.equals(version.get("auth_session_key"),stored.get("authSessionKeyHash"))
+                    &&Long.toString(number(version,"auth_version")).equals(stored.get("connectionAuthVersion"))
+                    &&Objects.equals(time(version,"connected_at"),stored.get("connectionConnectedAt"))
+                    &&Objects.equals(time(version,"expires_at"),stored.get("connectionExpiresAt"))
+                    &&version.get("disconnected_at")==null);
+            if(version.get("closed_at_ms")==null)return time(version,"expires_at");
+            long closed=number(version,"closed_at_ms");
+            require(closed>=epoch(stored.get("connectionConnectedAt"))&&closed<=epoch(stored.get("connectionExpiresAt")));
+            return formatted(closed);
         }
         /** Verifies the server-marked rotation against the two immutable epochs. */
         Long automaticRenewalAt(Map<String,Object> previous,Map<String,Object> current){
@@ -158,19 +157,19 @@ public class MysqlCaptureStreamRepository {
             long from=countValue(previous.get("connectionRevision")),to=countValue(current.get("connectionRevision"));
             if(!connection.equals(current.get("connectionId"))||to!=from+1)return null;
             var marker=one(rows("""
-                    SELECT to_revision,renewed_at_ms FROM rhv_device_connection_renewal
-                    WHERE connection_id=? AND from_revision=?
+                    SELECT renewed_at_ms FROM rhv_device_connection_version
+                    WHERE connection_id=? AND revision=? AND renewed_at_ms IS NOT NULL
                     """,connection,from));
             if(marker==null)return null;
             long time=number(marker,"renewed_at_ms");
-            require(number(marker,"to_revision")==to&&time==epoch(current.get("connectionConnectedAt"))
+            require(time==epoch(current.get("connectionConnectedAt"))
                     &&time==epoch(connectionEnd(previous))&&time<epoch(previous.get("connectionExpiresAt")));
             return time;
         }
         public String effectiveEnd(Map<String,Object> input){
             alive();var stored=CaptureStreamRecords.stored(input);var binding=object(stored.get("binding"));var evidence=references(stored);
             String end=text(binding,"validUntil");end=minimum(end,(String)evidence.get("membershipUntil"));end=minimum(end,text(evidence,"registrationEnd"));end=minimum(end,connectionEnd(stored));
-            var next=rows("SELECT r.occurred_at_ms FROM rhv_study_command c JOIN rhv_session_event_revision r ON r.event_id=c.event_id AND r.event_revision=c.event_revision WHERE c.facility_id=? AND c.student_id=? AND c.applied_revision>? ORDER BY c.applied_revision LIMIT 1",binding.get("facilityId"),binding.get("studentId"),binding.get("sessionRevision"));
+            var next=rows("SELECT occurred_at_ms FROM rhv_study_event WHERE facility_id=? AND student_id=? AND applied_revision>? ORDER BY applied_revision LIMIT 1",binding.get("facilityId"),binding.get("studentId"),binding.get("sessionRevision"));
             if(!next.isEmpty())end=minimum(end,formatted(number(next.getFirst(),"occurred_at_ms")));return end;
         }
         public void insert(Map<String,Object> input,int maxRecords){

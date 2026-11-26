@@ -46,18 +46,18 @@ class RosterIntegrationTest {
  HttpResponse<String> raw(Client c,String method,String path,String value)throws Exception{return c.http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path)).timeout(Duration.ofSeconds(15)).header("Content-Type","application/json").header("X-CSRF-TOKEN",csrf(c)).method(method,HttpRequest.BodyPublishers.ofString(value)).build(),HttpResponse.BodyHandlers.ofString());}
  Client login(String user)throws Exception{return login(user,PASSWORD);}
  Client login(String user,String password)throws Exception{var c=client();var r=c.http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/auth/login")).header("Content-Type","application/x-www-form-urlencoded").header("X-CSRF-TOKEN",csrf(c)).POST(HttpRequest.BodyPublishers.ofString("username="+URLEncoder.encode(user,StandardCharsets.UTF_8)+"&password="+URLEncoder.encode(password,StandardCharsets.UTF_8))).build(),HttpResponse.BodyHandlers.ofString());assertThat(r.statusCode()).as(r.body()).isEqualTo(204);csrf(c);return c;}
- String version(){return "directory-v"+jdbc.queryForObject("SELECT revision FROM rhv_directory_version WHERE singleton=1",Long.class);}
+ String version(){return "directory-v"+jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0",Long.class);}
  String api(String suffix){return "/api/facilities/facility-a/"+suffix;}
  Map<String,Object> mutation(Object... entries){var b=RosterService.map("expectedDirectoryVersion",version());b.putAll(RosterService.map(entries));return b;}
  void wire(String kind,HttpResponse<String> response)throws Exception{WIRES.add(RosterService.map("kind",kind,"data",body(response)));}
- @BeforeEach void seed(){clock.reset();jdbc.update("DELETE FROM rhv_report_roster_history");jdbc.update("DELETE FROM rhv_roster_snapshot");jdbc.update("DELETE FROM SPRING_SESSION");jdbc.update("DELETE FROM rhv_teacher_assignment");jdbc.update("DELETE FROM rhv_membership");jdbc.update("DELETE FROM rhv_student");jdbc.update("DELETE FROM rhv_facility");jdbc.update("DELETE FROM rhv_account");jdbc.update("UPDATE rhv_directory_version SET revision=1");if(hash==null)hash=encoder.encode(PASSWORD);
+ @BeforeEach void seed(){clock.reset();jdbc.update("DELETE FROM rhv_report_roster_history WHERE directory_revision>0");jdbc.update("DELETE FROM rhv_roster_snapshot");jdbc.update("DELETE FROM SPRING_SESSION");jdbc.update("DELETE FROM rhv_access_grant WHERE grant_kind='student_assignment'");jdbc.update("DELETE FROM rhv_access_grant WHERE grant_kind='membership'");jdbc.update("DELETE FROM rhv_student");jdbc.update("DELETE FROM rhv_facility");jdbc.update("DELETE FROM rhv_account");jdbc.update("UPDATE rhv_report_roster_history SET current_revision=1 WHERE directory_revision=0");if(hash==null)hash=encoder.encode(PASSWORD);
   for(String a:List.of("admin","teacher","student","other","cross"))jdbc.update("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)",a,a,hash,Timestamp.from(clock.instant().minusSeconds(3600)));
   jdbc.update("INSERT INTO rhv_facility VALUES ('facility-a','시험 학습관','active'),('facility-b','다른 학습관','active')");
   jdbc.update("INSERT INTO rhv_student VALUES ('student-a','facility-a','학생 가','active'),('student-b','facility-a','학생 나','active')");
   member("admin-member","admin","facility-a","facility_admin",null);member("teacher-member","teacher","facility-a","teacher",null);member("student-member","student","facility-a","student","student-a");member("other-member","other","facility-b","facility_admin",null);member("cross-a","cross","facility-a","teacher",null);member("cross-b","cross","facility-b","teacher",null);
-  jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('assignment-a','teacher','facility-a','student-a',?,NULL)",Timestamp.from(clock.instant().minusSeconds(3600)));
+  jdbc.update("INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until) VALUES ('student_assignment','assignment-a','teacher','facility-a','student-a',?,NULL)",Timestamp.from(clock.instant().minusSeconds(3600)));
  }
- void member(String id,String account,String facility,String role,String student){jdbc.update("INSERT INTO rhv_membership VALUES (?,?,?,?,?,?,NULL)",id,account,facility,role,student,Timestamp.from(clock.instant().minusSeconds(3600)));}
+ void member(String id,String account,String facility,String role,String student){jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership',?,?,?,?,?,?,NULL)",id,account,facility,role,student,Timestamp.from(clock.instant().minusSeconds(3600)));}
  @AfterAll static void saveWires()throws Exception{String path=System.getenv("RHV_TEST_WIRE_OUTPUT");if(path!=null){Path p=Path.of(path);Files.createDirectories(p.getParent());Files.writeString(p,JSON.writeValueAsString(WIRES));}}
  @Test void issuanceLoginSnapshotUpdateAssignmentAndTeacherLifecycle()throws Exception{
   var admin=login("admin");var created=send(admin,"POST",api("students"),mutation("loginId","issued.student","initialPassword",PASSWORD,"displayName","동명이인"));assertThat(created.statusCode()).as(created.body()).isEqualTo(201);wire("createdStudent",created);String id=(String)((Map<?,?>)body(created).get("student")).get("studentId");var student=login("issued.student");assertThat(get(student,"/api/auth/session").statusCode()).isEqualTo(200);
@@ -80,7 +80,7 @@ class RosterIntegrationTest {
   send(admin,"PUT",api("students/student-a/teachers"),mutation("teacherAccountIds",List.of()));assertThat(get(teacher,api("roster-snapshots/"+own+"?offset=0")).statusCode()).isEqualTo(409);
  }
  @Test void emptyRosterIsReadyWhileExpiredSnapshotsAndDatabaseFailuresStayDistinct()throws Exception{
-  var admin=login("admin");jdbc.update("DELETE FROM rhv_teacher_assignment");var teacher=login("teacher");var empty=send(teacher,"POST",api("roster-snapshots"),Map.of("limit",1));assertThat(empty.statusCode()).isEqualTo(200);assertThat(body(empty).get("totalCount")).isEqualTo(0);wire("rosterPage",empty);
+  var admin=login("admin");jdbc.update("DELETE FROM rhv_access_grant WHERE grant_kind='student_assignment'");var teacher=login("teacher");var empty=send(teacher,"POST",api("roster-snapshots"),Map.of("limit",1));assertThat(empty.statusCode()).isEqualTo(200);assertThat(body(empty).get("totalCount")).isEqualTo(0);wire("rosterPage",empty);
   clock.advance(301);assertThat(get(teacher,api("roster-snapshots/"+body(empty).get("snapshotId")+"?offset=0")).statusCode()).isEqualTo(409);
   jdbc.execute("RENAME TABLE rhv_roster_snapshot TO hidden_snapshot");try{var failed=send(admin,"POST",api("roster-snapshots"),Map.of("limit",1));assertThat(failed.statusCode()).isEqualTo(503);assertThat(body(failed).get("reason")).isEqualTo("provider_error");}finally{jdbc.execute("RENAME TABLE hidden_snapshot TO rhv_roster_snapshot");}
  }
@@ -99,8 +99,8 @@ class RosterIntegrationTest {
   var admin=login("admin");var request=mutation("loginId","duplicate.student","initialPassword",PASSWORD,"displayName","학생");var first=send(admin,"POST",api("students"),request);assertThat(first.statusCode()).isEqualTo(201);
   assertThat(send(admin,"POST",api("students"),request).statusCode()).isEqualTo(409);
   assertThat(send(admin,"POST",api("students"),mutation("loginId","duplicate.student","initialPassword",PASSWORD,"displayName","학생")).statusCode()).isEqualTo(409);
-  String v=version();long accounts=jdbc.queryForObject("SELECT COUNT(*) FROM rhv_account",Long.class);jdbc.execute("ALTER TABLE rhv_membership ADD CONSTRAINT fixture_reject_membership CHECK (role<>'teacher' OR account_id IN ('teacher','cross'))");
-  try{assertThat(send(admin,"POST",api("teachers"),mutation("loginId","rollback.teacher","initialPassword",PASSWORD)).statusCode()).isEqualTo(503);assertThat(version()).isEqualTo(v);assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_account",Long.class)).isEqualTo(accounts);}finally{jdbc.execute("ALTER TABLE rhv_membership DROP CHECK fixture_reject_membership");}
+  String v=version();long accounts=jdbc.queryForObject("SELECT COUNT(*) FROM rhv_account",Long.class);jdbc.execute("ALTER TABLE rhv_access_grant ADD CONSTRAINT fixture_reject_membership CHECK (role<>'teacher' OR account_id IN ('teacher','cross'))");
+  try{assertThat(send(admin,"POST",api("teachers"),mutation("loginId","rollback.teacher","initialPassword",PASSWORD)).statusCode()).isEqualTo(503);assertThat(version()).isEqualTo(v);assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_account",Long.class)).isEqualTo(accounts);}finally{jdbc.execute("ALTER TABLE rhv_access_grant DROP CHECK fixture_reject_membership");}
  }
  @Test void passwordResetIsExclusiveAndSelfChangeRevokesPreviousSessions()throws Exception{
   var admin=login("admin");var teacher=login("teacher");String changed="new-roster-correct-password";
@@ -113,29 +113,29 @@ class RosterIntegrationTest {
  @Test void assignmentChangesKeepHistoryAndRejectInactiveOrForeignTeachers()throws Exception{
   var admin=login("admin");assertThat(send(admin,"PUT",api("students/student-a/teachers"),mutation("teacherAccountIds",List.of("other"))).statusCode()).isEqualTo(409);
   jdbc.update("UPDATE rhv_account SET status='disabled' WHERE account_id='cross'");assertThat(send(admin,"PUT",api("students/student-a/teachers"),mutation("teacherAccountIds",List.of("cross"))).statusCode()).isEqualTo(409);
-  var original=jdbc.queryForMap("SELECT * FROM rhv_teacher_assignment WHERE assignment_id='assignment-a'");var result=send(admin,"PUT",api("students/student-a/teachers"),mutation("teacherAccountIds",List.of()));assertThat(result.statusCode()).isEqualTo(200);var after=jdbc.queryForMap("SELECT * FROM rhv_teacher_assignment WHERE assignment_id='assignment-a'");assertThat(after.get("valid_from")).isEqualTo(original.get("valid_from"));assertThat(after.get("valid_until")).isNotNull();assertThat(after.get("student_id")).isEqualTo(original.get("student_id"));
+  var original=jdbc.queryForMap("SELECT * FROM rhv_access_grant WHERE grant_kind='student_assignment' AND assignment_id='assignment-a'");var result=send(admin,"PUT",api("students/student-a/teachers"),mutation("teacherAccountIds",List.of()));assertThat(result.statusCode()).isEqualTo(200);var after=jdbc.queryForMap("SELECT * FROM rhv_access_grant WHERE grant_kind='student_assignment' AND assignment_id='assignment-a'");assertThat(after.get("valid_from")).isEqualTo(original.get("valid_from"));assertThat(after.get("valid_until")).isNotNull();assertThat(after.get("student_id")).isEqualTo(original.get("student_id"));
  }
  @Test void futureAssignmentConflictsWithoutClosingCurrentAssignmentOrChangingHistory()throws Exception{
   var admin=login("admin");
-  jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('future-a','cross','facility-a','student-a',?,NULL)",Timestamp.from(clock.instant().plusSeconds(3600)));
-  var original=jdbc.queryForList("SELECT * FROM rhv_teacher_assignment ORDER BY assignment_id");
+  jdbc.update("INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until) VALUES ('student_assignment','future-a','cross','facility-a','student-a',?,NULL)",Timestamp.from(clock.instant().plusSeconds(3600)));
+  var original=jdbc.queryForList("SELECT * FROM rhv_access_grant WHERE grant_kind='student_assignment' ORDER BY assignment_id");
   String v=version();
   var rejected=send(admin,"PUT",api("students/student-a/teachers"),mutation("teacherAccountIds",List.of("cross")));
   assertThat(rejected.statusCode()).as(rejected.body()).isEqualTo(409);
   assertThat(body(rejected).get("code")).isEqualTo("period_conflict");
-  assertThat(jdbc.queryForList("SELECT * FROM rhv_teacher_assignment ORDER BY assignment_id")).isEqualTo(original);
+  assertThat(jdbc.queryForList("SELECT * FROM rhv_access_grant WHERE grant_kind='student_assignment' ORDER BY assignment_id")).isEqualTo(original);
   assertThat(version()).isEqualTo(v);
   assertThat(send(admin,"POST",api("roster-snapshots"),Map.of("limit",1)).statusCode()).isEqualTo(200);
  }
  @Test void managedAccountsKeepsCurrentTeacherCheckedAndEndsOnlyCurrentMembership()throws Exception{
   var admin=login("admin");
   var futureStart=Timestamp.from(clock.instant().plusSeconds(60));
-  jdbc.update("UPDATE rhv_membership SET valid_until=? WHERE membership_id='teacher-member'",futureStart);
-  jdbc.update("INSERT INTO rhv_membership VALUES ('scheduled-teacher','teacher','facility-a','teacher',NULL,?,NULL)",futureStart);
-  jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('scheduled-assignment','teacher','facility-a','student-b',?,NULL)",futureStart);
+  jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE grant_kind='membership' AND membership_id='teacher-member'",futureStart);
+  jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','scheduled-teacher','teacher','facility-a','teacher',NULL,?,NULL)",futureStart);
+  jdbc.update("INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until) VALUES ('student_assignment','scheduled-assignment','teacher','facility-a','student-b',?,NULL)",futureStart);
   member("teacher-foreign","teacher","facility-b","teacher",null);
   jdbc.update("INSERT INTO rhv_student VALUES ('foreign-student','facility-b','다른 학생','active')");
-  jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('foreign-assignment','teacher','facility-b','foreign-student',?,NULL)",
+  jdbc.update("INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until) VALUES ('student_assignment','foreign-assignment','teacher','facility-b','foreign-student',?,NULL)",
       Timestamp.from(clock.instant().minusSeconds(600)));
 
   var managed=managedAccounts(admin,api("managed-accounts"));
@@ -153,32 +153,28 @@ class RosterIntegrationTest {
           && "active".equals(account.get("accountStatus")) && assigned.contains(account.get("accountId")))
       .map(account->(String)account.get("accountId")).toList();
   assertThat(checked).containsExactly("teacher");
-  var originalAssignments=jdbc.queryForList("SELECT * FROM rhv_teacher_assignment ORDER BY assignment_id");
+  var originalAssignments=jdbc.queryForList("SELECT * FROM rhv_access_grant WHERE grant_kind='student_assignment' ORDER BY assignment_id");
   var saved=send(admin,"PUT",api("students/student-a/teachers"),mutation("teacherAccountIds",checked));
   assertThat(saved.statusCode()).as(saved.body()).isEqualTo(200);
-  assertThat(jdbc.queryForList("SELECT * FROM rhv_teacher_assignment ORDER BY assignment_id")).isEqualTo(originalAssignments);
+  assertThat(jdbc.queryForList("SELECT * FROM rhv_access_grant WHERE grant_kind='student_assignment' ORDER BY assignment_id")).isEqualTo(originalAssignments);
 
   var untouchedMemberships=jdbc.queryForList("""
-      SELECT * FROM rhv_membership
-      WHERE membership_id IN ('scheduled-teacher','teacher-foreign') ORDER BY membership_id
+      SELECT * FROM rhv_access_grant WHERE grant_kind='membership' AND membership_id IN ('scheduled-teacher','teacher-foreign') ORDER BY membership_id
       """);
   var untouchedAssignments=jdbc.queryForList("""
-      SELECT * FROM rhv_teacher_assignment
-      WHERE assignment_id IN ('scheduled-assignment','foreign-assignment') ORDER BY assignment_id
+      SELECT * FROM rhv_access_grant WHERE grant_kind='student_assignment' AND assignment_id IN ('scheduled-assignment','foreign-assignment') ORDER BY assignment_id
       """);
   String currentMembership=(String)selectedTeacher.get("membershipId");
   var ended=send(admin,"POST",api("teacher-memberships/"+currentMembership+"/end"),mutation());
   assertThat(ended.statusCode()).as(ended.body()).isEqualTo(200);
   var now=Timestamp.from(clock.instant());
-  assertThat(jdbc.queryForObject("SELECT valid_until FROM rhv_membership WHERE membership_id='teacher-member'",Timestamp.class)).isEqualTo(now);
-  assertThat(jdbc.queryForObject("SELECT valid_until FROM rhv_teacher_assignment WHERE assignment_id='assignment-a'",Timestamp.class)).isEqualTo(now);
+  assertThat(jdbc.queryForObject("SELECT valid_until FROM rhv_access_grant WHERE grant_kind='membership' AND membership_id='teacher-member'",Timestamp.class)).isEqualTo(now);
+  assertThat(jdbc.queryForObject("SELECT valid_until FROM rhv_access_grant WHERE grant_kind='student_assignment' AND assignment_id='assignment-a'",Timestamp.class)).isEqualTo(now);
   assertThat(jdbc.queryForList("""
-      SELECT * FROM rhv_membership
-      WHERE membership_id IN ('scheduled-teacher','teacher-foreign') ORDER BY membership_id
+      SELECT * FROM rhv_access_grant WHERE grant_kind='membership' AND membership_id IN ('scheduled-teacher','teacher-foreign') ORDER BY membership_id
       """)).isEqualTo(untouchedMemberships);
   assertThat(jdbc.queryForList("""
-      SELECT * FROM rhv_teacher_assignment
-      WHERE assignment_id IN ('scheduled-assignment','foreign-assignment') ORDER BY assignment_id
+      SELECT * FROM rhv_access_grant WHERE grant_kind='student_assignment' AND assignment_id IN ('scheduled-assignment','foreign-assignment') ORDER BY assignment_id
       """)).isEqualTo(untouchedAssignments);
   var next=managedAccount(managedAccounts(admin,api("managed-accounts")),"teacher");
   assertThat(next.get("membershipId")).isEqualTo("scheduled-teacher");
@@ -192,10 +188,10 @@ class RosterIntegrationTest {
   var admin=login("admin");
   var firstStart=Timestamp.from(clock.instant().plusSeconds(30));
   var secondStart=Timestamp.from(clock.instant().plusSeconds(60));
-  jdbc.update("UPDATE rhv_membership SET valid_from=?,valid_until=? WHERE membership_id='teacher-member'",firstStart,secondStart);
-  jdbc.update("INSERT INTO rhv_membership VALUES ('scheduled-teacher','teacher','facility-a','teacher',NULL,?,NULL)",secondStart);
-  jdbc.update("UPDATE rhv_membership SET valid_until=? WHERE membership_id='cross-a'",Timestamp.from(clock.instant()));
-  jdbc.update("INSERT INTO rhv_membership VALUES ('older-ended','cross','facility-a','teacher',NULL,?,?)",
+  jdbc.update("UPDATE rhv_access_grant SET valid_from=?,valid_until=? WHERE grant_kind='membership' AND membership_id='teacher-member'",firstStart,secondStart);
+  jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','scheduled-teacher','teacher','facility-a','teacher',NULL,?,NULL)",secondStart);
+  jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE grant_kind='membership' AND membership_id='cross-a'",Timestamp.from(clock.instant()));
+  jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','older-ended','cross','facility-a','teacher',NULL,?,?)",
       Timestamp.from(clock.instant().minusSeconds(7200)),Timestamp.from(clock.instant().minusSeconds(3600)));
 
   var accounts=managedAccounts(admin,api("managed-accounts"));
@@ -237,27 +233,27 @@ class RosterIntegrationTest {
  @Test void endingTeacherMembershipPreservesFutureAssignmentsWithAnotherOverlappingMembership()throws Exception{
   var admin=login("admin");
   Timestamp scheduledStart=Timestamp.from(clock.instant().plusSeconds(7200));
-  jdbc.update("UPDATE rhv_membership SET valid_until=? WHERE membership_id='teacher-member'",scheduledStart);
-  jdbc.update("INSERT INTO rhv_membership VALUES ('scheduled-teacher','teacher','facility-a','teacher',NULL,?,NULL)",scheduledStart);
-  jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('future-a','teacher','facility-a','student-b',?,?)",
+  jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE grant_kind='membership' AND membership_id='teacher-member'",scheduledStart);
+  jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','scheduled-teacher','teacher','facility-a','teacher',NULL,?,NULL)",scheduledStart);
+  jdbc.update("INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until) VALUES ('student_assignment','future-a','teacher','facility-a','student-b',?,?)",
       Timestamp.from(clock.instant().plusSeconds(3600)),scheduledStart);
-  var originalMemberships=jdbc.queryForList("SELECT * FROM rhv_membership ORDER BY membership_id");
-  var originalAssignments=jdbc.queryForList("SELECT * FROM rhv_teacher_assignment ORDER BY assignment_id");
+  var originalMemberships=jdbc.queryForList("SELECT * FROM rhv_access_grant WHERE grant_kind='membership' ORDER BY membership_id");
+  var originalAssignments=jdbc.queryForList("SELECT * FROM rhv_access_grant WHERE grant_kind='student_assignment' ORDER BY assignment_id");
   String v=version(), endpoint=api("teacher-memberships/teacher-member/end");
   var rejected=send(admin,"POST",endpoint,mutation());
   assertThat(rejected.statusCode()).as(rejected.body()).isEqualTo(409);
   assertThat(body(rejected).get("code")).isEqualTo("period_conflict");
-  assertThat(jdbc.queryForList("SELECT * FROM rhv_membership ORDER BY membership_id")).isEqualTo(originalMemberships);
-  assertThat(jdbc.queryForList("SELECT * FROM rhv_teacher_assignment ORDER BY assignment_id")).isEqualTo(originalAssignments);
+  assertThat(jdbc.queryForList("SELECT * FROM rhv_access_grant WHERE grant_kind='membership' ORDER BY membership_id")).isEqualTo(originalMemberships);
+  assertThat(jdbc.queryForList("SELECT * FROM rhv_access_grant WHERE grant_kind='student_assignment' ORDER BY assignment_id")).isEqualTo(originalAssignments);
   assertThat(version()).isEqualTo(v);
 
-  jdbc.update("UPDATE rhv_teacher_assignment SET valid_until=? WHERE assignment_id='future-a'",
+  jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE grant_kind='student_assignment' AND assignment_id='future-a'",
       Timestamp.from(clock.instant().plusSeconds(10800)));
-  var future=jdbc.queryForMap("SELECT * FROM rhv_teacher_assignment WHERE assignment_id='future-a'");
+  var future=jdbc.queryForMap("SELECT * FROM rhv_access_grant WHERE grant_kind='student_assignment' AND assignment_id='future-a'");
   var ended=send(admin,"POST",endpoint,mutation());
   assertThat(ended.statusCode()).as(ended.body()).isEqualTo(200);
-  assertThat(jdbc.queryForMap("SELECT * FROM rhv_teacher_assignment WHERE assignment_id='future-a'")).isEqualTo(future);
-  assertThat(jdbc.queryForObject("SELECT valid_until FROM rhv_teacher_assignment WHERE assignment_id='assignment-a'",Timestamp.class))
+  assertThat(jdbc.queryForMap("SELECT * FROM rhv_access_grant WHERE grant_kind='student_assignment' AND assignment_id='future-a'")).isEqualTo(future);
+  assertThat(jdbc.queryForObject("SELECT valid_until FROM rhv_access_grant WHERE grant_kind='student_assignment' AND assignment_id='assignment-a'",Timestamp.class))
       .isEqualTo(Timestamp.from(clock.instant()));
   assertThat(send(admin,"POST",api("roster-snapshots"),Map.of("limit",1)).statusCode()).isEqualTo(200);
  }
@@ -285,7 +281,7 @@ class RosterIntegrationTest {
    memberships.add(new Object[]{"capacity-membership-"+i,account,since});
   }
   jdbc.batchUpdate("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)",accounts);
-  jdbc.batchUpdate("INSERT INTO rhv_membership VALUES (?,?,'facility-a','teacher',NULL,?,NULL)",memberships);
+  jdbc.batchUpdate("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership',?,?,'facility-a','teacher',NULL,?,NULL)",memberships);
   var atLimit=send(admin,"POST",api("teachers"),mutation("loginId","limit.teacher","initialPassword",PASSWORD));
   assertThat(atLimit.statusCode()).as(atLimit.body()).isEqualTo(201);
   String v=version();
@@ -330,7 +326,7 @@ class RosterIntegrationTest {
 
  @Test void sameMillisecondEndIsConflictWithoutRewritingHistory()throws Exception{
   var admin=login("admin");var issued=send(admin,"POST",api("teachers"),mutation("loginId","instant.teacher","initialPassword",PASSWORD));String id=(String)body(issued).get("membershipId");String v=version();
-  var ended=send(admin,"POST",api("teacher-memberships/"+id+"/end"),mutation());assertThat(ended.statusCode()).as(ended.body()).isEqualTo(409);assertThat(version()).isEqualTo(v);assertThat(jdbc.queryForMap("SELECT valid_until FROM rhv_membership WHERE membership_id=?",id).get("valid_until")).isNull();
+  var ended=send(admin,"POST",api("teacher-memberships/"+id+"/end"),mutation());assertThat(ended.statusCode()).as(ended.body()).isEqualTo(409);assertThat(version()).isEqualTo(v);assertThat(jdbc.queryForMap("SELECT valid_until FROM rhv_access_grant WHERE grant_kind='membership' AND membership_id=?",id).get("valid_until")).isNull();
   clock.advance(1);assertThat(send(admin,"POST",api("teacher-memberships/"+id+"/end"),mutation()).statusCode()).isEqualTo(200);
  }
  @Test void concurrentDuplicateCreationHasOnlyOneCommittedIdentity()throws Exception{

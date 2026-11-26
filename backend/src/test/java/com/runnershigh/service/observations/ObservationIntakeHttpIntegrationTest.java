@@ -22,6 +22,7 @@ import static com.runnershigh.service.observations.ObservationValues.*;
 /** Actual HTTP/Security/MySQL regression source prepared offline; never loaded by the pure probe. */
 @Testcontainers
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
+    "spring.flyway.target=44",
     "spring.datasource.hikari.maximum-pool-size=2","server.servlet.session.cookie.secure=false","rhv.bootstrap.enabled=false",
     "rhv.auth.login-max-attempts=10000","rhv.auth.login-window=1m","rhv.auth.login-max-tracked-origins=100","rhv.auth.login-max-concurrent=2",
     "rhv.observation-intake.http.max-json-bytes=4096","rhv.observation-intake.http.max-concurrent-requests=8","rhv.observation-intake.http.request-timeout=2s",

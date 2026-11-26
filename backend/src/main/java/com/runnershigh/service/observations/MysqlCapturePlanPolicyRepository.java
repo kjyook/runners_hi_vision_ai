@@ -20,6 +20,15 @@ public final class MysqlCapturePlanPolicyRepository {
         void putPolicy(Map<String,Object> stored);
         void putRequest(Map<String,Object> stored);
     }
+    private static final String POLICY_SELECT="""
+            SELECT capture_stream_id,policy_receipt_id,account_id,facility_id,student_id,device_id,binding_revision,
+                   policy_auth_session_key_hash AS auth_session_key_hash,policy_stream_record_hash AS stream_record_hash,
+                   policy_settings_version AS settings_version,policy_hash,policy_issued_at_ms AS issued_at_ms,
+                   policy_valid_until_ms AS valid_until_ms,policy_record_json AS record_json,
+                   policy_payload_capture_stream_id AS payload_capture_stream_id,policy_payload_receipt_id AS payload_policy_receipt_id,
+                   policy_payload_account_id AS payload_account_id
+            FROM rhv_capture_stream_binding
+            """;
     private final JdbcTemplate jdbc;private final Limits limits;
     public MysqlCapturePlanPolicyRepository(JdbcTemplate jdbc,Limits limits){this.jdbc=Objects.requireNonNull(jdbc);this.limits=Objects.requireNonNull(limits);}
     private static IllegalStateException failure(){return new IllegalStateException("dependency_failure");}
@@ -58,7 +67,13 @@ public final class MysqlCapturePlanPolicyRepository {
         List<Map<String,Object>> rows(String sql,Object...args){alive();var result=jdbc.queryForList(sql+(sharedReads?" FOR SHARE":" FOR UPDATE"),args);alive();return result;}
         int update(String sql,Object...args){alive();require(!sharedReads);int changed=jdbc.update(sql,args);alive();return changed;}
         Map<String,Object> one(List<Map<String,Object>>rows){require(rows.size()<=1);return rows.isEmpty()?null:rows.getFirst();}
-        void lock(){require(!sharedReads);var intake=rows("SELECT singleton,revision FROM rhv_intake_revision WHERE singleton=1");require(intake.size()==1&&number(intake.getFirst(),"singleton")==1);number(intake.getFirst(),"revision");var mutex=rows("SELECT singleton FROM rhv_capture_plan_policy_mutex WHERE singleton=1");require(mutex.size()==1&&number(mutex.getFirst(),"singleton")==1);}
+        void lock(){
+            require(!sharedReads);
+            require(rows("""
+                    SELECT facility_id FROM rhv_study_sync_control
+                    WHERE facility_id='' AND student_id='' AND service_date=''
+                    """).size()==1);
+        }
         Map<String,Object> checkedPolicy(Map<String,Object>row){
             if(row==null)return null;
             try{
@@ -70,8 +85,8 @@ public final class MysqlCapturePlanPolicyRepository {
                     &&compare(p.get("issuedAt"),now())<=0);return stored;
             }catch(RuntimeException bad){throw failure();}
         }
-        Map<String,Object> byReceipt(String receipt){identifier(receipt);var value=checkedPolicy(one(rows("SELECT * FROM rhv_capture_plan_policy WHERE policy_receipt_id=? OR payload_policy_receipt_id=?",receipt,receipt)));if(value!=null)require(Objects.equals(object(value.get("policy")).get("policyReceiptId"),receipt));return value;}
-        public Map<String,Object> getPolicy(String stream){identifier(stream);var value=checkedPolicy(one(rows("SELECT * FROM rhv_capture_plan_policy WHERE capture_stream_id=? OR payload_capture_stream_id=?",stream,stream)));if(value!=null)require(Objects.equals(object(value.get("policy")).get("captureStreamId"),stream));return value;}
+        Map<String,Object> byReceipt(String receipt){identifier(receipt);var value=checkedPolicy(one(rows(POLICY_SELECT+"WHERE policy_receipt_id=? OR policy_payload_receipt_id=?",receipt,receipt)));if(value!=null)require(Objects.equals(object(value.get("policy")).get("policyReceiptId"),receipt));return value;}
+        public Map<String,Object> getPolicy(String stream){identifier(stream);var value=checkedPolicy(one(rows(POLICY_SELECT+"WHERE (capture_stream_id=? OR policy_payload_capture_stream_id=?) AND policy_receipt_id IS NOT NULL",stream,stream)));if(value!=null)require(Objects.equals(object(value.get("policy")).get("captureStreamId"),stream));return value;}
         void linked(Map<String,Object>request,Map<String,Object>policy){
             require(policy!=null);CapturePlanPolicyRecords.link(request,policy);
         }
@@ -93,9 +108,16 @@ public final class MysqlCapturePlanPolicyRepository {
             var stored=CapturePlanPolicyRecords.policy(input);var p=object(stored.get("policy"));scope(p);require(Objects.equals(stored.get("accountId"),account));
             var prior=getPolicy(text(p,"captureStreamId"));if(prior!=null){require(prior.equals(stored));return;}
             require(Objects.equals(stored.get("authSessionKeyHash"),sessionHash));newReceipt(text(p,"issuedAt"));require(compare(p.get("validUntil"),now())>0);
-            require(byReceipt(text(p,"policyReceiptId"))==null);capacity("rhv_capture_plan_policy",limits.maxPolicies());
-            require(update("INSERT INTO rhv_capture_plan_policy (capture_stream_id,policy_receipt_id,account_id,facility_id,student_id,device_id,binding_revision,auth_session_key_hash,stream_record_hash,settings_version,policy_hash,issued_at_ms,valid_until_ms,record_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                p.get("captureStreamId"),p.get("policyReceiptId"),account,p.get("facilityId"),p.get("studentId"),p.get("deviceId"),p.get("bindingRevision"),stored.get("authSessionKeyHash"),stored.get("streamRecordHash"),p.get("settingsVersion"),p.get("policyHash"),epoch(p.get("issuedAt")),epoch(p.get("validUntil")),encode(stored))==1);
+            require(byReceipt(text(p,"policyReceiptId"))==null);
+            capacity("rhv_capture_stream_binding WHERE policy_receipt_id IS NOT NULL",limits.maxPolicies());
+            require(update("""
+                    UPDATE rhv_capture_stream_binding SET policy_receipt_id=?,policy_auth_session_key_hash=?,policy_stream_record_hash=?,
+                        policy_settings_version=?,policy_hash=?,policy_issued_at_ms=?,policy_valid_until_ms=?,policy_record_json=?
+                    WHERE capture_stream_id=? AND account_id=? AND facility_id=? AND student_id=? AND device_id=?
+                        AND binding_revision=? AND policy_receipt_id IS NULL
+                    """,p.get("policyReceiptId"),stored.get("authSessionKeyHash"),stored.get("streamRecordHash"),
+                    p.get("settingsVersion"),p.get("policyHash"),epoch(p.get("issuedAt")),epoch(p.get("validUntil")),encode(stored),
+                    p.get("captureStreamId"),account,p.get("facilityId"),p.get("studentId"),p.get("deviceId"),p.get("bindingRevision"))==1);
         }
         public void putRequest(Map<String,Object>input){
             var stored=CapturePlanPolicyRecords.request(input);var r=object(stored.get("request"));scope(r);require(Objects.equals(stored.get("accountId"),account));

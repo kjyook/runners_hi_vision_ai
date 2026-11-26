@@ -18,7 +18,7 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class RosterService {
     private static final int MAX_MANAGED_ACCOUNTS = 1000;
-    private static final String MANAGED_MEMBERSHIPS = "facility_id=? AND role IN ('student','teacher')";
+    private static final String MANAGED_MEMBERSHIPS = "grant_kind='membership' AND facility_id=? AND role IN ('student','teacher')";
     private final JdbcTemplate jdbc; private final DirectoryTransactions tx; private final PasswordEncoder encoder; private final RosterPolicy policy;
     private final ObjectMapper json = new ObjectMapper();
     public RosterService(JdbcTemplate jdbc, DirectoryTransactions tx, PasswordEncoder encoder, RosterPolicy policy) { this.jdbc=jdbc;this.tx=tx;this.encoder=encoder;this.policy=policy; }
@@ -29,11 +29,11 @@ public class RosterService {
     static RosterFailure denied() { return new RosterFailure(403,"forbidden"); }
     private List<Map<String,Object>> students(String facility) { return jdbc.query("SELECT student_id,facility_id,display_name,status FROM rhv_student WHERE facility_id=? ORDER BY student_id",(rs,n)->map("studentId",rs.getString(1),"facilityId",rs.getString(2),"displayName",rs.getString(3),"status",rs.getString(4)),facility); }
     private Map<String,Object> student(String facility,String studentId) { return students(facility).stream().filter(s->s.get("studentId").equals(studentId)).findFirst().orElseThrow(RosterService::denied); }
-    private List<String> teachers(String facility,String student,Instant now) { return jdbc.query("SELECT DISTINCT a.teacher_account_id FROM rhv_teacher_assignment a JOIN rhv_account c ON c.account_id=a.teacher_account_id WHERE a.facility_id=? AND a.student_id=? AND a.valid_from<=? AND (a.valid_until IS NULL OR a.valid_until>?) AND c.status='active' AND EXISTS(SELECT 1 FROM rhv_membership m WHERE m.account_id=c.account_id AND m.facility_id=a.facility_id AND m.role='teacher' AND m.valid_from<=? AND (m.valid_until IS NULL OR m.valid_until>?)) ORDER BY a.teacher_account_id",(rs,n)->rs.getString(1),facility,student,stamp(now),stamp(now),stamp(now),stamp(now)); }
+    private List<String> teachers(String facility,String student,Instant now) { return jdbc.query("SELECT DISTINCT a.account_id FROM rhv_access_grant a JOIN rhv_account c ON c.account_id=a.account_id WHERE a.grant_kind='student_assignment' AND a.facility_id=? AND a.student_id=? AND a.valid_from<=? AND (a.valid_until IS NULL OR a.valid_until>?) AND c.status='active' AND EXISTS(SELECT 1 FROM rhv_access_grant m WHERE m.grant_kind='membership' AND m.account_id=c.account_id AND m.facility_id=a.facility_id AND m.role='teacher' AND m.valid_from<=? AND (m.valid_until IS NULL OR m.valid_until>?)) ORDER BY a.account_id",(rs,n)->rs.getString(1),facility,student,stamp(now),stamp(now),stamp(now),stamp(now)); }
     private boolean visible(DirectoryTransactions.Context c,String student) { return c.authorization().scope() instanceof AccessDecision.FacilityScope || ((AccessDecision.StudentsScope)c.authorization().scope()).studentIds().contains(student); }
     private String scope(AccountPrincipal actor,String facility,DirectoryTransactions.Context c) {
         try {
-            var roles=jdbc.query("SELECT DISTINCT role FROM rhv_membership WHERE account_id=? AND facility_id=? AND valid_from<=? AND (valid_until IS NULL OR valid_until>?) ORDER BY role",(rs,n)->rs.getString(1),actor.accountId(),facility,stamp(c.now()),stamp(c.now()));
+            var roles=jdbc.query("SELECT DISTINCT role FROM rhv_access_grant WHERE grant_kind='membership' AND account_id=? AND facility_id=? AND valid_from<=? AND (valid_until IS NULL OR valid_until>?) ORDER BY role",(rs,n)->rs.getString(1),actor.accountId(),facility,stamp(c.now()),stamp(c.now()));
             return "scope-"+HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(json.writeValueAsString(map("actor",actor.accountId(),"facility",facility,"roles",roles,"scope",c.authorization().scope())).getBytes(StandardCharsets.UTF_8)));
         } catch(Exception failure) { throw new IllegalStateException("scope_unavailable",failure); }
     }
@@ -106,12 +106,12 @@ public class RosterService {
             if(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_account WHERE login_id=?",Long.class,login)>0) throw new RosterFailure(409,"duplicate_login_id");
             if(displayName!=null && jdbc.queryForObject("SELECT COUNT(*) FROM rhv_student WHERE facility_id=?",Long.class,facility)>=policy.maxRows())
                 throw new RosterFailure(409,"capacity_exceeded");
-            if(jdbc.queryForObject("SELECT COUNT(DISTINCT account_id,role) FROM rhv_membership WHERE "+MANAGED_MEMBERSHIPS,Long.class,facility)>=MAX_MANAGED_ACCOUNTS)
+            if(jdbc.queryForObject("SELECT COUNT(DISTINCT account_id,role) FROM rhv_access_grant WHERE "+MANAGED_MEMBERSHIPS,Long.class,facility)>=MAX_MANAGED_ACCOUNTS)
                 throw new RosterFailure(409,"capacity_exceeded");
             String account=UUID.randomUUID().toString(),membership=UUID.randomUUID().toString(),student=displayName==null?null:UUID.randomUUID().toString();
             jdbc.update("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)",account,login,hash,stamp(c.now()));
             if(student!=null) jdbc.update("INSERT INTO rhv_student VALUES (?,?,?,'active')",student,facility,displayName);
-            jdbc.update("INSERT INTO rhv_membership VALUES (?,?,?,?,?,?,NULL)",membership,account,facility,student==null?"teacher":"student",student,stamp(c.now()));
+            jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership',?,?,?,?,?,?,NULL)",membership,account,facility,student==null?"teacher":"student",student,stamp(c.now()));
             var result=map("directoryVersion",c.nextDirectoryVersion(),"accountId",account,"loginId",login,"membershipId",membership);
             if(student!=null) result.put("student",map("studentId",student,"facilityId",facility,"displayName",displayName,"status","active")); return result;
         });
@@ -122,23 +122,23 @@ public class RosterService {
     public Map<String,Object> assign(AccountPrincipal actor,String facility,String id,String version,List<String> requested) {
         return tx.write(actor,"roster.manage",facility,null,version,c->{
             student(facility,id);
-            for(String teacher:requested) if(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_membership m JOIN rhv_account a ON a.account_id=m.account_id WHERE m.account_id=? AND m.facility_id=? AND m.role='teacher' AND a.status='active' AND m.valid_from<=? AND (m.valid_until IS NULL OR m.valid_until>?)",Long.class,teacher,facility,stamp(c.now()),stamp(c.now()))<1) throw new RosterFailure(409,"invalid_assignment");
-            var assignments=jdbc.queryForList("SELECT * FROM rhv_teacher_assignment WHERE facility_id=? AND student_id=? AND (valid_until IS NULL OR valid_until>?)",facility,id,stamp(c.now()));
+            for(String teacher:requested) if(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_access_grant m JOIN rhv_account a ON a.account_id=m.account_id WHERE m.grant_kind='membership' AND m.account_id=? AND m.facility_id=? AND m.role='teacher' AND a.status='active' AND m.valid_from<=? AND (m.valid_until IS NULL OR m.valid_until>?)",Long.class,teacher,facility,stamp(c.now()),stamp(c.now()))<1) throw new RosterFailure(409,"invalid_assignment");
+            var assignments=jdbc.queryForList("SELECT * FROM rhv_access_grant WHERE grant_kind='student_assignment' AND facility_id=? AND student_id=? AND (valid_until IS NULL OR valid_until>?)",facility,id,stamp(c.now()));
             Set<String> kept=new HashSet<>(), future=new HashSet<>();
             for(var row:assignments) {
-                String teacher=(String)row.get("teacher_account_id");
+                String teacher=(String)row.get("account_id");
                 if(time(row,"valid_from").isAfter(c.now())) {
                     future.add(teacher);
                 } else if(requested.contains(teacher)) {
                     kept.add(teacher);
                 } else {
                     closeable(row,c.now());
-                    jdbc.update("UPDATE rhv_teacher_assignment SET valid_until=? WHERE assignment_id=?",stamp(c.now()),row.get("assignment_id"));
+                    jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE grant_kind='student_assignment' AND assignment_id=?",stamp(c.now()),row.get("assignment_id"));
                 }
             }
             for(String teacher:requested) if(!kept.contains(teacher)) {
                 if(future.contains(teacher)) throw new RosterFailure(409,"period_conflict");
-                jdbc.update("INSERT INTO rhv_teacher_assignment VALUES (?,?,?,?,?,NULL)",UUID.randomUUID().toString(),teacher,facility,id,stamp(c.now()));
+                jdbc.update("INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until) VALUES ('student_assignment',?,?,?,?,?,NULL)",UUID.randomUUID().toString(),teacher,facility,id,stamp(c.now()));
             }
             return map("directoryVersion",c.nextDirectoryVersion(),"studentId",id,"teacherAccountIds",new TreeSet<>(requested));
         });
@@ -146,40 +146,40 @@ public class RosterService {
     private static void closeable(Map<String,Object> row,Instant now) { if(!time(row,"valid_from").isBefore(now)) throw new RosterFailure(409,"period_conflict"); }
     public Map<String,Object> endTeacher(AccountPrincipal actor,String facility,String membership,String version) {
         return tx.write(actor,"roster.manage",facility,null,version,c->{
-            var rows=jdbc.queryForList("SELECT * FROM rhv_membership WHERE membership_id=? AND facility_id=? AND role='teacher'",membership,facility);
+            var rows=jdbc.queryForList("SELECT * FROM rhv_access_grant WHERE grant_kind='membership' AND membership_id=? AND facility_id=? AND role='teacher'",membership,facility);
             if(rows.isEmpty()) throw denied(); var member=rows.getFirst(); if(!effective(member,c.now())) throw new RosterFailure(409,"invalid_assignment"); closeable(member,c.now());
             long unsupportedFutureAssignments = jdbc.queryForObject("""
-                    SELECT COUNT(*) FROM rhv_teacher_assignment a
-                    WHERE a.teacher_account_id=? AND a.facility_id=? AND a.valid_from>?
+                    SELECT COUNT(*) FROM rhv_access_grant a
+                    WHERE a.grant_kind='student_assignment' AND a.account_id=? AND a.facility_id=? AND a.valid_from>?
                       AND NOT EXISTS (
-                        SELECT 1 FROM rhv_membership m
-                        WHERE m.account_id=a.teacher_account_id AND m.facility_id=a.facility_id
+                        SELECT 1 FROM rhv_access_grant m
+                        WHERE m.grant_kind='membership' AND m.account_id=a.account_id AND m.facility_id=a.facility_id
                           AND m.role='teacher' AND m.membership_id<>?
                           AND (m.valid_until IS NULL OR a.valid_from<m.valid_until)
                           AND (a.valid_until IS NULL OR m.valid_from<a.valid_until)
                       )
                     """, Long.class, member.get("account_id"), facility, stamp(c.now()), membership);
             if (unsupportedFutureAssignments > 0) throw new RosterFailure(409,"period_conflict");
-            var assignments=jdbc.queryForList("SELECT * FROM rhv_teacher_assignment WHERE teacher_account_id=? AND facility_id=? AND valid_from<=? AND (valid_until IS NULL OR valid_until>?)",member.get("account_id"),facility,stamp(c.now()),stamp(c.now()));
-            for(var row:assignments) { closeable(row,c.now()); jdbc.update("UPDATE rhv_teacher_assignment SET valid_until=? WHERE assignment_id=?",stamp(c.now()),row.get("assignment_id")); }
-            jdbc.update("UPDATE rhv_membership SET valid_until=? WHERE membership_id=?",stamp(c.now()),membership); return map("directoryVersion",c.nextDirectoryVersion());
+            var assignments=jdbc.queryForList("SELECT * FROM rhv_access_grant WHERE grant_kind='student_assignment' AND account_id=? AND facility_id=? AND valid_from<=? AND (valid_until IS NULL OR valid_until>?)",member.get("account_id"),facility,stamp(c.now()),stamp(c.now()));
+            for(var row:assignments) { closeable(row,c.now()); jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE grant_kind='student_assignment' AND assignment_id=?",stamp(c.now()),row.get("assignment_id")); }
+            jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE grant_kind='membership' AND membership_id=?",stamp(c.now()),membership); return map("directoryVersion",c.nextDirectoryVersion());
         });
     }
     public Map<String,Object> activateTeacher(AccountPrincipal actor,String facility,String account,String version) {
         return tx.write(actor,"roster.manage",facility,null,version,c->{
-            var history=jdbc.queryForList("SELECT * FROM rhv_membership WHERE account_id=? AND facility_id=? AND role='teacher'",account,facility);
+            var history=jdbc.queryForList("SELECT * FROM rhv_access_grant WHERE grant_kind='membership' AND account_id=? AND facility_id=? AND role='teacher'",account,facility);
             var users=jdbc.queryForList("SELECT login_id,status FROM rhv_account WHERE account_id=?",account);
             if(history.isEmpty() || users.isEmpty() || !"active".equals(users.getFirst().get("status"))) throw denied();
             if(history.stream().anyMatch(m->m.get("valid_until")==null || time(m,"valid_until").isAfter(c.now()))) throw new RosterFailure(409,"invalid_assignment");
-            String membership=UUID.randomUUID().toString(); jdbc.update("INSERT INTO rhv_membership VALUES (?,?,?,'teacher',NULL,?,NULL)",membership,account,facility,stamp(c.now()));
+            String membership=UUID.randomUUID().toString(); jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership',?,?,?,'teacher',NULL,?,NULL)",membership,account,facility,stamp(c.now()));
             return map("directoryVersion",c.nextDirectoryVersion(),"accountId",account,"loginId",users.getFirst().get("login_id"),"membershipId",membership);
         });
     }
     public boolean resetAllowed(AccountPrincipal actor,String facility,String account) {
         if(actor.accountId().equals(account)) return false;
         if(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_account WHERE account_id=? AND status='active'",Long.class,account)!=1) return false;
-        if(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_membership WHERE account_id=? AND (facility_id<>? OR role='facility_admin')",Long.class,account,facility)>0) return false;
-        return jdbc.queryForObject("SELECT COUNT(*) FROM rhv_membership WHERE account_id=? AND facility_id=? AND role IN ('student','teacher')",Long.class,account,facility)>0;
+        if(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_access_grant WHERE grant_kind='membership' AND account_id=? AND (facility_id<>? OR role='facility_admin')",Long.class,account,facility)>0) return false;
+        return jdbc.queryForObject("SELECT COUNT(*) FROM rhv_access_grant WHERE grant_kind='membership' AND account_id=? AND facility_id=? AND role IN ('student','teacher')",Long.class,account,facility)>0;
     }
     public Map<String,Object> managed(AccountPrincipal actor,String facility) {
         return tx.read(actor,"roster.manage",facility,null,c->{
@@ -194,7 +194,7 @@ public class RosterService {
                                           THEN 0 ELSE 1 END,
                                      valid_from DESC,membership_id DESC
                         ) AS rn
-                        FROM rhv_membership m WHERE %s
+                        FROM rhv_access_grant m WHERE %s
                     ) m JOIN rhv_account a ON a.account_id=m.account_id
                     WHERE m.rn=1 ORDER BY m.account_id,m.role LIMIT ?
                     """.formatted(MANAGED_MEMBERSHIPS),asOf,asOf,facility,MAX_MANAGED_ACCOUNTS+1);

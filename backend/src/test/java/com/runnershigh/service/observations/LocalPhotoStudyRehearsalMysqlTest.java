@@ -244,7 +244,7 @@ class LocalPhotoStudyRehearsalMysqlTest {
         accounts.encoder = encoder;
         accounts.seed();
         Instant before = INITIAL.minusSeconds(60);
-        jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('local-photo-assignment','teacher','facility','student',?,NULL)",
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until) VALUES ('student_assignment','local-photo-assignment','teacher','facility','student',?,NULL)",
                 Timestamp.from(before));
         new TransactionTemplate(transactions).executeWithoutResult(tx ->
                 new MysqlRosterHistoryRepository(jdbc).beforeMutation(1, before));
@@ -282,7 +282,7 @@ class LocalPhotoStudyRehearsalMysqlTest {
                 + " AND JSON_UNQUOTE(JSON_EXTRACT(receipt_json,'$.verification'))='verified'", planId));
         assertEquals(1L, count("SELECT COUNT(*) FROM rhv_capture_plan_event WHERE student_id='student' AND plan_id=? AND event_kind='start'"
                 + " AND JSON_UNQUOTE(JSON_EXTRACT(receipt_json,'$.verification'))='verified'", restartedPlan));
-        assertEquals(1L, count("SELECT COUNT(*) FROM rhv_device_connection_renewal"));
+        assertEquals(1L, count("SELECT COUNT(*) FROM rhv_device_connection_version WHERE renewed_at_ms IS NOT NULL"));
         assertEquals(0L, count("SELECT COUNT(*) FROM rhv_report_slot"));
         for (var batch : late) {
             assertTrue(id(batch.get("batchId")) && hash(batch.get("contentHash")) && hash(batch.get("submissionSha256")));
@@ -426,7 +426,9 @@ class LocalPhotoStudyRehearsalMysqlTest {
         for (String table : List.of("rhv_capture", "rhv_observation", "rhv_evidence_local",
                 "rhv_evidence_asset", "rhv_evidence_request", "rhv_interval_evidence_day", "rhv_interval_evidence_selection",
                 "rhv_report_evidence_intent", "rhv_report_evidence_selection")) {
-            assertEquals(0L, count("SELECT COUNT(*) FROM " + table), table);
+            assertEquals(0L, count("""
+                    SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?
+                    """, table), table);
         }
     }
 

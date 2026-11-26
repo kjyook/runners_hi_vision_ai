@@ -135,11 +135,11 @@ class AuthenticationIntegrationTest {
                 .map(c -> "RHV_SESSION=" + c.getValue()).findFirst().orElseThrow();
     }
     private void clearData() {
-        jdbc.update("DELETE FROM rhv_report_roster_history");
+        jdbc.update("DELETE FROM rhv_report_roster_history WHERE directory_revision>0");
         jdbc.update("DELETE FROM SPRING_SESSION_ATTRIBUTES"); jdbc.update("DELETE FROM SPRING_SESSION");
-        jdbc.update("DELETE FROM rhv_teacher_assignment"); jdbc.update("DELETE FROM rhv_membership");
+        jdbc.update("DELETE FROM rhv_access_grant WHERE grant_kind='student_assignment'"); jdbc.update("DELETE FROM rhv_access_grant WHERE grant_kind='membership'");
         jdbc.update("DELETE FROM rhv_student"); jdbc.update("DELETE FROM rhv_facility"); jdbc.update("DELETE FROM rhv_account");
-        jdbc.update("UPDATE rhv_directory_version SET revision=1 WHERE singleton=1");
+        jdbc.update("UPDATE rhv_report_roster_history SET current_revision=1 WHERE directory_revision=0");
     }
     @BeforeEach void seed() {
         clock.reset(); clearData(); if (hash == null) hash = encoder.encode(PASSWORD);
@@ -149,11 +149,11 @@ class AuthenticationIntegrationTest {
         jdbc.update("INSERT INTO rhv_facility VALUES ('facility-a','Test A','active'),('facility-b','Test B','active')");
         jdbc.update("INSERT INTO rhv_student VALUES ('student-a','facility-a','Synthetic A','active'),('student-b','facility-a','Synthetic B','active'),('student-c','facility-b','Synthetic C','active')");
         var before = Timestamp.from(clock.instant().minusSeconds(60));
-        jdbc.update("INSERT INTO rhv_membership VALUES ('m-student','student','facility-a','student','student-a',?,NULL)", before);
-        jdbc.update("INSERT INTO rhv_membership VALUES ('m-teacher','teacher','facility-a','teacher',NULL,?,NULL)", before);
-        jdbc.update("INSERT INTO rhv_membership VALUES ('m-admin','admin','facility-a','facility_admin',NULL,?,NULL)", before);
-        jdbc.update("INSERT INTO rhv_membership VALUES ('m-other','other','facility-b','student','student-c',?,NULL)", before);
-        jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('a-teacher','teacher','facility-a','student-a',?,NULL)", before);
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','m-student','student','facility-a','student','student-a',?,NULL)", before);
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','m-teacher','teacher','facility-a','teacher',NULL,?,NULL)", before);
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','m-admin','admin','facility-a','facility_admin',NULL,?,NULL)", before);
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','m-other','other','facility-b','student','student-c',?,NULL)", before);
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until) VALUES ('student_assignment','a-teacher','teacher','facility-a','student-a',?,NULL)", before);
     }
 
     @Test void csrfAndSessionFixationProtectRealJdbcLoginWithoutPersistingPassword() throws Exception {
@@ -178,7 +178,7 @@ class AuthenticationIntegrationTest {
         assertThat(view.get("accountId")).isEqualTo("student");
         assertThat(view.get("authenticatedAt").toString()).matches(".*\\.\\d{3}Z");
         assertThat((List<?>) view.get("memberships")).hasSize(1);
-        jdbc.update("UPDATE rhv_membership SET valid_until=? WHERE membership_id='m-student'", Timestamp.from(clock.instant()));
+        jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE grant_kind='membership' AND membership_id='m-student'", Timestamp.from(clock.instant()));
         assertThat((List<?>) body(get(c, "/api/auth/session")).get("memberships")).isEmpty();
     }
     @Test void valid101And128CharacterAccountIdsSurviveLoginSessionLookupAndLogout() throws Exception {
@@ -246,7 +246,7 @@ class AuthenticationIntegrationTest {
         var teacher = login("teacher.login");
         assertThat(get(teacher, "/api/test/resource?action=evidence.read&facilityId=facility-a&studentId=student-a").statusCode()).isEqualTo(200);
         assertThat(get(teacher, "/api/test/resource?action=evidence.read&facilityId=facility-a&studentId=student-b").statusCode()).isEqualTo(403);
-        jdbc.update("UPDATE rhv_teacher_assignment SET valid_until=? WHERE assignment_id='a-teacher'", Timestamp.from(clock.instant()));
+        jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE grant_kind='student_assignment' AND assignment_id='a-teacher'", Timestamp.from(clock.instant()));
         assertThat(get(teacher, "/api/test/resource?action=evidence.read&facilityId=facility-a&studentId=student-a").statusCode()).isEqualTo(403);
         var admin = login("admin.login");
         assertThat(get(admin, "/api/test/resource?action=roster.manage&facilityId=facility-a").statusCode()).isEqualTo(200);
@@ -294,20 +294,20 @@ class AuthenticationIntegrationTest {
         bootstrap.bootstrap("issued.admin", PASSWORD, "new-facility", "Synthetic Academy");
         String storedHash = jdbc.queryForObject("SELECT password_hash FROM rhv_account WHERE login_id='issued.admin'", String.class);
         assertThat(storedHash).isNotEqualTo(PASSWORD); assertThat(encoder.matches(PASSWORD, storedHash)).isTrue();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_membership WHERE role='facility_admin'", Long.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_access_grant WHERE grant_kind='membership' AND role='facility_admin'", Long.class)).isEqualTo(1);
         assertThatThrownBy(() -> bootstrap.bootstrap("second.admin", PASSWORD, "second-facility", "Other Academy"))
                 .isInstanceOf(IllegalStateException.class).hasMessage("bootstrap_requires_empty_installation");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_account", Long.class)).isEqualTo(1);
     }
     @Test void bootstrapRollbackAndConcurrentBootstrapCannotLeavePartialOrDuplicateAdmins() throws Exception {
         clearData(); var bootstrap = bootstrap();
-        jdbc.execute("ALTER TABLE rhv_membership ADD CONSTRAINT fixture_reject_initial_admin CHECK (role <> 'facility_admin')");
+        jdbc.execute("ALTER TABLE rhv_access_grant ADD CONSTRAINT fixture_reject_initial_admin CHECK (role <> 'facility_admin')");
         try { assertThatThrownBy(() -> bootstrap.bootstrap("issued.admin", PASSWORD, "new-facility", "Synthetic Academy"))
                 .isInstanceOf(org.springframework.dao.DataAccessException.class); }
-        finally { jdbc.execute("ALTER TABLE rhv_membership DROP CHECK fixture_reject_initial_admin"); }
+        finally { jdbc.execute("ALTER TABLE rhv_access_grant DROP CHECK fixture_reject_initial_admin"); }
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_account", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rhv_facility", Long.class)).isZero();
-        assertThat(jdbc.queryForObject("SELECT revision FROM rhv_directory_version WHERE singleton=1", Long.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0", Long.class)).isEqualTo(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
             var first = executor.submit(() -> { try { bootstrap.bootstrap("one.admin", PASSWORD, "one-facility", "One"); return true; } catch (IllegalStateException expected) { return false; } });
             var second = executor.submit(() -> { try { bootstrap.bootstrap("two.admin", PASSWORD, "two-facility", "Two"); return true; } catch (IllegalStateException expected) { return false; } });

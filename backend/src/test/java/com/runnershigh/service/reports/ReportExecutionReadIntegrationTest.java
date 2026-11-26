@@ -34,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "spring.flyway.target=44",
         "server.servlet.session.cookie.secure=false", "rhv.bootstrap.enabled=false",
         "rhv.auth.login-max-attempts=100", "rhv.auth.login-window=1m",
         "rhv.auth.login-max-tracked-origins=100", "rhv.auth.login-max-concurrent=2"
@@ -71,9 +72,9 @@ class ReportExecutionReadIntegrationTest {
         for (String id : List.of("teacher", "student")) {
             jdbc.update("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)", id, id, hash, since);
         }
-        jdbc.update("INSERT INTO rhv_membership VALUES ('teacher-membership','teacher','facility-a','teacher',NULL,?,NULL)", since);
-        jdbc.update("INSERT INTO rhv_membership VALUES ('student-membership','student','facility-a','student','student-a',?,NULL)", since);
-        jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('assignment-a','teacher','facility-a','student-a',?,NULL)", since);
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','teacher-membership','teacher','facility-a','teacher',NULL,?,NULL)", since);
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','student-membership','student','facility-a','student','student-a',?,NULL)", since);
+        jdbc.update("INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until) VALUES ('student_assignment','assignment-a','teacher','facility-a','student-a',?,NULL)", since);
         new TransactionTemplate(transactions).executeWithoutResult(status ->
                 new MysqlRosterHistoryRepository(jdbc).beforeMutation(1, Instant.parse("2026-11-02T00:00:00Z")));
     }
@@ -81,14 +82,14 @@ class ReportExecutionReadIntegrationTest {
     @AfterEach
     void resetData() {
         for (String table : List.of("rhv_report_evidence_intent", "rhv_report_evidence_selection", "rhv_report_slot",
-                "rhv_report_student", "rhv_report_bundle", "rhv_report_day", "rhv_report_roster_history", "SPRING_SESSION",
-                "rhv_evidence_request", "rhv_evidence_asset", "rhv_evidence_local", "rhv_intake_event_commit", "rhv_session_event_revision", "rhv_session_event_identity",
+                "rhv_report_student_detail", "rhv_report_student", "rhv_report_bundle", "rhv_report_day", "rhv_report_roster_history WHERE directory_revision>0", "SPRING_SESSION",
+                "rhv_evidence_request", "rhv_evidence_asset", "rhv_evidence_local", "rhv_intake_event_commit", "rhv_study_event", "rhv_study_session",
                 "rhv_observation_state", "rhv_observation", "rhv_observation_key", "rhv_capture",
                 "rhv_device_registration", "rhv_device_enrollment",
-                "rhv_teacher_assignment", "rhv_membership", "rhv_student", "rhv_facility", "rhv_account")) {
+                "rhv_access_grant WHERE grant_kind='student_assignment'", "rhv_access_grant WHERE grant_kind='membership'", "rhv_student", "rhv_facility", "rhv_account")) {
             jdbc.update("DELETE FROM " + table);
         }
-        jdbc.update("UPDATE rhv_directory_version SET revision=1 WHERE singleton=1");
+        jdbc.update("UPDATE rhv_report_roster_history SET current_revision=1 WHERE directory_revision=0");
         jdbc.update("UPDATE rhv_intake_revision SET revision=0 WHERE singleton=1");
     }
 
@@ -214,13 +215,13 @@ class ReportExecutionReadIntegrationTest {
         assertEquals(400, get(teacher, PATH + "?facilityRevision=1&facilityRevision=2").statusCode());
         assertEquals(400, get(teacher, PATH + "?role=facility_admin").statusCode());
         assertEquals(400, get(teacher, detail + "0").statusCode());
-        jdbc.update("UPDATE rhv_teacher_assignment SET valid_until=? WHERE assignment_id='assignment-a'",
+        jdbc.update("UPDATE rhv_access_grant SET valid_until=? WHERE grant_kind='student_assignment' AND assignment_id='assignment-a'",
                 Timestamp.from(Instant.now().minusSeconds(1)));
         try {
             assertEquals(403, get(teacher, detail + document.get("revision")).statusCode());
             assertEquals(403, get(teacher, PATH + "?studentId=student-a").statusCode());
         } finally {
-            jdbc.update("UPDATE rhv_teacher_assignment SET valid_until=NULL WHERE assignment_id='assignment-a'");
+            jdbc.update("UPDATE rhv_access_grant SET valid_until=NULL WHERE grant_kind='student_assignment' AND assignment_id='assignment-a'");
         }
     }
 
@@ -269,11 +270,11 @@ class ReportExecutionReadIntegrationTest {
                 jdbc.update("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)",
                         account, account, passwordHash, Timestamp.from(beforeFirst));
             }
-            jdbc.update("INSERT INTO rhv_membership VALUES ('other-teacher-membership','other-teacher','facility-a','teacher',NULL,?,NULL)",
+            jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','other-teacher-membership','other-teacher','facility-a','teacher',NULL,?,NULL)",
                     Timestamp.from(beforeFirst));
-            jdbc.update("INSERT INTO rhv_membership VALUES ('admin-membership','admin','facility-a','facility_admin',NULL,?,NULL)",
+            jdbc.update("INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from,valid_until) VALUES ('membership','admin-membership','admin','facility-a','facility_admin',NULL,?,NULL)",
                     Timestamp.from(beforeFirst));
-            jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('assignment-b','other-teacher','facility-a','student-b',?,NULL)",
+            jdbc.update("INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until) VALUES ('student_assignment','assignment-b','other-teacher','facility-a','student-b',?,NULL)",
                     Timestamp.from(beforeFirst));
             jdbc.update("INSERT INTO rhv_student VALUES ('foreign-student','facility-b','다른 학습관 학생','active')");
         });
@@ -298,7 +299,7 @@ class ReportExecutionReadIntegrationTest {
             mutateRoster(2, afterFirst, () -> {
                 jdbc.update("UPDATE rhv_student SET display_name=? WHERE student_id='student-a'", "이름 변경 학생");
                 jdbc.update("INSERT INTO rhv_student VALUES ('student-c','facility-a','학생 다','active')");
-                jdbc.update("INSERT INTO rhv_teacher_assignment VALUES ('assignment-c','teacher','facility-a','student-c',?,NULL)",
+                jdbc.update("INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from,valid_until) VALUES ('student_assignment','assignment-c','teacher','facility-a','student-c',?,NULL)",
                         Timestamp.from(afterFirst));
             });
             fixture.clock.at = SECOND;
@@ -344,8 +345,8 @@ class ReportExecutionReadIntegrationTest {
             var command = new ReportDevelopmentCommand(jdbc, transactions, observations, fixture.clock, environment);
             fixture.clock.at = FIRST;
             jdbc.execute("""
-                    CREATE TRIGGER fail_first_slot BEFORE INSERT ON rhv_report_slot FOR EACH ROW
-                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='first slot failure'
+                    CREATE TRIGGER fail_first_slot BEFORE INSERT ON rhv_report_publication FOR EACH ROW
+                    BEGIN IF NEW.slot IS NOT NULL AND NEW.job_id IS NULL AND NEW.revision IS NULL THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='first slot failure'; END IF; END
                     """);
             try {
                 assertEquals("retryable_error", command.execute("first_22", config).get("status"));
@@ -451,11 +452,15 @@ class ReportExecutionReadIntegrationTest {
         }
         for (var event : records(object(fixture.input.get("sessions")).get("events"))) {
             jdbc.update("""
-                    INSERT INTO rhv_session_event_identity
-                    (event_id,session_id,sequence,facility_id,student_id,device_id,provenance)
-                    VALUES (?,?,?,'facility-a','student-a',?,'observation_intake')
-                    """, event.get("eventId"), event.get("sessionId"), event.get("sequence"), device);
-            jdbc.update("INSERT INTO rhv_session_event_revision (event_id,event_revision,occurred_at_ms,received_at_ms,record_json) VALUES (?,1,?,?,?)", event.get("eventId"),
+                    INSERT INTO rhv_study_session (session_id,facility_id,student_id)
+                    VALUES (?,'facility-a','student-a') ON DUPLICATE KEY UPDATE session_id=session_id
+                    """, event.get("sessionId"));
+            jdbc.update("""
+                    INSERT INTO rhv_study_event
+                        (event_id,event_revision,session_id,sequence,facility_id,student_id,device_id,provenance,
+                         occurred_at_ms,received_at_ms,record_json)
+                    VALUES (?,1,?,?,'facility-a','student-a',?,'observation_intake',?,?,?)
+                    """, event.get("eventId"), event.get("sessionId"), event.get("sequence"), device,
                     epoch(event.get("occurredAt")), epoch(event.get("receivedAt")), encode(event));
             jdbc.update("INSERT INTO rhv_intake_event_commit VALUES (?,1,?,?,'student')",
                     event.get("eventId"), event.get("sessionId"), ++commit);
@@ -476,7 +481,7 @@ class ReportExecutionReadIntegrationTest {
         new TransactionTemplate(transactions).executeWithoutResult(status -> {
             history.beforeMutation(revision, at);
             mutation.run();
-            jdbc.update("UPDATE rhv_directory_version SET revision=? WHERE singleton=1", revision + 1);
+            jdbc.update("UPDATE rhv_report_roster_history SET current_revision=? WHERE directory_revision=0", revision + 1);
             history.afterMutation(revision + 1, at);
         });
     }

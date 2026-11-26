@@ -127,10 +127,10 @@ MysqlReportPublicationRepository는 명시적ReportJobTransactions로발행하�
 
 ## 학생 단말의 15분 동기화 모드
 
-서버의 `/api/study-intervals/prepare`·`/sync`, 실제 촬영 stream·clock·정책·START/STOP 경로와 학습관 운영일 registry를 준비한 개발 환경에서 `frontend/.env.local`에 `VITE_STUDENT_INTERVAL_SYNC=true`를 명시하고 Vite를 다시 시작한다. 서버의 `RHV_STUDY_INTERVALS_ENABLED` 및 정책/기술 한도는 [서버 연결](local-development.md#단말-15분-동기화의-개발-연결)을 따른다. 이 플래그가 켜지면 촬영 정책/제어 전송도 필요하다. A 모델 자산 manifest와 모델 provenance 등록은 기존 절차를 적용한다. 설정이 없거나 맞지 않으면 준비 실패를 표시한다.
+서버의 `/api/study-intervals/prepare`·`/sync`, 실제 촬영 stream·clock·정책·START/STOP 경로와 학습관 운영일 registry를 준비한 개발 환경에서 Vite를 실행한다. 학생 화면은 V45 기준으로 15분 동기화를 사용한다. 서버의 `RHV_STUDY_INTERVALS_ENABLED` 및 정책/기술 한도는 [서버 연결](local-development.md#단말-15분-동기화의-개발-연결)을 따른다. 촬영 정책과 시작·종료 제어 전송도 필요하다. A 모델 자산 manifest와 모델 provenance 등록은 기존 절차를 적용한다. 설정이 없거나 맞지 않으면 준비 실패를 표시한다.
 
 단말은 A 판독 상세를 먼저 계정·학생·기기별 IndexedDB에 저장한다. 상세는 최초 영속 저장 기준7일이며 원사진의 OS 폴더 보관·선정사진 전송과 별도다. 닫힌15분 구간과 종료 부분 구간을 고정 outbox로 만들고 기기별 분산 시점에 전송한다. START/STOP 제어는 기존 즉시 전송을 유지한다. 이 모드에서는 사진별 capture/analysis HTTP와 기존 전체사진 evidence polling을 실행하지 않는다.
 
 기본 구간 ACK와 최근30분 ACK는 독립 저장한다. 앞선 source나 정정이 미도착하면 기본 ACK를 유지하면서 최근 상태를 재시도한다. 원문·hash·최초 receipt는 재시작/응답 유실에도 바꾸지 않는다. 상세7일 정리는 outbox ACK나 서버 확정분을 삭제하지 않으며 미전송 만료/저장 실패를 성공으로 표시하지 않는다. 브라우저의 영속 저장 승인/용량 확인 결과와 남은 전송·실패 상태를 함께 표시한다.
 
-기존 raw 모드는 플래그를 설정하지 않은 경로로 유지한다. 같은 capture stream의 입력 모드는 서버에서 보호하므로 새 구간을 이미 확정한 stream을 raw로 다시 전송하지 않는다. 보고/선정사진/교사 구간 조회의 새 후속 WI 완료는 각 WI 결과에 따르며 이 단말 연결만으로 완료로 표시하지 않는다.
+V45 전환 전에 구형 단말의 미전송 자료를 먼저 동기화하고, 구형 수신 경로와 기존 발행 작업을 정리한다. V29에서 올릴 때는 V30이 쓰기 중지 상태의 구형 단건 판독·서버 전송 자료와 미완료 보고 작업을 첫 영구 스키마 변경 전에 검사한다. V45가 퇴역 직전 같은 조건을 다시 검사한다. 실패하면 우선 백업과 실패한 버전의 변경 여부를 확인한다. 영구 스키마 변경이 시작된 뒤 실패한 경우에는 백업을 복원한 복제본으로 다시 검증한다. 보고/선정사진/교사 구간 조회의 새 후속 WI 완료는 각 WI 결과에 따르며 이 단말 연결만으로 완료로 표시하지 않는다.
