@@ -3,6 +3,7 @@ package com.runnershigh.service.access;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import com.runnershigh.service.auth.AccountPrincipal;
 import com.runnershigh.service.auth.AuthAccountRepository;
 import com.runnershigh.service.auth.AuthPolicy;
@@ -47,6 +48,24 @@ public class DirectoryTransactions {
             Function<Context, T> operation) {
         if (action == null) throw new AccessDeniedException("forbidden");
         return execute(principal, action, facilityId, studentId, null, false, true, operation);
+    }
+
+    /** Rechecks time-bound authority after a queued live observation has waited for its own locks. */
+    public <T> T applyLiveObservation(AccountPrincipal principal, String facilityId, String studentId, Supplier<T> operation) {
+        String action = "observation.write";
+        return concurrentRead(principal, action, facilityId, studentId, context -> {
+            T result = operation.get();
+            Instant now = clock.instant();
+            if (!accounts.isCurrent(principal) || !now.isBefore(principal.issuedAt().plus(policy.absoluteTimeout()))) {
+                throw new BadCredentialsException("unauthenticated");
+            }
+            var decision = access.authorizeConcurrentLocked(principal.accountId(), action, facilityId, studentId, now);
+            if (!(decision instanceof AccessDecision.Allowed allowed)
+                    || !context.authorization().scope().equals(allowed.scope())) {
+                throw new AccessDeniedException("forbidden");
+            }
+            return result;
+        });
     }
     public <T> T write(AccountPrincipal principal, String action, String facilityId, String studentId,
             String expectedVersion, Function<Context, T> operation) {
