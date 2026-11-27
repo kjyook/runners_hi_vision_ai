@@ -5,6 +5,7 @@ import type { AuthController } from "../auth/controller.ts";
 import type { StudyWorkspaceController } from "../study/controller.ts";
 import { CaptureWorkspaceController } from "./workspace-controller.ts";
 import { PhotoRetentionController } from "./retention-controller.ts";
+import { useLocalPhotoRelay } from "./photo-relay.ts";
 import "./workspace.css";
 
 const issues: Readonly<Record<string, string>> = {
@@ -125,6 +126,7 @@ export function StudentCaptureWorkspace({ auth, study, onObservation }: {auth: A
   const observe = useRef(onObservation); observe.current = onObservation;
   const video = useRef<HTMLVideoElement>(null);
   const [controller, setController] = useState<CaptureWorkspaceController | null>(null);
+  useLocalPhotoRelay(controller);
   const [retention, setRetention] = useState<PhotoRetentionController | null>(null);
   const host = useSyncExternalStore(study.subscribe, study.getSnapshot, study.getSnapshot);
   const session = useSyncExternalStore(auth.subscribe, auth.getSnapshot, auth.getSnapshot);

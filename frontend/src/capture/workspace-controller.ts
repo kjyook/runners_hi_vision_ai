@@ -1,4 +1,4 @@
-import { type CaptureStreamBinding, type DeviceConnectionView, type StudyIntervalRenewal, isServiceId, validateStudentCaptureSettingsResult, type StudentCaptureSettings } from "@runners-high/contracts";
+import { type LocalPhotoRelayOffer, type CaptureStreamBinding, type DeviceConnectionView, type StudyIntervalRenewal, isServiceId, validateStudentCaptureSettingsResult, type StudentCaptureSettings } from "@runners-high/contracts";
 import type { AuthController } from "../auth/controller.ts";
 import type { StudyWorkspaceController } from "../study/controller.ts";
 import { createCaptureTimeSource, type CaptureTimeSource } from "../../lib/capture/capture-time.ts";
@@ -9,7 +9,7 @@ import { createLocalPhotoStore } from "../../lib/capture/photo-store.ts";
 import { startPhotoMaintenance, type PhotoMaintenance } from "../../lib/capture/maintenance.ts";
 import { StudyCaptureProducer, type CaptureProducerState, type CaptureProducerPorts } from "../../lib/capture/scheduler.ts";
 import { sameBinding, sameOwner } from "../../lib/capture/policy.ts";
-import type { FindLocalPhotoResult, LocalPhotoIndex, LocalPhotoStore, LocalPhotoStorePorts, LocalPhotoRecord, LocalFolderRecord, CaptureSessionBinding, PhotoDirectoryHandle, CaptureProducerEvent } from "../../lib/capture/types.ts";
+import type { FindLocalPhotoResult, ReadLocalPhotoResult, LocalPhotoIndex, LocalPhotoStore, LocalPhotoStorePorts, LocalPhotoRecord, LocalFolderRecord, CaptureSessionBinding, PhotoDirectoryHandle, CaptureProducerEvent } from "../../lib/capture/types.ts";
 import { CaptureProtocolController, type CaptureProtocolSnapshot } from "./protocol-controller.ts";
 import { createCaptureCookieTransport, type CaptureApiTransport } from "./transport.ts";
 import { openDeliveryStore } from "./delivery-store.ts";
@@ -277,6 +277,17 @@ export class CaptureWorkspaceController {
     return !signal.aborted && this.resourceCurrent(resources) && this.grant() && this.currentPhotoOwner(resources.owner)
       ? result
       : { status: "failed", reason: "cancelled" };
+  }
+  async readRelayPhoto(offer: LocalPhotoRelayOffer, consume: (bytes: Uint8Array<ArrayBuffer>, signal: AbortSignal) => Promise<void>,
+    signal: AbortSignal): Promise<ReadLocalPhotoResult> {
+    const resources = this.resources;
+    const scope = this.captureDeliveryScope();
+    const current = scope?.currentGrant();
+    if (!resources || !scope || !current || !sameOwner(offer, current.owner)) {
+      return { status: "failed", reason: "unauthorized" };
+    }
+    const combined = AbortSignal.any([scope.signal, signal]);
+    return resources.store.readRelay(offer, bytes => consume(bytes, combined), combined);
   }
   getSnapshot = (): CaptureWorkspaceSnapshot => this.state;
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };

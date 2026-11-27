@@ -1,6 +1,6 @@
 import { isServiceId } from "@runners-high/contracts";
 import { isCaptureOwner, isLocalPhotoRecord, sameOwner } from "./policy.ts";
-import type { LocalFolderRecord, LocalPhotoIndex, LocalPhotoRecord, PhotoDirectoryHandle } from "./types.ts";
+import type { CaptureOwner, LocalFolderRecord, LocalPhotoIndex, LocalPhotoRecord, PhotoDirectoryHandle } from "./types.ts";
 
 const VERSION = 1;
 const PHOTOS = "photos";
@@ -243,6 +243,23 @@ function createIndex(db: IDBDatabase): LocalPhotoIndex & { close(): void } {
             if (raw === undefined) { result(null); return; }
             assertPhoto(raw);
             if (raw.ref.evidenceId !== evidenceId) throw failure("index_corrupt");
+            result(structuredClone(raw));
+          } catch (error) { fail(error); }
+        };
+      });
+    },
+    async getByCapture(owner: CaptureOwner, captureId: string) {
+      const scope = { facilityId: owner.facilityId, studentId: owner.studentId, deviceId: owner.deviceId };
+      if (!isCaptureOwner(scope) || !isServiceId(captureId)) throw failure("invalid_input");
+      const key = [scope.facilityId, scope.studentId, scope.deviceId, captureId];
+      return transact([PHOTOS], "readonly", (tx, result, fail) => {
+        const request = tx.objectStore(PHOTOS).index(CAPTURE_INDEX).get(key);
+        request.onsuccess = () => {
+          try {
+            const raw: unknown = request.result;
+            if (raw === undefined) { result(null); return; }
+            assertPhoto(raw);
+            if (!sameOwner(scope, raw.ref) || raw.ref.captureId !== captureId) throw failure("index_corrupt");
             result(structuredClone(raw));
           } catch (error) { fail(error); }
         };

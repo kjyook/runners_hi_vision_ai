@@ -12,10 +12,17 @@ import com.runnershigh.service.intervals.StudyIntervalAggregation;
 import com.runnershigh.service.intervals.StudyIntervalSyncWire;
 import com.runnershigh.service.intervals.StudyIntervalWire;
 import com.runnershigh.service.shared.ServiceTime;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.net.URI;
+import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.security.MessageDigest;
 import java.sql.Timestamp;
 import java.time.*;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -559,6 +566,7 @@ class IntervalReportSourceHttpMysqlTest {
 
 /** Exercises interval-only reporting against the final physical schema and production bean conditions. */
 @Testcontainers
+@org.springframework.test.annotation.DirtiesContext(classMode=org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 @Import(IntervalReportSourceHttpMysqlTest.Clocks.class)
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
     "spring.datasource.hikari.maximum-pool-size=5","server.servlet.session.timeout=72h","server.servlet.session.cookie.secure=false","rhv.bootstrap.enabled=false",
@@ -592,5 +600,72 @@ class ConsolidatedReportHttpMysqlTest {
         assertEquals(37,fixture.jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type='BASE TABLE'",Long.class));
         fixture.seed(false);
         fixture.predecessorArrivingAfter22OnlyJoinsTheRenewedEpisodeInThe02Report();
+    }
+
+    @Test
+    void reportSelectionRelaysOnlyTheBoundDevicePhotoWithThePublishedDigest() throws Exception {
+        var fixture = new IntervalReportSourceHttpMysqlTest();
+        context.getAutowireCapableBeanFactory().autowireBean(fixture);
+        fixture.seed(false);
+        var authorizedAt = Timestamp.from(fixture.clock.instant().minusSeconds(60));
+        fixture.jdbc.update("INSERT INTO rhv_account VALUES ('admin','admin.login',?,'active',1,?)",
+                fixture.encoder.encode(CaptureClockHttpIntegrationTest.PASSWORD), authorizedAt);
+        fixture.jdbc.update("""
+                INSERT INTO rhv_access_grant (grant_kind,membership_id,account_id,facility_id,role,valid_from)
+                VALUES ('membership','report-photo-admin','admin','facility','facility_admin',?)
+                """, authorizedAt);
+        var run = fixture.run();
+        byte[] photo;
+        try (var output = new ByteArrayOutputStream()) {
+            var image = new BufferedImage(3, 3, BufferedImage.TYPE_INT_RGB);
+            assertTrue(ImageIO.write(image, "jpeg", output));
+            photo = output.toByteArray();
+        }
+        String expected = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(photo));
+        var batch = new LinkedHashMap<>(fixture.batch(run, "report-relay", run.anchor(), run.anchor() + 2_000));
+        batch.put("candidates", List.of(map("evidenceId", "report-image", "captureId", "report-capture",
+                "contentHash", expected, "mimeType", "image/jpeg", "byteSize", photo.length,
+                "capturedAt", iso(run.anchor()), "reason", "phone_interaction_observed", "episodeKey", "report-relay-episode")));
+        fixture.clock.advanceTo(run.anchor() + 2_500);
+        fixture.accepted(run, StudyIntervalWire.batch(batch));
+        fixture.anchor();
+        fixture.clock.advanceTo(IntervalReportSourceHttpMysqlTest.FIRST + 1_000);
+        fixture.publish();
+        var admin = fixture.http.login("admin");
+        var published = fixture.target(fixture.index(admin), "student");
+        String api = "/api/local-photos";
+        var selection = map("kind", "report", "facilityId", "facility", "studentId", "student",
+                "serviceDate", IntervalReportSourceHttpMysqlTest.DATE.toString(), "reportId", published.get("reportId"),
+                "revision", published.get("revision"), "evidenceId", "report-image");
+        var created = fixture.http.post(admin, api + "/requests", selection);
+        assertEquals(201, created.statusCode(), created.body());
+        String requestId = (String) fixture.http.body(created).get("requestId");
+        var origin = "http://127.0.0.1:" + fixture.port;
+        var view = admin.http().sendAsync(HttpRequest.newBuilder(URI.create(origin + api + "/requests/" + requestId + "/view"))
+                .header("Sec-Fetch-Site", "same-origin").GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+        var student = run.active().client();
+        var device = map("facilityId", "facility", "studentId", "student", "deviceId", run.active().device());
+        var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        HttpResponse<String> offer;
+        do {
+            offer = fixture.http.post(student, api + "/device/poll", device);
+            if (offer.statusCode() == 204) Thread.sleep(50);
+        } while (offer.statusCode() == 204 && System.nanoTime() < deadline);
+        assertEquals(200, offer.statusCode(), offer.body());
+        assertEquals(expected, fixture.http.body(offer).get("expectedHash"));
+        assertEquals("report-capture", fixture.http.body(offer).get("captureId"));
+        var upload = HttpRequest.newBuilder(URI.create(origin + api + "/device/" + requestId + "/image"))
+                .header("Content-Type", "image/jpeg").header("X-CSRF-TOKEN", fixture.http.csrf(student));
+        byte[] other = photo.clone();
+        other[20] ^= 1;
+        var rejected = student.http().send(upload.POST(HttpRequest.BodyPublishers.ofByteArray(other)).build(),
+                HttpResponse.BodyHandlers.discarding());
+        assertEquals(422, rejected.statusCode());
+        var submitted = student.http().send(upload.POST(HttpRequest.BodyPublishers.ofByteArray(photo)).build(),
+                HttpResponse.BodyHandlers.discarding());
+        assertEquals(204, submitted.statusCode());
+        var shown = view.get(5, TimeUnit.SECONDS);
+        assertEquals(200, shown.statusCode());
+        assertArrayEquals(photo, shown.body());
     }
 }

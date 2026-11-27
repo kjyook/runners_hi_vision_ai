@@ -1,5 +1,5 @@
 import type {
-  CaptureSubmission, EvidenceFetchRequest, EvidenceImageMimeType, LocalEvidenceRef,
+  CaptureSubmission, EvidenceFetchRequest, EvidenceImageMimeType, LocalEvidenceRef, LocalPhotoRelayOffer,
   StoredCapture,
 } from "@runners-high/contracts";
 
@@ -65,6 +65,7 @@ export interface LocalPhotoRecord {
 }
 export interface LocalPhotoIndex {
   get(evidenceId: string): Promise<LocalPhotoRecord | null>;
+  getByCapture(owner: CaptureOwner, captureId: string): Promise<LocalPhotoRecord | null>;
   /** Atomic CAS. The quota mode changes only the filename of a never-stored reservation. */
   put(record: LocalPhotoRecord, expectedRevision: number | null, mode?: "rotate-quota-reservation"): Promise<boolean>;
   list(): Promise<readonly LocalPhotoRecord[]>;
@@ -128,6 +129,8 @@ export interface LocalPhotoStore {
   save(input: SaveLocalPhoto, signal?: AbortSignal): Promise<SaveLocalPhotoResult>;
   cleanup(signal?: AbortSignal): Promise<readonly CleanupPhotoResult[]>;
   find(evidenceId: string, signal?: AbortSignal): Promise<FindLocalPhotoResult>;
+  readRelay(offer: LocalPhotoRelayOffer, consume: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>,
+    signal: AbortSignal): Promise<ReadLocalPhotoResult>;
   /** Exact bytes are available only inside a bounded lease; beforeRead runs after taking it. */
   read(request: EvidenceFetchRequest | LocalPhotoSelection,
     consume: (bytes: Uint8Array, signal: AbortSignal) => Promise<void>,

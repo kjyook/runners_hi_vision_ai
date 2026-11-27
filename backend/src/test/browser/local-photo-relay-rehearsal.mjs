@@ -1,0 +1,142 @@
+/* global document, navigator, crypto, URL, TextEncoder */
+import assert from "node:assert/strict";
+import { rename, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const [frontend, springPort, output] = process.argv.slice(2);
+const { chromium } = await import(pathToFileURL(process.env.RHV_PLAYWRIGHT_MODULE));
+const { createServer } = await import(pathToFileURL(resolve(frontend, "node_modules/vite/dist/node/index.js")));
+const password = process.env.RHV_BROWSER_FIXTURE_PASSWORD;
+delete process.env.RHV_BROWSER_FIXTURE_PASSWORD;
+
+const vite = await createServer({
+  root: frontend, configFile: resolve(frontend, "vite.config.ts"),
+  cacheDir: resolve(output, "vite-cache"),
+  server: { host: "127.0.0.1", port: 0, strictPort: true, hmr: false,
+    proxy: { "/api": { target: `http://127.0.0.1:${springPort}`, changeOrigin: false } } },
+});
+let studentBrowser, adminBrowser;
+try {
+  await vite.listen(0);
+  const origin = `http://127.0.0.1:${vite.httpServer.address().port}`;
+  const chrome = { executablePath: process.env.RHV_CHROME_PATH, headless: true };
+  studentBrowser = await chromium.launch(chrome);
+  const student = await studentBrowser.newPage();
+  const studentRequests = [];
+  student.on("response", response => {
+    const path = new URL(response.url()).pathname;
+    if (path.startsWith("/api/")) studentRequests.push([path, response.status()]);
+  });
+  async function login(page, account, expectedPath) {
+    await page.goto(origin);
+    await page.getByLabel("아이디", { exact: true }).fill(account + ".login");
+    await page.getByLabel("비밀번호", { exact: true }).fill(password);
+    await page.getByRole("button", { name: "로그인", exact: true }).click();
+    await page.waitForURL(url => url.pathname === expectedPath);
+  }
+
+  const connection = student.waitForResponse(response =>
+    /\/api\/student-devices\/[^/]+\/connect$/.test(new URL(response.url()).pathname)
+      && response.request().method() === "POST" && response.ok());
+  await login(student, "student", "/student");
+  const connected = await (await connection).json();
+  const deviceId = connected.deviceId;
+  assert.ok(deviceId);
+  await student.getByRole("link", { name: /학습하기/ }).click();
+  await student.waitForURL("**/student/study");
+  try {
+    await student.getByText(/학습 기기 연결됨/).waitFor();
+  } catch (error) {
+    await writeFile(resolve(output, "student-diagnostics.json"), JSON.stringify({
+      url: student.url(), body: await student.locator("body").innerText(), requests: studentRequests,
+    }, null, 2));
+    throw error;
+  }
+
+  const photo = await student.evaluate(async deviceId => {
+    const { openLocalPhotoIndex } = await import("/lib/capture/indexed-db.ts");
+    const { createLocalPhotoStore } = await import("/lib/capture/photo-store.ts");
+    const { createBrowserCaptureLocks } = await import("/lib/capture/browser-locks.ts");
+    const owner = { facilityId: "facility", studentId: "student", deviceId };
+    const digest = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+      byte => byte.toString(16).padStart(2, "0")).join("");
+    const name = "rhv-photos-v1-" + await digest(new TextEncoder().encode(JSON.stringify(["student", "facility", "student", deviceId])));
+    const canvas = document.createElement("canvas");
+    canvas.width = 240;
+    canvas.height = 128;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#23796b";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "22px sans-serif";
+    ctx.fillText("Synthetic capture", 22, 70);
+    const image = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg"));
+    const bytes = new Uint8Array(await image.arrayBuffer());
+    const contentHash = await digest(bytes);
+    const capturedAt = new Date(Date.now() - 86_400_000).toISOString();
+    const folderId = "synthetic-browser-folder";
+    // An isolated Chrome origin-private folder supplies only a synthetic file to the real photo index.
+    const directory = await navigator.storage.getDirectory();
+    const handle = await directory.getDirectoryHandle(folderId, { create: true });
+    const index = await openLocalPhotoIndex({ name });
+    try {
+      await index.rememberFolder({ folderId, owner, handle });
+      const store = createLocalPhotoStore({ index, locks: createBrowserCaptureLocks(), clock: { now: Date.now },
+        currentOwner: () => owner, authorizeRequest: async () => false, freeBytes: async () => null });
+      const evidenceId = "browser-evidence";
+      const saved = await store.save({ capture: {
+        schemaVersion: 1, ...owner, sessionId: "session-browser-alert", captureId: "browser-capture",
+        captureSequence: 1, capturedAt, captureStreamId: "fixture-stream", capturePurpose: "study_analysis",
+        samplingPolicyVersion: "fixture-capture", analysisScheduleVersion: "fixture-analysis", analysisSlotId: "slot-0",
+        analysisEligibility: "eligible", clockSyncId: null, clockUncertaintyMs: null,
+        targetScope: "assigned_study_place", imageRef: { evidenceId, contentHash },
+      }, evidenceId, captureTimeTrust: "unverified", bytes, mimeType: "image/jpeg", folderId,
+      policy: { version: "fixture-retention", retentionDays: 7, maxLocalImageBytes: 100_000,
+        minFreeBytes: 0, maxTransferGraceMs: 0 } });
+      if (saved.status !== "stored") throw new Error("Synthetic file not saved: " + saved.reason);
+      return { deviceId, capturedAt, contentHash, byteSize: bytes.length };
+    } finally { index.close(); }
+  }, deviceId);
+  await writeFile(resolve(output, "ready.tmp"), JSON.stringify(photo));
+  await rename(resolve(output, "ready.tmp"), resolve(output, "ready.json"));
+
+  const uploads = [];
+  student.on("request", request => {
+    if (new URL(request.url()).pathname.startsWith("/api/local-photos/device/") && request.url().endsWith("/image"))
+      uploads.push({ contentType: request.headers()["content-type"], length: request.postDataBuffer()?.length });
+  });
+
+  adminBrowser = await chromium.launch(chrome);
+  const admin = await adminBrowser.newPage();
+  await login(admin, "admin", "/supervisor");
+  await admin.goto(origin + "/supervisor/alerts");
+  await admin.getByRole("button", { name: /Student.*근거 사진 1장/ }).last().click();
+  const row = admin.locator("li").filter({ hasText: "browser-capture" });
+  await row.getByRole("button", { name: "사진 열기", exact: true }).click();
+  const image = row.getByRole("img", { name: "학생 촬영 단말의 선택한 근거 사진" });
+  await image.waitFor({ timeout: 22_000 });
+  const rendered = await image.evaluate(async htmlImage => {
+    await htmlImage.decode();
+    const blob = await fetch(htmlImage.src).then(response => response.blob());
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer())),
+      byte => byte.toString(16).padStart(2, "0")).join("");
+    return { src: htmlImage.src, hash, width: htmlImage.naturalWidth };
+  });
+  assert.equal(rendered.hash, photo.contentHash);
+  assert.equal(rendered.width, 240);
+  assert.match(rendered.src, /^blob:/);
+  assert.deepEqual(uploads, [{ contentType: "image/jpeg", length: photo.byteSize }]);
+  await row.getByRole("button", { name: "사진 닫기", exact: true }).click();
+  assert.equal(await image.count(), 0);
+  assert.equal(await admin.evaluate(url => fetch(url).then(() => true, () => false), rendered.src), false);
+  await writeFile(resolve(output, "browser-result.json"), JSON.stringify({
+    status: "pass", originalMime: "image/jpeg", exactBytes: photo.byteSize, renderedWidth: rendered.width,
+    originalStorage: "isolated Chrome origin-private directory with IndexedDB handle", browserContexts: 2,
+    server: "real Spring Boot / MySQL fixture", console: "/supervisor/alerts", previousDayAlert: true, blobRevokedOnClose: true,
+  }, null, 2));
+} finally {
+  await adminBrowser?.close();
+  await studentBrowser?.close();
+  await vite.close();
+}

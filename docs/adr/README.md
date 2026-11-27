@@ -1,5 +1,7 @@
 # 중요한 결정 이력
 
+관리자 근거 사진 중계, RabbitMQ의 두 수신 대기열, 학생별 종료 보고는 [ADR-0012](0012-on-demand-photos-queues-and-student-end-reports.md)에서 확정했다.
+
 서버 보관 기간과 출시 범위는 [ADR-0010](0010-retention-and-release-scope.md)에서 확정했다. 상세 타임라인은 30일, 일일 보고와 교사 확인은 90일이며 출시 후보에서 예전 화면과 JPEG 업로드를 비활성화한다.
 
 최신 사진 저장 결정은 [ADR-0009](0009-local-photo-references-only.md)이다. 아래 ADR-0008의 15분 동기화 설계를 사용하며 사진의 서버 사본 정책은 ADR-0009를 따른다.
