@@ -1,4 +1,4 @@
-import { type LocalPhotoRelayOffer, type CaptureStreamBinding, type DeviceConnectionView, type StudyIntervalRenewal, isServiceId, validateStudentCaptureSettingsResult, type StudentCaptureSettings } from "@runners-high/contracts";
+import { type LocalPhotoRelayOffer, type CapturePlanEventReceipt, type CaptureStreamBinding, type DeviceConnectionView, type StudyIntervalRenewal, isServiceId, validateCapturePlanEventResult, validateStudentCaptureSettingsResult, type StudentCaptureSettings } from "@runners-high/contracts";
 import type { AuthController } from "../auth/controller.ts";
 import type { StudyWorkspaceController } from "../study/controller.ts";
 import { createCaptureTimeSource, type CaptureTimeSource } from "../../lib/capture/capture-time.ts";
@@ -9,7 +9,7 @@ import { createLocalPhotoStore } from "../../lib/capture/photo-store.ts";
 import { startPhotoMaintenance, type PhotoMaintenance } from "../../lib/capture/maintenance.ts";
 import { StudyCaptureProducer, type CaptureProducerState, type CaptureProducerPorts } from "../../lib/capture/scheduler.ts";
 import { sameBinding, sameOwner } from "../../lib/capture/policy.ts";
-import type { FindLocalPhotoResult, ReadLocalPhotoResult, LocalPhotoIndex, LocalPhotoStore, LocalPhotoStorePorts, LocalPhotoRecord, LocalFolderRecord, CaptureSessionBinding, PhotoDirectoryHandle, CaptureProducerEvent } from "../../lib/capture/types.ts";
+import type { FindLocalPhotoResult, ReadLocalPhotoResult, LocalPhotoIndex, LocalPhotoStore, LocalPhotoStorePorts, LocalPhotoRecord, LocalFolderRecord, CaptureSessionBinding, CaptureTimeReading, PhotoDirectoryHandle, CaptureProducerEvent } from "../../lib/capture/types.ts";
 import { CaptureProtocolController, type CaptureProtocolSnapshot } from "./protocol-controller.ts";
 import { createCaptureCookieTransport, type CaptureApiTransport } from "./transport.ts";
 import { openDeliveryStore } from "./delivery-store.ts";
@@ -83,6 +83,7 @@ const evidenceIdlePollMs = 15_000;
 const evidenceReceiptRetryMs = 2_000;
 const evidenceMetadataScanMs = 60_000;
 const evidenceTriggeredScanMinMs = 5_000;
+const endStopWaitMs = 3_500;
 function browserRuntime(): CaptureWorkspaceRuntime {
   return {
     settings: createStudentCaptureSettingsTransport(), timer: browserTimer,
@@ -184,12 +185,26 @@ interface Resources {
   lastEvidenceScan: number;
   evidenceScanRequested: boolean;
   activePlan: CapturePlanStart | null;
+  lastStop: ClosedCapturePlan | null;
   planDirty: boolean;
   planDrain: Promise<void> | null;
   folder: LocalFolderRecord | null;
   pendingFolder: LocalFolderRecord | null;
   offlineRetention: OfflinePhotoRetention | null;
 }
+interface ClosedCapturePlan {
+  readonly start: CapturePlanStart;
+  readonly reading: CaptureTimeReading | null;
+  receipt: CapturePlanEventReceipt | null;
+  notify?: () => void;
+}
+function acknowledgeStop(stop: ClosedCapturePlan | null, receipt: CapturePlanEventReceipt) {
+  if (!stop || receipt.kind !== "stop" || receipt.planId !== stop.start.planId) return;
+  if (receipt.verification === "verified" && receipt.occurredAt !== stop.reading?.capturedAt) return;
+  stop.receipt = receipt;
+  stop.notify?.();
+}
+export type ResumeCaptureAfterRejectedEnd = () => Promise<boolean>;
 export interface CaptureDeliveryScope {
   readonly currentGrant: () => DeliveryGrant | null;
   readonly signal: AbortSignal;
@@ -230,6 +245,9 @@ export class CaptureWorkspaceController {
   private disposed = false;
   private syncing = false;
   private updatingResources = false;
+  private waitingForEndStop = false;
+  private endStopTask: Promise<ResumeCaptureAfterRejectedEnd | null> | null = null;
+  private stopGeneration = 0;
   private available: boolean;
   private pageHidden = false;
   private owner: DeliveryOwner | null = null;
@@ -366,9 +384,9 @@ export class CaptureWorkspaceController {
       }
       const protocol = r.protocol.getSnapshot(), producer = r.producer.getSnapshot(), camera = r.camera.getState();
       const binding = this.binding(), stream = r.protocol.activeBinding();
-      const canPrepareCamera = !!binding && !this.renewalAttempt && camera.status !== "starting";
+      const canPrepareCamera = !!binding && !this.waitingForEndStop && !this.renewalAttempt && camera.status !== "starting";
       const policy = this.usablePolicy(r, stream);
-      const canCapture = !!binding && !!stream && sameBinding(binding, stream) && this.state.folder === "ready" && camera.status === "ready"
+      const canCapture = !this.waitingForEndStop && !!binding && !!stream && sameBinding(binding, stream) && this.state.folder === "ready" && camera.status === "ready"
         && (!(this.options.requirePlanPolicy || this.options.intervalSync) || !!policy)
         && (!r.interval || ["ready", "sending"].includes(r.interval.getSnapshot().phase));
       const running = producer.phase === "running" || producer.phase === "acquiring";
@@ -672,6 +690,12 @@ export class CaptureWorkspaceController {
           this.options.onCaptureAcknowledged?.(event, scope);
         }
       },
+      onPlanAcknowledged: (grant, receipt) => {
+        const current = this.resourceCurrent(r) ? this.grant() : null;
+        if (current && current.epoch === grant.epoch && sameDeliveryOwner(current.owner, grant.owner)) {
+          acknowledgeStop(r.lastStop, receipt);
+        }
+      },
       nextLeaseToken: () => this.nextId(), timer: runtime.timer, pollMs: settings.delivery.pollMs });
     rollback.push(() => dispatcher.stop());
     const maintenance = runtime.maintenance({ cleanup: async signal => {
@@ -701,7 +725,7 @@ export class CaptureWorkspaceController {
       if (this.resourceCurrent(r)) this.publish({ issue: "cleanup_failed" });
     }, settings.maintenanceIntervalMs);
     rollback.push(() => maintenance.stop());
-    const r: Resources = { owner, settings, photos, delivery, plans, time, transport, protocol, planPolicy, camera, producer, dispatcher, analysis, maintenance, evidence, interval, store, folder: null, pendingFolder: null, offlineRetention: null, disposeSubscriptions: [], grantAbort: new AbortController(), evidencePass: null, nextEvidencePoll: -Infinity, lastEvidenceScan: -Infinity, evidenceScanRequested: true, activePlan: null, planDirty: true, planDrain: null };
+    const r: Resources = { owner, settings, photos, delivery, plans, time, transport, protocol, planPolicy, camera, producer, dispatcher, analysis, maintenance, evidence, interval, store, folder: null, pendingFolder: null, offlineRetention: null, disposeSubscriptions: [], grantAbort: new AbortController(), evidencePass: null, nextEvidencePoll: -Infinity, lastEvidenceScan: -Infinity, evidenceScanRequested: true, activePlan: null, lastStop: null, planDirty: true, planDrain: null };
     installed = r; this.resources = r;
     const subscriptions = r.disposeSubscriptions as (() => void)[];
     for (const source of [camera, protocol, producer, dispatcher, analysis, ...(planPolicy ? [planPolicy] : []), ...(interval ? [interval] : [])] as Source<unknown>[]) {
@@ -781,8 +805,9 @@ export class CaptureWorkspaceController {
     }
   }
   private reconcilePlans(r: Resources): Promise<void> {
-    if (!(this.options.deliverPlanEvents || this.options.intervalSync) || !r.planDirty || !this.resourceCurrent(r)) return Promise.resolve();
+    if (!(this.options.deliverPlanEvents || this.options.intervalSync) || !this.resourceCurrent(r)) return Promise.resolve();
     if (r.planDrain) return r.planDrain;
+    if (!r.planDirty) return Promise.resolve();
     const scope = this.captureDeliveryScope();
     if (!scope?.currentGrant()) return Promise.resolve();
     r.planDirty = false;
@@ -870,7 +895,7 @@ export class CaptureWorkspaceController {
   async prepareCamera(): Promise<boolean> {
     const r = this.resources;
     // Starting a camera before the study START reply puts it on the old authority epoch.
-    if (!r || !this.resourceCurrent(r) || !this.binding() || this.renewalAttempt) return false;
+    if (!r || !this.resourceCurrent(r) || !this.binding() || this.waitingForEndStop || this.renewalAttempt) return false;
     const epoch = this.epoch;
     return this.openCamera(r, () => this.resourceCurrent(r) && epoch === this.epoch && !!this.grant());
   }
@@ -961,7 +986,7 @@ export class CaptureWorkspaceController {
     }
   }
   async start(): Promise<boolean> {
-    if (this.renewalAttempt || this.startAttempt) return false;
+    if (this.waitingForEndStop || this.renewalAttempt || this.startAttempt) return false;
     const r = this.resources; if (!r || !this.resourceCurrent(r)) return false;
     this.synchronize(); this.updateResources(r);
     return !this.renewalAttempt && this.beginCapture(r);
@@ -1037,6 +1062,7 @@ export class CaptureWorkspaceController {
       },
       recordStop: async (reading, reason, captureEnabled) => {
         if (!planStart) throw new Error("plan_start_missing");
+        r.lastStop = { start: planStart, reading, receipt: null };
         await r.plans.stop(planStart, { reading, reason, captureEnabled });
         await r.interval?.recordStop(planStart, { reading, reason, captureEnabled });
         if (r.activePlan === planStart) r.activePlan = null;
@@ -1047,6 +1073,7 @@ export class CaptureWorkspaceController {
     this.updateResources(r); return started;
   }
   stop(): void {
+    this.stopGeneration++;
     this.cancelCaptureContinuation();
     this.startAttempt = null;
     const r = this.resources; if (!r) return;
@@ -1055,6 +1082,85 @@ export class CaptureWorkspaceController {
       await r.interval?.seal(true);
       if (this.resourceCurrent(r) && this.grant()) await r.interval?.flush();
     }).catch(error => { if (this.resourceCurrent(r)) this.publish({ issue: issueCode(error) }); });
+  }
+  stopBeforeSessionEnd(): Promise<ResumeCaptureAfterRejectedEnd | null> {
+    if (this.endStopTask) return this.endStopTask;
+    const task = Promise.resolve().then(() => this.finishCaptureBeforeEnd()).finally(() => {
+      if (this.endStopTask === task) this.endStopTask = null;
+    });
+    this.endStopTask = task;
+    return task;
+  }
+  private async finishCaptureBeforeEnd(): Promise<ResumeCaptureAfterRejectedEnd | null> {
+    const r = this.resources, binding = this.binding();
+    if (!r || !binding) return null;
+    const folder = r.folder;
+    const phase = r.producer.getSnapshot().phase;
+    const wasCapturing = phase === "running" || phase === "acquiring" || this.renewalAttempt?.resume === true;
+    this.waitingForEndStop = true;
+    this.stop();
+    const stopGeneration = this.stopGeneration;
+    try {
+      const scope = this.captureDeliveryScope();
+      if ((this.options.deliverPlanEvents || this.options.intervalSync) && scope?.currentGrant() && !browserOffline()) {
+        await this.waitForEndStop(r, binding, scope.signal);
+      }
+    } finally {
+      this.waitingForEndStop = false;
+      if (this.resources) this.updateResources(this.resources);
+    }
+    return wasCapturing ? async () => {
+      const stillOriginal = () => this.stopGeneration === stopGeneration && this.resourceCurrent(r)
+        && r.folder === folder && sameBinding(binding, this.binding()) && this.connectionAvailable() && !browserOffline();
+      if (!stillOriginal()) return false;
+      if (!r.protocol.activeBinding() && !await this.prepare()) return false;
+      if (!stillOriginal() || !await this.prepareCamera()) return false;
+      if (!stillOriginal()) return false;
+      return this.start();
+    } : null;
+  }
+  private async waitForEndStop(r: Resources, binding: CaptureSessionBinding, grantSignal: AbortSignal): Promise<void> {
+    const cancellation = new AbortController(), signal = AbortSignal.any([grantSignal, cancellation.signal]);
+    if (signal.aborted) return;
+    const timer = this.runtime.timer.set(() => cancellation.abort(), endStopWaitMs);
+    let cleanup = () => {};
+    let finish: () => void = () => {};
+    const limit = new Promise<void>(resolve => { finish = resolve; });
+    signal.addEventListener("abort", finish, { once: true });
+    try {
+      await Promise.race([(async () => {
+        await r.producer.whenPlanSettled();
+        if (signal.aborted) return;
+        const stop = r.lastStop;
+        if (!stop || !sameBinding(binding, stop.start.binding) || !stop.reading?.clockSyncId || stop.receipt) return;
+        const acknowledged = new Promise<void>(resolve => {
+          stop.notify = resolve;
+          cleanup = () => { delete stop.notify; resolve(); };
+        });
+        void this.reconcilePlans(r).then(async () => {
+          // An older drain may have snapshotted the journal before this exact STOP was written.
+          if (r.planDirty && !signal.aborted) await this.reconcilePlans(r);
+          if (signal.aborted) return;
+          // A committed ACK can outlive the dispatch grant that wrote it.
+          const rows = await r.delivery.list(r.owner);
+          if (signal.aborted) return;
+          const persisted = rows.find(row => row.kind === "plan" && row.state === "acknowledged" && "planId" in row.body
+            && row.body.kind === "stop" && row.body.planId === stop.start.planId);
+          const checked = persisted ? validateCapturePlanEventResult(persisted.receipt) : null;
+          if (checked?.ok && (checked.value.status === "accepted" || checked.value.status === "duplicate")) {
+            acknowledgeStop(stop, checked.value.receipt);
+          }
+          if (!stop.receipt) await r.dispatcher.flush();
+        }).catch(() => cancellation.abort());
+        await acknowledged;
+      })(), limit]);
+    } catch { /* Keep the journal available for normal recovery when the server cannot confirm STOP. */ }
+    finally {
+      cleanup();
+      cancellation.abort();
+      signal.removeEventListener("abort", finish);
+      this.runtime.timer.clear(timer);
+    }
   }
   async flush(): Promise<void> { const r = this.resources; if (r && this.resourceCurrent(r) && this.grant()) { await this.reconcilePlans(r); await r.dispatcher.flush(); await r.interval?.flush(); void r.interval?.retryPhotos().catch(()=>{}); if (this.resourceCurrent(r)) this.updateResources(r); } }
   destroy(): void {

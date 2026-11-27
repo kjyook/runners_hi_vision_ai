@@ -5,12 +5,12 @@ import styles from "./supervisor.module.css";
 import { cx, Placeholder } from "./ui";
 import { useSupervision } from "./shell";
 
-/** 일일 보고: 팀 22시 발행·02시 보완·교사 확인 기능(SPEC-003)을 감독관 화면 안에 둔다(SPEC-018 Q-02) */
+/** 학생별 종료 보고와 이전 학습관 발행본을 감독관 화면에서 조회한다. */
 export function DailyReportPage({ session }: { session: LoginSessionView }) {
   return (
     <section className={styles.card} aria-labelledby="daily-title">
       <div className={styles.cardHead}><h2 id="daily-title">일일 보고</h2></div>
-      <p className={cx(styles.muted, styles.small)}>하루 보고와 관리 후보는 15분 구간 기준으로 22시에 발행되고 다음 날 02시에 보완됩니다. 실시간 대시보드의 지속 시간 기준과는 다릅니다.</p>
+      <p className={cx(styles.muted, styles.small)}>학습 보고와 관리 후보는 15분 단위 관찰을 기준으로 집계합니다.</p>
       <TeacherReportWorkspace session={session} />
     </section>
   );

@@ -2,6 +2,8 @@ import type { NavigationResponse, NavStudySessionView, SessionLinkRequest, Sessi
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { AuthController } from "../auth/controller";
 import { StudentCaptureWorkspace } from "../capture/workspace";
+import type { ResumeCaptureAfterRejectedEnd } from "../capture/workspace-controller";
+import { endStudySession, type BeforeStudyEnd } from "./study-end";
 import { useSearchParams } from "../ui/router";
 import { requestKey } from "./api";
 import { LiveStatusReporter } from "./live-reporter";
@@ -40,6 +42,7 @@ export function StudyView({ auth }: { auth: AuthController }) {
   }, [api, today, teamKey]);
   const [finished, setFinished] = useState<NavStudySessionView | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
+  const stopCaptureBeforeEnd = useRef<(() => Promise<ResumeCaptureAfterRejectedEnd | null>) | null>(null);
   const pendingLink = useRef<SessionLinkRequest | null>(null);
 
   // 시작 전에 고른 계획·유형을 새 팀 세션에 붙인다.
@@ -72,6 +75,7 @@ export function StudyView({ auth }: { auth: AuthController }) {
         <LoadView load={load} onRetry={reload}>
           {(d) => d.session && d.session.state !== "ended"
             ? <ActiveSession key={d.session.sessionId} session={d.session} plans={d.plans} subjects={d.subjects} onChanged={reload}
+                beforeEnd={() => stopCaptureBeforeEnd.current?.()}
                 onFinished={(s) => { setFinished(s); reload(); }} />
             : <>
                 <StartForm plans={d.plans} subjects={d.subjects} canStart={ws.study.allowedActions.includes("start")} onStart={start} />
@@ -83,7 +87,8 @@ export function StudyView({ auth }: { auth: AuthController }) {
       <Card title="카메라 측정" extra={<span className={cx(styles.small, styles.muted)}>{reportText(report.phase, report.lastSentAt)}</span>}>
         <EstimateNote>사진은 이 기기에만 저장돼요. 감독관에게는 사진 없이 다섯 관찰 값과 사진 ID만 1분마다 전달돼요.</EstimateNote>
         <div style={{ marginTop: 10 }}>
-          <StudentCaptureWorkspace auth={auth} study={study} onObservation={(envelope, capture) => reporter.observe(envelope, capture)} />
+          <StudentCaptureWorkspace auth={auth} study={study} stopBeforeEnd={stopCaptureBeforeEnd}
+            onObservation={(envelope, capture) => reporter.observe(envelope, capture)} />
         </div>
         {report.phase === "failed" && <p className={cx(styles.small, styles.error)}>감독관 상태 보고 재시도 중: {report.issue}</p>}
       </Card>
@@ -211,8 +216,9 @@ function elapsedNet(s: NavStudySessionView, now: number): number {
   return Math.max(0, Math.floor((end - start - br) / 1000));
 }
 
-function ActiveSession({ session, plans, subjects, onChanged, onFinished }: {
-  session: NavStudySessionView; plans: StudyPlanView[]; subjects: SubjectView[]; onChanged: () => void; onFinished: (s: NavStudySessionView) => void;
+function ActiveSession({ session, plans, subjects, onChanged, onFinished, beforeEnd }: {
+  session: NavStudySessionView; plans: StudyPlanView[]; subjects: SubjectView[]; onChanged: () => void;
+  onFinished: (s: NavStudySessionView) => void; beforeEnd: BeforeStudyEnd;
 }) {
   const { api, study } = useStudent();
   const ws = useSyncExternalStore(study.subscribe, study.getSnapshot, study.getSnapshot);
@@ -236,9 +242,19 @@ function ActiveSession({ session, plans, subjects, onChanged, onFinished }: {
     try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : "처리하지 못했어요."); } finally { setBusy(false); }
   }
   const command = (kind: "pause" | "resume" | "end") => act(async () => {
-    const id = session.sessionId;
+    if (kind === "end") {
+      const result = await endStudySession(study, session.sessionId, beforeEnd);
+      if (result === "ended") { onFinished(await api.session(session.sessionId)); return; }
+      setError({
+        pending: "종료 결과를 확인하지 못했어요. 위에서 같은 요청을 다시 확인해 주세요.",
+        restored: "학습 종료가 처리되지 않아 촬영을 다시 시작했어요. 학습 끝내기를 다시 누를 수 있어요.",
+        rejected: "종료 요청이 처리되지 않았어요. 연결 상태를 확인한 뒤 다시 종료하거나, 카메라 측정에서 촬영을 다시 준비해 주세요.",
+        changed: "현재 학습 상태가 바뀌었어요. 위에서 상태를 다시 확인해 주세요.",
+      }[result]);
+      return;
+    }
     if (!(await study.command(kind))) { setError("요청을 처리하지 못했어요. 위의 연결 상태를 확인해 주세요."); return; }
-    if (kind === "end") onFinished(await api.session(id)); else onChanged();
+    onChanged();
   });
   const suggestion = nav.kind === "ready" ? nav.data.breakRule.suggestion : null;
   const focus = nav.kind === "ready" ? nav.data.currentFocus : null;

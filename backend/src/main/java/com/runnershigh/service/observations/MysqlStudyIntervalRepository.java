@@ -2,6 +2,7 @@ package com.runnershigh.service.observations;
 
 import com.runnershigh.service.access.AccessDecision;
 import com.runnershigh.service.retention.StudyRetentionPolicy;
+import com.runnershigh.service.reports.EndReportWork;
 import com.runnershigh.service.access.SessionBoundTransactions;
 import com.runnershigh.service.aggregation.AggregationSupport;
 import com.runnershigh.service.aggregation.StudyReadModels;
@@ -43,12 +44,19 @@ public final class MysqlStudyIntervalRepository {
     private final StudyInputModeGuard modes;
     public MysqlStudyIntervalRepository(JdbcTemplate jdbc,Limits limits){this(jdbc,limits,new StudyInputModeGuard(jdbc));}
     private final StudyRetentionPolicy retention;
+    private final boolean endReportsEnabled;
 
     public MysqlStudyIntervalRepository(JdbcTemplate jdbc,Limits limits,StudyInputModeGuard modes){
         this(jdbc, limits, modes, StudyRetentionPolicy.disabled());
     }
 
     public MysqlStudyIntervalRepository(JdbcTemplate jdbc,Limits limits,StudyInputModeGuard modes,StudyRetentionPolicy retention){
+        this(jdbc,limits,modes,retention,false);
+    }
+
+    MysqlStudyIntervalRepository(JdbcTemplate jdbc,Limits limits,StudyInputModeGuard modes,StudyRetentionPolicy retention,
+            boolean endReportsEnabled){
+        this.endReportsEnabled=endReportsEnabled;
         this.jdbc=Objects.requireNonNull(jdbc);this.limits=Objects.requireNonNull(limits);this.modes=modes;
         this.retention=Objects.requireNonNull(retention);
     }
@@ -204,6 +212,10 @@ public final class MysqlStudyIntervalRepository {
                 require(jdbc.update("UPDATE rhv_study_sync_control SET interval_count=interval_count+?,revision_count=revision_count+1,stored_bytes=stored_bytes+? WHERE facility_id=? AND student_id=? AND service_date=?",root==null?1:0,packed.bytes().length,scope.get("facilityId"),scope.get("studentId"),date(period))==1);
                 // A new contribution or correction makes a previously derived range potentially obsolete.
                 jdbc.update("UPDATE rhv_study_recent SET stale=TRUE WHERE facility_id=? AND student_id=? AND service_date=? AND current_payload=1 AND window_start_ms<?",scope.get("facilityId"),scope.get("studentId"),date(period),ms(window.get("end")));
+                if (endReportsEnabled) {
+                    EndReportWork.intervalCommitted(jdbc,s(scope,"facilityId"),s(scope,"studentId"),date(period),
+                            s(scope,"sessionId"),received);
+                }
                 var written=stored(batchRows(s(batch,"batchId")).getFirst());release(point);
                 context.beforeCommit(()->{context.requireJdbc(jdbc);var rows=batchRows(s(batch,"batchId"));require(rows.size()==1&&stored(rows.getFirst()).equals(written));});
                 bound.check();return StudyIntervalWire.result(map("status","accepted","receipt",written.receipt()));

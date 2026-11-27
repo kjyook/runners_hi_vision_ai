@@ -1,7 +1,7 @@
 import {
   isServiceId, validateCaptureSubmission, validateObservationEnvelope,
   validateCaptureIntakeResult, validateObservationIntakeResult, validateCapturePlanEventSubmission, validateCapturePlanEventResult,
-  type CaptureSubmission, type ObservationEnvelope, type CapturePlanEventSubmission,
+  type CaptureSubmission, type ObservationEnvelope, type CapturePlanEventReceipt, type CapturePlanEventSubmission,
 } from "@runners-high/contracts";
 import { keyFor } from "./delivery-store.ts";
 import { CookieJsonError } from "../shared/cookie-json.ts";
@@ -21,6 +21,7 @@ export interface DeliveryDispatcherOptions {
   readonly timer: DeliveryTimer;
   readonly pollMs: number;
   readonly onCaptureAcknowledged?: (event: CaptureAcknowledgement) => void;
+  readonly onPlanAcknowledged?: (grant: DeliveryGrant, receipt: CapturePlanEventReceipt) => void;
 }
 interface Attempt { readonly grant: DeliveryGrant; readonly generation: number; readonly abort: AbortController }
 const ownerFields = ["accountId", "facilityId", "studentId", "deviceId"] as const;
@@ -262,6 +263,13 @@ export class DeliveryDispatcher {
         if (checked.ok && (checked.value.status === "accepted" || checked.value.status === "duplicate")) {
           try { this.options.onCaptureAcknowledged(Object.freeze({ kind: "capture", grant: attempt.grant, receipt: checked.value.record })); }
           catch { /* Consumers cannot change the committed metadata ACK. */ }
+        }
+      }
+      if (settled && entry.kind === "plan" && outcome.completion.kind === "acknowledged" && this.options.onPlanAcknowledged) {
+        const checked = validateCapturePlanEventResult(outcome.completion.receipt);
+        if (checked.ok && (checked.value.status === "accepted" || checked.value.status === "duplicate")) {
+          try { this.options.onPlanAcknowledged(attempt.grant, checked.value.receipt); }
+          catch { /* The durable receipt remains valid if the caller has already left. */ }
         }
       }
       if (outcome.block !== null) this.blocked.set(grantKey(attempt.grant), outcome.block);

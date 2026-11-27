@@ -5,10 +5,14 @@ import { behaviorV15Model } from "./behavior-v15-policy.ts";
 import { createLocalPhotoStore } from "../../lib/capture/photo-store.ts";
 import { createCaptureTimeSource } from "../../lib/capture/capture-time.ts";
 import { StudyCaptureProducer } from "../../lib/capture/scheduler.ts";
+import { StudentStudyController } from "../../lib/study/controller.ts";
+import { endStudySession } from "../student-ui/study-end.ts";
+import { DeliveryDispatcher } from "./delivery-dispatcher.ts";
+import { openDeliveryStore } from "./delivery-store.ts";
 import { openStudyDetailStore } from "./study-detail-store.ts";
 import { createDeliveryIdbFixture, deliveryIdbKeyRanges } from "./test-support/delivery-idb-fixture.mjs";
 import { studyReady, studyHash, studyModel } from "./test-support/study-interval-fixture.mjs";
-const { structuredClone, setImmediate, Blob, AbortController, File, DOMException, Buffer, crypto } = globalThis;
+const { structuredClone, setImmediate, setTimeout, clearTimeout, Blob, AbortController, File, DOMException, Buffer, crypto } = globalThis;
 const now=Date.parse("2026-11-04T03:00:00.000Z");
 const owner={accountId:"account",facilityId:"facility",studentId:"student",deviceId:"device"};
 const member={membershipId:"membership",facilityId:"facility",facilityName:"학습관",role:"student",studentId:"student"};
@@ -565,6 +569,151 @@ function calibratedTime(options) {
   validFrom:new Date(now+1000).toISOString(),validUntil:new Date(now+300000).toISOString(),policyVersion:"clock-v1",maxDriftPpm:10},sample,"stream"),true);
  return time;
 }
+
+async function endCaptureFixture(t, result, observeStop = true) {
+ const stopSent = deferred(), stopAck = deferred(), posted = [];
+ let expireStopWait;
+ const idb = createDeliveryIdbFixture(), rows = [];
+ const startTime = Date.now();
+ const interval = intervalRuntime(idb);
+ const timer = { now: () => now + (Date.now() - startTime), set(cb, delay) {
+  if (delay === 3500) expireStopWait = cb;
+  return setTimeout(cb, delay);
+ }, clear: clearTimeout };
+ function journalEvent(plan, kind, endpoint) {
+  const event = { ...plan, ...plan.binding, kind, ...endpoint };
+  for (const name of ["accountId", "binding", "renewal"]) delete event[name];
+  rows.push(event);
+ }
+ const f = fixture({
+  timer, monotonicNow: () => Date.now() - startTime,
+  createProducer: ports => new StudyCaptureProducer(ports), createTime: calibratedTime,
+  createLocks: () => ({tryAcquire: async () => ({release() {}})}),
+  createPlanPolicyTransport: interval.createPlanPolicyTransport,
+  openDelivery: name => openDeliveryStore({name, factory:idb.factory, policy: {
+   maxRecords: 100, maxPayloadBytes: 100_000, maxAttempts: 5, retryDelayMs: 30,
+   entryTtlMs: 50_000, ackRetentionMs: 36_000, leaseMs: 5_000,
+  }, clock: {now: timer.now}}),
+  openPlans: async () => ({
+   async start(plan) { journalEvent(plan, "start"); },
+   async stop(plan, endpoint) { journalEvent(plan, "stop", endpoint); },
+   async pending() { return rows.slice(); },
+   async markQueued(_, event) { rows.splice(rows.indexOf(event), 1); }, close() {},
+  }),
+  createDispatcher: options => {
+   f.calls.dispatcherOptions = options;
+   return new DeliveryDispatcher(observeStop ? options : {...options, onPlanAcknowledged: undefined});
+  },
+  createTransport: () => ({
+   async capture() { throw new Error("unexpected capture upload"); },
+   async analysis() { throw new Error("unexpected analysis upload"); },
+   async plan(event) {
+    if (event.kind === "stop") { stopSent.resolve(event); await stopAck.promise; }
+    posted.push(event.kind);
+    return {status: "accepted", receipt: {schemaVersion: 1, receiptId: `receipt-${event.planId}-${event.kind}`,
+     planId: event.planId, kind: event.kind, verification: "verified", occurredAt: event.reading.capturedAt,
+     receivedAt: new Date(Date.parse(event.reading.capturedAt) + 100).toISOString()}};
+   }, cancelPending() {},
+  }),
+ }, {requirePlanPolicy: true, deliverPlanEvents: true});
+ const at = new Date(now).toISOString(), initial = {
+  schemaVersion: 1, facilityId: owner.facilityId, studentId: owner.studentId, revision: 1, observedAt: at,
+  session: {sessionId: binding.sessionId, deviceId: owner.deviceId, writerInstanceId: binding.clientInstanceId,
+   state: "active", lastSequence: 1, startedAt: at, updatedAt: at, endedAt: null},
+ };
+ const snapshot = state => ({...initial, revision: 2, session: {...initial.session, state, lastSequence: 2,
+  endedAt: state === "ended" ? at : null}});
+ let serverSnapshot = initial;
+ const student = new StudentStudyController({nextCommandId: () => "end-command", transport: {
+  async read() { return {status: "ok", snapshot: serverSnapshot}; },
+  async command(input) {
+   posted.push("end");
+   if (result === "conflict") return {status: "conflict", reason: "revision_conflict", snapshot: initial};
+   if (result === "rejected") return {status: "rejected", reason: "invalid_payload"};
+   if (result === "paused") return {status: "conflict", reason: "revision_conflict", snapshot: snapshot("paused")};
+   if (result === "uncertain") throw new Error("response_lost");
+   return {status: "applied", commandId: input.commandId, appliedRevision: 2, sessionId: binding.sessionId,
+    eventId: "end-event", snapshot: snapshot("ended")};
+  },
+ }});
+ f.host.captureBinding = () => student.captureBinding();
+ const unsubscribe = student.subscribe(() => f.host.set({...f.host.state, study: student.getSnapshot()}));
+ t.after(() => { stopAck.resolve(); unsubscribe(); f.controller.destroy(); student.destroy(); });
+ student.bindIdentity({facilityId: owner.facilityId, studentId: owner.studentId, deviceId: owner.deviceId, clientInstanceId: binding.clientInstanceId});
+ await student.refresh();
+ const prepared = await f.controller.prepare();
+ assert.equal(prepared, true, JSON.stringify({capture:f.controller.getSnapshot(), study: student.getSnapshot()}));
+ assert.equal(await f.controller.chooseFolder(), true);
+ assert.equal(await f.controller.prepareCamera(), true);
+ assert.equal(await f.controller.start(), true);
+ const study = {getSnapshot: () => f.host.state, command: kind => student.command(kind)};
+ return {f, study, student, stopSent, stopAck, posted, expireStopWait: () => expireStopWait(), replace: async () => {
+  serverSnapshot = {...initial, revision: 3, session: {...initial.session, sessionId: "next-session"}};
+  await student.refresh();
+ }};
+}
+
+test("the study END action waits for the exact server STOP receipt, then closes the original session", {timeout: 8_000}, async t => {
+ const {f, study, stopSent, stopAck, posted} = await endCaptureFixture(t, "applied");
+ const end = endStudySession(study, binding.sessionId, () => f.controller.stopBeforeSessionEnd());
+ const stop = await stopSent.promise;
+ assert.deepEqual(posted, ["start"]);
+ assert.equal(f.controller.getSnapshot().canPrepareCamera, false);
+ const scope = f.controller.captureDeliveryScope();
+ f.calls.dispatcherOptions.onPlanAcknowledged(scope.currentGrant(), {kind: "stop", planId: "different-plan",
+  verification: "verified", occurredAt: stop.reading.capturedAt});
+ f.calls.dispatcherOptions.onPlanAcknowledged(scope.currentGrant(), {kind: "stop", planId: stop.planId,
+  verification: "verified", occurredAt: new Date(now - 1).toISOString()});
+ await turn();
+ assert.deepEqual(posted, ["start"]);
+ stopAck.resolve();
+ assert.equal(await end, "ended");
+ assert.deepEqual(posted, ["start", "stop", "end"]);
+ assert.equal(f.controller.getSnapshot().producer.phase, "stopped");
+});
+
+test("a confirmed rejected END restores only the original live capture, and an ambiguous END stays pending", async t => {
+ for (const [result, expected, resumed] of [
+  ["conflict", "restored", true], ["rejected", "rejected", false], ["paused", "rejected", false],
+  ["uncertain", "pending", false], ["replace", "changed", false],
+ ]) {
+  await t.test(result, {timeout: 8_000}, async t => {
+   const {f, study, student, stopSent, stopAck, posted, replace} = await endCaptureFixture(t, result);
+   const end = endStudySession(study, binding.sessionId, () => f.controller.stopBeforeSessionEnd());
+   await stopSent.promise;
+   if (result === "replace") await replace();
+   stopAck.resolve();
+   assert.equal(await end, expected);
+   assert.equal(f.controller.getSnapshot().producer.phase === "running", resumed);
+   assert.equal(f.calls.camera, resumed ? 2 : 1);
+   assert.equal(posted.filter(kind => kind === "end").length, result === "replace" ? 0 : 1);
+   assert.equal(student.getSnapshot().pendingCommand?.commandId, result === "uncertain" ? "end-command" : undefined);
+  });
+ }
+});
+
+test("a manually stopped plan keeps its already verified anchor and does not restart when END is rejected", {timeout: 8_000}, async t => {
+ const {f, study, stopSent, stopAck, posted} = await endCaptureFixture(t, "conflict", false);
+ f.controller.stop();
+ await stopSent.promise;
+ stopAck.resolve();
+ await f.controller.flush();
+ const result = await endStudySession(study, binding.sessionId, () => f.controller.stopBeforeSessionEnd());
+ assert.equal(result, "rejected");
+ assert.deepEqual(posted, ["start", "stop", "end"]);
+ assert.equal(f.calls.camera, 1);
+});
+
+test("the bounded STOP wait can proceed with END when the exact server receipt is unavailable", {timeout: 8_000}, async t => {
+ const {f, study, stopSent, expireStopWait, posted} = await endCaptureFixture(t, "applied");
+ const end = endStudySession(study, binding.sessionId, () => f.controller.stopBeforeSessionEnd());
+ await stopSent.promise;
+ assert.deepEqual(posted, ["start"]);
+ expireStopWait();
+ assert.equal(await end, "ended");
+ assert.deepEqual(posted, ["start", "end"]);
+ assert.equal(f.controller.getSnapshot().producer.phase, "stopped");
+});
 
 test("old student's START and STOP settle in their original journal after logout, without a first frame", async () => {
  const startEntered=deferred(), startCommit=deferred(), stopEntered=deferred(), stopCommit=deferred();

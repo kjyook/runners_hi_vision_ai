@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {createBoundedReportSource} from "./bounded-transport.ts";
+import {createBoundedReportSource, createEndReportSource} from "./bounded-transport.ts";
 import {detail,page,query} from "./bounded-fixtures.mjs";
 const {Response,AbortController,structuredClone}=globalThis;
 const signal=()=>new AbortController().signal;
@@ -33,4 +33,25 @@ test("an expired timeline keeps the exact report available without exposing time
   const invalid = { ...expired, document: { ...expired.document, timeline: published.document.timeline } };
   const invalidSource = createBoundedReportSource(async () => json(invalid));
   assert.equal((await invalidSource.readDetail(invalid.target, signal())).status, "retryable_error");
+});
+
+test("student END report lists processing separately and binds published revisions to the requested student", async () => {
+  const former = detail();
+  const publishedAt = former.header.publishedAt;
+  const index = {schemaVersion: 1, status: "available", nextStudentId: null, items: [
+    {studentId: "student-a", displayName: "학생 A", endedAt: publishedAt, status: "limited",
+      reportId: former.target.reportId, revision: 1, findingReasons: []},
+    {studentId: "student-b", displayName: "학생 B", endedAt: publishedAt, status: "processing",
+      reportId: null, revision: null, findingReasons: []},
+  ]};
+  const published = {...former, header: {period: former.header.period, publicationKind: "student_end",
+    publicationState: "limited", publishedAt}, revisions: [{revision: 1, publishedAt}]};
+  const fetch = createEndReportSource(async url => json(url.endsWith("/end-reports") ? index : published));
+  const result = await fetch.index(query(), null, signal());
+  assert.deepEqual(result.value.items, index.items);
+  assert.equal((await fetch.detail(former.target, signal())).status, "available");
+  assert.equal((await fetch.detail({...former.target, studentId: "student-b"}, signal())).status, "retryable_error");
+  assert.equal((await fetch.detail({...former.target, revision: 2}, signal())).status, "retryable_error");
+  const historical = createEndReportSource(async () => json({status: "not_found", reason: "end_report_disabled"}, 404));
+  assert.deepEqual(await historical.index(query(), null, signal()), {status: "not_found", reason: "end_report_disabled"});
 });

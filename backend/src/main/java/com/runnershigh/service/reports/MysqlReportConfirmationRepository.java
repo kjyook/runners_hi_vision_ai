@@ -41,12 +41,13 @@ public final class MysqlReportConfirmationRepository {
     private static final String SELECT = """
             SELECT r.service_date, c.confirmation_id, c.confirmed_at_ms
             FROM rhv_report_student r
-            JOIN rhv_report_bundle b ON b.facility_id=r.facility_id AND b.service_date=r.service_date
+            LEFT JOIN rhv_report_bundle b ON b.facility_id=r.facility_id AND b.service_date=r.service_date
               AND b.revision=r.facility_revision AND b.publication_state='committed'
             LEFT JOIN rhv_report_confirmation c
               ON c.report_id=r.report_id AND c.report_revision=r.revision
               AND c.confirmed_by_account_id=?
             WHERE r.report_id=? AND r.revision=? AND r.facility_id=? AND r.student_id=?
+              AND (r.facility_revision IS NULL OR b.revision IS NOT NULL)
             """;
     private final JdbcTemplate jdbc;
     private final StudyRetentionPolicy retention;

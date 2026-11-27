@@ -2,7 +2,9 @@ package com.runnershigh.service.reports;
 
 import com.runnershigh.service.access.SessionBoundTransactions;
 import com.runnershigh.service.auth.AccountPrincipal;
+import com.runnershigh.service.reports.bounded.EndReportStorage;
 import com.runnershigh.service.reports.bounded.MysqlBoundedReportQueries;
+import com.runnershigh.service.retention.StudyRetentionPolicy;
 import jakarta.servlet.http.HttpSession;
 import java.util.*;
 import java.util.function.Function;
@@ -13,7 +15,16 @@ import static com.runnershigh.service.observations.ObservationValues.*;
 /** Authenticated dispatcher for the paged index and a single immutable student document. */
 public final class SessionBoundedReportReadService {
     private final SessionBoundTransactions sessions;private final MysqlBoundedReportQueries queries;
-    public SessionBoundedReportReadService(SessionBoundTransactions sessions,MysqlBoundedReportQueries queries){this.sessions=Objects.requireNonNull(sessions);this.queries=Objects.requireNonNull(queries);}
+    private final EndReportStorage ended;
+    private final StudyRetentionPolicy retention;
+    public SessionBoundedReportReadService(SessionBoundTransactions sessions,MysqlBoundedReportQueries queries){
+        this(sessions, queries, null, StudyRetentionPolicy.disabled());
+    }
+    SessionBoundedReportReadService(SessionBoundTransactions sessions,MysqlBoundedReportQueries queries,
+            EndReportStorage ended,StudyRetentionPolicy retention){
+        this.sessions=Objects.requireNonNull(sessions);this.queries=Objects.requireNonNull(queries);
+        this.ended=ended;this.retention=Objects.requireNonNull(retention);
+    }
     private static boolean day(String facility,String date){return id(facility)&&date!=null&&date.matches("\\d{4}-\\d{2}-\\d{2}")&&instant(date+"T00:00:00.000Z");}
     private Map<String,Object> execute(AccountPrincipal actor,HttpSession session,String facility,String student,Function<SessionBoundTransactions.Context,Map<String,Object>> call){
         if(actor==null||session==null)return map("status","forbidden","reason","unauthenticated");
@@ -28,6 +39,17 @@ public final class SessionBoundedReportReadService {
     }
     public Map<String,Object> detail(AccountPrincipal actor,HttpSession session,String facility,String date,String student,String reportId,Long revision){
         if(!day(facility,date)||!id(student)||!id(reportId)||!count(revision,1))return map("status","invalid_request");
-        return execute(actor,session,facility,student,c->queries.detail(c,facility,date,student,reportId,revision));
+        return execute(actor,session,facility,student,c->{
+            if (ended != null) {
+                var result = ended.detail(c,retention,facility,date,student,reportId,revision);
+                if (!"not_found".equals(result.get("status"))) return result;
+            }
+            return queries.detail(c,facility,date,student,reportId,revision);
+        });
+    }
+    public Map<String,Object> ended(AccountPrincipal actor,HttpSession session,String facility,String date,String after){
+        if(!day(facility,date)||after!=null&&!id(after))return map("status","invalid_request");
+        return execute(actor,session,facility,null,c->ended==null ? map("status","not_found","reason","end_report_disabled")
+                : ended.index(c,retention,facility,date,after));
     }
 }

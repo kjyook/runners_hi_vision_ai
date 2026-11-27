@@ -15,7 +15,8 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.annotation.*;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.scheduling.annotation.*;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.PlatformTransactionManager;
 import static com.runnershigh.service.observations.ObservationValues.*;
 import static com.runnershigh.service.aggregation.AggregationSupport.*;
@@ -25,6 +26,7 @@ import static com.runnershigh.service.reports.bounded.BoundedReportPorts.*;
 @Configuration(proxyBeanMethods=false)
 @Profile("interval-report-development & !report-development & !report-publication-development")
 @ConditionalOnProperty(prefix="rhv.interval-report-publication",name="enabled",havingValue="true")
+@ConditionalOnProperty(prefix="rhv.end-report",name="enabled",havingValue="false",matchIfMissing=true)
 @EnableScheduling
 public class IntervalReportDevelopmentJob {
     private record Entry(Request first,Request supplement){}
@@ -83,6 +85,8 @@ public class IntervalReportDevelopmentJob {
     }
     private static long number(Map<String,Object> values,String key){if(!count(values.get(key),1))throw new IllegalArgumentException("invalid_interval_report_limits");return countValue(values.get(key));}
     private static int integer(Map<String,Object> values,String key){long n=number(values,key);if(n>=Integer.MAX_VALUE)throw new IllegalArgumentException("invalid_interval_report_limits");return (int)n;}
+    // Historical development fixtures may call this explicitly. Product publication
+    // now starts from each student's committed END.
     @Scheduled(cron="0 0 2,22 * * *",zone="Asia/Seoul")
     @Scheduled(fixedDelayString="${rhv.interval-report-publication.poll-delay}")
     @EventListener(ApplicationReadyEvent.class)

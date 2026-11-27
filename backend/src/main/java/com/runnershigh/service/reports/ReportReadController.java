@@ -31,6 +31,15 @@ public final class ReportReadController {
         return response(bounded.index(actor,request.getSession(false),facility,date,rev,params.getFirst("afterStudentId"),limit));
     }
 
+    @GetMapping("/end-reports")
+    public ResponseEntity<?> ended(@AuthenticationPrincipal AccountPrincipal actor,HttpServletRequest request,
+            @PathVariable("facilityId")String facility,@PathVariable("serviceDate")String date,
+            @RequestParam MultiValueMap<String,String> params) {
+        if (bounded == null || !Set.of("afterStudentId").containsAll(params.keySet())
+                || params.values().stream().anyMatch(v -> v.size() != 1)) return invalid();
+        return response(bounded.ended(actor,request.getSession(false),facility,date,params.getFirst("afterStudentId")));
+    }
+
     @GetMapping
     public ResponseEntity<?> read(@AuthenticationPrincipal AccountPrincipal actor, HttpServletRequest request,
             @PathVariable("facilityId") String facilityId, @PathVariable("serviceDate") String serviceDate,

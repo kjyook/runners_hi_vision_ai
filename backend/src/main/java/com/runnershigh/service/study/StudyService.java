@@ -3,10 +3,12 @@ package com.runnershigh.service.study;
 import com.runnershigh.service.access.SessionBoundTransactions;
 import com.runnershigh.service.auth.AccountPrincipal;
 import com.runnershigh.service.devices.DeviceService;
+import com.runnershigh.service.reports.EndReportWork;
 import com.runnershigh.service.shared.ServiceTime;
 import jakarta.servlet.http.HttpSession;
 import java.util.*;
 import java.util.function.Supplier;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import static com.runnershigh.service.study.StudyWire.*;
@@ -17,8 +19,21 @@ public final class StudyService {
     private final DeviceService devices;
     private final MysqlStudyRepository repository;
     private final Supplier<String> ids;
-    @Autowired public StudyService(SessionBoundTransactions transactions,DeviceService devices,MysqlStudyRepository repository) { this(transactions,devices,repository,()->UUID.randomUUID().toString()); }
-    StudyService(SessionBoundTransactions transactions,DeviceService devices,MysqlStudyRepository repository,Supplier<String> ids) { this.transactions=transactions;this.devices=devices;this.repository=repository;this.ids=ids; }
+    private final EndReportWork reports;
+    @Autowired public StudyService(SessionBoundTransactions transactions,DeviceService devices,MysqlStudyRepository repository,
+            ObjectProvider<EndReportWork> reports) {
+        this(transactions,devices,repository,()->UUID.randomUUID().toString(),reports.getIfAvailable());
+    }
+    public StudyService(SessionBoundTransactions transactions,DeviceService devices,MysqlStudyRepository repository) {
+        this(transactions,devices,repository,()->UUID.randomUUID().toString(),null);
+    }
+    StudyService(SessionBoundTransactions transactions,DeviceService devices,MysqlStudyRepository repository,Supplier<String> ids) {
+        this(transactions,devices,repository,ids,null);
+    }
+    private StudyService(SessionBoundTransactions transactions,DeviceService devices,MysqlStudyRepository repository,
+            Supplier<String> ids,EndReportWork reports) {
+        this.transactions=transactions;this.devices=devices;this.repository=repository;this.ids=ids;this.reports=reports;
+    }
     public Map<String,Object> read(AccountPrincipal actor,HttpSession session,String proof,Object input) {
         var query=query(input);
         return transactions.execute(actor,session,"study.write",text(query,"facilityId"),text(query,"studentId"),ctx->{
@@ -36,6 +51,7 @@ public final class StudyService {
             var outcome=StudyTransition.decide(state,command,now,prior,actor.accountId(),ids.get(),ids.get());
             if(outcome.applied()) {
                 repository.append(outcome.state(),outcome.event(),stored(map("accountId",actor.accountId(),"command",command,"receipt",outcome.receipt())));
+                if (reports != null && "end".equals(outcome.event().get("kind"))) reports.schedule(ctx, outcome.event());
                 return StudyTransition.success("applied",outcome.receipt(),snapshot(outcome.state(),now(ctx)));
             }
             return outcome.result();
