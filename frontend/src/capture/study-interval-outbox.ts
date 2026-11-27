@@ -103,6 +103,14 @@ export class StudyIntervalOutbox {
       if (!raced || !same(raced.value, value)) throw new Error("invalid_response");
     }
   }
+  async awaitCommit(row: StudyIntervalOutboxRow): Promise<void> {
+    const { entry } = row;
+    const now = this.clock.now();
+    if (entry.state !== "sending" || entry.leaseUntil! <= now) return;
+    await this.save(row, { ...entry, state: "queued", attempts: entry.attempts - 1, lastError: null,
+      nextAttemptAt: Math.min(entry.deliveryExpiresAt, now + Math.max(5000, this.policy.retryDelayMs)),
+      leaseToken: null, leaseUntil: null });
+  }
   async settle(row: StudyIntervalOutboxRow, result: StudyIntervalSyncResult): Promise<boolean> {
     const current = await this.store.document(row.document.owner, namespace, row.document.id);
     if (!current || current.revision !== row.document.revision) return false;

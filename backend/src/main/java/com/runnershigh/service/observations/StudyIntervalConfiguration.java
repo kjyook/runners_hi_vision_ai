@@ -2,9 +2,11 @@ package com.runnershigh.service.observations;
 
 import com.runnershigh.service.access.SessionBoundTransactions;
 import com.runnershigh.service.devices.DeviceService;
+import com.runnershigh.service.messaging.ObservationMessageBroker;
 import com.runnershigh.service.retention.StudyRetentionPolicy;
 import jakarta.servlet.DispatcherType;
 import java.time.Duration;
+import java.time.Clock;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -30,6 +32,14 @@ public class StudyIntervalConfiguration {
             MysqlCaptureStreamRepository streams,MysqlCapturePlanPolicyRepository policies,MysqlCaptureClockRepository clocks,
             MysqlCapturePlanEventRepository events,ObservationIntakePolicy intake,StudyIntervalPolicyRegistry registry,StudyRetentionPolicy retention){
         return new StudyIntervalService(transactions,devices,repository,streams,policies,clocks,events,intake,registry,retention);
+    }
+    @Bean
+    @ConditionalOnProperty(prefix="rhv.messaging",name="enabled",havingValue="true")
+    StudyIntervalQueue studyIntervalQueue(ObservationMessageBroker broker, JdbcTemplate jdbc,
+            SessionBoundTransactions transactions, DeviceService devices, StudyIntervalService service,
+            StudyRetentionPolicy retention, Clock clock) {
+        return new StudyIntervalQueue(broker, new StudyIntervalDeliveryRepository(jdbc), transactions, devices, service,
+                retention, clock);
     }
     @Bean StudyIntervalHttpPolicy studyIntervalHttpPolicy(@Value("${rhv.study-intervals.max-json-bytes}")int bytes,
             @Value("${rhv.study-intervals.max-concurrent-requests}")int requests,@Value("${rhv.study-intervals.request-timeout}")Duration timeout){return new StudyIntervalHttpPolicy(bytes,requests,timeout);}

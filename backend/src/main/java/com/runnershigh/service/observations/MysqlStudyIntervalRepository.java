@@ -158,6 +158,10 @@ public final class MysqlStudyIntervalRepository {
     private void rollback(Savepoint point){jdbc.execute((ConnectionCallback<Void>)connection->{connection.rollback(point);connection.releaseSavepoint(point);return null;});}
     private void release(Savepoint point){jdbc.execute((ConnectionCallback<Void>)connection->{connection.releaseSavepoint(point);return null;});}
     public Map<String,Object> accept(SessionBoundTransactions.Context context,Map<String,Object> raw,Acceptance provenance){
+        return accept(context,raw,provenance,false);
+    }
+    Map<String,Object> accept(SessionBoundTransactions.Context context,Map<String,Object> raw,Acceptance provenance,
+            boolean waitForPredecessor){
         context.requireJdbc(jdbc);Objects.requireNonNull(provenance);final Map<String,Object> batch;
         try{batch=StudyIntervalWire.batch(raw);}catch(ObservationFailure invalid){return response("rejected","invalid_payload");}
         var scope=object(batch.get("scope"));writeScope(context,scope);var period=object(batch.get("period"));var window=object(batch.get("window"));String account=context.authorization().accountId();
@@ -168,7 +172,13 @@ public final class MysqlStudyIntervalRepository {
             var duplicates=batchRows(s(batch,"batchId"));if(!duplicates.isEmpty())return duplicate(duplicates.getFirst(),batch,packed.hash(),account);
             var roots=jdbc.queryForList("SELECT * FROM rhv_study_interval_root WHERE interval_id=? FOR UPDATE",batch.get("intervalId"));require(roots.size()<=1);var root=roots.isEmpty()?null:roots.getFirst();long revision=countValue(batch.get("revision"));
             if(root!=null&&(!scopeEquals(root,scope)||!Objects.equals(root.get("account_id"),account)||!Objects.equals(root.get("identity_hash"),identity(batch))))return response("conflict","identity_conflict");
-            if(root==null?revision!=1:revision!=n(root,"latest_revision")+1||!Objects.equals(batch.get("previousRevisionHash"),root.get("latest_hash")))return response("conflict","revision_conflict");
+            long latestRevision=root==null?0:n(root,"latest_revision");
+            if(waitForPredecessor&&revision>latestRevision+1&&revision<=limits.revisionsPerInterval()) {
+                return response("retryable_error","dependency_failure");
+            }
+            if(revision!=latestRevision+1||!Objects.equals(batch.get("previousRevisionHash"),root==null?null:root.get("latest_hash"))) {
+                return response("conflict","revision_conflict");
+            }
             if(!jdbc.queryForList("SELECT interval_id FROM rhv_study_interval_root WHERE facility_id=? AND student_id=? AND service_date=? AND interval_id<>? AND window_start_ms<? AND window_end_ms>? LIMIT 1",scope.get("facilityId"),scope.get("studentId"),date(period),batch.get("intervalId"),ms(window.get("end")),ms(window.get("start"))).isEmpty())return response("conflict","overlapping_interval");
             if((root==null&&n(counters,"interval_count")>=limits.intervalsPerDay())||revision>limits.revisionsPerInterval()||packed.bytes().length>limits.storedBytesPerDay()-n(counters,"stored_bytes"))return response("retryable_error","capacity_exceeded");
             var sourceRange=sourceRange(batch);

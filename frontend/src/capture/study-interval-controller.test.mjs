@@ -73,6 +73,35 @@ test("lost ACK retries the exact frozen submission/hash and original receipt wit
     assert.equal((await h.store.get(owner, "capture-0")).analysis.submission.observationId, "observation-0");
   } finally { await h.controller.close(); }
 });
+test("durable admission preserves the frozen batch while waiting for the committed receipt", async () => {
+  const h = await harness();
+  try {
+    await h.controller.prepare(model);
+    await h.controller.recordStart(studyPlan(), "assigned_study_place");
+    await h.observe(0);
+    h.hooks.sync = async submission => ({ schemaVersion: 1, status: "queued",
+      batchId: submission.batch.batchId, submissionHash: await studyHash(submission) });
+    h.setNow(base + 900_000);
+    await h.controller.tick();
+    const outbox = new StudyIntervalOutbox(h.store, h.timer, policy);
+    const pending = (await outbox.list(owner))[0].entry;
+    assert.equal(pending.state, "queued");
+    assert.equal(pending.batchReceipt, null);
+    assert.equal(pending.attempts, 0);
+    assert.equal(h.controller.getSnapshot().acknowledged, 0);
+
+    h.setNow(base + 903_000);
+    await h.controller.flush();
+    assert.equal(h.calls.filter(c => c.kind === "sync").length, 1);
+    delete h.hooks.sync;
+    h.setNow(base + 906_000);
+    await h.controller.flush();
+    const committed = (await outbox.list(owner))[0].entry;
+    assert.deepEqual(committed.submission, pending.submission);
+    assert.equal(committed.state, "acknowledged");
+    assert.ok(committed.batchReceipt);
+  } finally { await h.controller.close(); }
+});
 test("base ACK persists independently while recent snapshot defers; subsequent success reuses the original envelope", async () => {
   const h = await harness();
   try {

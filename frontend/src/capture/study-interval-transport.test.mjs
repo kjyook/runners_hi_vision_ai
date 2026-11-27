@@ -50,6 +50,18 @@ test("sync first acceptance requires 201, duplicate requires 200, and mismatchin
   await assert.rejects(replyTransport(result,status===201?200:201).sync(f.submission,new AbortController().signal),e=>e.code==="invalid_response");
  }
 });
+test("sync accepts only a matching confirmed admission on HTTP 202", async () => {
+  const f = await syncFixture();
+  const queued = { schemaVersion: 1, status: "queued", batchId: f.submission.batch.batchId,
+    submissionHash: await studyHash(f.submission) };
+  const signal = new AbortController().signal;
+  assert.deepEqual(await replyTransport(queued, 202).sync(f.submission, signal), queued);
+  await assert.rejects(replyTransport(queued, 200).sync(f.submission, signal), e => e.code === "invalid_response");
+  await assert.rejects(replyTransport({ ...queued, batchId: "another-batch" }, 202).sync(f.submission, signal),
+    e => e.code === "invalid_response");
+  await assert.rejects(replyTransport({ ...queued, submissionHash: "f".repeat(64) }, 202).sync(f.submission, signal),
+    e => e.code === "invalid_response");
+});
 test("sync accepted base remains successful when recent is deferred or rejected; failure HTTP codes follow base outcome",async()=>{
  const f=await syncFixture();
  for(const recentState of [{status:"deferred",reason:"dependency_failure"},{status:"rejected",reason:"policy_mismatch"}]){

@@ -63,6 +63,21 @@ pnpm --filter @runners-high/frontend dev
 docker compose --env-file .local/service.env -f compose.service.yml stop mysql
 ```
 
+## 관찰 수신 대기열
+
+15분 관찰 수신 큐를 개발 환경에서 사용하려면 RabbitMQ를 시작한다.
+
+```sh
+docker compose --env-file .local/service.env -f compose.service.yml --profile observation-queues up -d --wait mysql rabbitmq
+docker compose --env-file .local/service.env -f compose.service.yml exec rabbitmq rabbitmqctl list_queues name messages_ready messages_unacknowledged consumers
+```
+
+`.local/service.env`의 `RHV_RABBITMQ_PASSWORD`에 격리된 개발용 비밀번호를 설정한 뒤 RabbitMQ를 처음 시작한다. Spring 실행 설정에는 `RHV_MESSAGING_ENABLED=true`와 `RHV_MESSAGING_URI`를 함께 설정한다. 개발 주소 형식은 `amqp://rhv_local:<URL 인코딩한 개발 비밀번호>@127.0.0.1:39733/%2f`이다. 기본 큐 이름은 15분 관찰의 `rhv.observations.interval`과 최신 상태의 `rhv.observations.live`다. 대기 메시지 수와 소비자 수를 확인한다.
+
+15분 관찰 메시지는 6시간, 최신 상태 메시지는 3분 동안 큐에 남을 수 있다. 일시적인 처리 실패에는 설정된 재시도 간격을 적용하며, 원래 메시지의 만료 시각은 그대로 유지한다. 만료되거나 형식 오류로 거절된 메시지는 각 큐의 `.failed`에 최대 10분 동안 남는다. 학생 단말은 MySQL 반영을 확인할 때까지 전송 대기열에 같은 관찰 묶음을 보관한다. 6시간이 지나 완료 확인을 받지 못했더라도 묶음이 단말에 있고 같은 기기의 권한이 유효하면 동일한 묶음으로 다시 접수할 수 있다.
+
+이전 개발용 큐에 다른 RabbitMQ 인수가 설정되어 있다면 기존 인수를 바꾸는 대신 `RHV_MESSAGING_QUEUE_PREFIX`에 새 접두사를 지정해 별도 개발 큐를 사용한다.
+
 ## 검사
 
 ```sh
