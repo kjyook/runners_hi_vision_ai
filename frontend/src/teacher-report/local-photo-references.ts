@@ -9,13 +9,14 @@ export interface LocalPhotoReference {
 
 type CandidateReference = Pick<StudyIntervalCandidate, "evidenceId" | "captureId" | "capturedAt" | "reason" | "episodeKey">;
 const maxReferences = 3;
+const compare = (a: string, b: string) => a === b ? 0 : a < b ? -1 : 1;
 const bucket = (candidate: CandidateReference, periodStart: number) =>
   Math.floor((Date.parse(candidate.capturedAt) - periodStart) / 900_000);
 
 export function selectLocalPhotoReferences(input: readonly CandidateReference[], periodStart: string): LocalPhotoReference[] {
-  const candidates = [...input].sort((a, b) => a.capturedAt.localeCompare(b.capturedAt)
-    || a.evidenceId.localeCompare(b.evidenceId) || a.captureId.localeCompare(b.captureId)
-    || a.episodeKey.localeCompare(b.episodeKey) || a.reason.localeCompare(b.reason));
+  const candidates = [...input].sort((a, b) => compare(a.capturedAt, b.capturedAt)
+    || compare(a.evidenceId, b.evidenceId) || compare(a.captureId, b.captureId)
+    || compare(a.episodeKey, b.episodeKey) || compare(a.reason, b.reason));
   const output: LocalPhotoReference[] = [];
   const evidenceIds = new Set<string>();
   const episodes = new Set<string>();
@@ -48,7 +49,7 @@ function isCandidate(value: unknown): value is CandidateReference {
     && typeof value.episodeKey === "string" && value.episodeKey.length > 0 && value.episodeKey.length <= 1_024;
 }
 
-export function reportLocalPhotoReferences(report: BoundedReportDetail): LocalPhotoReference[] {
+export function reportLocalPhotoReferences(report: Pick<BoundedReportDetail, "document"> & {header: {period: {start: string}}}): LocalPhotoReference[] {
   const { document, header } = report;
   if (document.sourceKind === "interval-v1") {
     const candidates = document.sourceManifest.selected.flatMap(source =>

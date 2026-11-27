@@ -1,7 +1,7 @@
 import {
   isObservationHash, isServiceInstant, isServiceId, validateCaptureSubmission, validateEvidenceFetchRequest,
   validateLocalEvidenceRef,
-  type EvidenceFetchRequest, type LocalEvidenceRef, type LocalEvidenceState,
+  type EvidenceFetchRequest, type LocalEvidenceRef, type LocalEvidenceState, type LocalPhotoRelayOffer,
 } from "@runners-high/contracts";
 import { isCaptureOwner, isLocalPhotoRecord, isStoragePolicy, sameOwner } from "./policy.ts";
 import type {
@@ -149,7 +149,7 @@ export function createLocalPhotoStore(ports: LocalPhotoStorePorts): LocalPhotoSt
       throw error;
     }
   }
-  async function checkedBytes(handle: PhotoFileHandle, ref: LocalEvidenceRef, guard?: () => void): Promise<Uint8Array> {
+  async function checkedBytes(handle: PhotoFileHandle, ref: LocalEvidenceRef, guard?: () => void): Promise<Uint8Array<ArrayBuffer>> {
     guard?.();
     const value = await handle.getFile();
     guard?.();
@@ -567,5 +567,48 @@ export function createLocalPhotoStore(ports: LocalPhotoStorePorts): LocalPhotoSt
       lease?.release();
     }
   }
-  return { save, cleanup, find, read };
+  async function readRelay(offer: LocalPhotoRelayOffer, consume: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>,
+    signal: AbortSignal): Promise<ReadLocalPhotoResult> {
+    let lease: ExclusiveLease | undefined;
+    try {
+      if (![offer.facilityId, offer.studentId, offer.deviceId, offer.captureId].every(isServiceId) || !isServiceInstant(offer.capturedAt)
+        || (offer.evidenceId !== null && !isServiceId(offer.evidenceId))) fail("invalid_input");
+      owned(offer, signal);
+      // Alerts reference the capture ID. Reports bind both IDs and the immutable digest.
+      const evidenceId = offer.evidenceId ?? (await ports.index.getByCapture(offer, offer.captureId))?.ref.evidenceId;
+      owned(offer, signal);
+      if (evidenceId === undefined) fail("missing");
+      lease = await acquire(photoLock(evidenceId), signal);
+      const row = await get(evidenceId);
+      owned(offer, signal);
+      if (row === null || !sameOwner(offer, row.ref) || row.ref.captureId !== offer.captureId
+        || row.ref.capturedAt !== offer.capturedAt || row.ref.mimeType !== "image/jpeg"
+        || (offer.expectedHash !== null && offer.expectedHash !== row.ref.contentHash)
+        || (offer.byteSize !== null && offer.byteSize !== row.ref.byteSize)) fail("missing");
+      const check = () => {
+        owned(offer, signal);
+        if (currentTime() >= Date.parse(row.ref.localExpiresAt)) fail("expired");
+        if (row.ref.localState !== "stored") fail(row.lastFailure ?? "missing");
+      };
+      check();
+      const directory = await folder(row.folderId, offer);
+      await permission(directory);
+      check();
+      const handle = await file(directory, row.fileName);
+      if (!handle) fail("missing");
+      const bytes = await checkedBytes(handle, row.ref, check);
+      await permission(directory);
+      check();
+      await consume(bytes);
+      check();
+      return { status: "consumed" };
+    } catch (error) {
+      return { status: "failed", reason: reasonOf(error, "transfer_failed") };
+    } finally {
+      lease?.release();
+    }
+  }
+
+  return { save, cleanup, find, read, readRelay };
+
 }

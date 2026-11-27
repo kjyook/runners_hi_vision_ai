@@ -54,3 +54,4 @@ export * from "./service/teacher-observations.js";
 export * from "./supervisor.js";
 export * from "./student.js";
 export * from "./supervision.js";
+export * from "./local-photo-relay.js";

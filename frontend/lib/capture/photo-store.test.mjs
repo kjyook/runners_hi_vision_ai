@@ -42,7 +42,7 @@ function harness() {
         async getFile() {
           await hook("getFile", name);
           if (!h.files.has(name)) throw new DOMException("private path", "NotFoundError");
-          return new File([h.files.get(name)], name, { type: "image/png" });
+          return new File([h.files.get(name)], name, { type: h.mimeType ?? "image/png" });
         },
         async createWritable() {
           await hook("createWritable", name);
@@ -65,6 +65,10 @@ function harness() {
   h.index = {
     async get(id) { await hook("indexGet", id); return structuredClone(h.rows.get(id) ?? null); },
     async list() { await hook("indexList"); return structuredClone([...h.rows.values()]); },
+    async getByCapture(scope, captureId) {
+      return structuredClone([...h.rows.values()].find(row => row.ref.facilityId === scope.facilityId
+        && row.ref.studentId === scope.studentId && row.ref.deviceId === scope.deviceId && row.ref.captureId === captureId) ?? null);
+    },
     async put(row, expected, mode) {
       assert.equal(isLocalPhotoRecord(row), true, "store produced a valid local record");
       await hook("put", row, expected, mode);
@@ -705,5 +709,43 @@ test("does not return a local file name when the authenticated owner changes dur
   assert.equal((await h.store.save(await input())).status, "stored");
   h.hooks.getFile = () => { h.owner = { ...owner, deviceId: "device-b" }; };
   assert.deepEqual(await h.store.find("evidence-a"), { status: "failed", reason: "unauthorized" });
+  assert.equal(h.locks.size, 0);
+});
+
+
+test("selected report and alert photos resolve through the exact local owner and index", async () => {
+  const h = harness();
+  // Local filesystem fixture. Envelope validation is separate from browser JPEG decoding.
+  const bytes = new Uint8Array([255, 216, 255, 217]);
+  h.mimeType = "image/jpeg";
+  const base = await input();
+  base.capture.imageRef.contentHash = await digest(bytes);
+  const { ref, row } = await saved(h, { capture: base.capture, bytes, mimeType: h.mimeType });
+  const signal = new AbortController().signal;
+  const offer = { ...owner, requestId: "local-photo-request", expiresAt: new Date(START + 35_000).toISOString(),
+    captureId: ref.captureId, evidenceId: ref.evidenceId, capturedAt: ref.capturedAt, expectedHash: ref.contentHash, byteSize: ref.byteSize };
+  const uploaded = [];
+  const consume = async received => { uploaded.push(received); };
+  assert.deepEqual(await h.store.readRelay(offer, consume, signal), { status: "consumed" });
+  assert.deepEqual(await h.store.readRelay({ ...offer, evidenceId: null, expectedHash: null, byteSize: null }, consume, signal),
+    { status: "consumed" });
+  assert.deepEqual(uploaded, [bytes, bytes]);
+  assert.deepEqual(h.files.get(row.fileName), bytes);
+  assert.equal(h.writes, 1);
+
+  const failure = reason => ({ status: "failed", reason });
+  assert.deepEqual(await h.store.readRelay({ ...offer, deviceId: "unrelated-device" }, consume, signal), failure("unauthorized"));
+  assert.deepEqual(await h.store.readRelay({ ...offer, captureId: "other-capture" }, consume, signal), failure("missing"));
+  assert.deepEqual(await h.store.readRelay({ ...offer, expectedHash: "0".repeat(64) }, consume, signal), failure("missing"));
+  h.permission = "prompt";
+  assert.deepEqual(await h.store.readRelay(offer, consume, signal), failure("permission_required"));
+  h.permission = "granted";
+  h.hooks.getFile = () => { h.permission = "denied"; };
+  assert.deepEqual(await h.store.readRelay(offer, consume, signal), failure("permission_required"));
+  delete h.hooks.getFile;
+  h.permission = "granted";
+  h.now = START + 7 * DAY;
+  assert.deepEqual(await h.store.readRelay(offer, consume, signal), failure("expired"));
+  assert.deepEqual(uploaded, [bytes, bytes]);
   assert.equal(h.locks.size, 0);
 });
