@@ -72,10 +72,10 @@
 
 ## 기능 전체 완료 기록
 
-- 마지막 통합 workitem과 검증·리뷰 결과 링크: [WI-04](workitem/wi-04.md), 검증 전
-- 모든 workitem 완료 확인: 계획 단계
-- 기능 AC별 최종 충족 여부·남은 제한: 승인된 v1 범위의 구현·검증 진행
-- 부모 세션의 완료 판단·일시·공유 위치: 판정 전
+- 마지막 통합 workitem과 검증·리뷰 결과 링크: [WI-04](workitem/wi-04.md), [학생별 종료 보고 PR #112](https://github.com/kjyook/runners_hi_vision_ai/pull/112)
+- 모든 workitem 완료 확인: 관리자 사진 [#109](https://github.com/kjyook/runners_hi_vision_ai/pull/109), 15분 수신 [#110](https://github.com/kjyook/runners_hi_vision_ai/pull/110), 1분 상태 [#111](https://github.com/kjyook/runners_hi_vision_ai/pull/111), 종료 보고 [#112](https://github.com/kjyook/runners_hi_vision_ai/pull/112)가 `develop`에 순서대로 병합됐다.
+- 기능 AC별 최종 충족 여부·남은 제한: AC-01~06 개발 검증 통과. 실제 Spring·RabbitMQ·MySQL 통합 12건, Chrome 3개 경로, Node 152건. V47·V48 신규·이관 기본 테이블 37개. 합성 자료와 개발 환경에서 검증했으며 실제 단말의 OS 폴더 권한, 운영 다중 서버 및 부하 검증은 별도다.
+- 부모 세션의 완료 판단·일시·공유 위치: 2026-11-27, `develop`의 기능 머지 커밋 `6aa379eda02c5dc7b82c36deb90c848c3347a956`. 네 작업의 독립 검증·리뷰와 로컬 `pnpm pre-pr`를 확인했다. 실행 방법은 [로컬 서비스 설정](../../setup/service-auth.md)에 있다.
 
 ## 변경 영향과 승인
 
