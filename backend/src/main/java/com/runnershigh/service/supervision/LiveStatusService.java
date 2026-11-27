@@ -1,8 +1,12 @@
 package com.runnershigh.service.supervision;
 
-import com.runnershigh.service.access.AccessDecision;
 import com.runnershigh.service.access.AccessService;
+import com.runnershigh.service.access.DirectoryTransactions;
+import com.runnershigh.service.aggregation.AggregationSupport;
+import com.runnershigh.service.auth.AccountPrincipal;
+import com.runnershigh.service.auth.AuthAccountRepository;
 import com.runnershigh.service.supervision.SupervisionRepository.Alert;
+import com.runnershigh.service.supervision.SupervisionRepository.DeliveryKey;
 import com.runnershigh.service.supervision.SupervisionRepository.LiveRow;
 import com.runnershigh.service.supervision.SupervisionRepository.Sample;
 import com.runnershigh.service.supervision.SupervisionRepository.StudySession;
@@ -24,10 +28,15 @@ import com.runnershigh.service.supervision.metrics.FocusMetrics.FrameState;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiFunction;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -41,15 +50,20 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class LiveStatusService {
 
     private final AccessService access;
+    private final DirectoryTransactions directory;
+    private final AuthAccountRepository accounts;
     private final SupervisionRepository repo;
     private final MonitoringEngine engine;
     private final SupervisionProperties props;
     private final TransactionTemplate tx;
     private final Clock clock;
 
-    public LiveStatusService(AccessService access, SupervisionRepository repo, MonitoringEngine engine,
+    public LiveStatusService(AccessService access, DirectoryTransactions directory, AuthAccountRepository accounts,
+                             SupervisionRepository repo, MonitoringEngine engine,
                              SupervisionProperties props, PlatformTransactionManager transactions, Clock clock) {
         this.access = access;
+        this.directory = directory;
+        this.accounts = accounts;
         this.repo = repo;
         this.engine = engine;
         this.props = props;
@@ -58,54 +72,191 @@ public class LiveStatusService {
     }
 
     public SupervisionResult report(String accountId, Map<String, Object> body) {
+        return admit(body, (report, at) -> {
+            if (!access.authorize(accountId, "observation.write", report.facilityId(), report.studentId(), at).allowed()) {
+                return SupervisionResult.forbidden();
+            }
+            var key = deliveryKey(report);
+            if (!"queued".equals(repo.sampleOutcome(key))) {
+                try {
+                    var direct = tx.execute(status -> {
+                        var applied = apply(report, at, at, null);
+                        if (applied == null) status.setRollbackOnly();
+                        return applied;
+                    });
+                    if (direct != null) return direct;
+                } catch (DuplicateKeyException concurrentAdmission) {
+                    String outcome = repo.sampleOutcome(key);
+                    if (outcome == null) throw concurrentAdmission;
+                    if (!"queued".equals(outcome)) return duplicate(key);
+                }
+            }
+            // End the direct transaction before claiming an existing admission in worker lock order.
+            return applyAdmission(key, fingerprint(accountId, body), repo.admission(key, false).orElse(null));
+        });
+    }
+
+    SupervisionResult reserve(AccountPrincipal actor, Map<String, Object> body,
+                              BiFunction<DeliveryKey, String, SupervisionResult> publish) {
+        return admit(body, (report, firstSeen) -> {
+            var key = deliveryKey(report);
+            String fingerprint = fingerprint(actor.accountId(), body);
+            SupervisionRepository.Admission admission;
+            try {
+                admission = directory.concurrentRead(actor, "observation.write", report.facilityId(), report.studentId(), context -> {
+                    var existing = repo.admission(key, false).orElse(null);
+                    if (existing != null || report.capturedAt().isBefore(firstSeen.minus(props.staleAfter()))) return existing;
+                    return repo.reserve(key, sample(report, firstSeen.truncatedTo(ChronoUnit.MILLIS), frameState(report), "queued"),
+                            fingerprint, report.deviceId(), actor);
+                });
+            } catch (AccessDeniedException denied) {
+                return SupervisionResult.forbidden();
+            } catch (AuthenticationException unauthenticated) {
+                return SupervisionResult.error(401, "unauthenticated");
+            }
+            if (admission == null) return SupervisionResult.error(400, "invalid_time");
+            if (admission.hash() == null) return duplicate(key);
+            if (!fingerprint.equals(admission.hash())) return SupervisionResult.error(409, "report_conflict");
+            if (admission.pending()) {
+                if (!fresh(report, admission.sample().receivedAt(), clock.instant())) {
+                    return SupervisionResult.error(400, "invalid_time");
+                }
+                return publish.apply(key, fingerprint);
+            }
+            return queued(key);
+        });
+    }
+
+    static SupervisionResult queued(DeliveryKey key) {
+        return new SupervisionResult(202, Map.of("status", "queued", "reportId", key.reportId()));
+    }
+
+    private SupervisionResult admit(Map<String, Object> body, BiFunction<LiveReport, Instant, SupervisionResult> accepted) {
         LiveReport report;
         try {
             report = LiveReport.parse(body);
         } catch (IllegalArgumentException e) {
             return SupervisionResult.invalid();
         }
-        Instant now = clock.instant();
-        if (report.capturedAt().isAfter(now.plus(props.maxFutureSkew()))) return SupervisionResult.error(400, "invalid_time");
-        AccessDecision decision = access.authorize(accountId, "observation.write", report.facilityId(), report.studentId(), now);
-        if (!decision.allowed()) return SupervisionResult.forbidden();
-        return tx.execute(status -> apply(report, now));
+        Instant receivedAt = clock.instant();
+        if (report.capturedAt().isAfter(receivedAt.plus(props.maxFutureSkew()))) {
+            return SupervisionResult.error(400, "invalid_time");
+        }
+        return accepted.apply(report, receivedAt);
     }
 
-    private SupervisionResult apply(LiveReport report, Instant now) {
+    void consume(DeliveryKey key, String fingerprint) {
+        var admitted = repo.admission(key, false).orElse(null);
+        if (admitted == null || !fingerprint.equals(admitted.hash()) || !admitted.pending()) return;
+        applyAdmission(key, fingerprint, admitted);
+    }
+
+    private SupervisionResult applyAdmission(DeliveryKey key, String fingerprint, SupervisionRepository.Admission admitted) {
+        if (admitted == null) return SupervisionResult.error(409, "session_mismatch");
+        if (!fingerprint.equals(admitted.hash())) return SupervisionResult.error(409, "report_conflict");
+        if (!admitted.pending()) return duplicate(key);
+        var actor = accounts.liveObservationPrincipal(admitted.accountId(), admitted.authVersion(), admitted.issuedAt());
+        if (actor.isEmpty()) {
+            repo.settle(key, fingerprint, "discarded");
+            return SupervisionResult.error(401, "unauthenticated");
+        }
+        try {
+            return directory.applyLiveObservation(actor.get(), key.facilityId(), key.studentId(), () -> {
+                var locked = repo.admission(key, true).orElse(null);
+                if (locked == null) return SupervisionResult.error(409, "session_mismatch");
+                if (!fingerprint.equals(locked.hash())) return SupervisionResult.error(409, "report_conflict");
+                if (!locked.pending()) return duplicate(key);
+                return apply(locked.report(key), locked.sample().receivedAt(), clock.instant(), fingerprint);
+            });
+        } catch (AccessDeniedException denied) {
+            // The directory transaction rolled back any state or alert writes.
+            repo.settle(key, fingerprint, "discarded");
+            return SupervisionResult.forbidden();
+        } catch (AuthenticationException unauthenticated) {
+            repo.settle(key, fingerprint, "discarded");
+            return SupervisionResult.error(401, "unauthenticated");
+        }
+    }
+
+    private SupervisionResult duplicate(DeliveryKey key) {
+        var snapshot = repo.liveRows(key.facilityId(), List.of(key.studentId())).stream()
+                .map(LiveRow::snapshot).findFirst().orElseGet(MonitoringSnapshot::initial);
+        return accepted("duplicate", snapshot);
+    }
+
+    private static DeliveryKey deliveryKey(LiveReport report) {
+        return new DeliveryKey(report.facilityId(), report.studentId(), report.reportId());
+    }
+
+    private static String fingerprint(String accountId, Map<String, Object> body) {
+        return AggregationSupport.sha256(AggregationSupport.canonical(Map.of("accountId", accountId, "report", body)));
+    }
+
+    private boolean fresh(LiveReport report, Instant receivedAt, Instant now) {
+        return !receivedAt.isAfter(now.plus(props.maxFutureSkew()))
+                && !report.capturedAt().isAfter(receivedAt.plus(props.maxFutureSkew()))
+                && !receivedAt.isBefore(now.minus(props.staleAfter()))
+                && !report.capturedAt().isBefore(now.minus(props.staleAfter()));
+    }
+
+    private SupervisionResult apply(LiveReport report, Instant receivedAt, Instant now, String fingerprint) {
         String f = report.facilityId();
         String s = report.studentId();
-        StudySession session = repo.studySession(f, s).orElse(null);
+        boolean queued = fingerprint != null;
+        if (queued && !fresh(report, receivedAt, now)) return discard(report, fingerprint, "invalid_time");
+        StudySession session = (queued ? repo.lockStudySession(f, s) : repo.studySession(f, s)).orElse(null);
         if (session == null || !session.sessionId().equals(report.sessionId()) || !session.deviceId().equals(report.deviceId())
                 || "ended".equals(session.state())) {
-            return SupervisionResult.error(409, "session_mismatch");
+            return discard(report, fingerprint, "session_mismatch");
+        }
+        // Live samples produced before the most recent START/RESUME cannot start a new episode.
+        if (queued && "active".equals(session.state()) && session.changedAt() != null
+                && report.capturedAt().isBefore(session.changedAt())) {
+            return discard(report, fingerprint, "session_mismatch");
         }
         LiveRow live = repo.lockLive(f, s, session.sessionId(), now);
-        if (repo.sampleExists(f, s, report.reportId())) return accepted("duplicate", live.snapshot());
+        if (queued) {
+            now = clock.instant();
+            if (!fresh(report, receivedAt, now)) return discard(report, fingerprint, "invalid_time");
+        } else {
+            String outcome = repo.sampleOutcome(deliveryKey(report));
+            if ("queued".equals(outcome)) return null;
+            if (outcome != null) return accepted("duplicate", live.snapshot());
+        }
 
         if (!live.sessionId().equals(session.sessionId())) {
             live = resetFor(live, session.sessionId(), now, "SESSION_RESET");
         }
-        FrameState frameState = FocusMetrics.stateOf(report.analysisOk() ? FrameStatus.OK : FrameStatus.UNAVAILABLE, report.factors());
+        FrameState frameState = frameState(report);
+        // A slower worker can finish an earlier delivery after a newer one.
+        // Keep the actual ingress timestamp on the sample and connection recency monotonic.
+        if (live.snapshot().lastCapturedAt() != null && !report.capturedAt().isAfter(live.snapshot().lastCapturedAt())) {
+            record(report, receivedAt, frameState, "ignored_out_of_order", fingerprint);
+            return accepted("ignored_out_of_order", live.snapshot());
+        }
+        Instant previousReceipt = live.snapshot().lastReceivedAt();
+        Instant latestReceipt = previousReceipt != null && previousReceipt.isAfter(receivedAt)
+                ? previousReceipt : receivedAt;
 
         if ("paused".equals(session.state())) {
             // 휴식(팀 일시정지) 중에는 판정을 멈추고 구간을 초기화한다(ADR-0011 결정 11).
             if (!live.snapshot().episodes().isEmpty() || live.snapshot().status() != MonitoringStatus.FOCUSED) {
                 live = resetFor(live, session.sessionId(), now, "PAUSED");
             }
-            repo.insertSample(f, s, sample(report, now, frameState, "ignored_paused"));
-            LiveRow kept = withReport(live, live.snapshot(), report, now, frameState);
+            record(report, receivedAt, frameState, "ignored_paused", fingerprint);
+            LiveRow kept = withReport(live, live.snapshot(), report, latestReceipt, frameState);
             repo.saveLive(kept, now);
             return accepted("ignored_paused", kept.snapshot());
         }
 
-        FrameInput input = new FrameInput(report.reportId(), report.capturedAt(), now,
+        FrameInput input = new FrameInput(report.reportId(), report.capturedAt(), latestReceipt,
                 report.analysisOk() ? FrameStatus.OK : FrameStatus.UNAVAILABLE, report.factors(), report.evidenceRef());
         EngineResult result = engine.apply(live.snapshot(), input);
         if (result.outcome() != Outcome.APPLIED) {
-            repo.insertSample(f, s, sample(report, now, frameState, "ignored_out_of_order"));
+            record(report, receivedAt, frameState, "ignored_out_of_order", fingerprint);
             return accepted("ignored_out_of_order", live.snapshot());
         }
-        repo.insertSample(f, s, sample(report, now, frameState, "applied"));
+        record(report, receivedAt, frameState, "applied", fingerprint);
 
         String openAlert = live.openAlertId();
         MonitoringSnapshot after = result.after();
@@ -120,7 +271,7 @@ public class LiveStatusService {
 
         LiveRow saved = withReport(new LiveRow(f, s, session.sessionId(), after, live.lastReportId(), live.lastCapturedAt(),
                 live.lastReceivedAt(), live.factors(), live.frameState(), openAlert, live.revision(), live.updatedAt()),
-                after, report, now, frameState);
+                after, report, latestReceipt, frameState);
         repo.saveLive(saved, now);
         return accepted("applied", after);
     }
@@ -168,6 +319,25 @@ public class LiveStatusService {
     private static Sample sample(LiveReport r, Instant now, FrameState frameState, String outcome) {
         return new Sample(r.reportId(), r.sessionId(), r.capturedAt(), now, r.analysisOk(), r.factors(), frameState,
                 r.evidenceRef(), outcome);
+    }
+
+    private static FrameState frameState(LiveReport report) {
+        return FocusMetrics.stateOf(report.analysisOk() ? FrameStatus.OK : FrameStatus.UNAVAILABLE, report.factors());
+    }
+
+    private void record(LiveReport report, Instant receivedAt, FrameState frameState, String outcome, String fingerprint) {
+        if (fingerprint == null) {
+            repo.insertSample(report.facilityId(), report.studentId(), sample(report, receivedAt, frameState, outcome));
+        } else {
+            repo.settle(deliveryKey(report), fingerprint, outcome);
+        }
+    }
+
+    private SupervisionResult discard(LiveReport report, String fingerprint, String code) {
+        if (fingerprint != null) {
+            repo.settle(deliveryKey(report), fingerprint, "discarded");
+        }
+        return SupervisionResult.error(409, code);
     }
 
     /** 비몰입 신규 진입: 알림 1건 + 근거 사진 참조 최대 3개(단말 사진 ID, ADR-0009) */

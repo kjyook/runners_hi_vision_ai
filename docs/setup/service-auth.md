@@ -65,7 +65,7 @@ docker compose --env-file .local/service.env -f compose.service.yml stop mysql
 
 ## 관찰 수신 대기열
 
-15분 관찰 수신 큐를 개발 환경에서 사용하려면 RabbitMQ를 시작한다.
+15분 관찰과 1분 상태 큐를 개발 환경에서 함께 사용하려면 RabbitMQ를 시작한다.
 
 ```sh
 docker compose --env-file .local/service.env -f compose.service.yml --profile observation-queues up -d --wait mysql rabbitmq

@@ -22,6 +22,13 @@ public class AuthAccountRepository {
                 r -> r.next() && "active".equals(r.getString(1)) && r.getLong(2) == principal.authVersion()
                         && principal.loginId().equals(r.getString(3)), principal.accountId()));
     }
+
+    /** Resolves the principal of a persisted live observation without loading a password or session. */
+    public Optional<AccountPrincipal> liveObservationPrincipal(String accountId, long version, Instant issuedAt) {
+        return jdbc.query("SELECT login_id FROM rhv_account WHERE account_id=? AND status='active' AND auth_version=?",
+                (r, n) -> new AccountPrincipal(accountId, r.getString(1), version, issuedAt), accountId, version)
+                .stream().findFirst();
+    }
     void insertInitial(String accountId, String loginId, String hash, String facilityId,
                        String facilityName, String membershipId, Instant now, Clock clock) {
         Long revision = jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0 FOR UPDATE", Long.class);

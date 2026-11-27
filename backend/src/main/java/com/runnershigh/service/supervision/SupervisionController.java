@@ -2,6 +2,7 @@ package com.runnershigh.service.supervision;
 
 import com.runnershigh.service.auth.AccountPrincipal;
 import java.util.Map;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,13 +21,15 @@ import org.springframework.web.bind.annotation.RestController;
 public class SupervisionController {
 
     private final LiveStatusService live;
+    private final ObjectProvider<LiveStatusQueue> liveQueue;
     private final SupervisionQueryService query;
     private final ClassroomService classrooms;
     private final AlertAckService alerts;
 
     public SupervisionController(LiveStatusService live, SupervisionQueryService query, ClassroomService classrooms,
-                                 AlertAckService alerts) {
+                                 AlertAckService alerts, ObjectProvider<LiveStatusQueue> liveQueue) {
         this.live = live;
+        this.liveQueue = liveQueue;
         this.query = query;
         this.classrooms = classrooms;
         this.alerts = alerts;
@@ -35,7 +38,8 @@ public class SupervisionController {
     /** 학생 기기 1분 최신 상태 보고 */
     @PostMapping("/api/supervision/live-status")
     public ResponseEntity<?> report(@AuthenticationPrincipal AccountPrincipal actor, @RequestBody Map<String, Object> body) {
-        return http(live.report(actor.accountId(), body));
+        var queue = liveQueue.getIfAvailable();
+        return http(queue == null ? live.report(actor.accountId(), body) : queue.submit(actor, body));
     }
 
     @GetMapping("/api/supervision/{facilityId}/classrooms")

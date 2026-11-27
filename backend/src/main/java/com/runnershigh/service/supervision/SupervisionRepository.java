@@ -1,5 +1,6 @@
 package com.runnershigh.service.supervision;
 
+import com.runnershigh.service.auth.AccountPrincipal;
 import com.runnershigh.service.supervision.engine.Behavior;
 import com.runnershigh.service.supervision.engine.MonitoringSnapshot;
 import com.runnershigh.service.supervision.engine.Observation;
@@ -10,6 +11,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collection;
 import java.util.HashMap;
@@ -39,17 +41,35 @@ public class SupervisionRepository {
     // ------------------------------------------------------------------ 팀 학습 세션(읽기 전용)
 
     /** 팀 학습 세션의 현재 상태. state 는 active·paused·ended, 세션이 없으면 empty. */
-    public record StudySession(String sessionId, String deviceId, String state) {
+    public record StudySession(String sessionId, String deviceId, String state, Instant changedAt) {
+        public StudySession(String sessionId, String deviceId, String state) {
+            this(sessionId, deviceId, state, null);
+        }
     }
 
     public Optional<StudySession> studySession(String facilityId, String studentId) {
-        return jdbc.query("SELECT JSON_UNQUOTE(JSON_EXTRACT(record_json,'$.session.sessionId')) sid,"
-                        + " JSON_UNQUOTE(JSON_EXTRACT(record_json,'$.session.deviceId')) did,"
-                        + " JSON_UNQUOTE(JSON_EXTRACT(record_json,'$.session.state')) st"
-                        + " FROM rhv_study_session WHERE current_facility_id=? AND current_student_id=?",
-                (r, n) -> r.getString("sid") == null || "null".equals(r.getString("sid")) ? null
-                        : new StudySession(r.getString("sid"), r.getString("did"), r.getString("st")),
-                facilityId, studentId).stream().filter(java.util.Objects::nonNull).findFirst();
+        return studySession(facilityId, studentId, false);
+    }
+
+    Optional<StudySession> lockStudySession(String facilityId, String studentId) {
+        return studySession(facilityId, studentId, true);
+    }
+
+    private Optional<StudySession> studySession(String facilityId, String studentId, boolean lock) {
+        return jdbc.query("""
+                SELECT JSON_UNQUOTE(JSON_EXTRACT(record_json,'$.session.sessionId')) sid,
+                       JSON_UNQUOTE(JSON_EXTRACT(record_json,'$.session.deviceId')) did,
+                       JSON_UNQUOTE(JSON_EXTRACT(record_json,'$.session.state')) st,
+                       JSON_UNQUOTE(JSON_EXTRACT(record_json,'$.session.updatedAt')) changed_at
+                FROM rhv_study_session WHERE current_facility_id=? AND current_student_id=?
+                """ + (lock ? " FOR SHARE" : ""),
+                (r, n) -> {
+                    String id = r.getString("sid");
+                    String changed = r.getString("changed_at");
+                    return id == null || "null".equals(id) ? null
+                            : new StudySession(id, r.getString("did"), r.getString("st"),
+                                changed == null || "null".equals(changed) ? null : Instant.parse(changed));
+                }, facilityId, studentId).stream().filter(java.util.Objects::nonNull).findFirst();
     }
 
     /** 여러 학생의 현재 팀 학습 세션을 학생별로 읽는다. */
@@ -154,18 +174,66 @@ public class SupervisionRepository {
                          StudyFactors factors, FrameState frameState, String evidenceRef, String outcome) {
     }
 
-    public boolean sampleExists(String facilityId, String studentId, String reportId) {
-        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM rhv_supervision_status_sample WHERE facility_id=? AND student_id=?"
-                + " AND report_id=?", Integer.class, facilityId, studentId, reportId);
-        return n != null && n > 0;
+    record DeliveryKey(String facilityId, String studentId, String reportId) {}
+
+    record Admission(String hash, String accountId, long authVersion, Instant issuedAt, String deviceId, Sample sample) {
+        boolean pending() {
+            return "queued".equals(sample.outcome());
+        }
+
+        LiveReport report(DeliveryKey key) {
+            return new LiveReport(key.facilityId(), key.studentId(), sample.sessionId(), deviceId, sample.reportId(),
+                    sample.capturedAt(), sample.analysisOk(), sample.factors(), sample.evidenceRef());
+        }
+    }
+
+    String sampleOutcome(DeliveryKey key) {
+        // V22 already has outcome; installations without V47 can still write direct samples.
+        return jdbc.query("SELECT outcome FROM rhv_supervision_status_sample WHERE facility_id=? AND student_id=? AND report_id=?",
+                (r, n) -> r.getString(1), key.facilityId(), key.studentId(), key.reportId()).stream().findFirst().orElse(null);
     }
 
     public void insertSample(String facilityId, String studentId, Sample s) {
-        StudyFactors f = s.factors();
         jdbc.update("INSERT INTO rhv_supervision_status_sample (facility_id, student_id, report_id, session_id, captured_at,"
                         + " received_at, analysis_status, person_visible, phone_interaction, head_down, reading_or_writing,"
                         + " desk_resting, frame_state, evidence_ref, outcome) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                facilityId, studentId, s.reportId(), s.sessionId(), ts(s.capturedAt()), ts(s.receivedAt()),
+                sampleValues(facilityId, studentId, s).toArray());
+    }
+
+    Admission reserve(DeliveryKey key, Sample pending, String hash, String deviceId, AccountPrincipal actor) {
+        var bindings = new ArrayList<>(sampleValues(key.facilityId(), key.studentId(), pending));
+        bindings.addAll(List.of(hash, deviceId, actor.accountId(), actor.authVersion(), ts(actor.issuedAt())));
+        jdbc.update("""
+                INSERT INTO rhv_supervision_status_sample
+                    (facility_id, student_id, report_id, session_id, captured_at, received_at, analysis_status,
+                     person_visible, phone_interaction, head_down, reading_or_writing, desk_resting, frame_state,
+                     evidence_ref, outcome, delivery_hash, delivery_device_id, delivery_account_id,
+                     delivery_auth_version, delivery_issued_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON DUPLICATE KEY UPDATE report_id=rhv_supervision_status_sample.report_id
+                """, bindings.toArray());
+        return admission(key, false).orElseThrow();
+    }
+
+    Optional<Admission> admission(DeliveryKey key, boolean lock) {
+        return jdbc.query("SELECT * FROM rhv_supervision_status_sample WHERE facility_id=? AND student_id=? AND report_id=?"
+                        + (lock ? " FOR UPDATE" : ""),
+                (r, n) -> new Admission(r.getString("delivery_hash"), r.getString("delivery_account_id"),
+                        r.getLong("delivery_auth_version"), time(r, "delivery_issued_at"),
+                        r.getString("delivery_device_id"), sample(r, n)),
+                key.facilityId(), key.studentId(), key.reportId()).stream().findFirst();
+    }
+
+    void settle(DeliveryKey key, String hash, String outcome) {
+        jdbc.update("""
+                UPDATE rhv_supervision_status_sample SET outcome=?
+                WHERE facility_id=? AND student_id=? AND report_id=? AND delivery_hash=? AND outcome='queued'
+                """, outcome, key.facilityId(), key.studentId(), key.reportId(), hash);
+    }
+
+    private static List<Object> sampleValues(String facilityId, String studentId, Sample s) {
+        StudyFactors f = s.factors();
+        return Arrays.asList(facilityId, studentId, s.reportId(), s.sessionId(), ts(s.capturedAt()), ts(s.receivedAt()),
                 s.analysisOk() ? "ok" : "unavailable",
                 wire(f == null ? null : f.personVisible()), wire(f == null ? null : f.phoneInteraction()),
                 wire(f == null ? null : f.headDown()), wire(f == null ? null : f.readingOrWriting()),
