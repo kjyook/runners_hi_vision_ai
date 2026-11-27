@@ -276,8 +276,11 @@ export class StudentIntervalController {
           try {
             const result = await this.options.transport.sync(row.entry.submission, this.abort.signal);
             if (!this.grant() || this.grant()!.epoch !== grant.epoch) break;
-            const settled=await this.outbox.settle(row, result);
-            if(settled)void this.requestPhotos(true);
+            if ("status" in result) {
+              await this.outbox.awaitCommit(row);
+            } else if (await this.outbox.settle(row, result)) {
+              void this.requestPhotos(true);
+            }
           } catch (e) {
             const reason = errorCode(e);
             if (this.grant() && this.grant()!.epoch === grant.epoch) await this.outbox.retry(row, reason, ["unauthorized", "forbidden", "device_denied", "csrf_rejected"].includes(reason));

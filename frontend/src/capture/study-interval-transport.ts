@@ -1,14 +1,14 @@
 import {
   STUDY_INTERVAL_PREPARE_PATH, STUDY_INTERVAL_SYNC_PATH, STUDY_SYNC_LIMITS,
   canonicalStudyInterval, validateStudyIntervalPrepareRequest, validateStudyIntervalPrepareResult,
-  validateStudyIntervalSyncSubmission, validateStudyIntervalSyncResult,
-  type StudyIntervalPrepareRequest, type StudyIntervalPrepareResult, type StudyIntervalSyncSubmission, type StudyIntervalSyncResult,
+  validateStudyIntervalSyncSubmission, validateStudyIntervalSyncResult, validateStudyIntervalQueued,
+  type StudyIntervalPrepareRequest, type StudyIntervalPrepareResult, type StudyIntervalSyncSubmission, type StudyIntervalDeliveryResult,
 } from "@runners-high/contracts";
 import { CookieJsonError, createCookieJsonClient, securityCode, type CookieJsonOptions } from "../shared/cookie-json.ts";
 
 export interface StudyIntervalTransport {
   prepare(request: StudyIntervalPrepareRequest, signal: AbortSignal): Promise<StudyIntervalPrepareResult>;
-  sync(submission: StudyIntervalSyncSubmission, signal: AbortSignal): Promise<StudyIntervalSyncResult>;
+  sync(submission: StudyIntervalSyncSubmission, signal: AbortSignal): Promise<StudyIntervalDeliveryResult>;
   cancelPending(): void;
 }
 export async function studyCanonicalHash(value: unknown): Promise<string> {
@@ -44,6 +44,13 @@ export function createStudyIntervalTransport(options: CookieJsonOptions = {}): S
       const epoch = generation, response = await client.post(STUDY_INTERVAL_SYNC_PATH, checked.value, signal);
       if (signal.aborted || epoch !== generation) throw new CookieJsonError("aborted");
       const security = securityCode(response); if (security) throw new CookieJsonError(security, response.status);
+      if (response.status === 202) {
+        const result = validateStudyIntervalQueued(response.body);
+        if (!result.ok || result.value.batchId !== checked.value.batch.batchId
+          || result.value.submissionHash !== await studyCanonicalHash(checked.value)) throw new CookieJsonError("invalid_response");
+        if (signal.aborted || epoch !== generation) throw new CookieJsonError("aborted");
+        return result.value;
+      }
       const result = validateStudyIntervalSyncResult(response.body); if (!result.ok) throw new CookieJsonError("invalid_response");
       const batch = result.value.batch, expected = batch.status === "accepted" ? 201 : batch.status === "duplicate" ? 200
         : batch.status === "conflict" ? 409 : batch.status === "retryable_error" ? 503 : "reason" in batch && batch.reason === "invalid_payload" ? 400 : 403;

@@ -32,6 +32,14 @@ export type StudyRecentStateResult =
   | { readonly status: "deferred"; readonly reason: "sources_unavailable" | "policy_unavailable" | "dependency_failure" | "capacity_exceeded" };
 /** Recent receipt confirms immutable storage, not mutable latest-cache application. */
 export interface StudyIntervalSyncResult { readonly schemaVersion: 1; readonly batch: StudyIntervalResult; readonly recentState: StudyRecentStateResult; }
+/** Confirmed broker acceptance, with no committed interval receipt yet. */
+export interface StudyIntervalQueued {
+  readonly schemaVersion: 1;
+  readonly status: "queued";
+  readonly batchId: string;
+  readonly submissionHash: string;
+}
+export type StudyIntervalDeliveryResult = StudyIntervalSyncResult | StudyIntervalQueued;
 export interface StudyIntervalPrepareRequest extends StudySyncScope { readonly schemaVersion: 1; readonly model: ModelProvenance | null; }
 export interface StudyIntervalPreparePolicy {
   readonly scope: StudySyncScope; readonly period: StudyPeriod; readonly aggregationVersion: string; readonly qualityPeriodMinutes: number;
@@ -102,6 +110,10 @@ function recentResult(input:unknown):void {
  v.exact(r,["status","reason"]);v.need(r.status==="not_processed"?r.reason==="batch_not_accepted":r.status==="rejected"?v.member(r.reason,"invalid_payload","scope_mismatch","policy_mismatch","source_conflict","claim_mismatch","identity_conflict"):r.status==="deferred"&&v.member(r.reason,"sources_unavailable","policy_unavailable","dependency_failure","capacity_exceeded"));
 }
 export const validateStudyRecentStateResult=(input:unknown)=>checked<StudyRecentStateResult>(input,recentResult);
+export const validateStudyIntervalQueued = (input: unknown) => checked<StudyIntervalQueued>(input, r => {
+  v.exact(r, ["schemaVersion", "status", "batchId", "submissionHash"]);
+  v.need(r.schemaVersion === 1 && r.status === "queued" && v.isServiceId(r.batchId) && isObservationHash(r.submissionHash));
+});
 export const validateStudyIntervalSyncResult=(input:unknown)=>checked<StudyIntervalSyncResult>(input,r=>{
  v.exact(r,["schemaVersion","batch","recentState"]);v.need(r.schemaVersion===1);const b=validateStudyIntervalResult(r.batch);v.need(b.ok);recentResult(r.recentState);const recent=v.object(r.recentState);v.need(success(b.value)?recent.status!=="not_processed":v.member(recent.status,"not_processed","not_provided"));
 });

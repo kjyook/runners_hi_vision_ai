@@ -1,0 +1,36 @@
+package com.runnershigh.service.messaging;
+
+import com.rabbitmq.client.ConnectionFactory;
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+@Configuration(proxyBeanMethods = false)
+@ConditionalOnProperty(prefix = "rhv.messaging", name = "enabled", havingValue = "true")
+class ObservationBrokerConfiguration {
+    @Bean(destroyMethod = "close")
+    RabbitObservationMessageBroker observationMessageBroker(
+            @Value("${rhv.messaging.uri}") String uri,
+            @Value("${rhv.messaging.queue-prefix}") String queuePrefix,
+            @Value("${rhv.messaging.confirm-timeout}") Duration confirmTimeout,
+            @Value("${rhv.messaging.retry-delay}") Duration retryDelay,
+            @Value("${rhv.messaging.publish-concurrency}") int publishConcurrency,
+            @Value("${rhv.messaging.interval-consumers}") int intervalConsumers,
+            @Value("${rhv.messaging.live-consumers}") int liveConsumers) {
+        var factory = new ConnectionFactory();
+        try {
+            factory.setUri(uri);
+        } catch (Exception invalid) {
+            throw new IllegalArgumentException("Invalid RabbitMQ connection settings");
+        }
+        factory.setConnectionTimeout(Math.toIntExact(confirmTimeout.toMillis()));
+        factory.setHandshakeTimeout(Math.toIntExact(confirmTimeout.toMillis()));
+        factory.setChannelRpcTimeout(Math.toIntExact(confirmTimeout.toMillis()));
+        // The per-lane registrar replaces closed channels, so Rabbit must not recover duplicate consumers.
+        factory.setAutomaticRecoveryEnabled(false);
+        return new RabbitObservationMessageBroker(factory, queuePrefix, confirmTimeout, retryDelay,
+                publishConcurrency, intervalConsumers, liveConsumers);
+    }
+}

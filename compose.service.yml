@@ -21,5 +21,21 @@ services:
       start_period: 20s
     cpus: 1
     mem_limit: 1g
+  rabbitmq:
+    image: rabbitmq:4.1.4-management@sha256:294b01e1796a8acede4619f32a1c394fae1f8021e57986ea01aad38dc2a4f502
+    profiles: ["observation-queues"]
+    environment:
+      RABBITMQ_DEFAULT_USER: rhv_local
+      RABBITMQ_DEFAULT_PASS: ${RHV_RABBITMQ_PASSWORD:-rhv-dev-only}
+    ports:
+      - "127.0.0.1:39733:5672"
+    volumes:
+      - service-rabbitmq:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "check_running"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 volumes:
+  service-rabbitmq:
   service-mysql:

@@ -85,7 +85,11 @@ public final class StudyRetentionCleanup {
                     SELECT facility_id, service_date FROM rhv_study_sync_control
                     WHERE service_date<>'' AND service_date<=? ORDER BY service_date, facility_id, student_id LIMIT 1
                     """, (row, index) -> new Day(row.getString(1), row.getString(2)), policy.detailCutoff(now));
-            if (days.isEmpty()) return 0;
+            if (days.isEmpty()) {
+                // Rejected-only submissions have a delivery row but no student/day aggregate.
+                return deleteBatch("DELETE FROM rhv_study_interval WHERE interval_revision=-1 AND service_date<=?",
+                        batchSize, policy.detailCutoff(now));
+            }
             var day = days.getFirst();
             lockSingleton("SELECT facility_id FROM rhv_study_sync_control WHERE facility_id=? AND student_id='' AND service_date='' FOR UPDATE",
                     day.facility());

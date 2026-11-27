@@ -90,6 +90,34 @@ public final class SessionBoundTransactions {
                 : directory.read(principal, action, facilityId, studentId, operation);
     }
 
+    /** Re-enters only observation ingestion with the server-persisted authority of an admitted packet. */
+    public <T> T executeAcceptedObservation(AccountPrincipal principal, String authorityHash,
+            String facilityId, String studentId, Function<Context, T> callback) {
+        if (authorityHash == null || !authorityHash.matches("[0-9a-f]{64}")) throw unauthenticated();
+        String action = "observation.write";
+        return directory.concurrentRead(principal, action, facilityId, studentId, bound -> {
+            var context = new Context(bound, authorityHash, action,
+                    new Validation(principal.issuedAt().plus(policy.absoluteTimeout()), bound.authorization()));
+            try {
+                T result = callback.apply(context);
+                context.acceptingValidators = false;
+                for (var validator : List.copyOf(context.validators)) validator.run();
+                Instant now = clock.instant();
+                if (!accounts.isCurrent(principal) || now.isBefore(principal.issuedAt()) || !now.isBefore(context.expiresAt)) {
+                    throw unauthenticated();
+                }
+                var decision = access.authorizeConcurrentLocked(principal.accountId(), action, facilityId, studentId, now);
+                if (!(decision instanceof AccessDecision.Allowed current)
+                        || !context.authorization.scope().equals(current.scope())) {
+                    throw new AccessDeniedException("forbidden");
+                }
+                return result;
+            } finally {
+                context.active = false;
+            }
+        });
+    }
+
     /** This object is an internal capability, not a DTO or a value accepted from client JSON. */
     public final class Context {
         private final Thread ownerThread=Thread.currentThread();
