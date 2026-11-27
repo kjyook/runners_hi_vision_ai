@@ -24,8 +24,9 @@ public class StudyIntervalConfiguration {
     @Bean MysqlStudyIntervalRepository studyIntervalRepository(JdbcTemplate jdbc,ObjectProvider<StudyInputModeGuard> modes,StudyIntervalPolicyRegistry registry,StudyRetentionPolicy retention,
             @Value("${rhv.study-intervals.max-intervals-per-day}")int intervals,@Value("${rhv.study-intervals.max-revisions-per-interval}")int revisions,
             @Value("${rhv.study-intervals.max-stored-bytes-per-day}")long stored,@Value("${rhv.study-intervals.max-read-rows}")int rows,
-            @Value("${rhv.study-intervals.max-read-bytes}")long bytes,@Value("${rhv.study-intervals.max-recent-receipts-per-day}")int recent){
-        var repository=new MysqlStudyIntervalRepository(jdbc,new MysqlStudyIntervalRepository.Limits(intervals,revisions,stored,rows,bytes,recent),modes.getIfAvailable(),retention);
+            @Value("${rhv.study-intervals.max-read-bytes}")long bytes,@Value("${rhv.study-intervals.max-recent-receipts-per-day}")int recent,
+            @Value("${rhv.end-report.enabled:false}") boolean endReportsEnabled){
+        var repository=new MysqlStudyIntervalRepository(jdbc,new MysqlStudyIntervalRepository.Limits(intervals,revisions,stored,rows,bytes,recent),modes.getIfAvailable(),retention,endReportsEnabled);
         registry.facilities().forEach(repository::initializeFacility);return repository;
     }
     @Bean StudyIntervalService studyIntervalService(SessionBoundTransactions transactions,DeviceService devices,MysqlStudyIntervalRepository repository,

@@ -4,6 +4,7 @@ import com.runnershigh.service.access.AccessDecision;
 import com.runnershigh.service.access.SessionBoundTransactions;
 import com.runnershigh.service.reports.ReportInputConfiguration;
 import com.runnershigh.service.reports.ReportJobTransactions;
+import com.runnershigh.service.reports.EndReportWork;
 import com.runnershigh.service.study.StudyWire;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -20,13 +21,19 @@ public final class MysqlCapturePlanEventRepository implements CapturePlanEventRe
     private final JdbcTemplate jdbc;
     private final int maxRecords;
     private final int maxReadRows;
+    private final boolean endReportTracking;
 
     public MysqlCapturePlanEventRepository(JdbcTemplate jdbc, int maxRecords, int maxReadRows) {
+        this(jdbc, maxRecords, maxReadRows, false);
+    }
+
+    MysqlCapturePlanEventRepository(JdbcTemplate jdbc, int maxRecords, int maxReadRows, boolean endReportTracking) {
         this.jdbc = Objects.requireNonNull(jdbc);
         if (maxRecords < 1 || maxReadRows < 1 || maxReadRows == Integer.MAX_VALUE)
             throw new IllegalArgumentException("invalid_capture_plan_event_budget");
         this.maxRecords = maxRecords;
         this.maxReadRows = maxReadRows;
+        this.endReportTracking = endReportTracking;
     }
 
     static final class CapacityExceeded extends IllegalStateException {
@@ -78,6 +85,10 @@ public final class MysqlCapturePlanEventRepository implements CapturePlanEventRe
                     event.get("studentId"), event.get("deviceId"), event.get("sessionId"), event.get("captureStreamId"),
                     epoch(receipt.get("receivedAt")), receipt.get("occurredAt") == null ? null : epoch(receipt.get("occurredAt")),
                     encode(ObservationStoredNumbers.encode(event, "reading", "observedMonotonicMs")), encode(receipt)) == 1);
+            if (endReportTracking && "stop".equals(event.get("kind")) && "verified".equals(receipt.get("verification"))) {
+                EndReportWork.captureStopped(jdbc, (String)event.get("facilityId"), (String)event.get("studentId"),
+                        (String)event.get("sessionId"), epoch(receipt.get("receivedAt")));
+            }
             bound.check();
         }
     }

@@ -13,8 +13,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class CapturePlanEventConfiguration {
     @Bean MysqlCapturePlanEventRepository capturePlanEventRepository(JdbcTemplate jdbc,
             @Value("${rhv.capture-plan-events.max-records}") int maxRecords,
-            @Value("${rhv.capture-plan-events.max-report-rows}") int maxReadRows) {
-        return new MysqlCapturePlanEventRepository(jdbc, maxRecords, maxReadRows);
+            @Value("${rhv.capture-plan-events.max-report-rows}") int maxReadRows,
+            @Value("${rhv.end-report.enabled:false}") boolean endReportTracking) {
+        return new MysqlCapturePlanEventRepository(jdbc, maxRecords, maxReadRows, endReportTracking);
     }
 
     @Bean CapturePlanEventService capturePlanEventService(SessionBoundTransactions transactions, DeviceService devices,

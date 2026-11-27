@@ -21,6 +21,9 @@ public final class BoundedReportPreparation {
         return map("qualityApproved",approved,"quality",p.get("quality"),"attention",p.get("attention"),"absence",null);
     }
     public static Prepared prepare(JobSnapshot job,Member member,StudentSources source){
+        return prepare(job, member, source, false, false);
+    }
+    static Prepared prepare(JobSnapshot job, Member member, StudentSources source, boolean ended, boolean finalIncomplete) {
         String student=member.studentId(),kind;Map<String,Object> facts,content,timeline;Object rawMeaning=null;var refs=new ArrayList<>(source.sourceRefs());
         for(var stored:source.intervals()){
             var b=StudyIntervalWire.batch(stored.body());var scope=object(b.get("scope"));var receipt=StudyIntervalWire.receipt(stored.receipt());if(!Objects.equals(scope.get("facilityId"),job.facilityId())||!Objects.equals(scope.get("studentId"),student)||!canonical(b.get("period")).equals(canonical(job.period()))||!stored.acceptance().serverPolicyHash().equals(job.policyHash())||stored.rowId()<1||stored.rowId()>job.input().intervalMaxRowId()||compare(receipt.get("receivedAt"),job.dataCutoff())>0||!StudyIntervalWire.contentHash(b).equals(stored.contentHash())||!Objects.equals(receipt.get("contentHash"),stored.contentHash())||!Objects.equals(receipt.get("batchId"),b.get("batchId"))||!Objects.equals(receipt.get("intervalId"),b.get("intervalId"))||!Objects.equals(receipt.get("revision"),b.get("revision")))throw new IllegalArgumentException("report_source_scope");
@@ -38,6 +41,22 @@ public final class BoundedReportPreparation {
         }else{kind="no-data-v1";facts=limited(job,student,"no_data","no_observations");
             if(source.rawAggregationInput()!=null){var input=source.rawAggregationInput();if(!Objects.equals(input.get("dataCutoff"),job.dataCutoff())||!canonical(input.get("period")).equals(canonical(job.period()))||!canonical(input.get("policy")).equals(canonical(job.aggregationPolicy())))throw new IllegalArgumentException("report_raw_scope");var baseline=StudyAggregator.aggregate(input);var students=records(baseline.get("students"));if(!Objects.equals(baseline.get("status"),"available")||students.size()!=1||!Objects.equals(students.getFirst().get("studentId"),student)||!Objects.equals(students.getFirst().get("status"),"available"))throw new IllegalArgumentException("report_raw_aggregate");var aggregate=object(students.getFirst().get("aggregate"));var original=object(aggregate.get("facts"));var resolved=new LinkedHashMap<>(facts);resolved.put("sessionState",original.get("sessionState"));resolved.put("limitations",original.get("limitations"));resolved.put("observationCounts",aggregate.get("counts"));resolved.put("expectedObservations",object(original.get("focus")).get("expectedObservations"));facts=copy(resolved);rawMeaning=semantic(pick(input,"period","policy","sessions","plans","captures","observations","context"));}
             content=BoundedReportRenderer.render(facts,kind);timeline=map("schemaVersion",2,"resolution","interval-v1","status","available","entries",List.of());}
+        if (ended && (finalIncomplete || "no-data-v1".equals(kind))) {
+            var endFacts = new LinkedHashMap<>(facts);
+            if ("no-data-v1".equals(kind)) endFacts.put("sessionState", "observed");
+            if (finalIncomplete) {
+                var limitations = new ArrayList<>(strings(facts.get("limitations")));
+                limitations.add("final_interval_unavailable");
+                endFacts.put("limitations", limitations);
+                if ("sufficient".equals(facts.get("quality"))) endFacts.put("quality", "limited");
+                if ("interval-v1".equals(kind)) {
+                    endFacts.put("findings", records(facts.get("findings")).stream()
+                            .filter(f -> !"stable_study_observation".equals(f.get("kind"))).toList());
+                }
+            }
+            facts = copy(endFacts);
+            content = BoundedReportRenderer.render(facts, kind);
+        }
         refs.sort(Comparator.comparing(AggregationSupport::canonical));var manifest=map("dataCutoff",job.dataCutoff(),"selected",refs,"manifestHash",manifestHash(refs));
         var target=map("facilityId",job.facilityId(),"serviceDate",job.serviceDate(),"facilityRevision",job.candidateRevision(),"studentId",student,"reportId",member.reportId(),"revision",member.revision());
         var payload=map("schemaVersion",1,"target",target,"supersedes",member.supersedes(),"sourceKind",kind,"preparationVersion",VERSION,"rendererVersion",content.get("templateVersion"),"semanticVersion",SEMANTIC_VERSION,"ruleVersion",job.aggregationPolicy().get("attention")==null?null:object(job.aggregationPolicy().get("attention")).get("version"),"sourceManifest",manifest,"facts",facts,"content",content,"timeline",timeline);

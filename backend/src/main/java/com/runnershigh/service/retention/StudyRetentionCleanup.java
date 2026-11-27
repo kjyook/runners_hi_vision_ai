@@ -170,13 +170,19 @@ public final class StudyRetentionCleanup {
     int expireReports(String cutoff) {
         return locked(() -> {
             var days = jdbc.query("""
-                    SELECT facility_id, service_date FROM rhv_report_day
-                    WHERE service_date<=? ORDER BY service_date, facility_id LIMIT 1
-                    """, (row, index) -> new Day(row.getString(1), row.getString(2)), cutoff);
+                    SELECT facility_id, service_date FROM (
+                        (SELECT facility_id, service_date FROM rhv_report_day
+                            WHERE service_date<=? ORDER BY service_date, facility_id LIMIT 1)
+                        UNION ALL
+                        (SELECT facility_id, service_date FROM rhv_report_student
+                            WHERE service_date<=? AND facility_revision IS NULL
+                            ORDER BY service_date, facility_id LIMIT 1)
+                    ) expired ORDER BY service_date, facility_id LIMIT 1
+                    """, (row, index) -> new Day(row.getString(1), row.getString(2)), cutoff, cutoff);
             if (days.isEmpty()) return 0;
             var day = days.getFirst();
             lockSingleton("SELECT facility_id FROM rhv_facility WHERE facility_id=? FOR UPDATE", day.facility());
-            lockSingleton("SELECT facility_id FROM rhv_report_day WHERE facility_id=? AND service_date=? FOR UPDATE",
+            jdbc.queryForList("SELECT facility_id FROM rhv_report_day WHERE facility_id=? AND service_date=? FOR UPDATE",
                     day.args());
             var confirmations = jdbc.query("""
                     SELECT c.confirmation_id FROM rhv_report_student s

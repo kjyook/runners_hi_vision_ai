@@ -1,7 +1,8 @@
 import { isServiceId, isServiceInstant, isServiceRecord, hasServiceKeys,
-  validateBoundedReportIndexPage, validateBoundedReportDetail, canonicalStudyInterval } from "@runners-high/contracts";
-import type { BoundedReportIndexPage, BoundedReportDetail, BoundedReportTarget } from "@runners-high/contracts";
-import type { DayTarget, ReadFailure } from "./contract.ts";
+  validateBoundedReportIndexPage, validateBoundedReportDetail, canonicalStudyInterval,
+  validateEndReportIndex, validateEndReportDetail } from "@runners-high/contracts";
+import type { BoundedReportIndexPage, BoundedReportDetail, BoundedReportTarget, EndReportDetail, EndReportIndex } from "@runners-high/contracts";
+import type { DayTarget, ReadFailure, StudentTarget } from "./contract.ts";
 export const BOUNDED_REPORT_READ_MAX_BYTES=8_388_608;
 export interface BoundedPageQuery extends DayTarget { facilityRevision?:number; facilityReportId?:string; afterStudentId?:string; limit?:number; }
 export type BoundedStudentQuery=Omit<BoundedReportTarget,"facilityRevision">&{facilityRevision?:number};
@@ -55,6 +56,55 @@ export function createBoundedReportSource(fetcher:typeof fetch=globalThis.fetch.
       if(!sameDay(t,target)||t.studentId!==target.studentId||t.reportId!==target.reportId||t.revision!==target.revision
         ||target.facilityRevision!==undefined&&t.facilityRevision!==target.facilityRevision||d.header.counts.rosterStudents!==1)return fail();
       return {status:"available",detail:d,directoryVersion:version};
+    },
+  };
+}
+
+type EndReadResult<T> = {status: "available"; value: T; directoryVersion: string} | BoundedReadFailure;
+export interface EndReportSource {
+  index(target: DayTarget, after: string | null, signal: AbortSignal): Promise<EndReadResult<EndReportIndex>>;
+  detail(target: StudentTarget, signal: AbortSignal): Promise<EndReadResult<EndReportDetail>>;
+}
+export function createEndReportSource(fetcher: typeof fetch = globalThis.fetch.bind(globalThis)): EndReportSource {
+  async function get<T>(url: string, signal: AbortSignal, parse: (raw: unknown) => T | null): Promise<EndReadResult<T>> {
+    try {
+      const response = await fetcher(url, {credentials: "same-origin", mode: "same-origin", redirect: "error",
+        cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)])});
+      if (response.status === 401 || response.status === 403) return {status: "forbidden"};
+      if (response.status === 404) {
+        const error = await body(response);
+        return isServiceRecord(error) && error.reason === "end_report_disabled"
+          ? {status: "not_found", reason: "end_report_disabled"} : {status: "not_found"};
+      }
+      if (response.status !== 200) return fail();
+      const directoryVersion = proof(response), value = parse(await body(response));
+      return directoryVersion && value ? {status: "available", value, directoryVersion} : fail();
+    } catch {
+      return fail();
+    }
+  }
+  return {
+    async index(target, after, signal) {
+      if (!validDay(target) || after !== null && !isServiceId(after)) return {status: "invalid_request"};
+      const query = after ? "?" + new URLSearchParams({afterStudentId: after}) : "";
+      return get(base(target) + "/end-reports" + query, signal, raw => {
+        const parsed = validateEndReportIndex(raw);
+        return parsed.ok && (after === null || parsed.value.items.every(item => item.studentId > after)) ? parsed.value : null;
+      });
+    },
+    async detail(target, signal) {
+      if (!validDay(target) || !isServiceId(target.studentId) || !isServiceId(target.reportId) || !positive(target.revision)) {
+        return {status: "invalid_request"};
+      }
+      const url = base(target) + "/students/" + encodeURIComponent(target.studentId) + "/"
+        + encodeURIComponent(target.reportId) + "/revisions/" + target.revision;
+      return get(url, signal, raw => {
+        const parsed = validateEndReportDetail(raw);
+        if (!parsed.ok) return null;
+        const actual = parsed.value.target;
+        return sameDay(actual, target) && actual.studentId === target.studentId && actual.reportId === target.reportId
+          && actual.revision === target.revision ? parsed.value : null;
+      });
     },
   };
 }

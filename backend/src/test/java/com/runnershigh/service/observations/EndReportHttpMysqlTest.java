@@ -1,0 +1,410 @@
+package com.runnershigh.service.observations;
+
+import com.runnershigh.service.ServiceApplication;
+import com.runnershigh.service.reports.ArchivedReportBrowserFixture;
+import com.runnershigh.service.reports.EndReportWork;
+import com.runnershigh.service.reports.IntervalReportDevelopmentJob;
+import com.runnershigh.service.reports.ReportInputConfiguration;
+import com.runnershigh.service.intervals.StudyIntervalWire;
+import com.runnershigh.service.retention.StudyRetentionJob;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.junit.jupiter.Container;
+import static com.runnershigh.service.aggregation.AggregationSupport.*;
+import static com.runnershigh.service.observations.ObservationValues.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Confirmed END, real RabbitMQ and MySQL, late delivery after an application restart. */
+class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
+    private static final String COMMANDS = "/api/study/session/commands";
+    private static final String REPORTS = "/api/reports/facility/" + DATE;
+    private static final String PHOTO = "end-fixture-local-photo";
+    @Container static final GenericContainer<?> RABBIT = new GenericContainer<>(
+            "rabbitmq:4.1.4-management@sha256:294b01e1796a8acede4619f32a1c394fae1f8021e57986ea01aad38dc2a4f502")
+            .withExposedPorts(5672).withEnv("RABBITMQ_DEFAULT_USER", "ends").withEnv("RABBITMQ_DEFAULT_PASS", "fixture-only");
+    @Autowired EndReportWork work;
+
+    @Override boolean retiredSchema() { return true; }
+
+    @DynamicPropertySource static void endSettings(DynamicPropertyRegistry properties) {
+        overrides().forEach((name, value) -> properties.add(name, () -> value));
+    }
+
+    private static Map<String, String> overrides() {
+        return Map.ofEntries(Map.entry("spring.flyway.target", "48"), Map.entry("rhv.end-report.enabled", "true"),
+                Map.entry("rhv.end-report.poll-delay", "PT1H"), Map.entry("rhv.study-retention.enabled", "true"),
+                Map.entry("spring.profiles.active", "interval-report-development"),
+                Map.entry("rhv.interval-report-publication.enabled", "true"),
+                Map.entry("rhv.study-retention.poll-delay", "PT1H"), Map.entry("server.servlet.session.timeout", "7200h"),
+                Map.entry("rhv.messaging.enabled", "true"), Map.entry("rhv.messaging.queue-prefix", "rhv.end-report-fixture"),
+                Map.entry("rhv.messaging.retry-delay", "100ms"), Map.entry("rhv.messaging.uri",
+                        "amqp://ends:fixture-only@" + RABBIT.getHost() + ":" + RABBIT.getMappedPort(5672)));
+    }
+
+    @Test
+    void confirmedEndWaitsThenPublishesOnlyItsStudentAndCorrectsAfterRestart() throws Exception {
+        jdbc.update("""
+                INSERT INTO rhv_access_grant(grant_kind,assignment_id,account_id,facility_id,student_id,valid_from)
+                VALUES ('student_assignment','end-assignment','teacher','facility','student',?)
+                """, Timestamp.from(Instant.now().minusSeconds(60)));
+        var teacher = http.login("teacher");
+        var a = run();
+        var other = startStudent(http, "other");
+        var prior = prepare(a, MODEL);
+        var last = mutable(finishCapture(a, "http-plan", "late-terminal"));
+        last.put("candidates", List.of(map("evidenceId", PHOTO, "captureId", "end-fixture-local-capture",
+                "contentHash", "d".repeat(64), "byteSize", 100, "mimeType", "image/jpeg",
+                "capturedAt", iso(a.anchor()), "reason", "phone_interaction_observed", "episodeKey", "end-fixture-local")));
+        var end = http.command(a.active().device(), "end-one", "end", 1, a.active().session());
+        assertEquals("applied", http.body(post(a, COMMANDS, end)).get("status"));
+
+        work.runDue();
+        var waiting = current(http, teacher);
+        assertEquals("processing", waiting.get("status"));
+        assertNull(waiting.get("revision"));
+        assertEquals(0, published());
+        assertEquals(0L, rows("rhv_study_event WHERE student_id='other' AND end_report_date IS NOT NULL"));
+        try (var browser = launchBrowser()) {
+            if (browser != null) browser.await("pending-visible");
+            clock.advanceTo(clock.millis() + 121_000);
+            work.runDue();
+            var limited = current(http, teacher);
+            assertEquals("limited", limited.get("status"));
+            assertEquals(1L, countValue(limited.get("revision")));
+            String reportId = (String) limited.get("reportId");
+            String reportPath = REPORTS + "/students/student/" + reportId + "/revisions/";
+            String confirmation = "/api/reports/facility/students/student/" + reportId + "/revisions/1/confirmation";
+            var first = get(http, teacher, reportPath + "1");
+            assertEquals("no-data-v1", object(first.get("document")).get("sourceKind"));
+            assertTrue(strings(object(object(first.get("document")).get("facts")).get("limitations"))
+                    .contains("final_interval_unavailable"));
+            assertEquals(200, http.send(teacher, "POST", confirmation, null, http.csrf(teacher), null).statusCode());
+            if (browser != null) browser.await("limited-visible");
+
+            // A freshly constructed service instance sees exactly the same durable END and first revision.
+            try (var restarted = new SpringApplicationBuilder(ServiceApplication.class, Clocks.class).run(restartArgs())) {
+                var bridge = new CaptureClockHttpIntegrationTest();
+                bridge.port = Integer.parseInt(restarted.getEnvironment().getRequiredProperty("local.server.port"));
+                var worker = restarted.getBean(EndReportWork.class);
+                assertTrue(restarted.getBeansOfType(IntervalReportDevelopmentJob.class).isEmpty());
+                assertNotEquals(http.port, bridge.port);
+                var late = envelope(a, last, List.of(last), prior, "end-delivery-one");
+                sendEventually(bridge, a.active().client(), late);
+                worker.runDue();
+                assertEquals(2L, countValue(current(bridge, teacher).get("revision")));
+                var corrected = get(bridge, teacher, reportPath + "2");
+                assertEquals(1L, observed(corrected));
+                assertFalse(strings(object(object(corrected.get("document")).get("facts")).get("limitations"))
+                        .contains("final_interval_unavailable"), "the earlier verified STOP must close the late final interval");
+                assertEquals(a.anchor() + 2_000, jdbc.queryForObject("""
+                        SELECT occurred_at_ms FROM rhv_capture_plan_event
+                        WHERE plan_id='http-plan' AND event_kind='stop'
+                            AND JSON_UNQUOTE(JSON_EXTRACT(receipt_json,'$.verification'))='verified'
+                        """, Long.class).longValue());
+                assertEquals(first.get("document"), get(bridge, teacher, reportPath + "1").get("document"));
+                assertEquals("confirmed", get(bridge, teacher, confirmation).get("status"));
+                assertEquals("duplicate", bridge.body(bridge.post(a.active().client(), COMMANDS, end)).get("status"));
+                assertEquals(403, bridge.send(other.client(), "GET", reportPath + "2", null, null, null).statusCode());
+                worker.runDue();
+                assertEquals(2, published());
+
+                var second = nextPlan(a.active());
+                var b = finishCapture(second, "second-plan", "second-terminal");
+                var bPrepared = prepare(second, MODEL);
+                sendEventually(bridge, second.active().client(), envelope(second, b, List.of(b), bPrepared, "end-delivery-two"));
+                worker.runDue();
+                assertEquals(2, published(), "an active second session cannot update the report");
+                var nextEnd = http.command(second.active().device(), "end-two", "end", 3, second.active().session());
+                var closed = bridge.post(second.active().client(), COMMANDS, nextEnd);
+                assertEquals(200, closed.statusCode(), closed.body());
+                worker.runDue();
+                assertEquals(3L, countValue(current(bridge, teacher).get("revision")));
+                assertEquals(2L, observed(get(bridge, teacher, reportPath + "3")));
+                assertEquals(0, rows("rhv_report_student_data WHERE end_event_id IS NOT NULL AND student_id='other'"));
+                if (browser != null) browser.complete();
+                verifyOverlappingRequests(bridge, worker, second.active(), other, reportId, reportPath);
+                verifiesRetention(restarted.getBean(StudyRetentionJob.class), bridge, reportPath, confirmation);
+            }
+        }
+    }
+
+    private void verifyOverlappingRequests(CaptureClockHttpIntegrationTest bridge, EndReportWork worker,
+            CaptureClockHttpIntegrationTest.Active ended, CaptureClockHttpIntegrationTest.Active other,
+            String reportId, String reportPath) throws Exception {
+        insertAccount("admin", "facility_admin");
+        insertAccount("live", "student");
+        var admin = bridge.login("admin");
+        var tracking = startStudent(bridge, "live");
+        var started = bridge.post(ended.client(), COMMANDS, http.command(ended.device(), "third-start", "start", 4, null));
+        assertEquals(200, started.statusCode(), started.body());
+        String session = (String) bridge.body(started).get("sessionId");
+        var firstEnd = http.command(ended.device(), "third-end", "end", 5, session);
+        var otherEnd = new LinkedHashMap<>(http.command(other.device(), "other-end", "end", 1, other.session()));
+        otherEnd.put("studentId", "other");
+        var live = map("schemaVersion", 1, "facilityId", "facility", "studentId", "live", "sessionId", tracking.session(),
+                "deviceId", tracking.device(), "reportId", "end-fixture-live", "capturedAt", iso(clock.millis()), "analysis", "ok",
+                "factors", map("person_visible", "yes", "phone_interaction", "no", "head_down", "no",
+                        "reading_or_writing", "yes", "desk_resting", "no"), "evidenceRef", null);
+        var photo = map("kind", "report", "facilityId", "facility", "studentId", "student", "serviceDate", DATE.toString(),
+                "reportId", reportId, "revision", 3, "evidenceId", PHOTO);
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var responses = pool.invokeAll(List.<Callable<HttpResponse<String>>>of(
+                    () -> bridge.post(ended.client(), COMMANDS, firstEnd),
+                    () -> bridge.post(other.client(), COMMANDS, otherEnd),
+                    () -> bridge.post(tracking.client(), "/api/supervision/live-status", live),
+                    () -> bridge.post(admin, "/api/local-photos/requests", photo)));
+            int[] status = {200, 200, 202, 201};
+            for (int i = 0; i < status.length; i++) {
+                var response = responses.get(i).get(20, TimeUnit.SECONDS);
+                assertEquals(status[i], response.statusCode(), response.body());
+            }
+            String id = (String) bridge.body(responses.getLast().get()).get("requestId");
+            var viewer = pool.submit(() -> bridge.send(admin, "GET", "/api/local-photos/requests/" + id + "/view", null, null, null));
+            var device = map("facilityId", "facility", "studentId", "student", "deviceId", ended.device());
+            HttpResponse<String> offered = null;
+            for (int attempt = 0; attempt < 20; attempt++) {
+                offered = bridge.post(ended.client(), "/api/local-photos/device/poll", device);
+                if (offered.statusCode() != 204) break;
+                Thread.sleep(30);
+            }
+            assertNotNull(offered);
+            assertEquals(200, offered.statusCode(), offered.body());
+            assertEquals(id, bridge.body(offered).get("requestId"));
+            assertEquals(PHOTO, bridge.body(offered).get("evidenceId"));
+            assertEquals(204, bridge.send(admin, "DELETE", "/api/local-photos/requests/" + id,
+                    null, bridge.csrf(admin), null).statusCode());
+            var cancelled = viewer.get(5, TimeUnit.SECONDS);
+            assertEquals(409, cancelled.statusCode(), cancelled.body());
+            assertEquals("cancelled", bridge.body(cancelled).get("code"));
+        }
+        for (int i = 0; i < 100 && rows("rhv_supervision_status_sample WHERE report_id='end-fixture-live'") == 0; i++) {
+            Thread.sleep(30);
+        }
+        assertEquals("applied", jdbc.queryForObject("""
+                SELECT outcome FROM rhv_supervision_status_sample WHERE report_id='end-fixture-live'
+                """, String.class));
+        clock.advanceTo(clock.millis() + 121_000);
+        worker.runDue();
+        var items = records(get(bridge, admin, REPORTS + "/end-reports").get("items"));
+        assertEquals(List.of("other", "student"), items.stream().map(item -> item.get("studentId")).toList());
+        assertEquals(1L, countValue(items.getFirst().get("revision")));
+        assertEquals(4L, countValue(items.getLast().get("revision")));
+        assertEquals(2L, observed(get(bridge, admin, reportPath + "4")));
+        assertEquals(0, rows("rhv_report_student_data WHERE end_event_id IS NOT NULL AND student_id='live'"));
+    }
+
+    private void insertAccount(String id, String role) {
+        var valid = Timestamp.from(Instant.now().minusSeconds(60));
+        jdbc.update("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)",
+                id, id + ".login", CaptureClockHttpIntegrationTest.passwordHash, valid);
+        String student = "student".equals(role) ? id : null;
+        if (student != null) jdbc.update("INSERT INTO rhv_student VALUES (?,'facility',?,'active')", student, student);
+        jdbc.update("""
+                INSERT INTO rhv_access_grant(grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from)
+                VALUES ('membership',?,?,'facility',?,?,?)
+                """, "membership-" + id, id, role, student, valid);
+    }
+
+    private ChromeProbe launchBrowser() throws Exception {
+        if (!"1".equals(System.getenv("RHV_END_REPORT_CHROME"))) return null;
+        var legacyDate = DATE.minusDays(1);
+        publishHistoricalFixture(legacyDate.toString());
+        var root = Path.of("..").toAbsolutePath().normalize();
+        var output = Path.of(Objects.requireNonNull(System.getenv("RHV_END_REPORT_CHROME_OUTPUT"))).toAbsolutePath();
+        Files.createDirectories(output);
+        for (String name : List.of("pending-visible", "limited-visible", "result.json", "failed.png", "failed-dom.txt")) {
+            Files.deleteIfExists(output.resolve(name));
+        }
+        var command = new ProcessBuilder(Objects.requireNonNull(System.getenv("RHV_CHROME_NODE")),
+                root.resolve("backend/src/test/browser/end-report-chrome.mjs").toString(), root.resolve("frontend").toString(),
+                Integer.toString(port), DATE.toString(), legacyDate.toString(), output.toString());
+        command.environment().put("RHV_BROWSER_FIXTURE_PASSWORD", CaptureClockHttpIntegrationTest.PASSWORD);
+        var process = command.redirectErrorStream(true).redirectOutput(output.resolve("process.log").toFile()).start();
+        return new ChromeProbe(process, output);
+    }
+
+    private void publishHistoricalFixture(String date) {
+        var today = records(registry().get("entries")).getFirst();
+        var historical = new LinkedHashMap<>(period());
+        for (String key : List.of("start", "end")) {
+            historical.put(key, iso(ms(historical.get(key)) - 86_400_000));
+        }
+        historical.put("serviceDate", date);
+        var cutoff = historical.get("end");
+        var schedule = map("period", historical, "firstDataCutoff", cutoff,
+                "supplementDataCutoff", iso(ms(cutoff) + 14_400_000));
+        var config = new ReportInputConfiguration(schedule, today.get("aggregationPolicy"), null);
+        var student = map("studentId", "student", "facilityId", "facility", "displayName", "Student",
+                "status", "active", "teacherAccountIds", List.of());
+        var roster = map("status", "ready", "facilityId", "facility", "snapshotId", "old-snapshot",
+                "rosterVersion", "legacy-v1", "scopeKey", "fixture", "effectiveAt", cutoff, "generatedAt", cutoff,
+                "totalCount", 1, "offset", 0, "limit", 100, "nextOffset", null, "items", List.of(student));
+        var input = map("period", historical, "window", pick(historical, "start", "end"), "dataCutoff", cutoff,
+                "rosterPages", List.of(roster), "sessions", map("status", "available", "receivedAt", cutoff,
+                "completeFrom", historical.get("start"), "events", List.of(), "activeConfirmations", List.of()),
+                "plans", List.of(), "captures", List.of(), "observations", List.of(), "context", List.of(),
+                "policy", config.aggregationPolicy());
+        ArchivedReportBrowserFixture.seed(jdbc, clock, config, input);
+    }
+
+    private record ChromeProbe(Process process, Path output) implements AutoCloseable {
+        void await(String phase) throws InterruptedException {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(45);
+            while (process.isAlive() && !Files.exists(output.resolve(phase)) && System.nanoTime() < deadline) {
+                Thread.sleep(50);
+            }
+            assertTrue(Files.exists(output.resolve(phase)), () -> "Chrome did not reach " + phase + " (" + output + ")");
+        }
+        void complete() throws Exception {
+            assertTrue(process.waitFor(60, TimeUnit.SECONDS), "Chrome verification timed out");
+            assertEquals(0, process.exitValue(), () -> "Chrome verification failed in " + output);
+            assertEquals("pass", object(json(Files.readString(output.resolve("result.json")))).get("status"));
+        }
+        @Override public void close() throws InterruptedException {
+            if (process.isAlive()) {
+                process.destroy();
+                if (!process.waitFor(3, TimeUnit.SECONDS)) process.destroyForcibly();
+            }
+        }
+    }
+
+    private void verifiesRetention(StudyRetentionJob retention, CaptureClockHttpIntegrationTest bridge,
+            String reportPath, String confirmation) throws Exception {
+        long originalOffset = clock.offset;
+        try {
+            clock.advanceTo(DATE.plusDays(32).atTime(3, 0).toInstant(KST).toEpochMilli());
+            assertTrue(retention.runOnce().failedPhases().isEmpty());
+            var reader = bridge.login("teacher");
+            var result = object(get(bridge, reader, reportPath + "3").get("document"));
+            assertEquals("expired", result.get("timelineStatus"));
+            assertNull(result.get("timeline"));
+            assertEquals(2L, observed(map("document", result)));
+            assertEquals("confirmed", get(bridge, reader, confirmation).get("status"));
+            assertEquals(0, rows("rhv_report_student_detail"));
+
+            clock.advanceTo(DATE.plusDays(92).atTime(3, 0).toInstant(KST).toEpochMilli());
+            assertTrue(retention.runOnce().failedPhases().isEmpty());
+            assertTrue(retention.runOnce().failedPhases().isEmpty());
+            reader = bridge.login("teacher");
+            assertEquals(404, bridge.send(reader, "GET", reportPath + "3", null, null, null).statusCode());
+            assertEquals(404, bridge.send(reader, "GET", confirmation, null, null, null).statusCode());
+            assertEquals(0, published());
+            assertEquals(0, rows("rhv_report_confirmation"));
+        } finally {
+            clock.offset = originalOffset;
+        }
+    }
+
+    private static String[] restartArgs() {
+        var settings = new LinkedHashMap<String, String>();
+        for (String entry : StudyIntervalHttpFixture.class.getAnnotation(SpringBootTest.class).properties()) {
+            int equal = entry.indexOf('=');
+            settings.put(entry.substring(0, equal), entry.substring(equal + 1));
+        }
+        settings.putAll(overrides());
+        settings.put("server.port", "0");
+        settings.put("spring.datasource.url", MYSQL.getJdbcUrl());
+        settings.put("spring.datasource.username", MYSQL.getUsername());
+        settings.put("spring.datasource.password", MYSQL.getPassword());
+        settings.put("rhv.study-intervals.policy-registry-json", encode(registry()));
+        settings.put("rhv.observation-intake.model-registry-json", encode(map("schemaVersion",1,
+                "registryVersion","http-model-registry-v1","entries",List.of(map("model",MODEL,"compatibility","compatible")))));
+        return settings.entrySet().stream().map(e -> "--" + e.getKey() + "=" + e.getValue()).toArray(String[]::new);
+    }
+
+    private CaptureClockHttpIntegrationTest.Active startStudent(CaptureClockHttpIntegrationTest app, String student) throws Exception {
+        var client = app.login(student);
+        var registration = app.post(client, "/api/student-devices/register", map("facilityId", "facility",
+                "studentId", student, "requestId", student + "-device"));
+        assertTrue(registration.statusCode() == 200 || registration.statusCode() == 201, registration.body());
+        String device = (String) app.body(registration).get("deviceId");
+        assertEquals(200, app.post(client, "/api/student-devices/" + device + "/connect", map("facilityId", "facility",
+                "studentId", student, "requestId", student + "-connection", "expectedRegistrationRevision", 1)).statusCode());
+        var cmd = new LinkedHashMap<>(app.command(device, student + "-start", "start", 0, null));
+        cmd.put("studentId", student);
+        var started = app.post(client, COMMANDS, cmd);
+        assertEquals(200, started.statusCode(), started.body());
+        return new CaptureClockHttpIntegrationTest.Active(client, device, (String) app.body(started).get("sessionId"));
+    }
+
+    private Run nextPlan(CaptureClockHttpIntegrationTest.Active previous) throws Exception {
+        var next = http.post(previous.client(), COMMANDS, http.command(previous.device(), "second-start", "start", 2, null));
+        assertEquals(200, next.statusCode(), next.body());
+        var active = new CaptureClockHttpIntegrationTest.Active(previous.client(), previous.device(),
+                (String) http.body(next).get("sessionId"));
+        var bind = new LinkedHashMap<>(http.issue(active, "second-stream"));
+        bind.put("sessionRevision", 3L);
+        var issued = http.post(active.client(), "/api/observations/capture-streams", bind);
+        assertEquals(200, issued.statusCode(), issued.body());
+        String stream = (String) object(http.body(issued).get("binding")).get("captureStreamId");
+        var probe = http.probeRequest(active, stream, "second-probe");
+        var response = http.post(active.client(), CaptureClockHttpIntegrationTest.PROBE, probe);
+        var attempt = new CaptureClockHttpIntegrationTest.ClockRun(active, stream, probe,
+                object(http.body(response).get("challenge")), http.wall(), http.mono());
+        return startPlan(attempt, "second-clock", "second-policy", "second-plan", SHORT_WINDOW_END_MS);
+    }
+
+    private Map<String, Object> finishCapture(Run run, String plan, String name) throws Exception {
+        long stopped = run.anchor() + 2000;
+        clock.advanceTo(stopped + 500);
+        var event = new LinkedHashMap<>(planEvent(run, plan, "stop", stopped));
+        event.putAll(map("reason", "user_stopped", "captureEnabled", true));
+        var stop = post(run, "/api/observations/capture-plan-events", event);
+        assertEquals(201, stop.statusCode(), stop.body());
+        assertEquals("verified", object(http.body(stop).get("receipt")).get("verification"));
+        var batch = mutable(batch(run, name, run.anchor(), stopped));
+        object(batch.get("scope")).put("planId", plan);
+        return StudyIntervalWire.batch(batch);
+    }
+
+    private void sendEventually(CaptureClockHttpIntegrationTest bridge, CaptureClockHttpIntegrationTest.Client client,
+            Object input) throws Exception {
+        for (int i = 0; i < 80; i++) {
+            var response = bridge.post(client, SYNC, input);
+            if (response.statusCode() == 200 || response.statusCode() == 201) {
+                assertTrue(member(object(bridge.body(response).get("batch")).get("status"), "accepted", "duplicate"),
+                        response.body());
+                return;
+            }
+            assertEquals(202, response.statusCode(), response.body());
+            Thread.sleep(50);
+        }
+        fail("queued interval did not commit");
+    }
+
+    private Map<String, Object> current(CaptureClockHttpIntegrationTest app, CaptureClockHttpIntegrationTest.Client teacher)
+            throws Exception {
+        var items = records(get(app, teacher, REPORTS + "/end-reports").get("items"));
+        assertEquals(List.of("student"), items.stream().map(item -> item.get("studentId")).toList());
+        return items.getFirst();
+    }
+
+    private static Map<String, Object> get(CaptureClockHttpIntegrationTest app, CaptureClockHttpIntegrationTest.Client client,
+            String path) throws Exception {
+        var response = app.send(client, "GET", path, null, null, null);
+        assertEquals(200, response.statusCode(), response.body());
+        return app.body(response);
+    }
+    private static long observed(Map<String, Object> detail) {
+        var facts = object(object(detail.get("document")).get("facts"));
+        return countValue(object(object(facts.get("summary")).get("counts")).get("observationsReceived"));
+    }
+    private long published() { return rows("rhv_report_student_data WHERE end_event_id IS NOT NULL"); }
+}

@@ -49,6 +49,20 @@ export type BoundedReportIndexItem = Readonly<{studentId:string;displayName:stri
   sourceKind:null;limited:false;reason:string;target:null}>;
 export interface BoundedReportIndexPage {readonly schemaVersion:1;readonly status:'available';readonly header:BoundedReportHeader;
   readonly counts:BoundedReportCounts;readonly items:readonly BoundedReportIndexItem[];readonly nextCursor:string|null;}
+export type EndReportItem = Readonly<{
+  studentId: string; displayName: string; endedAt: string; status: 'processing' | 'limited' | 'ready';
+  findingReasons: readonly (keyof BoundedReportCounts['byReason'])[];
+}> & (Readonly<{reportId: null; revision: null}> | Readonly<{reportId: string; revision: number}>);
+export interface EndReportIndex {
+  readonly schemaVersion: 1; readonly status: 'available'; readonly items: readonly EndReportItem[];
+  readonly nextStudentId: string | null;
+}
+export interface EndReportDetail extends Omit<BoundedReportDetail, 'header'> {
+  readonly header: Readonly<{
+    period: StudyPeriod; publicationKind: 'student_end'; publicationState: 'published' | 'limited'; publishedAt: string;
+  }>;
+  readonly revisions: readonly Readonly<{revision: number; publishedAt: string}>[];
+}
 const integer = (n:unknown,min=0):n is number => typeof n==='number'&&Number.isSafeInteger(n)&&n>=min;
 const hash=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const text=(v:unknown):v is string=>typeof v==='string'&&v.length>0;
@@ -137,6 +151,61 @@ export function validateBoundedReportDetail(v: unknown): ServiceValidation<Bound
       semanticVersion: h.semanticVersion, ruleVersion: document.ruleVersion,
       sourceManifest: document.sourceManifest, facts: document.facts, content: document.content,
       timeline: timelineForValidation,
+    });
+  });
+}
+
+export function validateEndReportIndex(value: unknown): ServiceValidation<EndReportIndex> {
+  return result(value, raw => {
+    const index = object(raw), items = array(index.items);
+    requireValue(keys(index, ['schemaVersion', 'status', 'items', 'nextStudentId']) &&
+      index.schemaVersion === 1 && index.status === 'available' && items.length <= 50);
+    let previous = '';
+    for (const rawItem of items) {
+      const item = object(rawItem);
+      requireValue(keys(item, ['studentId', 'displayName', 'endedAt', 'status', 'reportId', 'revision', 'findingReasons'])
+        && id(item.studentId) && (item.studentId as string) > previous && text(item.displayName) &&
+        instant(item.endedAt) && oneOf(item.status, ['processing', 'limited', 'ready']) &&
+        (item.reportId === null ? item.revision === null && item.status !== 'ready' : id(item.reportId) && integer(item.revision, 1)) &&
+        array(item.findingReasons).every(reason => oneOf(reason, reasons)));
+      previous = item.studentId as string;
+    }
+    requireValue(index.nextStudentId === null || items.length === 50 && index.nextStudentId === previous);
+  });
+}
+
+export function validateEndReportDetail(value: unknown): ServiceValidation<EndReportDetail> {
+  return result(value, raw => {
+    const detail = object(raw), header = object(detail.header), document = object(detail.document);
+    const facts = object(document.facts);
+    const revisions = array(detail.revisions);
+    requireValue(keys(detail, ['schemaVersion', 'status', 'header', 'target', 'supersedes', 'document', 'revisions'])
+      && detail.schemaVersion === 2 && detail.status === 'available'
+      && keys(header, ['period', 'publicationKind', 'publicationState', 'publishedAt'])
+      && header.publicationKind === 'student_end' && instant(header.publishedAt)
+      && header.publicationState === (facts.quality === 'sufficient' ? 'published' : 'limited')
+      && same(header.period, facts.period)
+      && revisions.length > 0 && revisions.length <= 100);
+    let previous = Number.POSITIVE_INFINITY;
+    for (const rawRevision of revisions) {
+      const revision = object(rawRevision);
+      requireValue(keys(revision, ['revision', 'publishedAt']) && integer(revision.revision, 1)
+        && (revision.revision as number) < previous && instant(revision.publishedAt));
+      previous = revision.revision as number;
+    }
+    const fields = ['sourceKind', 'ruleVersion', 'facts', 'content', 'timeline', 'sourceManifest', 'generatedAt', 'publishedAt'];
+    const expired = Object.prototype.hasOwnProperty.call(document, 'timelineStatus');
+    if (expired) fields.push('timelineStatus');
+    requireValue(keys(document, fields) && oneOf(document.sourceKind, ['interval-v1', 'no-data-v1'])
+      && (!expired || document.timelineStatus === 'expired' && document.timeline === null)
+      && document.generatedAt === header.publishedAt && document.publishedAt === header.publishedAt
+      && (object(document.sourceManifest).dataCutoff as string) <= (header.publishedAt as string));
+    stored({
+      schemaVersion: 1, target: detail.target, supersedes: detail.supersedes, sourceKind: document.sourceKind,
+      preparationVersion: BOUNDED_REPORT_VERSIONS.preparation, rendererVersion: BOUNDED_REPORT_VERSIONS.renderer,
+      semanticVersion: BOUNDED_REPORT_VERSIONS.semantic, ruleVersion: document.ruleVersion,
+      sourceManifest: document.sourceManifest, facts, content: document.content,
+      timeline: expired ? { schemaVersion: 2, resolution: 'interval-v1', status: 'available', entries: [] } : document.timeline,
     });
   });
 }

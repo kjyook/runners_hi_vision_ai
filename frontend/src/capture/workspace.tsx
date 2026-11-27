@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type RefObject } from "react";
 import type { OnObservation } from "./analysis-pipeline.ts";
 import type { FindLocalPhotoResult } from "../../lib/capture/types.ts";
 import type { AuthController } from "../auth/controller.ts";
 import type { StudyWorkspaceController } from "../study/controller.ts";
-import { CaptureWorkspaceController } from "./workspace-controller.ts";
+import { CaptureWorkspaceController, type ResumeCaptureAfterRejectedEnd } from "./workspace-controller.ts";
 import { PhotoRetentionController } from "./retention-controller.ts";
 import { useLocalPhotoRelay } from "./photo-relay.ts";
 import "./workspace.css";
@@ -120,9 +120,9 @@ function PhotoRetentionStatus({ controller }: {controller: PhotoRetentionControl
     <button type="button" className="text-button" disabled={state.phase === "cleaning" || state.phase === "unavailable" || state.phase === "destroyed"} onClick={() => void controller.run()}>지난 사진 정리 다시 확인</button>
   </div>;
 }
-export function StudentCaptureWorkspace({ auth, study, onObservation }: {auth: AuthController; study: StudyWorkspaceController;
+export function StudentCaptureWorkspace({ auth, study, onObservation, stopBeforeEnd }: {auth: AuthController; study: StudyWorkspaceController;
   /** SPEC-018-WI-05: 판독 저장 알림(선택). 바뀌어도 촬영 컨트롤러를 다시 만들지 않는다. */
-  onObservation?: OnObservation}) {
+  onObservation?: OnObservation; stopBeforeEnd?: RefObject<(() => Promise<ResumeCaptureAfterRejectedEnd | null>) | null>}) {
   const observe = useRef(onObservation); observe.current = onObservation;
   const video = useRef<HTMLVideoElement>(null);
   const [controller, setController] = useState<CaptureWorkspaceController | null>(null);
@@ -142,6 +142,11 @@ export function StudentCaptureWorkspace({ auth, study, onObservation }: {auth: A
     return () => { owned.destroy(); cleanup.destroy(); };
   }, [auth, study]);
   const visible = session.phase === "signed_in" && host.memberships.some(m => m.role === "student");
+  useLayoutEffect(() => {
+    if (!controller || !stopBeforeEnd) return;
+    stopBeforeEnd.current = () => controller.stopBeforeSessionEnd();
+    return () => { stopBeforeEnd.current = null; };
+  }, [controller, stopBeforeEnd]);
   return <section className="student-capture-workspace" aria-labelledby="student-capture-title" hidden={!visible}>
     <video ref={video} autoPlay muted playsInline className="capture-preview" aria-label="카메라 미리보기" />
     {retention && <PhotoRetentionStatus controller={retention} />}

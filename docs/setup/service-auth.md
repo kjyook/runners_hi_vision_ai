@@ -63,7 +63,7 @@ pnpm --filter @runners-high/frontend dev
 docker compose --env-file .local/service.env -f compose.service.yml stop mysql
 ```
 
-## 관찰 수신 대기열
+## 관찰 대기열과 학생 종료 보고
 
 15분 관찰과 1분 상태 큐를 개발 환경에서 함께 사용하려면 RabbitMQ를 시작한다.
 
@@ -77,6 +77,8 @@ docker compose --env-file .local/service.env -f compose.service.yml exec rabbitm
 15분 관찰 메시지는 6시간, 최신 상태 메시지는 3분 동안 큐에 남을 수 있다. 일시적인 처리 실패에는 설정된 재시도 간격을 적용하며, 원래 메시지의 만료 시각은 그대로 유지한다. 만료되거나 형식 오류로 거절된 메시지는 각 큐의 `.failed`에 최대 10분 동안 남는다. 학생 단말은 MySQL 반영을 확인할 때까지 전송 대기열에 같은 관찰 묶음을 보관한다. 6시간이 지나 완료 확인을 받지 못했더라도 묶음이 단말에 있고 같은 기기의 권한이 유효하면 동일한 묶음으로 다시 접수할 수 있다.
 
 이전 개발용 큐에 다른 RabbitMQ 인수가 설정되어 있다면 기존 인수를 바꾸는 대신 `RHV_MESSAGING_QUEUE_PREFIX`에 새 접두사를 지정해 별도 개발 큐를 사용한다.
+
+구간 동기화가 설정된 환경에서 V48 마이그레이션을 적용하고 `RHV_END_REPORT_ENABLED=true`로 실행하면 학생별 종료로 보고서가 시작된다. 이전 개발 일정의 `RHV_INTERVAL_REPORT_PUBLICATION_ENABLED`는 기본값인 `false`로 둔다.
 
 ## 검사
 

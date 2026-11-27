@@ -33,6 +33,7 @@ import static com.runnershigh.service.observations.ObservationValues.*;
 @LegacyStorageFixtureOnly
 @Profile("report-publication-development & !report-development")
 @ConditionalOnProperty(prefix = "rhv.report-publication-development", name = "enabled", havingValue = "true")
+@ConditionalOnProperty(prefix = "rhv.end-report", name = "enabled", havingValue = "false", matchIfMissing = true)
 @EnableScheduling
 class ReportDevelopmentPublicationJob {
     private static final Logger LOG = LoggerFactory.getLogger(ReportDevelopmentPublicationJob.class);
