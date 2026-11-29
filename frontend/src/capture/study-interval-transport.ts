@@ -1,14 +1,15 @@
 import {
-  STUDY_INTERVAL_PREPARE_PATH, STUDY_INTERVAL_SYNC_PATH, STUDY_SYNC_LIMITS,
+  STUDY_INTERVAL_PREPARE_PATH, STUDY_INTERVAL_SYNC_PATH, STUDY_INTERVAL_RECEIPTS_PATH, STUDY_SYNC_LIMITS,
   canonicalStudyInterval, validateStudyIntervalPrepareRequest, validateStudyIntervalPrepareResult,
-  validateStudyIntervalSyncSubmission, validateStudyIntervalSyncResult, validateStudyIntervalQueued,
-  type StudyIntervalPrepareRequest, type StudyIntervalPrepareResult, type StudyIntervalSyncSubmission, type StudyIntervalDeliveryResult,
+  validateStudyIntervalSyncSubmission, validateStudyIntervalSyncResult, validateStudyIntervalQueued, validateStudyIntervalReceiptPending, isObservationHash,
+  type StudyIntervalPrepareRequest, type StudyIntervalPrepareResult, type StudyIntervalSyncSubmission, type StudyIntervalQueued, type StudyIntervalSyncResult, type StudyIntervalReceiptLookup,
 } from "@runners-high/contracts";
 import { CookieJsonError, createCookieJsonClient, securityCode, type CookieJsonOptions } from "../shared/cookie-json.ts";
 
 export interface StudyIntervalTransport {
   prepare(request: StudyIntervalPrepareRequest, signal: AbortSignal): Promise<StudyIntervalPrepareResult>;
-  sync(submission: StudyIntervalSyncSubmission, signal: AbortSignal): Promise<StudyIntervalDeliveryResult>;
+  sync(submission: StudyIntervalSyncSubmission, signal: AbortSignal): Promise<StudyIntervalSyncResult | (StudyIntervalQueued & { readonly receiptId?: string })>;
+  receipt?(id: string, signal: AbortSignal): Promise<StudyIntervalReceiptLookup>;
   cancelPending(): void;
 }
 export async function studyCanonicalHash(value: unknown): Promise<string> {
@@ -48,13 +49,39 @@ export function createStudyIntervalTransport(options: CookieJsonOptions = {}): S
         const result = validateStudyIntervalQueued(response.body);
         if (!result.ok || result.value.batchId !== checked.value.batch.batchId
           || result.value.submissionHash !== await studyCanonicalHash(checked.value)) throw new CookieJsonError("invalid_response");
+        let receiptId: string | undefined;
+        if (response.location !== undefined) {
+          receiptId = await studyCanonicalHash({batchId: checked.value.batch.batchId,
+            snapshotId: checked.value.recentState?.snapshotId ?? null});
+          if (response.location !== STUDY_INTERVAL_RECEIPTS_PATH + receiptId) throw new CookieJsonError("invalid_response");
+        }
         if (signal.aborted || epoch !== generation) throw new CookieJsonError("aborted");
-        return result.value;
+        return receiptId === undefined ? result.value : { ...result.value, receiptId };
       }
       const result = validateStudyIntervalSyncResult(response.body); if (!result.ok) throw new CookieJsonError("invalid_response");
       const batch = result.value.batch, expected = batch.status === "accepted" ? 201 : batch.status === "duplicate" ? 200
         : batch.status === "conflict" ? 409 : batch.status === "retryable_error" ? 503 : "reason" in batch && batch.reason === "invalid_payload" ? 400 : 403;
       if (response.status !== expected) throw new CookieJsonError("invalid_response");
+      return result.value;
+    },
+    async receipt(id, signal) {
+      if (!isObservationHash(id)) throw new CookieJsonError("invalid_input");
+      const epoch = generation;
+      const unavailable = {schemaVersion: 1, status: "retry_submission"} as const;
+      let response;
+      try { response = await client.get(STUDY_INTERVAL_RECEIPTS_PATH + id, signal); }
+      catch (error) {
+        if (error instanceof CookieJsonError && error.status === 404) return unavailable;
+        throw error;
+      }
+      if (signal.aborted || epoch !== generation) throw new CookieJsonError("aborted");
+      const security = securityCode(response);
+      if (security) throw new CookieJsonError(security, response.status);
+      if (response.status === 404) return unavailable;
+      const pending = validateStudyIntervalReceiptPending(response.body);
+      if (pending.ok && response.status === (pending.value.status === "pending" ? 202 : 200)) return pending.value;
+      const result = validateStudyIntervalSyncResult(response.body);
+      if (response.status !== 200 || !result.ok) throw new CookieJsonError("invalid_response");
       return result.value;
     },
     cancelPending() { generation++; client.cancelPending(); },

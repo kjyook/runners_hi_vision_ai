@@ -274,10 +274,16 @@ export class StudentIntervalController {
           const row = await this.outbox.claim(this.options.owner, this.options.nextId()); if (!row) break;
           if (!this.grant() || this.grant()!.epoch !== grant.epoch) break;
           try {
-            const result = await this.options.transport.sync(row.entry.submission, this.abort.signal);
+            const transport = this.options.transport;
+            const receiptId = row.entry.receiptId;
+            const result = receiptId && transport.receipt
+              ? await transport.receipt(receiptId, this.abort.signal)
+              : await transport.sync(row.entry.submission, this.abort.signal);
             if (!this.grant() || this.grant()!.epoch !== grant.epoch) break;
             if ("status" in result) {
-              await this.outbox.awaitCommit(row);
+              const next = result.status === "pending" ? receiptId
+                : result.status === "queued" ? result.receiptId : null;
+              await this.outbox.awaitCommit(row, next ?? null);
             } else if (await this.outbox.settle(row, result)) {
               void this.requestPhotos(true);
             }

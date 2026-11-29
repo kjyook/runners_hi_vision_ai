@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { pathToFileURL, URL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
 const [frontend, springPort, output] = process.argv.slice(2);
@@ -29,6 +29,11 @@ try {
   await server.listen();
   browser = await chromium.launch({ executablePath: process.env.RHV_CHROME_PATH, headless: true });
   const context = await browser.newContext();
+  const operations = [];
+  context.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/study-intervals/")) operations.push({path, method: request.method()});
+  });
   const origin = "http://127.0.0.1:39949";
   await context.addCookies(cookies.map(cookie => ({ ...cookie, url: origin })));
   let page = await context.newPage();
@@ -47,7 +52,7 @@ try {
     const claimed = await outbox.claim(owner, "first-native-lease");
     const queued = await createStudyIntervalTransport().sync(claimed.entry.submission, new AbortController().signal);
     if (queued.status !== "queued") throw new Error("Expected RabbitMQ admission before MySQL commit");
-    await outbox.awaitCommit(claimed);
+    await outbox.awaitCommit(claimed, queued.receiptId);
     const state = (await outbox.list(owner))[0].entry;
     store.close();
     return { owner, policy, state, queued };
@@ -56,6 +61,7 @@ try {
   assert.equal(saved.state.attempts, 0);
   assert.equal(saved.state.batchReceipt, null);
   assert.equal(saved.queued.submissionHash, saved.state.bodyHash);
+  assert.match(saved.state.receiptId, /^[a-f0-9]{64}$/);
   await writeFile(resolve(output, "queued"), "queued");
   // Discard the page and its JS objects. Next delivery is loaded directly from native IndexedDB.
   await page.close();
@@ -73,20 +79,24 @@ try {
         const outbox = new StudyIntervalOutbox(store, clock, policy);
         const claimed = await outbox.claim(owner, "reloaded-native-lease");
         if (!claimed || claimed.entry.bodyHash !== hash) throw new Error("Frozen IndexedDB request did not survive reload");
-        const result = await createStudyIntervalTransport().sync(claimed.entry.submission, new AbortController().signal);
-        if (result.status === "queued") { await outbox.awaitCommit(claimed); return null; }
+        if (!claimed.entry.receiptId) throw new Error("The local receipt ID did not survive reload");
+        const result = await createStudyIntervalTransport().receipt(claimed.entry.receiptId, new AbortController().signal);
+        if (result.status === "pending") { await outbox.awaitCommit(claimed, claimed.entry.receiptId); return null; }
+        if (result.status) throw new Error("Server requested an unexpected upload");
         if (!await outbox.settle(claimed, result)) throw new Error("Failed to persist committed HTTP outcome");
         return (await outbox.list(owner))[0].entry;
       } finally {
         store.close();
       }
-    }, { owner: saved.owner, policy: saved.policy, clockAt: fixture.now + (attempt + 1) * 6_000, hash: saved.state.bodyHash });
+    }, { owner: saved.owner, policy: saved.policy, clockAt: fixture.now + (attempt + 1) * 31_000, hash: saved.state.bodyHash });
     if (settled === null) await delay(200);
   }
   assert.ok(settled);
   assert.equal(settled.state, "acknowledged");
   assert.deepEqual(settled.submission, saved.state.submission);
   assert.ok(settled.batchReceipt);
+  assert.equal(operations.filter(op => op.method === "POST" && op.path.endsWith("/sync")).length, 1);
+  assert.ok(operations.some(op => op.method === "GET" && op.path.endsWith(saved.state.receiptId)));
   await writeFile(resolve(output, "committed.json"), JSON.stringify(settled.batchReceipt));
 } catch (error) {
   const message = cookies.reduce((text, cookie) => text.replaceAll(cookie.value, "[session-redacted]"), String(error));

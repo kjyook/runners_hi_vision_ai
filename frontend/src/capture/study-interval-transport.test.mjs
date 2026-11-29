@@ -75,3 +75,32 @@ test("sync accepted base remains successful when recent is deferred or rejected;
   await assert.rejects(replyTransport(result,200).sync(f.submission,new AbortController().signal),e=>e.code==="invalid_response");
  }
 });
+
+test("accepted location enables bounded authenticated GET responses without reuploading the submission", async () => {
+  const fixture = await syncFixture(), {submission} = fixture;
+  const receiptId = await studyHash({batchId: submission.batch.batchId, snapshotId: submission.recentState.snapshotId});
+  const location = "/api/study-intervals/deliveries/" + receiptId;
+  const queued = {schemaVersion: 1, status: "queued", batchId: submission.batch.batchId, submissionHash: await studyHash(submission)};
+  const pending = {schemaVersion: 1, status: "pending"};
+  const completed = {schemaVersion: 1, batch: {status: "accepted", receipt: fixture.batchReceipt},
+    recentState: {status: "accepted", receipt: fixture.recentReceipt}};
+  const calls = [];
+  let receipt = json(pending, 202);
+  const transport = createStudyIntervalTransport({fetch: async (path, init) => {
+    calls.push([path, init.method, init.body]);
+    if (path.endsWith("/csrf")) return json({headerName: "X-CSRF-TOKEN", token: "fixture-token"});
+    if (path === location) return receipt;
+    const response = json(queued, 202);
+    response.headers.set("Location", location);
+    return response;
+  }});
+  const {signal} = new AbortController();
+  assert.deepEqual(await transport.sync(submission, signal), {...queued, receiptId});
+  assert.deepEqual(await transport.receipt(receiptId, signal), pending);
+  receipt = json(completed);
+  assert.deepEqual(await transport.receipt(receiptId, signal), completed);
+  receipt = new Response("Old server", {status: 404});
+  assert.equal((await transport.receipt(receiptId, signal)).status, "retry_submission");
+  assert.equal(calls.filter(([, method]) => method === "POST").length, 1);
+  assert.ok(calls.filter(([path]) => path === location).every(([, method, body]) => method === "GET" && body === undefined));
+});

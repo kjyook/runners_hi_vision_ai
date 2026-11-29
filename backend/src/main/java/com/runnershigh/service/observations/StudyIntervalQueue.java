@@ -107,6 +107,20 @@ final class StudyIntervalQueue {
                 "batchId", batch.get("batchId"), "submissionHash", hash));
     }
 
+    Map<String,Object> receipt(AccountPrincipal actor, HttpSession session, String proof, String id) {
+        var record = delivery.find(id);
+        if (record == null || actor == null || !record.actor().accountId().equals(actor.accountId())) return null;
+        return transactions.executeConcurrent(actor, session, "observation.write", record.facilityId(), record.studentId(), ctx -> {
+            service.authorizeDevice(ctx, map("facilityId", record.facilityId(), "studentId", record.studentId(),
+                    "deviceId", record.deviceId()), proof);
+            if (record.terminal()) return record.result();
+            boolean needsDevice = record.canRefreshAuthority(ctx.now().toEpochMilli())
+                    && !record.authorityHash().equals(ctx.sessionKeyHash());
+            return map("schemaVersion", 1, "status",
+                    needsDevice || record.requiresGrant() || !record.staged() ? "retry_submission" : "pending");
+        });
+    }
+
     void apply(byte[] body) {
         Map<String, Object> submission;
         try {
@@ -216,7 +230,7 @@ final class StudyIntervalQueue {
         return StudyIntervalSyncWire.result(map("schemaVersion", 1, "batch", base, "recentState", recent));
     }
 
-    private static String deliveryId(Map<String,Object> submission) {
+    static String deliveryId(Map<String,Object> submission) {
         var batch = object(submission.get("batch"));
         var recent = submission.get("recentState");
         return sha256(canonical(map("batchId", batch.get("batchId"),
