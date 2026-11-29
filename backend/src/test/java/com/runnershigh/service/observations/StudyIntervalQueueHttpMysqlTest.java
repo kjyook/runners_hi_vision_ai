@@ -1,6 +1,7 @@
 package com.runnershigh.service.observations;
 
 import com.rabbitmq.client.ConnectionFactory;
+import com.runnershigh.service.ServiceApplication;
 import com.runnershigh.service.intervals.StudyIntervalSyncWire;
 import com.runnershigh.service.intervals.StudyIntervalWire;
 import com.runnershigh.service.messaging.ObservationMessageBroker;
@@ -12,12 +13,17 @@ import java.nio.file.Path;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.GenericContainer;
@@ -41,12 +47,14 @@ class StudyIntervalQueueHttpMysqlTest extends StudyIntervalHttpFixture {
 
     @DynamicPropertySource
     static void queueSettings(DynamicPropertyRegistry registry) {
-        registry.add("spring.flyway.target", () -> "46");
+        registry.add("spring.flyway.target", () -> "49");
         registry.add("rhv.messaging.enabled", () -> true);
         registry.add("rhv.messaging.queue-prefix", () -> PREFIX);
         registry.add("rhv.messaging.interval-consumers", () -> 2);
         registry.add("rhv.devices.receipt-ttl", () -> "1s");
         registry.add("rhv.messaging.retry-delay", () -> "100ms");
+        registry.add("rhv.messaging.interval-recovery.poll-delay", () -> "PT1H");
+        registry.add("rhv.study-intervals.delivery-expiry.poll-delay", () -> "PT1H");
         registry.add("rhv.messaging.uri", StudyIntervalQueueHttpMysqlTest::uri);
     }
 
@@ -132,8 +140,10 @@ class StudyIntervalQueueHttpMysqlTest extends StudyIntervalHttpFixture {
         assertEquals(2, rows("rhv_study_interval_root"));
     }
 
-    @Test
-    void unconfirmedPacketUsesFreshAuthorizedDeviceGrantAfterLogoutAndBrokerRecovery() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"unconfirmed-manual", "unconfirmed-scheduler", "confirmed-scheduler"})
+    void pendingPacketUsesFreshAuthorizedDeviceGrantAfterLogoutAndBrokerRecovery(String scenario) throws Exception {
+        boolean confirmed = "confirmed-scheduler".equals(scenario);
         var run = run();
         var batch = batch(run, "fresh-grant", run.anchor(), run.anchor() + 2000);
         clock.advanceTo(run.anchor() + 2500);
@@ -143,16 +153,26 @@ class StudyIntervalQueueHttpMysqlTest extends StudyIntervalHttpFixture {
         var deviceProof = oldClient.cookies().getCookieStore().getCookies().stream()
                 .filter(cookie -> "RHV_DEVICE_LOCAL".equals(cookie.getName())).findFirst().orElseThrow();
         queue.stop();
-        assertEquals(0, RABBIT.execInContainer("rabbitmqctl", "stop_app").getExitCode());
-        boolean rabbitStopped = true;
+        boolean rabbitStopped = false;
         try {
-            var unavailable = post(run, SYNC, input);
-            assertEquals(503, unavailable.statusCode(), unavailable.body());
-            assertEquals("retryable_error", object(http.body(unavailable).get("batch")).get("status"));
+            if (confirmed) {
+                assertEquals(202, post(run, SYNC, input).statusCode());
+                var factory = new ConnectionFactory();
+                factory.setUri(uri());
+                try (var connection = factory.newConnection(); var channel = connection.createChannel()) {
+                    assertNotNull(channel.basicGet(PREFIX + ".interval", true));
+                }
+            } else {
+                assertEquals(0, RABBIT.execInContainer("rabbitmqctl", "stop_app").getExitCode());
+                rabbitStopped = true;
+                var unavailable = post(run, SYNC, input);
+                assertEquals(503, unavailable.statusCode(), unavailable.body());
+                assertEquals("retryable_error", object(http.body(unavailable).get("batch")).get("status"));
+            }
             var original = jdbc.queryForMap("""
-                    SELECT received_at_ms,delivery_session_hash FROM rhv_study_interval_delivery
-                    WHERE delivery_published_at_ms IS NULL
+                    SELECT received_at_ms,delivery_session_hash,delivery_published_at_ms FROM rhv_study_interval_delivery
                     """);
+            assertEquals(confirmed, original.get("delivery_published_at_ms") != null);
             var disconnected = http.post(oldClient, "/api/student-devices/" + device + "/disconnect",
                     map("facilityId", "facility", "studentId", "student", "requestId", "disconnect-after-outage",
                             "expectedRegistrationRevision", 1, "expectedConnectionRevision", 1));
@@ -173,15 +193,24 @@ class StudyIntervalQueueHttpMysqlTest extends StudyIntervalHttpFixture {
             assertEquals(0L, jdbc.queryForObject("SELECT COUNT(*) FROM SPRING_SESSION WHERE SHA2(SESSION_ID,256)=?",
                     Long.class, original.get("delivery_session_hash")));
 
-            assertEquals(0, RABBIT.execInContainer("rabbitmqctl", "start_app").getExitCode());
-            rabbitStopped = false;
-            // Simulate a delivery whose publisher confirmation was lost, arriving before the fresh HTTP retry.
-            broker.publish(ObservationMessageBroker.Lane.INTERVAL, canonical(input).getBytes(StandardCharsets.UTF_8));
+            if (rabbitStopped) {
+                assertEquals(0, RABBIT.execInContainer("rabbitmqctl", "start_app").getExitCode());
+                rabbitStopped = false;
+            }
+            if (!"unconfirmed-manual".equals(scenario)) {
+                jdbc.update("UPDATE rhv_study_interval_delivery SET delivery_recovery_due_ms=?", clock.millis());
+                queue.recover();
+            } else {
+                // Simulate a broker delivery arriving after its publisher confirmation was lost.
+                broker.publish(ObservationMessageBroker.Lane.INTERVAL, canonical(input).getBytes(StandardCharsets.UTF_8));
+            }
             queue.start();
-            await(() -> rows("rhv_study_interval_delivery WHERE delivery_retryable=TRUE") == 1);
+            await(() -> rows("rhv_study_interval_delivery WHERE delivery_retryable=TRUE AND delivery_recovery_requires_grant"
+                    + " AND delivery_recovery_due_ms=delivery_recovery_expires_ms") == 1);
             queue.stop();
             assertEquals(0, rows("rhv_study_interval_revision"));
             var admitted = http.post(fresh, SYNC, input);
+            assertEquals(0, rows("rhv_study_interval_delivery WHERE delivery_recovery_requires_grant"));
             assertEquals(202, admitted.statusCode(), admitted.body());
             assertEquals("queued", http.body(admitted).get("status"));
             var refreshed = jdbc.queryForMap("""
@@ -221,6 +250,70 @@ class StudyIntervalQueueHttpMysqlTest extends StudyIntervalHttpFixture {
             assertEquals(1, rows("rhv_study_interval_revision"));
         } finally {
             queue.start();
+        }
+    }
+
+    @Test
+    void recoversConfirmedPacketWithoutClientRetryAndCleansExpiredStaging() throws Exception {
+        queue.stop();
+        var run = run();
+        var batch = batch(run, "lost-confirmed", run.anchor(), run.anchor() + 2000);
+        clock.advanceTo(run.anchor() + 2500);
+        var input = map("schemaVersion", 1, "batch", batch, "recentState", null);
+        var factory = new ConnectionFactory();
+        factory.setUri(uri());
+        try (var connection = factory.newConnection(); var channel = connection.createChannel()) {
+            assertEquals(202, post(run, SYNC, input).statusCode());
+            var lost = channel.basicGet(PREFIX + ".interval", true);
+            assertNotNull(lost);
+            assertArrayEquals(canonical(input).getBytes(StandardCharsets.UTF_8), lost.getBody());
+            assertEquals(1, rows("rhv_study_interval_delivery WHERE delivery_recovery_payload IS NOT NULL"));
+            jdbc.update("UPDATE rhv_study_interval_delivery SET delivery_recovery_due_ms=?", clock.millis());
+            queue.recover();
+            assertEquals(1, channel.queueDeclarePassive(PREFIX + ".interval").getMessageCount());
+            queue.start();
+            await(() -> rows("rhv_study_interval_revision") == 1
+                    && rows("rhv_study_interval_delivery WHERE delivery_recovery_payload IS NOT NULL") == 0);
+
+            queue.stop();
+            var other = batch(run, "expired-staging", run.anchor(), run.anchor() + 2000);
+            var second = post(run, SYNC, map("schemaVersion", 1, "batch", other, "recentState", null));
+            assertEquals(202, second.statusCode(), second.body());
+            assertNotNull(channel.basicGet(PREFIX + ".interval", true));
+            jdbc.update("""
+                    UPDATE rhv_study_interval_delivery SET delivery_recovery_due_ms=?,delivery_recovery_expires_ms=?
+                    WHERE delivery_recovery_payload IS NOT NULL
+                    """, clock.millis(), clock.millis());
+            queue.recover();
+            assertEquals(0, channel.queueDeclarePassive(PREFIX + ".interval").getMessageCount());
+            assertEquals(1, rows("rhv_study_interval_delivery WHERE delivery_recovery_payload IS NOT NULL"));
+            expiresWithMessagingDisabled();
+            assertEquals(0, rows("rhv_study_interval_delivery WHERE delivery_recovery_due_ms IS NOT NULL"));
+            assertEquals(0, rows("rhv_study_interval_delivery WHERE delivery_recovery_payload IS NOT NULL"));
+            assertEquals(1, rows("rhv_study_interval_revision"));
+        } finally {
+            queue.start();
+        }
+    }
+
+    private void expiresWithMessagingDisabled() throws Exception {
+        var settings = new LinkedHashMap<String, String>();
+        for (String entry : StudyIntervalHttpFixture.class.getAnnotation(SpringBootTest.class).properties()) {
+            int separator = entry.indexOf('=');
+            settings.put(entry.substring(0, separator), entry.substring(separator + 1));
+        }
+        settings.put("server.port", "0");
+        settings.put("spring.flyway.target", "49");
+        settings.put("spring.datasource.url", MYSQL.getJdbcUrl());
+        settings.put("spring.datasource.username", MYSQL.getUsername());
+        settings.put("spring.datasource.password", MYSQL.getPassword());
+        settings.put("rhv.study-intervals.policy-registry-json", encode(registry()));
+        settings.put("rhv.messaging.enabled", "false");
+        settings.put("rhv.study-intervals.delivery-expiry.poll-delay", "PT0.2S");
+        var args = settings.entrySet().stream().map(e -> "--" + e.getKey() + "=" + e.getValue()).toArray(String[]::new);
+        try (var direct = new SpringApplicationBuilder(ServiceApplication.class, Clocks.class).run(args)) {
+            assertTrue(direct.getBeansOfType(StudyIntervalQueue.class).isEmpty());
+            await(() -> rows("rhv_study_interval_delivery WHERE delivery_recovery_payload IS NOT NULL") == 0);
         }
     }
 

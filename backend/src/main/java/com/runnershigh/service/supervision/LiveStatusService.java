@@ -96,6 +96,14 @@ public class LiveStatusService {
         });
     }
 
+    void observePending(org.slf4j.Logger log) {
+        var now = clock.instant();
+        var pending = repo.pending(now.minus(props.staleAfter()));
+        Long age = pending.oldest() == null ? null : Math.max(0, java.time.Duration.between(pending.oldest(), now).toMillis());
+        log.info("live_observation_backlog pending_fresh={} expired_unapplied={} oldest_fresh_age_ms={}",
+                pending.fresh(), pending.expired(), age);
+    }
+
     SupervisionResult reserve(AccountPrincipal actor, Map<String, Object> body,
                               BiFunction<DeliveryKey, String, SupervisionResult> publish) {
         return admit(body, (report, firstSeen) -> {

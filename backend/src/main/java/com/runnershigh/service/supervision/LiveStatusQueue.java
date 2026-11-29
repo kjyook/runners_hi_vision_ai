@@ -12,6 +12,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.slf4j.LoggerFactory;
 
 /** Isolates time-sensitive monitor traffic from the durable interval backlog. */
 @Component
@@ -45,6 +47,12 @@ public final class LiveStatusQueue {
     @EventListener(ApplicationReadyEvent.class)
     public void start() {
         subscription = broker.consume(Lane.LIVE, this::process);
+    }
+
+    @Scheduled(scheduler = "observationQueueScheduler", fixedDelayString = "${rhv.messaging.telemetry.poll-delay:PT1M}",
+            initialDelayString = "${rhv.messaging.telemetry.poll-delay:PT1M}")
+    void observePending() {
+        service.observePending(LoggerFactory.getLogger(LiveStatusQueue.class));
     }
 
     @PreDestroy
