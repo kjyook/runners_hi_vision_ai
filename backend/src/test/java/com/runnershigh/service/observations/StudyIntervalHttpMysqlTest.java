@@ -113,11 +113,14 @@ abstract class StudyIntervalHttpFixture {
     Run startPlan(CaptureClockHttpIntegrationTest.ClockRun probe,String clockRequest,String policyRequest,
             String planId,long requiredWindowMs)throws Exception {
         var active=probe.active();var client=active.client();
-        var committed=http.post(client,CaptureClockHttpIntegrationTest.COMMIT,http.commitRequest(probe,clockRequest));
+        var student = probe.probeRequest().get("studentId");
+        var commit = new LinkedHashMap<>(http.commitRequest(probe, clockRequest));
+        commit.put("studentId", student);
+        var committed=http.post(client,CaptureClockHttpIntegrationTest.COMMIT,commit);
         assertEquals(200,committed.statusCode(),committed.body());
         var measured=object(ObservationCaptureClockWire.commitResult(http.body(committed)).get("measurement"));
         var prepared=http.post(client,"/api/observations/capture-plan-policies",map("schemaVersion",1,"requestId",policyRequest,
-                "facilityId","facility","studentId","student","deviceId",active.device(),"captureStreamId",probe.stream()));
+                "facilityId","facility","studentId",student,"deviceId",active.device(),"captureStreamId",probe.stream()));
         assertEquals(200,prepared.statusCode(),prepared.body());
         var policy=object(CapturePlanPolicyWire.result(http.body(prepared)).get("policy"));
         long uncertainty=((Number)measured.get("uncertaintyMs")).longValue()+1_000;
@@ -143,7 +146,7 @@ abstract class StudyIntervalHttpFixture {
         var metrics=metrics(count);long index=(at-ms(period().get("start")))/1800000;
         var summary=map("counts",map("capturesReceived",count,"observationsReceived",count,"targetCaptures",count,"presenceKnown",count,"seated",count,"absent",0,"unknownPresence",0,"failed",0,"skipped",0,"pending",0,"missingExpected",0,"excluded",0,"inconsistent",0),"metrics",metrics,"captureCoverage",ratio(count,count),"presenceCoverage",ratio(count,count),"absenceRatio",ratio(0,count),"jointStudyObservation",ratio(count,count),"headWithReading",ratio(count,count),"headWithResting",ratio(0,count),"factorUnknownCounts",map("person_visible",0,"phone_interaction",0,"head_down",0,"reading_or_writing",0,"desk_resting",0),"exclusionCounts",map(),"periodMetrics",count==0?List.of():List.of(map("periodKey",DATE+":period:"+index,"metrics",metrics,"presenceKnown",count,"positiveStudyObservations",count)));
         return StudyIntervalWire.batch(map("schemaVersion",1,"mode","interval-v1","batchId","batch-"+id,"intervalId","interval-"+id,"revision",1,"previousRevisionHash",null,
-            "scope",map("facilityId","facility","studentId","student","deviceId",r.active().device(),"sessionId",r.active().session(),"captureStreamId",p.get("captureStreamId"),"planId","http-plan","policyReceiptId",p.get("policyReceiptId")),"period",period(),"window",map("start",iso(left),"end",iso(right)),
+            "scope",map("facilityId","facility","studentId",p.get("studentId"),"deviceId",r.active().device(),"sessionId",r.active().session(),"captureStreamId",p.get("captureStreamId"),"planId","http-plan","policyReceiptId",p.get("policyReceiptId")),"period",period(),"window",map("start",iso(left),"end",iso(right)),
             "policy",map("aggregationVersion","http-aggregate-v1","samplingPolicyVersion",capture.get("version"),"analysisScheduleVersion",capture.get("analysisScheduleVersion"),"cadenceMs",cadence,"qualityPeriodMinutes",30,"model",MODEL),"clock",map("clockSyncId",r.clock().get("clockSyncId"),"clockUncertaintyMs",r.uncertainty()),"coverage",map("expectedObservations",count,"expectedCapturedObservations",count,"coveredPresenceObservations",count),"sessionState","observed","candidates",List.of(),"limitations",List.of(),"runs",count==0?List.of():List.of(run),"summary",summary));
     }
     static Map<String,Object> ratio(long a,long b){return map("numerator",a,"denominator",b,"value",b==0?null:(double)a/b);}
@@ -507,7 +510,7 @@ class StudyIntervalHttpMysqlTest extends StudyIntervalHttpFixture {
 class StudyIntervalFixtureWindowTest {
     static StudyIntervalHttpMysqlTest.Run run(long anchor){return new StudyIntervalHttpMysqlTest.Run(
             new CaptureClockHttpIntegrationTest.Active(null,"device","session"),
-            map("captureStreamId","stream","policyReceiptId","policy","capture",map("cadenceMs",20000,"version","sampling-v1","analysisScheduleVersion","schedule-v1")),
+            map("studentId","student","captureStreamId","stream","policyReceiptId","policy","capture",map("cadenceMs",20000,"version","sampling-v1","analysisScheduleVersion","schedule-v1")),
             map("clockSyncId","clock"),anchor,0);}
     @Test void rawFirstTwoSecondPayloadAtKnownQuarterEndMustBeBuildable(){
         long start=ms(StudyIntervalHttpMysqlTest.period().get("start")),candidate=start+900000-1000;
