@@ -15,9 +15,11 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
 
 final class RabbitObservationMessageBroker implements ObservationMessageBroker, AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(RabbitObservationMessageBroker.class);
@@ -25,6 +27,10 @@ final class RabbitObservationMessageBroker implements ObservationMessageBroker, 
             .contentType("application/json").deliveryMode(2).build();
     private static final long FAILED_TTL_MS = Duration.ofMinutes(10).toMillis();
     private static final int MAX_MESSAGE_BYTES = 2 * 1024 * 1024;
+    private record Counters(LongAdder publishFailed, LongAdder retried, LongAdder rejected) {
+        Counters() { this(new LongAdder(), new LongAdder(), new LongAdder()); }
+    }
+    private final Map<Lane, Counters> counters = Map.of(Lane.INTERVAL, new Counters(), Lane.LIVE, new Counters());
     private final ConnectionFactory factory;
     private final String prefix;
     private final long confirmMillis;
@@ -61,6 +67,7 @@ final class RabbitObservationMessageBroker implements ObservationMessageBroker, 
         }
         var permits = publishing.get(lane);
         if (!permits.tryAcquire()) {
+            counters.get(lane).publishFailed().increment();
             throw new Unavailable("Observation publishing is busy");
         }
         Channel channel = null;
@@ -77,9 +84,11 @@ final class RabbitObservationMessageBroker implements ObservationMessageBroker, 
                 throw new Unavailable("Observation publish not confirmed");
             }
         } catch (InterruptedException interrupted) {
+            counters.get(lane).publishFailed().increment();
             Thread.currentThread().interrupt();
             throw new Unavailable("Observation publish interrupted", interrupted);
         } catch (Exception notConfirmed) {
+            counters.get(lane).publishFailed().increment();
             throw new Unavailable("Observation publish not confirmed", notConfirmed);
         } finally {
             close(channel);
@@ -95,6 +104,29 @@ final class RabbitObservationMessageBroker implements ObservationMessageBroker, 
             task.cancel(false);
             registration.close();
         };
+    }
+
+    @Scheduled(scheduler = "observationQueueScheduler", fixedDelayString = "${rhv.messaging.telemetry.poll-delay:PT1M}",
+            initialDelayString = "${rhv.messaging.telemetry.poll-delay:PT1M}")
+    void inspectQueues() {
+        for (var lane : Lane.values()) {
+            var result = counters.get(lane);
+            Channel channel = null;
+            try {
+                channel = consumers.get(lane).connection().createChannel();
+                var active = channel.queueDeclarePassive(queue(lane));
+                int failed = channel.queueDeclarePassive(queue(lane) + ".failed").getMessageCount();
+                LOG.atLevel(failed > 0 ? org.slf4j.event.Level.WARN : org.slf4j.event.Level.INFO).log(
+                        "observation_queue lane={} ready={} failed_ready={} consumers={} publish_failures_total={} redelivery_requests_total={} rejected_total={}",
+                        lane, active.getMessageCount(), failed, active.getConsumerCount(), result.publishFailed().sum(),
+                        result.retried().sum(), result.rejected().sum());
+            } catch (Exception unavailable) {
+                LOG.warn("observation_queue lane={} inspection_unavailable={} publish_failures_total={}",
+                        lane, unavailable.getClass().getSimpleName(), result.publishFailed().sum());
+            } finally {
+                close(channel);
+            }
+        }
     }
 
     private Map<Lane, BrokerLink> links(String type) {
@@ -193,6 +225,7 @@ final class RabbitObservationMessageBroker implements ObservationMessageBroker, 
                 if (body.length < 1 || body.length > MAX_MESSAGE_BYTES) throw new InvalidMessage("Invalid observation message size");
                 handler.accept(body);
             } catch (InvalidMessage invalid) {
+                counters.get(lane).rejected().increment();
                 LOG.warn("RabbitMQ delivery rejected for {}", lane);
                 channel.basicReject(tag, false);
                 return;
@@ -203,6 +236,7 @@ final class RabbitObservationMessageBroker implements ObservationMessageBroker, 
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                 }
+                counters.get(lane).retried().increment();
                 LOG.warn("RabbitMQ delivery will retry for {} ({})", lane, retry.getClass().getSimpleName());
                 channel.basicNack(tag, false, true);
                 return;

@@ -48,7 +48,7 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
     }
 
     private static Map<String, String> overrides() {
-        return Map.ofEntries(Map.entry("spring.flyway.target", "48"), Map.entry("rhv.end-report.enabled", "true"),
+        return Map.ofEntries(Map.entry("spring.flyway.target", "49"), Map.entry("rhv.end-report.enabled", "true"),
                 Map.entry("rhv.end-report.poll-delay", "PT1H"), Map.entry("rhv.study-retention.enabled", "true"),
                 Map.entry("spring.profiles.active", "interval-report-development"),
                 Map.entry("rhv.interval-report-publication.enabled", "true"),

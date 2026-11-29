@@ -10,6 +10,7 @@ import java.time.Clock;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -35,11 +36,28 @@ public class StudyIntervalConfiguration {
         return new StudyIntervalService(transactions,devices,repository,streams,policies,clocks,events,intake,registry,retention);
     }
     @Bean
+    StudyIntervalDeliveryRepository studyIntervalDeliveries(JdbcTemplate jdbc) {
+        return new StudyIntervalDeliveryRepository(jdbc);
+    }
+
+    @Bean
+    @DependsOnDatabaseInitialization
+    IntervalDeliveryExpiry intervalDeliveryExpiry(StudyIntervalDeliveryRepository deliveries, JdbcTemplate jdbc, Clock clock) {
+        // Older Flyway targets remain available to migration verification fixtures.
+        boolean supported = Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                    WHERE table_schema=DATABASE() AND table_name='rhv_study_interval'
+                      AND column_name='delivery_recovery_expires_ms')
+                """, Boolean.class));
+        return new IntervalDeliveryExpiry(deliveries, clock, supported);
+    }
+
+    @Bean
     @ConditionalOnProperty(prefix="rhv.messaging",name="enabled",havingValue="true")
-    StudyIntervalQueue studyIntervalQueue(ObservationMessageBroker broker, JdbcTemplate jdbc,
+    StudyIntervalQueue studyIntervalQueue(ObservationMessageBroker broker, StudyIntervalDeliveryRepository deliveries,
             SessionBoundTransactions transactions, DeviceService devices, StudyIntervalService service,
             StudyRetentionPolicy retention, Clock clock) {
-        return new StudyIntervalQueue(broker, new StudyIntervalDeliveryRepository(jdbc), transactions, devices, service,
+        return new StudyIntervalQueue(broker, deliveries, transactions, devices, service,
                 retention, clock);
     }
     @Bean StudyIntervalHttpPolicy studyIntervalHttpPolicy(@Value("${rhv.study-intervals.max-json-bytes}")int bytes,

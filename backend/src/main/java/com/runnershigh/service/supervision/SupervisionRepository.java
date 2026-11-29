@@ -200,6 +200,19 @@ public class SupervisionRepository {
                 sampleValues(facilityId, studentId, s).toArray());
     }
 
+    record Pending(long fresh, long expired, Instant oldest) {}
+
+    Pending pending(Instant cutoff) {
+        var bound = Timestamp.from(cutoff);
+        return jdbc.queryForObject("""
+                SELECT COUNT(CASE WHEN received_at>=? THEN 1 END) AS fresh,
+                       COUNT(CASE WHEN received_at<? THEN 1 END) AS expired,
+                       MIN(CASE WHEN received_at>=? THEN received_at END) AS oldest
+                FROM rhv_supervision_status_sample WHERE outcome='queued'
+                """, (rs, row) -> new Pending(rs.getLong("fresh"), rs.getLong("expired"), time(rs, "oldest")),
+                bound, bound, bound);
+    }
+
     Admission reserve(DeliveryKey key, Sample pending, String hash, String deviceId, AccountPrincipal actor) {
         var bindings = new ArrayList<>(sampleValues(key.facilityId(), key.studentId(), pending));
         bindings.addAll(List.of(hash, deviceId, actor.accountId(), actor.authVersion(), ts(actor.issuedAt())));

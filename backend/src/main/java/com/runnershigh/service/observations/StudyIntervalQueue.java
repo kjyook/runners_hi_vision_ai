@@ -15,8 +15,11 @@ import java.time.Clock;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 
@@ -27,6 +30,7 @@ import static com.runnershigh.service.messaging.ObservationMessageBroker.Lane.IN
 import static com.runnershigh.service.observations.ObservationValues.*;
 
 final class StudyIntervalQueue {
+    private static final Logger LOG = LoggerFactory.getLogger(StudyIntervalQueue.class);
     private final ObservationMessageBroker broker;
     private final StudyIntervalDeliveryRepository delivery;
     private final SessionBoundTransactions transactions;
@@ -35,7 +39,7 @@ final class StudyIntervalQueue {
     private final StudyRetentionPolicy retention;
     private final Clock clock;
     private AutoCloseable listener;
-    private record Admission(StudyIntervalDeliveryRepository.Delivery delivery, String rejection) {}
+    private record Admission(StudyIntervalDeliveryRepository.Delivery delivery, String rejection, boolean overflow) {}
 
     StudyIntervalQueue(ObservationMessageBroker broker, StudyIntervalDeliveryRepository delivery,
             SessionBoundTransactions transactions, DeviceService devices, StudyIntervalService service,
@@ -64,21 +68,25 @@ final class StudyIntervalQueue {
     Map<String,Object> submit(AccountPrincipal actor, HttpSession session, String proof, Map<String,Object> submission) {
         var batch = object(submission.get("batch"));
         var scope = object(batch.get("scope"));
-        String payload = canonical(submission);
-        String hash = sha256(payload);
+        String json = canonical(submission);
+        byte[] payload = json.getBytes(StandardCharsets.UTF_8);
+        String hash = sha256(json);
         String deliveryId = deliveryId(submission);
         var admission = transactions.executeConcurrent(actor, session, "observation.write",
                 str(scope, "facilityId"), str(scope, "studentId"), ctx -> {
                     service.authorizeDevice(ctx, scope, proof);
-                    if (retention.detailExpired(str(object(batch.get("period")), "serviceDate"), ctx.now())) {
-                        return new Admission(null, "unsupported_policy");
+                    String date = str(object(batch.get("period")), "serviceDate");
+                    if (retention.detailExpired(date, ctx.now())) {
+                        return new Admission(null, "unsupported_policy", false);
                     }
                     if (ms(object(batch.get("window")).get("end")) > ctx.now().toEpochMilli()) {
-                        return new Admission(null, "outside_session");
+                        return new Admission(null, "outside_session", false);
                     }
-                    return new Admission(delivery.reserve(ctx, actor, batch, deliveryId, hash), null);
+                    var record = delivery.reserve(ctx, actor, batch, deliveryId, hash, payload);
+                    return new Admission(record, null, record == null);
                 });
         if (admission.rejection() != null) return outcome(submission, failure("rejected", admission.rejection()), null);
+        if (admission.overflow()) return outcome(submission, failure("retryable_error", "capacity_exceeded"), null);
         var record = admission.delivery();
         if (!record.ownedBy(actor, scope)) {
             return outcome(submission, failure("conflict", "identity_conflict"), null);
@@ -89,7 +97,7 @@ final class StudyIntervalQueue {
         if (record.terminal()) return record.result();
         if (record.needsPublish(clock.millis())) {
             try {
-                broker.publish(INTERVAL, payload.getBytes(StandardCharsets.UTF_8));
+                broker.publish(INTERVAL, payload);
             } catch (ObservationMessageBroker.Unavailable failure) {
                 return outcome(submission, failure("retryable_error", "dependency_failure"), null);
             }
@@ -114,15 +122,18 @@ final class StudyIntervalQueue {
         }
         if (record.terminal()) return;
 
+        boolean grantMissing = false;
         Map<String, Object> base;
         try {
             base = accepted(record, ctx -> service.receiveAuthorized(ctx, batch, true));
         } catch (AccessDeniedException revoked) {
             base = failure("rejected", "outside_session");
         } catch (BadCredentialsException stale) {
+            grantMissing = true;
             base = missingGrant(record);
         } catch (DeviceFailure revoked) {
             if (revoked.status() >= 500) throw revoked;
+            grantMissing = true;
             base = missingGrant(record);
         }
         Map<String, Object> recent = null;
@@ -133,26 +144,60 @@ final class StudyIntervalQueue {
             } catch (AccessDeniedException revoked) {
                 recent = map("status", "rejected", "reason", "scope_mismatch");
             } catch (BadCredentialsException stale) {
+                grantMissing = true;
                 recent = recentMissingGrant(record);
             } catch (DeviceFailure revoked) {
                 if (revoked.status() >= 500) throw revoked;
+                grantMissing = true;
                 recent = recentMissingGrant(record);
             }
         }
         var result = outcome(submission, base, recent);
         boolean retryable = Objects.equals(base.get("status"), "retryable_error")
                 || "deferred".equals(object(result.get("recentState")).get("status"));
-        delivery.settle(record, result, retryable);
+        delivery.settle(record, result, retryable, grantMissing && record.staged(), clock.millis());
+    }
+
+    @Scheduled(scheduler = "observationQueueScheduler", fixedDelayString = "${rhv.messaging.interval-recovery.poll-delay:PT15S}")
+    void recover() {
+        long now = clock.millis();
+        int republished = 0;
+        boolean brokerUnavailable = false;
+        for (var next : delivery.due(now)) {
+            if (brokerUnavailable || !delivery.claim(next, now)) continue;
+            byte[] payload = delivery.recoveryPayload(next);
+            if (payload == null) continue;
+            try {
+                broker.publish(INTERVAL, payload);
+            } catch (ObservationMessageBroker.Unavailable unavailable) {
+                brokerUnavailable = true;
+                continue;
+            }
+            delivery.recovered(next, clock.millis());
+            republished++;
+        }
+        if (brokerUnavailable) {
+            LOG.warn("interval_recovery republished={} broker_unavailable=true", republished);
+        } else if (republished > 0) {
+            LOG.info("interval_recovery republished={}", republished);
+        }
+    }
+
+    @Scheduled(scheduler = "observationQueueScheduler", fixedDelayString = "${rhv.messaging.telemetry.poll-delay:PT1M}")
+    void observePending() {
+        var pending = delivery.pending();
+        Long age = pending.oldestReceivedAt() == null ? null : Math.max(0, clock.millis() - pending.oldestReceivedAt());
+        LOG.info("interval_recovery_backlog pending={} oldest_age_ms={}", pending.count(), age);
     }
 
     private Map<String,Object> missingGrant(StudyIntervalDeliveryRepository.Delivery record) {
         // Receipt of a broker delivery can race a lost confirmation and the student's new login.
-        return record.canRefreshAuthority(clock.millis())
+        return record.staged() || record.canRefreshAuthority(clock.millis())
                 ? failure("retryable_error", "dependency_failure") : failure("rejected", "outside_session");
     }
 
     private Map<String,Object> recentMissingGrant(StudyIntervalDeliveryRepository.Delivery record) {
-        return record.canRefreshAuthority(clock.millis()) ? map("status", "deferred", "reason", "dependency_failure")
+        return record.staged() || record.canRefreshAuthority(clock.millis()) ? map("status", "deferred", "reason", "dependency_failure")
                 : map("status", "rejected", "reason", "scope_mismatch");
     }
 
