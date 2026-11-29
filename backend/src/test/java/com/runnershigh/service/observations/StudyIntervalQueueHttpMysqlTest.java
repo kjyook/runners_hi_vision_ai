@@ -209,6 +209,10 @@ class StudyIntervalQueueHttpMysqlTest extends StudyIntervalHttpFixture {
                     + " AND delivery_recovery_due_ms=delivery_recovery_expires_ms") == 1);
             queue.stop();
             assertEquals(0, rows("rhv_study_interval_revision"));
+            var path = "/api/study-intervals/deliveries/" + StudyIntervalQueue.deliveryId(input);
+            var waiting = http.send(fresh, "GET", path, null, null, null);
+            assertEquals(200, waiting.statusCode(), waiting.body());
+            assertEquals("retry_submission", http.body(waiting).get("status"));
             var admitted = http.post(fresh, SYNC, input);
             assertEquals(0, rows("rhv_study_interval_delivery WHERE delivery_recovery_requires_grant"));
             assertEquals(202, admitted.statusCode(), admitted.body());
@@ -314,6 +318,38 @@ class StudyIntervalQueueHttpMysqlTest extends StudyIntervalHttpFixture {
         try (var direct = new SpringApplicationBuilder(ServiceApplication.class, Clocks.class).run(args)) {
             assertTrue(direct.getBeansOfType(StudyIntervalQueue.class).isEmpty());
             await(() -> rows("rhv_study_interval_delivery WHERE delivery_recovery_payload IS NOT NULL") == 0);
+        }
+    }
+
+    @Test
+    void reportsCommitThroughAnAuthorizedReadWithoutAnotherPost() throws Exception {
+        queue.stop();
+        var run = run();
+        var batch = batch(run, "receipt-read", run.anchor(), run.anchor() + 2000);
+        clock.advanceTo(run.anchor() + 2500);
+        try {
+            var admitted = post(run, SYNC, map("schemaVersion", 1, "batch", batch, "recentState", null));
+            assertEquals(202, admitted.statusCode(), admitted.body());
+            String path = admitted.headers().firstValue("Location").orElseThrow();
+            assertTrue(path.matches("/api/study-intervals/deliveries/[a-f0-9]{64}"));
+            var client = run.active().client();
+            var queued = http.send(client, "GET", path, null, null, null);
+            assertEquals(202, queued.statusCode(), queued.body());
+            assertEquals("pending", http.body(queued).get("status"));
+            assertEquals(0, rows("rhv_study_interval_revision"));
+            assertEquals(1, rows("rhv_study_interval_delivery"));
+            assertEquals(404, http.send(http.login("other"), "GET", path, null, null, null).statusCode());
+            assertEquals(403, http.send(http.login("student"), "GET", path, null, null, null).statusCode());
+            assertEquals(400, http.send(client, "GET", path + "?unexpected=1", null, null, null).statusCode());
+            queue.start();
+            await(() -> rows("rhv_study_interval_delivery WHERE delivery_result_json IS NOT NULL") == 1);
+            var complete = http.send(client, "GET", path, null, null, null);
+            assertEquals(200, complete.statusCode(), complete.body());
+            var result = StudyIntervalSyncWire.result(http.body(complete));
+            assertEquals(batch.get("batchId"), object(object(result.get("batch")).get("receipt")).get("batchId"));
+            assertEquals(0, rows("rhv_study_interval_delivery WHERE delivery_recovery_payload IS NOT NULL"));
+        } finally {
+            queue.start();
         }
     }
 

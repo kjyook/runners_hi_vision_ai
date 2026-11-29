@@ -78,6 +78,8 @@ docker compose --env-file .local/service.env -f compose.service.yml exec rabbitm
 
 V49부터 15분 전달 행은 반영되기 전까지 원문을 임시로 보존하며 최초 보관 24시간이 지나면 복구 발행을 중지한다. 학생·운영일별 미반영 본문 예산은 8 MiB다. 한도에 도달하면 서버가 503을 반환하고 단말이 원문을 보존한다. 발행 확인 전에는 기본 30초, 발행 확인 뒤에는 2분이 지나도 반영되지 않은 전달을 재발행 대상으로 검토한다. 복구 스케줄러는 기본 15초 간격에 최대 8건씩 처리한다. 최종 영수증 확정 시 원문을 지운다. 만료 원문은 MQ 설정과 별개로 기본 15초마다 최대 500건 정리한다. 복구 발행은 최초 접수의 확인 상태를 보존한다. 기존 접수 권한이 만료된 원문은 자동 재발행을 멈추고, 현재 인증을 통과한 같은 기기의 원문 재접수를 기다린다.
 
+새 서버의 202 응답에는 `Location: /api/study-intervals/deliveries/<id>`가 들어 있다. 단말은 현재 계정·기기 인증으로 GET을 보내 대기와 최종 영수증을 구분한다. 대기 조회는 지연과 분산을 적용하며, 새 접수가 필요한 응답에서만 기존 원문을 다시 사용한다. Location을 제공하지 않는 이전 서버의 처리 방식도 지원한다.
+
 기본 1분 간격의 `observation_queue`는 큐별 대기량과 실패 큐 대기량, 컨슈머 수, 현재 프로세스의 발행 실패·재전달 요청·거절 누계를 기록한다. `interval_recovery_backlog`는 임시 보관 건수와 최고 대기 나이를 기록하고, `live_observation_backlog`는 최신·만료 미반영을 구분한다. `interval_recovery`는 재발행 결과를 기록하며, `interval_delivery_expiry`는 만료 정리 건수를 기록한다. 실패 큐 유입 또는 미반영 증가가 계속되면 같은 시각의 브로커와 MySQL 상태를 대조한다. 로그에는 학생 식별자·원문을 남기지 않는다. 보고서와 분리된 큐 유지보수 스케줄러의 주기는 `rhv.messaging.telemetry.poll-delay`, `rhv.messaging.interval-recovery.poll-delay`로 설정할 수 있다.
 
 이전 개발용 큐에 다른 RabbitMQ 인수가 설정되어 있다면 기존 인수를 바꾸는 대신 `RHV_MESSAGING_QUEUE_PREFIX`에 새 접두사를 지정해 별도 개발 큐를 사용한다.

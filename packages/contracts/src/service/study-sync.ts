@@ -5,6 +5,7 @@ import type { MergedStudyIntervals, StudyIntervalAnalysisPolicy } from "./study-
 
 /** Technical transport/cache limits, not operating thresholds or performance guarantees. */
 export const STUDY_INTERVAL_SYNC_PATH = "/api/study-intervals/sync";
+export const STUDY_INTERVAL_RECEIPTS_PATH = "/api/study-intervals/deliveries/";
 export const STUDY_INTERVAL_PREPARE_PATH = "/api/study-intervals/prepare";
 export const STUDY_SYNC_LIMITS = Object.freeze({ maxBytes: 1_048_576, maxSourceRefs: 128,
   maxRecentWindowMs: 1_800_000, maxEpisodes: 512, maxFindings: 512, maxPeriods: 128, maxExclusionKeys: 128 });
@@ -40,6 +41,15 @@ export interface StudyIntervalQueued {
   readonly submissionHash: string;
 }
 export type StudyIntervalDeliveryResult = StudyIntervalSyncResult | StudyIntervalQueued;
+export interface StudyIntervalReceiptPending {
+  readonly schemaVersion: 1;
+  readonly status: "pending" | "retry_submission";
+}
+export type StudyIntervalReceiptLookup = StudyIntervalSyncResult | StudyIntervalReceiptPending;
+export const validateStudyIntervalReceiptPending = (input: unknown) => checked<StudyIntervalReceiptPending>(input, r => {
+  v.exact(r, ["schemaVersion", "status"]);
+  v.need(r.schemaVersion === 1 && v.member(r.status, "pending", "retry_submission"));
+});
 export interface StudyIntervalPrepareRequest extends StudySyncScope { readonly schemaVersion: 1; readonly model: ModelProvenance | null; }
 export interface StudyIntervalPreparePolicy {
   readonly scope: StudySyncScope; readonly period: StudyPeriod; readonly aggregationVersion: string; readonly qualityPeriodMinutes: number;

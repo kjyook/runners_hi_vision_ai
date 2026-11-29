@@ -19,6 +19,7 @@ import org.springframework.web.context.request.async.WebAsyncTask;
 @RequestMapping("/api/study-intervals")
 @ConditionalOnProperty(prefix="rhv.study-intervals",name="enabled",havingValue="true")
 public final class StudyIntervalController {
+    private static final String RECEIPTS = "/api/study-intervals/deliveries/";
     private final StudyIntervalService service;private final DevicePolicy devices;private final StudyIntervalWorkBudget work;
     private final ObjectProvider<StudyIntervalQueue> intervalQueue;
     public StudyIntervalController(StudyIntervalService service,DevicePolicy devices,StudyIntervalWorkBudget work,
@@ -30,9 +31,9 @@ public final class StudyIntervalController {
         return task(request,()->{
             var queue = intervalQueue.getIfAvailable();
             if (queue == null) return response(StudyIntervalWire.result(service.receive(actor,session,proof,body)),false);
-            var result = queue.submit(actor,session,proof,StudyIntervalSyncWire.submission(
-                    ObservationValues.map("schemaVersion",1,"batch",body,"recentState",null)));
-            if ("queued".equals(result.get("status"))) return queued(result);
+            var submission = StudyIntervalSyncWire.submission(ObservationValues.map("schemaVersion",1,"batch",body,"recentState",null));
+            var result = queue.submit(actor,session,proof,submission);
+            if ("queued".equals(result.get("status"))) return queued(result, submission);
             return response(ObservationValues.object(result.get("batch")),false);
         });
     }
@@ -42,9 +43,29 @@ public final class StudyIntervalController {
             var queue = intervalQueue.getIfAvailable();
             if (queue == null) return response(StudyIntervalSyncWire.result(service.sync(actor,session,proof,body)),true);
             var result = queue.submit(actor,session,proof,body);
-            return "queued".equals(result.get("status")) ? queued(result) : response(result,true);
+            return "queued".equals(result.get("status")) ? queued(result, body) : response(result,true);
         });
     }
+    @GetMapping("/deliveries/{id}")
+    public WebAsyncTask<ResponseEntity<?>> receipt(@AuthenticationPrincipal AccountPrincipal actor,
+            HttpServletRequest request, @PathVariable("id") String id) {
+        var session = request.getSession(false);
+        var deviceProof = proof(request);
+        boolean invalid = !ObservationValues.hash(id) || request.getQueryString() != null;
+        var timeout = work.requestTimeout();
+        return task(System.nanoTime() + timeout.toNanos(), timeout.toMillis(), () -> {
+            if (invalid) return StudyIntervalErrors.error(400, "invalid_payload");
+            var queue = intervalQueue.getIfAvailable();
+            if (queue == null) return StudyIntervalErrors.error(404, "not_found");
+            var result = queue.receipt(actor, session, deviceProof, id);
+            if (result == null) return StudyIntervalErrors.error(404, "not_found");
+            if ("pending".equals(result.get("status")))
+                return ResponseEntity.accepted().header("Retry-After", "5").header("Cache-Control", "private, no-store")
+                        .header("X-Content-Type-Options", "nosniff").body(result);
+            return json(200, result);
+        });
+    }
+
     @PostMapping("/prepare") public WebAsyncTask<ResponseEntity<?>> prepare(@AuthenticationPrincipal AccountPrincipal actor,HttpServletRequest request){
         var body=StudyIntervalSyncWire.prepareRequest(StudyIntervalBodyFilter.body(request));var session=request.getSession(false);var proof=proof(request);
         return task(request,()->{
@@ -53,8 +74,10 @@ public final class StudyIntervalController {
         });
     }
     private WebAsyncTask<ResponseEntity<?>> task(HttpServletRequest request,Supplier<ResponseEntity<?>> action){
-        long deadline=StudyIntervalBodyFilter.deadline(request);
-        var task=new WebAsyncTask<ResponseEntity<?>>(StudyIntervalBodyFilter.remainingMillis(request),work.executor(),()->{
+        return task(StudyIntervalBodyFilter.deadline(request), StudyIntervalBodyFilter.remainingMillis(request), action);
+    }
+    private WebAsyncTask<ResponseEntity<?>> task(long deadline, long timeoutMillis, Supplier<ResponseEntity<?>> action) {
+        var task=new WebAsyncTask<ResponseEntity<?>>(timeoutMillis,work.executor(),()->{
             if(deadline-System.nanoTime()<=0)return unavailable();
             var result=action.get();return deadline-System.nanoTime()<=0?unavailable():result;
         });task.onTimeout(this::unavailable);task.onError(this::unavailable);return task;
@@ -65,8 +88,9 @@ public final class StudyIntervalController {
         int status=switch((String)base.get("status")){case "accepted"->201;case "duplicate"->200;case "conflict"->409;case "rejected"->"invalid_payload".equals(base.get("reason"))?400:403;default->503;};
         return json(status,result);
     }
-    private static ResponseEntity<?> queued(Map<String,Object> result) {
-        return ResponseEntity.accepted().header("Retry-After", "5").header("Cache-Control", "private, no-store")
+    private static ResponseEntity<?> queued(Map<String,Object> result, Map<String,Object> submission) {
+        return ResponseEntity.accepted().header("Location", RECEIPTS + StudyIntervalQueue.deliveryId(submission))
+                .header("Retry-After", "5").header("Cache-Control", "private, no-store")
                 .header("X-Content-Type-Options", "nosniff").body(StudyIntervalSyncWire.queued(result));
     }
     private static ResponseEntity<?> json(int status,Object result){return ResponseEntity.status(status).header("Cache-Control","private, no-store").header("X-Content-Type-Options","nosniff").body(result);}

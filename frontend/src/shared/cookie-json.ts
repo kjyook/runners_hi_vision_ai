@@ -5,7 +5,7 @@ export class CookieJsonError extends Error {
     super(code); this.name = "CookieJsonError";
   }
 }
-export interface CookieJsonResponse { readonly status: number; readonly body: unknown }
+export interface CookieJsonResponse { readonly status: number; readonly body: unknown; readonly location?: string }
 export interface CookieJsonClient {
   get(path: string, signal?: AbortSignal): Promise<CookieJsonResponse>;
   post(path: string, body: unknown, signal?: AbortSignal): Promise<CookieJsonResponse>;
@@ -59,7 +59,7 @@ export function createCookieJsonClient(options: CookieJsonOptions = {}): CookieJ
       const response = await fetcher(url, { ...init, signal: abort.signal, credentials: "same-origin", mode: "same-origin", cache: "no-store", redirect: "error" });
       current();
       if (!/^application\/json(?:\s*;|$)/i.test(response.headers.get("Content-Type") ?? "") || !response.body)
-        throw new CookieJsonError("invalid_response");
+        throw new CookieJsonError("invalid_response", response.status);
       const reader = response.body.getReader(); const chunks: Uint8Array[] = []; let bytes = 0;
       const cancelReader = () => { void reader.cancel().catch(() => {}); };
       abort.signal.addEventListener("abort", cancelReader, { once: true });
@@ -75,7 +75,8 @@ export function createCookieJsonClient(options: CookieJsonOptions = {}): CookieJ
         let value: unknown;
         try { value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(data)); }
         catch { throw new CookieJsonError("invalid_response"); }
-        return { status: response.status, body: value };
+        const location = response.headers.get("Location");
+        return location === null ? { status: response.status, body: value } : { status: response.status, body: value, location };
       } finally { abort.signal.removeEventListener("abort", cancelReader); reader.releaseLock(); }
     }
     const run = async () => {

@@ -1,5 +1,5 @@
 import {
-  canonicalStudyInterval, isServiceId, studyIntervalSyncResultMatches, validateStudyIntervalSyncSubmission,
+  canonicalStudyInterval, isServiceId, isObservationHash, studyIntervalSyncResultMatches, validateStudyIntervalSyncSubmission,
   studyIntervalReceiptMatches, validateStudyRecentStateResult, validateStudyIntervalResult,
   type StudyIntervalSyncSubmission, type StudyIntervalSyncResult, type StudyIntervalReceipt, type StudyRecentStateReceipt,
 } from "@runners-high/contracts";
@@ -16,6 +16,8 @@ export interface StudyIntervalOutboxEntry {
   readonly deliveryExpiresAt: number;
   readonly batchReceipt: StudyIntervalReceipt | null; readonly recentReceipt: StudyRecentStateReceipt | null;
   readonly lastError: string | null;
+  readonly receiptId?: string | null;
+  readonly receiptDelayMs?: number;
 }
 export interface StudyIntervalOutboxRow { readonly document: StudyDocument; readonly entry: StudyIntervalOutboxEntry; }
 const namespace = "interval-outbox";
@@ -28,6 +30,8 @@ function read(document: StudyDocument): StudyIntervalOutboxRow {
     || !["queued", "sending", "acknowledged", "failed", "expired"].includes(entry.state)
     || !Number.isSafeInteger(entry.attempts) || entry.attempts < 0 || !Number.isSafeInteger(entry.nextAttemptAt)
     || !Number.isSafeInteger(entry.deliveryExpiresAt) || entry.deliveryExpiresAt <= document.firstSavedAt || entry.deliveryExpiresAt > document.expiresAt
+    || entry.receiptId != null && !isObservationHash(entry.receiptId)
+    || entry.receiptDelayMs !== undefined && (!Number.isSafeInteger(entry.receiptDelayMs) || entry.receiptDelayMs < 0 || entry.receiptDelayMs > 30_000)
     || !/^[a-f0-9]{64}$/.test(entry.bodyHash) || !/^[a-f0-9]{64}$/.test(entry.batchContentHash)
     || (entry.recentContentHash === null) !== (checked.value.recentState === null)
     || entry.recentContentHash !== null && !/^[a-f0-9]{64}$/.test(entry.recentContentHash)
@@ -103,12 +107,16 @@ export class StudyIntervalOutbox {
       if (!raced || !same(raced.value, value)) throw new Error("invalid_response");
     }
   }
-  async awaitCommit(row: StudyIntervalOutboxRow): Promise<void> {
+  async awaitCommit(row: StudyIntervalOutboxRow, receiptId: string | null = null): Promise<void> {
     const { entry } = row;
     const now = this.clock.now();
     if (entry.state !== "sending" || entry.leaseUntil! <= now) return;
+    const jitter = receiptId ? Number.parseInt(receiptId.slice(0, 3), 16) % 1000 : 0;
+    const delay = receiptId
+      ? Math.min(30_000, Math.max(5000, (entry.receiptDelayMs ?? 0) * 2) + jitter) : 0;
     await this.save(row, { ...entry, state: "queued", attempts: entry.attempts - 1, lastError: null,
-      nextAttemptAt: Math.min(entry.deliveryExpiresAt, now + Math.max(5000, this.policy.retryDelayMs)),
+      receiptId, receiptDelayMs: delay,
+      nextAttemptAt: Math.min(entry.deliveryExpiresAt, now + Math.max(5000, this.policy.retryDelayMs, delay)),
       leaseToken: null, leaseUntil: null });
   }
   async settle(row: StudyIntervalOutboxRow, result: StudyIntervalSyncResult): Promise<boolean> {
