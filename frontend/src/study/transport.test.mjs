@@ -38,3 +38,35 @@ test('device registration accepts only shared views and exact error/status combi
  await assert.rejects(createStudentDeviceTransport(options({code:'proof_required'},403)).connect('device-a',{facilityId:'facility-a',studentId:'student-a',requestId:'connect-a',expectedRegistrationRevision:1},new AbortController().signal),{code:'proof_required',status:403});
  await assert.rejects(createStudentDeviceTransport(options({code:'proof_required'},503)).connect('device-a',{facilityId:'facility-a',studentId:'student-a',requestId:'connect-a',expectedRegistrationRevision:1},new AbortController().signal),{code:'invalid_response'});
 });
+
+test("END reuses its request and accepts an idempotent acknowledgement after a transient 503", async () => {
+ const end = {...command, kind:"end", expectedRevision:1, sessionId:"session-a"};
+ const at = snapshot.observedAt;
+ const done = {status:"duplicate", commandId:end.commandId, sessionId:end.sessionId, eventId:"event-end", appliedRevision:2,
+   snapshot:{...snapshot, revision:2, session:{sessionId:end.sessionId, deviceId:query.deviceId, writerInstanceId:query.clientInstanceId,
+     state:"ended", lastSequence:2, startedAt:at, updatedAt:at, endedAt:at}}};
+ const submissions = [];
+ const transport = createStudyCookieTransport({fetch:async (path, init) => {
+  if (path.endsWith("/csrf")) return csrf();
+  submissions.push(init.body);
+  return submissions.length === 1 ? json({code:"temporarily_unavailable"},503) : json(done);
+ }});
+ assert.deepEqual(await transport.command(end, new AbortController().signal), done);
+ assert.equal(submissions.length, 2);
+ assert.equal(submissions[0], submissions[1]);
+ assert.deepEqual(JSON.parse(submissions[1]), end);
+});
+
+test("END stops the retry wait when the learner's request is cancelled", async () => {
+ const end = {...command, kind:"end", expectedRevision:1, sessionId:"session-a"};
+ const request = new AbortController();
+ let submissions = 0;
+ const transport = createStudyCookieTransport({fetch:async path => {
+  if (path.endsWith("/csrf")) return csrf();
+  submissions++;
+  globalThis.setTimeout(() => request.abort(), 15);
+  return json({status:"retryable_error", reason:"dependency_failure"},503);
+ }});
+ await assert.rejects(transport.command(end, request.signal), {code:"aborted"});
+ assert.equal(submissions, 1);
+});

@@ -12,14 +12,19 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -143,6 +148,171 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
                 verifiesRetention(restarted.getBean(StudyRetentionJob.class), bridge, reportPath, confirmation);
             }
         }
+    }
+
+    private record Closing(CaptureClockHttpIntegrationTest.Active device, String csrf,
+            Map<String,Object> end, Map<String,Object> interval) {}
+    private record LiveFixture(CaptureClockHttpIntegrationTest.Active device, String csrf, String student) {}
+    private record PublishedEnd(String id, long recordedAt) {}
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "RHV_END_REPORT_BURST", matches = "1")
+    void measuresAClassEndingWhileBothQueuesAreActive() throws Exception {
+        int studentCount = Integer.parseInt(System.getenv().getOrDefault("RHV_END_REPORT_BURST_STUDENTS", "40"));
+        assertTrue(studentCount >= 8 && studentCount <= 64);
+        var closing = new ArrayList<Closing>();
+        var liveStudents = new ArrayList<LiveFixture>();
+        for (int i = 0; i < studentCount; i++) {
+            String student = "burst-student-" + i;
+            insertAccount(student, "student");
+            var capture = prepareBurstCapture(student);
+            var interval = finishCapture(capture, student + "-plan", student + "-final");
+            var command = new LinkedHashMap<>(http.command(capture.active().device(),
+                    student + "-end", "end", 1, capture.active().session()));
+            command.put("studentId", student);
+            closing.add(new Closing(capture.active(), http.csrf(capture.active().client()), command,
+                    map("schemaVersion", 1, "batch", interval, "recentState", null)));
+        }
+        for (int i = 0; i < 4; i++) {
+            String student = "burst-live-" + i;
+            insertAccount(student, "student");
+            var device = startStudent(http, student);
+            liveStudents.add(new LiveFixture(device, http.csrf(device.client()), student));
+        }
+
+        var start = new CountDownLatch(1);
+        var endBusy = new AtomicInteger();
+        var intervalBusy = new AtomicInteger();
+        var liveBusy = new AtomicInteger();
+        var attempts = new ArrayList<Callable<Long>>();
+        for (var row : closing) {
+            attempts.add(() -> {
+                start.await();
+                return postWithRetry(row.device().client(), row.csrf(), COMMANDS, row.end(), 200, endBusy).elapsedMs();
+            });
+            attempts.add(() -> {
+                start.await();
+                // Release each student's final batch with the same burst of END commands.
+                var sent = postWithRetry(row.device().client(), row.csrf(), SYNC, row.interval(), 202, intervalBusy);
+                String location = sent.reply().headers().firstValue("Location").orElseThrow();
+                for (int check = 0; check < 60; check++) {
+                    var receipt = http.send(row.device().client(), "GET", location, null, null, null);
+                    if (receipt.statusCode() == 200) {
+                        assertEquals("accepted", object(http.body(receipt).get("batch")).get("status"), receipt.body());
+                        return sent.elapsedMs();
+                    }
+                    assertTrue(receipt.statusCode() == 202 || receipt.statusCode() == 503, receipt.body());
+                    Thread.sleep(200);
+                }
+                throw new AssertionError("Final observation has not committed");
+            });
+        }
+        for (var row : liveStudents) attempts.add(() -> {
+            start.await();
+            var live = map("schemaVersion", 1, "facilityId", "facility", "studentId", row.student(),
+                    "deviceId", row.device().device(), "sessionId", row.device().session(), "reportId", row.student() + "-report",
+                    "capturedAt", iso(clock.millis()), "analysis", "ok", "evidenceRef", null,
+                    "factors", map("person_visible", "yes", "phone_interaction", "no", "head_down", "no",
+                            "reading_or_writing", "yes", "desk_resting", "no"));
+            return postWithRetry(row.device().client(), row.csrf(), "/api/supervision/live-status", live, 202, liveBusy).elapsedMs();
+        });
+
+        List<Long> completed;
+        var reportLatencyByEnd = new LinkedHashMap<String, Long>();
+        long elapsed;
+        try (var requests = Executors.newVirtualThreadPerTaskExecutor();
+             var scheduler = Executors.newSingleThreadScheduledExecutor()) {
+            var jobs = attempts.stream().map(requests::submit).toList();
+            scheduler.scheduleWithFixedDelay(work::runDue, 0, 1, TimeUnit.SECONDS);
+            long started = System.nanoTime();
+            start.countDown();
+            long deadline = started + TimeUnit.SECONDS.toNanos(90);
+            // Observe from a separate connection while requests and the report scheduler are active.
+            // The stored publication timestamp is the input cutoff, which precedes the report commit.
+            while (reportLatencyByEnd.size() < studentCount && System.nanoTime() < deadline) {
+                for (var job : jobs) if (job.state() == Future.State.FAILED) job.get();
+                var visible = jdbc.query("""
+                        SELECT DISTINCT e.event_id,e.occurred_at_ms
+                        FROM rhv_report_student_data r
+                        JOIN rhv_study_event e ON e.event_id=r.end_event_id AND e.event_revision=1
+                        WHERE r.record_kind='student'
+                        """, (row, index) -> new PublishedEnd(row.getString(1), row.getLong(2)));
+                long observedAt = clock.millis();
+                for (var end : visible) reportLatencyByEnd.putIfAbsent(end.id(), observedAt - end.recordedAt());
+                if (reportLatencyByEnd.size() < studentCount) Thread.sleep(100);
+            }
+            completed = new ArrayList<>(jobs.size());
+            for (var job : jobs) completed.add(job.get(Math.max(1, deadline - System.nanoTime()), TimeUnit.NANOSECONDS));
+            elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+        }
+        var endLatency = new ArrayList<Long>();
+        var intervalLatency = new ArrayList<Long>();
+        for (int i = 0; i < studentCount; i++) {
+            endLatency.add(completed.get(2 * i));
+            intervalLatency.add(completed.get(2 * i + 1));
+        }
+        var reportLatency = List.copyOf(reportLatencyByEnd.values());
+        System.out.println("END_BURST_RESULT " + canonical(map("students", studentCount, "liveReports", liveStudents.size(),
+                "published", reportLatency.size(), "wallMs", elapsed, "endP95Ms", p95(endLatency),
+                "intervalAdmissionP95Ms", p95(intervalLatency), "reportP95Ms", p95(reportLatency),
+                "reportMaxMs", reportLatency.stream().mapToLong(Long::longValue).max().orElse(-1),
+                "endTransient503", endBusy.get(), "intervalTransient503", intervalBusy.get(), "liveTransient503", liveBusy.get())));
+
+        assertEquals(studentCount, reportLatency.size());
+        assertTrue(reportLatency.stream().allMatch(latency -> latency >= 0), "committed reports must follow their END records");
+        assertEquals(studentCount, rows("rhv_study_interval_revision"));
+        assertEquals(studentCount, rows("rhv_report_student_data WHERE end_event_id IS NOT NULL AND revision=1 AND no_data=FALSE"));
+        assertEquals(liveStudents.size(), rows("rhv_supervision_status_sample WHERE report_id LIKE 'burst-live-%' AND outcome='applied'"));
+        assertEquals(0, rows("rhv_study_interval_delivery WHERE delivery_recovery_payload IS NOT NULL"));
+        var first = closing.getFirst();
+        var duplicate = http.post(first.device().client(), COMMANDS, first.end());
+        assertEquals("duplicate", http.body(duplicate).get("status"));
+        work.runDue();
+        assertEquals(studentCount, published());
+    }
+
+    private Run prepareBurstCapture(String student) throws Exception {
+        var active = startStudent(http, student);
+        var bind = new LinkedHashMap<>(http.issue(active, student + "-stream"));
+        bind.put("studentId", student);
+        var issued = http.post(active.client(), "/api/observations/capture-streams", bind);
+        assertEquals(200, issued.statusCode(), issued.body());
+        String stream = (String) object(http.body(issued).get("binding")).get("captureStreamId");
+        var probe = new LinkedHashMap<>(http.probeRequest(active, stream, student + "-probe"));
+        probe.put("studentId", student);
+        var response = http.post(active.client(), CaptureClockHttpIntegrationTest.PROBE, probe);
+        assertEquals(200, response.statusCode(), response.body());
+        var sample = new CaptureClockHttpIntegrationTest.ClockRun(active, stream, probe,
+                object(http.body(response).get("challenge")), http.wall(), http.mono());
+        return startPlan(sample, student + "-clock", student + "-policy", student + "-plan", SHORT_WINDOW_END_MS);
+    }
+
+    private record TimedReply(long elapsedMs, HttpResponse<String> reply) {}
+
+    private TimedReply postWithRetry(CaptureClockHttpIntegrationTest.Client client, String csrf,
+            String path, Object body, int expected, AtomicInteger busy) throws Exception {
+        long started = System.nanoTime();
+        String packet = canonical(body);
+        boolean ending = COMMANDS.equals(path);
+        var endBackoff = List.of(150, 350, 750, 1500, 3000, 5000);
+        int maxAttempts = ending ? endBackoff.size() + 1 : 25;
+        for (int attempt = 0; attempt < maxAttempts; attempt++) {
+            var reply = http.send(client, "POST", path, packet, csrf, "application/json");
+            if (reply.statusCode() == expected)
+                return new TimedReply(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started), reply);
+            assertEquals(503, reply.statusCode(), reply.body());
+            busy.incrementAndGet();
+            if (attempt + 1 < maxAttempts) {
+                int wait = ending ? endBackoff.get(attempt) : 80;
+                int spread = ending ? Math.max(120, wait / 3) : 160;
+                Thread.sleep(wait + java.util.concurrent.ThreadLocalRandom.current().nextInt(spread));
+            }
+        }
+        throw new AssertionError("Transient back-pressure did not clear for " + path);
+    }
+
+    private static long p95(List<Long> times) {
+        return times.isEmpty() ? -1 : times.stream().sorted().toList().get((times.size() * 95 + 99) / 100 - 1);
     }
 
     private void verifyOverlappingRequests(CaptureClockHttpIntegrationTest bridge, EndReportWork worker,

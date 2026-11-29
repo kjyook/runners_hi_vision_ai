@@ -21,6 +21,23 @@ function expectedStatus(value: { status: string; reason?: string }): number {
   if (value.status === "rejected") return value.reason === "invalid_payload" ? 400 : 403;
   return value.status === "retryable_error" ? 503 : 200;
 }
+const endRetryDelays = [150, 350, 750, 1_500, 3_000, 5_000];
+
+function waitForRetry(delay: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(new CookieJsonError("aborted"));
+  return new Promise((resolve, reject) => {
+    const cancelled = () => {
+      clearTimeout(timer);
+      reject(new CookieJsonError("aborted"));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", cancelled);
+      resolve();
+    }, delay);
+    signal.addEventListener("abort", cancelled, {once: true});
+  });
+}
+
 export function createStudyCookieTransport(options: CookieJsonOptions = {}): StudySessionTransport {
   const client = createCookieJsonClient(options);
   async function send(path: string, body: StudySessionQuery | StudySessionCommand, signal: AbortSignal, command: boolean): Promise<unknown> {
@@ -42,6 +59,21 @@ export function createStudyCookieTransport(options: CookieJsonOptions = {}): Stu
   }
   return {
     read: (query, signal) => send("/api/study/session/read", query, signal, false),
-    command: (command, signal) => send("/api/study/session/commands", command, signal, true),
+    async command(command, signal) {
+      const path = "/api/study/session/commands";
+      if (command.kind !== "end") return send(path, command, signal, true);
+      const checked = validateStudySessionCommand(command);
+      if (!checked.ok) return {status: "rejected", reason: "invalid_payload"};
+      // END and server report scheduling share this command ID. Every retry reuses the original request.
+      let response = await send(path, checked.value, signal, true);
+      for (const delay of endRetryDelays) {
+        const result = validateStudySessionCommandResult(response);
+        if (!result.ok || result.value.status !== "retryable_error") break;
+        const spread = Math.max(120, Math.floor(delay / 3));
+        await waitForRetry(delay + Math.floor(Math.random() * spread), signal);
+        response = await send(path, checked.value, signal, true);
+      }
+      return response;
+    },
   };
 }
