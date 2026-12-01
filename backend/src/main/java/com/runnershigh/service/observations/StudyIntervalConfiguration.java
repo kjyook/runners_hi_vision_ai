@@ -62,9 +62,21 @@ public class StudyIntervalConfiguration {
     }
     @Bean StudyIntervalHttpPolicy studyIntervalHttpPolicy(@Value("${rhv.study-intervals.max-json-bytes}")int bytes,
             @Value("${rhv.study-intervals.max-concurrent-requests}")int requests,@Value("${rhv.study-intervals.request-timeout}")Duration timeout){return new StudyIntervalHttpPolicy(bytes,requests,timeout);}
-    @Bean StudyIntervalWorkBudget studyIntervalWorkBudget(StudyIntervalHttpPolicy policy){return new StudyIntervalWorkBudget(policy);}
-    @Bean FilterRegistrationBean<StudyIntervalBodyFilter> studyIntervalBodyBoundary(StudyIntervalHttpPolicy policy){
-        var registration=new FilterRegistrationBean<>(new StudyIntervalBodyFilter(policy));registration.setAsyncSupported(true);
+    @Bean StudyIntervalWorkBudget studyIntervalWorkBudget(StudyIntervalHttpPolicy policy,
+            @Value("${rhv.messaging.enabled}") boolean messaging,
+            @Value("${rhv.study-intervals.mq.max-in-flight}") int submissionLimit,
+            @Value("${rhv.study-intervals.mq.admission-workers}") int admissionWorkers,
+            @Value("${rhv.messaging.publish-concurrency}") int publishConcurrency) {
+        if (!messaging) return new StudyIntervalWorkBudget(policy, 0, 0);
+        if (submissionLimit < 1 || admissionWorkers < 1) {
+            throw new IllegalArgumentException("invalid_study_interval_submission_budget");
+        }
+        int workers = Math.min(admissionWorkers, Math.min(submissionLimit, publishConcurrency));
+        return new StudyIntervalWorkBudget(policy, submissionLimit, workers);
+    }
+    @Bean FilterRegistrationBean<StudyIntervalBodyFilter> studyIntervalBodyBoundary(StudyIntervalHttpPolicy policy,
+            StudyIntervalWorkBudget work) {
+        var registration=new FilterRegistrationBean<>(new StudyIntervalBodyFilter(policy,work.submissionLimit()));registration.setAsyncSupported(true);
         registration.setDispatcherTypes(DispatcherType.REQUEST,DispatcherType.ASYNC);registration.addUrlPatterns("/api/study-intervals","/api/study-intervals/sync","/api/study-intervals/prepare");
         registration.setOrder(Ordered.LOWEST_PRECEDENCE-100);return registration;
     }
