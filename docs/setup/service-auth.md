@@ -80,6 +80,10 @@ V49부터 15분 전달 행은 반영되기 전까지 원문을 임시로 보존�
 
 새 서버의 202 응답에는 `Location: /api/study-intervals/deliveries/<id>`가 들어 있다. 단말은 현재 계정·기기 인증으로 GET을 보내 대기와 최종 영수증을 구분한다. 대기 조회는 지연과 분산을 적용하며, 새 접수가 필요한 응답에서만 기존 원문을 다시 사용한다. Location을 제공하지 않는 이전 서버의 처리 방식도 지원한다.
 
+학습 종료 화면은 `POST /api/study/session/end`로 종료 명령을 보낸다. RabbitMQ가 활성화된 서버는 본문과 현재 계정·기기 권한을 검증한 뒤 `rhv.observations.end`의 발행 확인을 받고 202를 반환한다. 이 응답은 접수 상태다. 단말은 `POST /api/study/session/end/receipt`에 같은 명령을 보내 종료 반영을 확인한다. END 컨슈머가 세션 상태와 종료 보고 예약을 함께 커밋하면 학생은 종료 완료를 확인할 수 있고, 기존 종료 보고 스케줄러가 작업을 처리한다.
+
+END HTTP 접수와 브로커 발행에는 `RHV_STUDY_MAX_CONCURRENT_END_REQUESTS`(기본 128), 접수 제한 시간에는 `RHV_STUDY_END_REQUEST_TIMEOUT`(기본 15초), 컨슈머 수에는 `RHV_MESSAGING_END_CONSUMERS`(기본 2)를 적용한다. 128은 개발 초기 설정으로 운영 처리량을 보장하지 않는다. END 메시지의 큐 보관 한도는 6시간이며 소비 시 현재 권한을 다시 검증한다. 종료 접수 지연, END 큐 대기, 실제 MySQL 종료 반영, 보고 발행 지연을 따로 측정한다. RabbitMQ를 끈 환경에서는 기존 동기 END를 사용한다.
+
 기본 1분 간격의 `observation_queue`는 큐별 대기량과 실패 큐 대기량, 컨슈머 수, 현재 프로세스의 발행 실패·재전달 요청·거절 누계를 기록한다. `interval_recovery_backlog`는 임시 보관 건수와 최고 대기 나이를 기록하고, `live_observation_backlog`는 최신·만료 미반영을 구분한다. `interval_recovery`는 재발행 결과를 기록하며, `interval_delivery_expiry`는 만료 정리 건수를 기록한다. 실패 큐 유입 또는 미반영 증가가 계속되면 같은 시각의 브로커와 MySQL 상태를 대조한다. 로그에는 학생 식별자·원문을 남기지 않는다. 보고서와 분리된 큐 유지보수 스케줄러의 주기는 `rhv.messaging.telemetry.poll-delay`, `rhv.messaging.interval-recovery.poll-delay`로 설정할 수 있다.
 
 이전 개발용 큐에 다른 RabbitMQ 인수가 설정되어 있다면 기존 인수를 바꾸는 대신 `RHV_MESSAGING_QUEUE_PREFIX`에 새 접두사를 지정해 별도 개발 큐를 사용한다.

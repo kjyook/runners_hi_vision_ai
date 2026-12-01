@@ -30,7 +30,8 @@ final class RabbitObservationMessageBroker implements ObservationMessageBroker, 
     private record Counters(LongAdder publishFailed, LongAdder retried, LongAdder rejected) {
         Counters() { this(new LongAdder(), new LongAdder(), new LongAdder()); }
     }
-    private final Map<Lane, Counters> counters = Map.of(Lane.INTERVAL, new Counters(), Lane.LIVE, new Counters());
+    private final Map<Lane, Counters> counters = Map.of(
+            Lane.INTERVAL, new Counters(), Lane.LIVE, new Counters(), Lane.END, new Counters());
     private final ConnectionFactory factory;
     private final String prefix;
     private final long confirmMillis;
@@ -43,17 +44,19 @@ final class RabbitObservationMessageBroker implements ObservationMessageBroker, 
     private volatile boolean closed;
 
     RabbitObservationMessageBroker(ConnectionFactory factory, String prefix, Duration confirmTimeout, Duration retryDelay,
-            int publishConcurrency, int intervalConsumers, int liveConsumers) {
+            int publishConcurrency, int intervalConsumers, int liveConsumers, int endPublishConcurrency, int endConsumers) {
         if (!prefix.matches("[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}") || confirmTimeout.toMillis() < 1
-                || retryDelay.toMillis() < 1 || publishConcurrency < 1 || intervalConsumers < 1 || liveConsumers < 1) {
+                || retryDelay.toMillis() < 1 || publishConcurrency < 1 || intervalConsumers < 1 || liveConsumers < 1
+                || endPublishConcurrency < 1 || endConsumers < 1) {
             throw new IllegalArgumentException("Invalid RabbitMQ delivery limits");
         }
         this.factory = factory;
         this.prefix = prefix;
         this.confirmMillis = confirmTimeout.toMillis();
         this.retryMillis = retryDelay.toMillis();
-        this.workerCounts = Map.of(Lane.INTERVAL, intervalConsumers, Lane.LIVE, liveConsumers);
-        this.publishing = Map.of(Lane.INTERVAL, new Semaphore(publishConcurrency), Lane.LIVE, new Semaphore(publishConcurrency));
+        this.workerCounts = Map.of(Lane.INTERVAL, intervalConsumers, Lane.LIVE, liveConsumers, Lane.END, endConsumers);
+        this.publishing = Map.of(Lane.INTERVAL, new Semaphore(publishConcurrency),
+                Lane.LIVE, new Semaphore(publishConcurrency), Lane.END, new Semaphore(endPublishConcurrency));
         this.publishers = links("publisher");
         this.consumers = links("consumer");
         this.starter = Executors.newScheduledThreadPool(Lane.values().length,
@@ -130,7 +133,8 @@ final class RabbitObservationMessageBroker implements ObservationMessageBroker, 
     }
 
     private Map<Lane, BrokerLink> links(String type) {
-        return Map.of(Lane.LIVE, new BrokerLink(type + ".live"), Lane.INTERVAL, new BrokerLink(type + ".interval"));
+        return Map.of(Lane.LIVE, new BrokerLink(type + ".live"), Lane.INTERVAL, new BrokerLink(type + ".interval"),
+                Lane.END, new BrokerLink(type + ".end"));
     }
 
     private String queue(Lane lane) { return prefix + "." + lane.name().toLowerCase(Locale.ROOT); }

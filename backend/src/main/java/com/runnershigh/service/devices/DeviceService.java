@@ -211,6 +211,32 @@ public final class DeviceService {
         ctx.requireJdbc(jdbc);
         return authorizeForAction(ctx,"observation.write",facility,student,device,enrollmentProof);
     }
+
+    /** Admission already checked the proof. Processing an END still requires the original active device connection. */
+    public void recheckQueuedStudyEnd(SessionBoundTransactions.Context ctx, String facility, String student,
+            String device, long authVersion) {
+        ctx.requireJdbc(jdbc);
+        if (!"study.write".equals(ctx.action())
+                || !(ctx.authorization().scope() instanceof com.runnershigh.service.access.AccessDecision.StudentsScope scope)
+                || !scope.facilityId().equals(facility) || !scope.studentIds().contains(student)) {
+            throw fail(403, "device_denied");
+        }
+        String enrollmentId = jdbc.query("SELECT enrollment_id FROM rhv_device_registration WHERE device_id=?",
+                (row, index) -> row.getString(1), device).stream().findFirst().orElse(null);
+        if (enrollmentId == null) throw fail(403, "device_denied");
+
+        String account = ctx.authorization().accountId();
+        var actor = new AccountPrincipal(account, "internal", authVersion, ctx.startedAt());
+        Runnable verify = () -> {
+            var enrollment = loadEnrollment(enrollmentId);
+            var registration = loadRegistration(device);
+            validateRegistration(registration, account, facility, student, enrollment, ctx.now(), true);
+            validateConnection(loadConnection(device, ctx.sessionKeyHash()), registration, actor, ctx, true);
+        };
+        verify.run();
+        ctx.beforeCommit(verify);
+    }
+
     /** An admitted packet already proved its connection and cookie. Recheck revocation and device ownership. */
     public void recheckAcceptedObservation(SessionBoundTransactions.Context ctx, String facility, String student,
             String device, long authVersion) {

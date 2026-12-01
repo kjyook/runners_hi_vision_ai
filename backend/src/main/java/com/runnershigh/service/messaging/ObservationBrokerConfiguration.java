@@ -29,7 +29,9 @@ class ObservationBrokerConfiguration {
             @Value("${rhv.messaging.retry-delay}") Duration retryDelay,
             @Value("${rhv.messaging.publish-concurrency}") int publishConcurrency,
             @Value("${rhv.messaging.interval-consumers}") int intervalConsumers,
-            @Value("${rhv.messaging.live-consumers}") int liveConsumers) {
+            @Value("${rhv.messaging.live-consumers}") int liveConsumers,
+            @Value("${rhv.messaging.end-consumers:2}") int endConsumers,
+            @Value("${rhv.study.max-concurrent-end-requests:128}") int endPublishConcurrency) {
         var factory = new ConnectionFactory();
         try {
             factory.setUri(uri);
@@ -42,6 +44,6 @@ class ObservationBrokerConfiguration {
         // The per-lane registrar replaces closed channels, so Rabbit must not recover duplicate consumers.
         factory.setAutomaticRecoveryEnabled(false);
         return new RabbitObservationMessageBroker(factory, queuePrefix, confirmTimeout, retryDelay,
-                publishConcurrency, intervalConsumers, liveConsumers);
+                publishConcurrency, intervalConsumers, liveConsumers, endPublishConcurrency, endConsumers);
     }
 }

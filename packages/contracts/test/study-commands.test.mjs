@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  validateStudySessionCommand, validateStudySessionSnapshot, validateStudySessionCommandResult, validateStudySessionReadResult,
+  validateStudyEndAdmission, validateStudySessionCommand, validateStudySessionSnapshot,
+  validateStudySessionCommandResult, validateStudySessionReadResult,
   createIdentityFixture, createSessionFixture, createServerAccessContext,
   authorizeServiceAccess, revalidateServiceAccessTime, serviceFixtureNow,
 } from "../dist/index.js";
@@ -31,6 +32,15 @@ test("receipt may acknowledge older command while returning current state, never
       state: "ended", lastSequence: 2, startedAt: serviceFixtureNow, updatedAt: serviceFixtureNow, endedAt: serviceFixtureNow } } };
   assert.equal(validateStudySessionCommandResult(result).ok, true);
   assert.equal(validateStudySessionCommandResult({ ...result, appliedRevision: 3 }).ok, false);
+});
+test("END admission is an exact acknowledgement separate from a completed command result", () => {
+  const queued = {status: "queued", commandId: "end-42"};
+  assert.deepEqual(validateStudyEndAdmission(queued), {ok: true, value: queued});
+  assert.equal(validateStudySessionCommandResult(queued).ok, false);
+  for (const invalid of [{...queued, snapshot: inactive}, {...queued, commandId: "bad ID"},
+    {...queued, status: "applied"}, {status: "queued"}]) {
+    assert.equal(validateStudyEndAdmission(invalid).ok, false);
+  }
 });
 test("commit time check catches expiry without loosening original fresh-context check", () => {
   const at = serviceFixtureNow, later = "2026-11-04T00:00:00.000Z";

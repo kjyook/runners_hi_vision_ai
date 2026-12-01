@@ -44,6 +44,11 @@ export interface StudyCommandReceipt {
   readonly sessionId: string;
   readonly eventId: string;
 }
+/** A broker accepted the END command. The student session may still be open. */
+export interface StudyEndAdmission {
+  readonly status: "queued";
+  readonly commandId: string;
+}
 export type StudyConflictReason = "revision_conflict" | "session_conflict" | "writer_conflict"
   | "invalid_transition" | "idempotency_conflict";
 export type StudySessionFailure =
@@ -102,6 +107,10 @@ export function validateStudyCommandReceipt(x: unknown): ServiceValidation<Study
   return keys(x, ["commandId", "appliedRevision", "sessionId", "eventId"])
     && [x.commandId, x.sessionId, x.eventId].every(isServiceId) && count(x.appliedRevision) && x.appliedRevision > 0
     ? { ok: true, value: { ...x } as unknown as StudyCommandReceipt } : invalid();
+}
+export function validateStudyEndAdmission(x: unknown): ServiceValidation<StudyEndAdmission> {
+  return keys(x, ["status", "commandId"]) && x.status === "queued" && isServiceId(x.commandId)
+    ? { ok: true, value: { status: "queued", commandId: x.commandId } } : invalid();
 }
 function failure(x: Record<string, unknown>): StudySessionFailure | null {
   if (!keys(x, ["status", "reason"])) return null;

@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -20,10 +21,20 @@ import org.springframework.core.Ordered;
 public final class StudyBodyFilter implements Filter {
     private static final String BODY=StudyBodyFilter.class.getName()+".body";
     private static final String DEADLINE=StudyBodyFilter.class.getName()+".deadline";
-    private static final Set<String> ROUTES=Set.of("/api/study/session/read","/api/study/session/commands");
+    static final String END_ROUTE="/api/study/session/end";
+    static final String END_RECEIPT_ROUTE=END_ROUTE+"/receipt";
+    private static final Set<String> ROUTES=Set.of("/api/study/session/read","/api/study/session/commands",END_ROUTE,END_RECEIPT_ROUTE);
     private final StudyPolicy policy;
     private final Semaphore permits;
-    StudyBodyFilter(StudyPolicy policy) { this.policy=policy;this.permits=new Semaphore(policy.maxConcurrentRequests()); }
+    private final StudyEndQueuePolicy endPolicy;
+    private final Semaphore endPermits;
+    StudyBodyFilter(StudyPolicy policy) { this(policy, new StudyEndQueuePolicy(false,1,Duration.ofSeconds(1))); }
+    StudyBodyFilter(StudyPolicy policy,StudyEndQueuePolicy endPolicy) {
+        this.policy=policy;
+        this.permits=new Semaphore(policy.maxConcurrentRequests());
+        this.endPolicy=endPolicy;
+        this.endPermits=new Semaphore(endPolicy.maxRequests());
+    }
     public static Object body(HttpServletRequest request) { var value=request.getAttribute(BODY);if(value==null)throw StudyFailure.invalid();return value; }
     public static long remainingMillis(HttpServletRequest request) {
         if(!(request.getAttribute(DEADLINE) instanceof Long deadline))throw StudyFailure.dependency();
@@ -38,9 +49,12 @@ public final class StudyBodyFilter implements Filter {
                 ||!request.getContentType().matches("(?i)application/json(?:;\\s*charset=utf-8)?")
                 ||(request.getHeader("Content-Encoding")!=null&&!request.getHeader("Content-Encoding").equals("identity"))) { send(response,415,"invalid_payload");return; }
         if(request.getContentLengthLong()>policy.maxJsonBytes()) { send(response,413,"invalid_payload");return; }
-        if(!permits.tryAcquire()) { send(response,503,"dependency_failure");return; }
-        request.setAttribute(DEADLINE,System.nanoTime()+policy.requestTimeout().toNanos());
-        var released=new AtomicBoolean();Runnable release=()->{if(released.compareAndSet(false,true))permits.release();};
+        boolean queuedEnd=endPolicy.enabled()&&END_ROUTE.equals(request.getRequestURI());
+        Semaphore budget=queuedEnd?endPermits:permits;
+        Duration timeout=queuedEnd?endPolicy.timeout():policy.requestTimeout();
+        if(!budget.tryAcquire()) { send(response,503,"dependency_failure");return; }
+        request.setAttribute(DEADLINE,System.nanoTime()+timeout.toNanos());
+        var released=new AtomicBoolean();Runnable release=()->{if(released.compareAndSet(false,true))budget.release();};
         AsyncContext async;
         try { async=request.startAsync(request,response); }
         catch(RuntimeException unsupported) { release.run();send(response,503,"dependency_failure");return; }
@@ -52,7 +66,7 @@ public final class StudyBodyFilter implements Filter {
             }
         }
         var completion=new Completion();
-        async.setTimeout(policy.requestTimeout().toMillis());
+        async.setTimeout(timeout.toMillis());
         async.addListener(new AsyncListener() {
             public void onComplete(AsyncEvent event) { finished.set(true);release.run(); }
             public void onTimeout(AsyncEvent event) { completion.fail(503,"dependency_failure"); }
@@ -90,8 +104,8 @@ public final class StudyBodyFilter implements Filter {
     }
     @Configuration(proxyBeanMethods=false)
     public static class Registration {
-        @Bean FilterRegistrationBean<StudyBodyFilter> studyBodyBoundary(StudyPolicy policy) {
-            var registration=new FilterRegistrationBean<>(new StudyBodyFilter(policy));registration.setAsyncSupported(true);
+        @Bean FilterRegistrationBean<StudyBodyFilter> studyBodyBoundary(StudyPolicy policy, StudyEndQueuePolicy endPolicy) {
+            var registration=new FilterRegistrationBean<>(new StudyBodyFilter(policy,endPolicy));registration.setAsyncSupported(true);
             registration.setDispatcherTypes(DispatcherType.REQUEST,DispatcherType.ASYNC);
             registration.addUrlPatterns("/api/study/session/*");
             // After Spring Security/session filters: failed authentication/CSRF never consumes a body slot.
