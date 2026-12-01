@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import jakarta.servlet.http.HttpSession;
@@ -55,6 +56,18 @@ public final class SessionBoundTransactions {
     public <T> T executeConcurrent(AccountPrincipal principal, HttpSession session, String action,
             String facilityId, String studentId, Function<Context, T> callback) {
         return execute(principal, session, action, facilityId, studentId, false, true, callback);
+    }
+
+    /** Returns the non-bearer lookup key only within the authorized END admission transaction. */
+    public <T> T executeStudyEndAdmission(AccountPrincipal principal, HttpSession session, String facilityId,
+            String studentId, BiFunction<Context, String, T> callback) {
+        String sessionId = sessionId(session);
+        return executeConcurrent(principal, session, "study.write", facilityId, studentId, context -> {
+            String primaryId = jdbc.queryForObject("SELECT PRIMARY_ID FROM SPRING_SESSION WHERE SESSION_ID=?",
+                    String.class, sessionId);
+            if (primaryId == null) throw unauthenticated();
+            return callback.apply(context, primaryId);
+        });
     }
 
     /** Authorizes an exact student through the caller's current teacher membership and assignment. */
@@ -125,7 +138,7 @@ public final class SessionBoundTransactions {
         String action = "observation.write";
         return directory.concurrentRead(principal, action, facilityId, studentId, bound -> {
             var context = new Context(bound, authorityHash, action,
-                    new Validation(principal.issuedAt().plus(policy.absoluteTimeout()), bound.authorization(), null));
+                    new Validation(principal.issuedAt().plus(policy.absoluteTimeout()), bound.authorization()));
             try {
                 T result = callback.apply(context);
                 context.acceptingValidators = false;
@@ -154,7 +167,6 @@ public final class SessionBoundTransactions {
         private final Connection connection;
         private final DirectoryTransactions.Context directoryContext;
         private final String sessionKeyHash;
-        private final String sessionPrimaryId;
         private final String action;
         private final AccessDecision.Allowed authorization;
         private final List<Runnable> validators = new ArrayList<>();
@@ -163,7 +175,6 @@ public final class SessionBoundTransactions {
         private boolean acceptingValidators = true;
         private Context(DirectoryTransactions.Context directoryContext, String sessionKeyHash, String action, Validation validation) {
             this.directoryContext = directoryContext; this.sessionKeyHash = sessionKeyHash;
-            this.sessionPrimaryId = validation.sessionPrimaryId();
             this.action = action;
             this.expiresAt = validation.expiresAt(); this.authorization = validation.authorization();
             source=jdbc==null?null:jdbc.getDataSource();
@@ -189,12 +200,6 @@ public final class SessionBoundTransactions {
         public Instant sessionExpiresAt() { requireActive(); return expiresAt; }
         public String directoryVersion() { requireActive(); return directoryContext.directoryVersion(); }
         public String sessionKeyHash() { requireActive(); return sessionKeyHash; }
-        /** Non-bearer database lookup key. Only the END admission may record it internally. */
-        public String endAdmissionSessionPrimaryId() {
-            requireActive();
-            if (!"study.write".equals(action) || sessionPrimaryId == null) throw unauthenticated();
-            return sessionPrimaryId;
-        }
         public String action() { requireActive(); return action; }
         public AccessDecision.Allowed authorization() { requireActive(); return authorization; }
         public void beforeCommit(Runnable validator) {
@@ -207,8 +212,8 @@ public final class SessionBoundTransactions {
     private Validation validate(AccountPrincipal principal, HttpSession session, String sessionId,
             String action, String facilityId, String studentId, boolean requireAssignedTeacher, boolean concurrent) {
         if (!sessionId.equals(sessionId(session)) || principal == null) throw unauthenticated();
-        var rows = jdbc.query("SELECT PRIMARY_ID, PRINCIPAL_NAME, EXPIRY_TIME FROM SPRING_SESSION WHERE SESSION_ID=? FOR UPDATE",
-                (row, index) -> new SessionRow(row.getString(1), row.getString(2), row.getLong(3)), sessionId);
+        var rows = jdbc.query("SELECT PRINCIPAL_NAME, EXPIRY_TIME FROM SPRING_SESSION WHERE SESSION_ID=? FOR UPDATE",
+                (row, index) -> new SessionRow(row.getString(1), row.getLong(2)), sessionId);
         if (!sessionId.equals(sessionId(session))) throw unauthenticated();
         return validateSession(principal, rows, action, facilityId, studentId, requireAssignedTeacher, concurrent);
     }
@@ -218,10 +223,10 @@ public final class SessionBoundTransactions {
         // Lock only at final validation. If an HTTP request already holds this session row
         // while waiting for a device lock, roll back and let RabbitMQ retry instead of waiting on it.
         var rows = jdbc.query("""
-                SELECT PRIMARY_ID, PRINCIPAL_NAME, EXPIRY_TIME FROM SPRING_SESSION
+                SELECT PRINCIPAL_NAME, EXPIRY_TIME FROM SPRING_SESSION
                 WHERE PRIMARY_ID=? AND SHA2(SESSION_ID,256)=?
                 """ + (lock ? " FOR UPDATE NOWAIT" : ""),
-                (row, index) -> new SessionRow(row.getString(1), row.getString(2), row.getLong(3)),
+                (row, index) -> new SessionRow(row.getString(1), row.getLong(2)),
                 primaryId, sessionKeyHash);
         return validateSession(principal, rows, "study.write", facilityId, studentId, false, true);
     }
@@ -244,10 +249,10 @@ public final class SessionBoundTransactions {
                 : access.authorizeLocked(principal.accountId(), action, facilityId, studentId, now);
         if (!(decision instanceof AccessDecision.Allowed allowed))
             throw new AccessDeniedException("forbidden");
-        return new Validation(expiresAt, allowed, rows.getFirst().primaryId());
+        return new Validation(expiresAt, allowed);
     }
-    private record Validation(Instant expiresAt, AccessDecision.Allowed authorization, String sessionPrimaryId) {}
-    private record SessionRow(String primaryId, String principalName, long expiryTime) {}
+    private record Validation(Instant expiresAt, AccessDecision.Allowed authorization) {}
+    private record SessionRow(String principalName, long expiryTime) {}
     private static String sessionId(HttpSession session) {
         if (session == null) throw unauthenticated();
         try {

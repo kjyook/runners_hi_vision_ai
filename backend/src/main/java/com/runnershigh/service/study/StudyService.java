@@ -67,9 +67,9 @@ public final class StudyService {
     public EndAdmission prepareEnd(AccountPrincipal actor, HttpSession session, String proof, Object input) {
         var command = endCommand(input);
         String facility = text(command, "facilityId"), student = text(command, "studentId");
-        return transactions.executeConcurrent(actor, session, "study.write", facility, student, ctx -> {
+        return transactions.executeStudyEndAdmission(actor, session, facility, student, (ctx, sessionPrimaryId) -> {
             devices.authorizeCurrent(ctx, facility, student, text(command, "deviceId"), proof);
-            return new EndAdmission(command, ctx.endAdmissionSessionPrimaryId(), ctx.sessionKeyHash(),
+            return new EndAdmission(command, sessionPrimaryId, ctx.sessionKeyHash(),
                     actor.accountId(), actor.authVersion(), actor.issuedAt(), Instant.parse(now(ctx)));
         });
     }
