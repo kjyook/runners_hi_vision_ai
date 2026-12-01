@@ -53,7 +53,9 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
 
     @BeforeEach
     @Override void seed() {
-        for (String table : List.of("rhv_supervision_alert", "rhv_supervision_status_sample", "rhv_supervision_live_state")) {
+        for (String table : List.of("rhv_supervision_alert", "rhv_supervision_status_sample", "rhv_supervision_live_state",
+                "rhv_report_confirmation", "rhv_report_student_data WHERE record_kind='detail'",
+                "rhv_report_student_data WHERE record_kind='student'")) {
             jdbc.update("DELETE FROM " + table);
         }
         super.seed();
