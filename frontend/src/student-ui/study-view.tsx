@@ -108,7 +108,9 @@ function DeviceStatus() {
   const ws = useSyncExternalStore(study.subscribe, study.getSnapshot, study.getSnapshot);
   const s = ws.study;
   const connected = ws.phase === "connected" && s.phase === "ready";
-  const label = connected ? "학습 기기 연결됨"
+  const ending = s.phase === "sending" && s.pendingCommand?.kind === "end";
+  const label = ending ? "학습 종료 처리 중"
+    : connected ? "학습 기기 연결됨"
     : s.phase === "uncertain" ? "요청 결과 확인 필요"
     : ws.phase === "connecting" ? "기기 연결 확인 중"
     : ws.phase === "checking" ? "로그인 권한 확인 중"
@@ -119,7 +121,7 @@ function DeviceStatus() {
   return (
     <div className={styles.card} style={{ padding: 14, gap: 8 }}>
       <div className={styles.row} style={{ justifyContent: "space-between" }}>
-        <strong className={styles.small}><span aria-hidden="true" style={{ color: connected ? "#1fa37a" : "#c08a00" }}>●</span> {label}</strong>
+        <strong className={styles.small} role="status"><span aria-hidden="true" style={{ color: connected ? "#1fa37a" : "#c08a00" }}>●</span> {label}</strong>
         <div className={styles.row}>
           {ws.memberships.length > 1 && (
             <select className={styles.select} value={ws.selectedMembershipId ?? ""} onChange={(e) => study.selectMembership(e.target.value)} aria-label="학습관">
@@ -275,7 +277,7 @@ function ActiveSession({ session, plans, subjects, onChanged, onFinished, before
             ))}
             <button type="button" className={cx(styles.btn, styles.btnSm)} onClick={() => setEditing((v) => !v)}>{editing ? "닫기" : "계획 바꾸기"}</button>
           </div>
-          {allowed.length === 0 && <p className={cx(styles.small, styles.muted)}>이 기기에서는 지금 세션을 바꿀 수 없어요. 연결 상태를 확인해 주세요.</p>}
+          {allowed.length === 0 && ws.study.pendingCommand?.kind !== "end" && <p className={cx(styles.small, styles.muted)}>이 기기에서는 지금 세션을 바꿀 수 없어요. 연결 상태를 확인해 주세요.</p>}
           {error && <p className={styles.error} role="alert">{error}</p>}
           {focus && (
             <p className={cx(styles.small, styles.muted)}>

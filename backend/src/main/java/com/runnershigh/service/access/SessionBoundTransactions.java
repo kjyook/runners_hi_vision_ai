@@ -215,11 +215,12 @@ public final class SessionBoundTransactions {
 
     private Validation validateQueuedStudyEnd(AccountPrincipal principal, String primaryId, String sessionKeyHash,
             String facilityId, String studentId, boolean lock) {
-        // Lock only at final validation. A worker waiting for study rows must not block the API's session save.
+        // Lock only at final validation. If an HTTP request already holds this session row
+        // while waiting for a device lock, roll back and let RabbitMQ retry instead of waiting on it.
         var rows = jdbc.query("""
                 SELECT PRIMARY_ID, PRINCIPAL_NAME, EXPIRY_TIME FROM SPRING_SESSION
                 WHERE PRIMARY_ID=? AND SHA2(SESSION_ID,256)=?
-                """ + (lock ? " FOR UPDATE" : ""),
+                """ + (lock ? " FOR UPDATE NOWAIT" : ""),
                 (row, index) -> new SessionRow(row.getString(1), row.getString(2), row.getLong(3)),
                 primaryId, sessionKeyHash);
         return validateSession(principal, rows, "study.write", facilityId, studentId, false, true);
