@@ -31,6 +31,7 @@ export function StudentStudyWorkspace({ controller }: { controller: StudyWorkspa
   const study = state.study;
   const current = study.snapshot?.session;
   const confirmed = state.phase === "connected" && study.phase === "ready";
+  const ending = study.phase === "sending" && study.pendingCommand?.kind === "end";
   const label = !current ? "시작 전" : current.state === "active" ? "학습 중" : current.state === "paused" ? "일시정지" : "학습 종료";
   const issue = state.issue ?? study.issue;
   return <section className="student-study-workspace" aria-labelledby="student-study-title">
@@ -40,7 +41,7 @@ export function StudentStudyWorkspace({ controller }: { controller: StudyWorkspa
       </select></label>}
     </div>
     {state.phase === "no_membership" ? <p className="student-study-note" role="status">연결된 학생 학습 권한이 없습니다. 학습관에 계정 연결을 문의해 주세요.</p> : <>
-      <div className="student-study-status"><span className={confirmed ? "student-study-dot ready" : "student-study-dot"} aria-hidden="true" /><strong>{confirmed ? label : study.phase === "uncertain" ? "요청 결과 확인 필요" : state.phase === "connecting" ? "기기 연결 확인 중" : state.phase === "checking" ? "로그인 권한 확인 중" : state.phase === "disconnected" ? "학습 연결 중단" : study.phase === "loading" ? "학습 상태 확인 중" : "학습 연결 확인 필요"}</strong></div>
+      <div className="student-study-status"><span className={confirmed ? "student-study-dot ready" : "student-study-dot"} aria-hidden="true" /><strong aria-live="polite">{confirmed ? label : ending ? "학습 종료 처리 중" : study.phase === "uncertain" ? "요청 결과 확인 필요" : state.phase === "connecting" ? "기기 연결 확인 중" : state.phase === "checking" ? "로그인 권한 확인 중" : state.phase === "disconnected" ? "학습 연결 중단" : study.phase === "loading" ? "학습 상태 확인 중" : "학습 연결 확인 필요"}</strong></div>
       {study.snapshot && !confirmed && <p className="student-study-note">마지막으로 확인한 상태: {label}</p>}
       {study.controlledElsewhere && <p className="student-study-note">다른 탭이나 기기에서 시작한 학습입니다. 해당 화면에서 이어가거나, 여기서 종료한 뒤 새로 시작할 수 있습니다.</p>}
       {study.phase === "uncertain" && <p className="student-study-note" role="status">요청이 저장됐을 수 있습니다. 같은 요청을 다시 확인하면 중복 학습을 만들지 않습니다.</p>}

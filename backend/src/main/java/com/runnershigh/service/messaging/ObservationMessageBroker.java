@@ -6,7 +6,7 @@ import java.util.function.Consumer;
 /** Keeper of confirmed delivery and consumer settlement. No HTTP or device credentials cross this boundary. */
 public interface ObservationMessageBroker {
     enum Lane {
-        INTERVAL(Duration.ofHours(6)), LIVE(Duration.ofMinutes(3));
+        INTERVAL(Duration.ofHours(6)), LIVE(Duration.ofMinutes(3)), END(Duration.ofHours(6));
 
         private final Duration messageTtl;
 

@@ -23,6 +23,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,6 +40,8 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Confirmed END, real RabbitMQ and MySQL, late delivery after an application restart. */
 class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
     private static final String COMMANDS = "/api/study/session/commands";
+    private static final String END = "/api/study/session/end";
+    private static final String END_RECEIPT = END + "/receipt";
     private static final String REPORTS = "/api/reports/facility/" + DATE;
     private static final String PHOTO = "end-fixture-local-photo";
     @Container static final GenericContainer<?> RABBIT = new GenericContainer<>(
@@ -47,6 +50,14 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
     @Autowired EndReportWork work;
 
     @Override boolean retiredSchema() { return true; }
+
+    @BeforeEach
+    @Override void seed() {
+        for (String table : List.of("rhv_supervision_alert", "rhv_supervision_status_sample", "rhv_supervision_live_state")) {
+            jdbc.update("DELETE FROM " + table);
+        }
+        super.seed();
+    }
 
     @DynamicPropertySource static void endSettings(DynamicPropertyRegistry properties) {
         overrides().forEach((name, value) -> properties.add(name, () -> value));
@@ -64,6 +75,73 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
     }
 
     @Test
+    void admitsEndBeforeStudyWriteAndRedeliveryReusesTheSameEnd() throws Exception {
+        var a = run();
+        var end = http.command(a.active().device(), "queued-end", "end", 1, a.active().session());
+        try (var connection = Objects.requireNonNull(jdbc.getDataSource()).getConnection()) {
+            connection.setAutoCommit(false);
+            try (var lock = connection.prepareStatement("SELECT session_id FROM rhv_study_session WHERE session_id=? FOR UPDATE")) {
+                lock.setString(1, a.active().session());
+                try (var row = lock.executeQuery()) { assertTrue(row.next()); }
+                var reply = post(a, END, end);
+                assertEquals(202, reply.statusCode(), reply.body());
+                assertEquals(map("status", "queued", "commandId", "queued-end"), http.body(reply));
+                assertEquals(0, rows("rhv_study_event WHERE command_id='queued-end'"));
+            } finally {
+                connection.rollback();
+            }
+        }
+        var first = awaitEndReceipt(a, end);
+        assertEquals("duplicate", first.get("status"));
+        assertEquals("ended", object(object(first.get("snapshot")).get("session")).get("state"));
+        assertEquals(202, post(a, END, end).statusCode());
+        assertEquals(first.get("eventId"), awaitEndReceipt(a, end).get("eventId"));
+        assertEquals(1, rows("rhv_study_event WHERE command_id='queued-end' AND end_report_due_ms IS NOT NULL"));
+    }
+
+    private Map<String, Object> awaitEndReceipt(Run run, Map<String, Object> end) throws Exception {
+        for (int attempt = 0; attempt < 80; attempt++) {
+            var reply = post(run, END_RECEIPT, end);
+            if (reply.statusCode() == 200) return http.body(reply);
+            assertTrue(reply.statusCode() == 202 || reply.statusCode() == 503, reply.body());
+            Thread.sleep(100);
+        }
+        throw new AssertionError("Queued END did not settle");
+    }
+
+    @Test
+    void anAcceptedEndCannotApplyAfterItsLoginIsRevoked() throws Exception {
+        var a = run();
+        var client = a.active().client();
+        var end = http.command(a.active().device(), "logout-end", "end", 1, a.active().session());
+        String csrf = http.csrf(client);
+        try (var connection = Objects.requireNonNull(jdbc.getDataSource()).getConnection()) {
+            connection.setAutoCommit(false);
+            try (var lock = connection.prepareStatement("SELECT session_id FROM rhv_study_session WHERE session_id=? FOR UPDATE")) {
+                lock.setString(1, a.active().session());
+                try (var row = lock.executeQuery()) { assertTrue(row.next()); }
+                var accepted = http.send(client, "POST", END, canonical(end), csrf, "application/json");
+                assertEquals(202, accepted.statusCode(), accepted.body());
+                assertEquals(204, http.send(client, "POST", "/api/auth/logout", null, csrf, null).statusCode());
+            } finally {
+                connection.rollback();
+            }
+        }
+        boolean drained = false;
+        for (int attempt = 0; attempt < 15; attempt++) {
+            var result = RABBIT.execInContainer("rabbitmqctl", "-q", "list_queues", "name", "messages");
+            if (result.getExitCode() == 0 && result.getStdout().lines().anyMatch(
+                    line -> line.strip().matches("rhv\\.end-report-fixture\\.end\\s+0"))) {
+                drained = true;
+                break;
+            }
+            Thread.sleep(100);
+        }
+        assertTrue(drained, "the revoked queued command must settle");
+        assertEquals(0, rows("rhv_study_event WHERE command_id='logout-end'"));
+    }
+
+    @Test
     void confirmedEndWaitsThenPublishesOnlyItsStudentAndCorrectsAfterRestart() throws Exception {
         jdbc.update("""
                 INSERT INTO rhv_access_grant(grant_kind,assignment_id,account_id,facility_id,student_id,valid_from)
@@ -78,7 +156,8 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
                 "contentHash", "d".repeat(64), "byteSize", 100, "mimeType", "image/jpeg",
                 "capturedAt", iso(a.anchor()), "reason", "phone_interaction_observed", "episodeKey", "end-fixture-local")));
         var end = http.command(a.active().device(), "end-one", "end", 1, a.active().session());
-        assertEquals("applied", http.body(post(a, COMMANDS, end)).get("status"));
+        assertEquals(202, post(a, END, end).statusCode());
+        assertEquals("duplicate", awaitEndReceipt(a, end).get("status"));
 
         work.runDue();
         var waiting = current(http, teacher);
@@ -188,7 +267,7 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
         for (var row : closing) {
             attempts.add(() -> {
                 start.await();
-                return postWithRetry(row.device().client(), row.csrf(), COMMANDS, row.end(), 200, endBusy).elapsedMs();
+                return postWithRetry(row.device().client(), row.csrf(), END, row.end(), 202, endBusy).elapsedMs();
             });
             attempts.add(() -> {
                 start.await();
@@ -259,6 +338,7 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
                 "endTransient503", endBusy.get(), "intervalTransient503", intervalBusy.get(), "liveTransient503", liveBusy.get())));
 
         assertEquals(studentCount, reportLatency.size());
+        assertEquals(0, endBusy.get(), "The queued END burst must be accepted on the first attempt");
         assertTrue(reportLatency.stream().allMatch(latency -> latency >= 0), "committed reports must follow their END records");
         assertEquals(studentCount, rows("rhv_study_interval_revision"));
         assertEquals(studentCount, rows("rhv_report_student_data WHERE end_event_id IS NOT NULL AND revision=1 AND no_data=FALSE"));
@@ -293,7 +373,7 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
             String path, Object body, int expected, AtomicInteger busy) throws Exception {
         long started = System.nanoTime();
         String packet = canonical(body);
-        boolean ending = COMMANDS.equals(path);
+        boolean ending = END.equals(path);
         var endBackoff = List.of(150, 350, 750, 1500, 3000, 5000);
         int maxAttempts = ending ? endBackoff.size() + 1 : 25;
         for (int attempt = 0; attempt < maxAttempts; attempt++) {
