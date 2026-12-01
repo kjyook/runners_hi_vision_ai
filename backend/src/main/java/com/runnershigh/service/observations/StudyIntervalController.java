@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.core.task.AsyncTaskExecutor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -28,7 +29,7 @@ public final class StudyIntervalController {
     }
     @PostMapping public WebAsyncTask<ResponseEntity<?>> receive(@AuthenticationPrincipal AccountPrincipal actor,HttpServletRequest request){
         var body=StudyIntervalWire.batch(StudyIntervalBodyFilter.body(request));var session=request.getSession(false);var proof=proof(request);
-        return task(request,()->{
+        return task(request,work.submissionExecutor(),()->{
             var queue = intervalQueue.getIfAvailable();
             if (queue == null) return response(StudyIntervalWire.result(service.receive(actor,session,proof,body)),false);
             var submission = StudyIntervalSyncWire.submission(ObservationValues.map("schemaVersion",1,"batch",body,"recentState",null));
@@ -39,7 +40,7 @@ public final class StudyIntervalController {
     }
     @PostMapping("/sync") public WebAsyncTask<ResponseEntity<?>> sync(@AuthenticationPrincipal AccountPrincipal actor,HttpServletRequest request){
         var body=StudyIntervalSyncWire.submission(StudyIntervalBodyFilter.body(request));var session=request.getSession(false);var proof=proof(request);
-        return task(request,()->{
+        return task(request,work.submissionExecutor(),()->{
             var queue = intervalQueue.getIfAvailable();
             if (queue == null) return response(StudyIntervalSyncWire.result(service.sync(actor,session,proof,body)),true);
             var result = queue.submit(actor,session,proof,body);
@@ -53,7 +54,7 @@ public final class StudyIntervalController {
         var deviceProof = proof(request);
         boolean invalid = !ObservationValues.hash(id) || request.getQueryString() != null;
         var timeout = work.requestTimeout();
-        return task(System.nanoTime() + timeout.toNanos(), timeout.toMillis(), () -> {
+        return task(System.nanoTime() + timeout.toNanos(), timeout.toMillis(), work.receiptExecutor(), () -> {
             if (invalid) return StudyIntervalErrors.error(400, "invalid_payload");
             var queue = intervalQueue.getIfAvailable();
             if (queue == null) return StudyIntervalErrors.error(404, "not_found");
@@ -68,16 +69,18 @@ public final class StudyIntervalController {
 
     @PostMapping("/prepare") public WebAsyncTask<ResponseEntity<?>> prepare(@AuthenticationPrincipal AccountPrincipal actor,HttpServletRequest request){
         var body=StudyIntervalSyncWire.prepareRequest(StudyIntervalBodyFilter.body(request));var session=request.getSession(false);var proof=proof(request);
-        return task(request,()->{
+        return task(request,work.executor(),()->{
             var result=StudyIntervalSyncWire.prepareResult(service.prepare(actor,session,proof,body));
             int status=switch((String)result.get("status")){case "ready"->200;case "rejected"->403;default->503;};return json(status,result);
         });
     }
-    private WebAsyncTask<ResponseEntity<?>> task(HttpServletRequest request,Supplier<ResponseEntity<?>> action){
-        return task(StudyIntervalBodyFilter.deadline(request), StudyIntervalBodyFilter.remainingMillis(request), action);
+    private WebAsyncTask<ResponseEntity<?>> task(HttpServletRequest request, AsyncTaskExecutor executor,
+            Supplier<ResponseEntity<?>> action) {
+        return task(StudyIntervalBodyFilter.deadline(request), StudyIntervalBodyFilter.remainingMillis(request), executor, action);
     }
-    private WebAsyncTask<ResponseEntity<?>> task(long deadline, long timeoutMillis, Supplier<ResponseEntity<?>> action) {
-        var task=new WebAsyncTask<ResponseEntity<?>>(timeoutMillis,work.executor(),()->{
+    private WebAsyncTask<ResponseEntity<?>> task(long deadline, long timeoutMillis, AsyncTaskExecutor executor,
+            Supplier<ResponseEntity<?>> action) {
+        var task=new WebAsyncTask<ResponseEntity<?>>(timeoutMillis,executor,()->{
             if(deadline-System.nanoTime()<=0)return unavailable();
             var result=action.get();return deadline-System.nanoTime()<=0?unavailable():result;
         });task.onTimeout(this::unavailable);task.onError(this::unavailable);return task;

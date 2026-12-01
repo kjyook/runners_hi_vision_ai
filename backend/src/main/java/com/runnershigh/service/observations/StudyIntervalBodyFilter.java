@@ -11,15 +11,22 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Bounded nonblocking body admission after authentication/CSRF, before policy preparation. */
+/** Bounded nonblocking body admission after authentication and CSRF. */
 public final class StudyIntervalBodyFilter implements Filter {
     static final String ROUTE="/api/study-intervals";
-    static final java.util.Set<String> ROUTES=java.util.Set.of(ROUTE,ROUTE+"/sync",ROUTE+"/prepare");
+    static final String SYNC=ROUTE+"/sync";
+    static final java.util.Set<String> ROUTES=java.util.Set.of(ROUTE,SYNC,ROUTE+"/prepare");
     private static final String BODY=StudyIntervalBodyFilter.class.getName()+".body";
     private static final String DEADLINE=StudyIntervalBodyFilter.class.getName()+".deadline";
     private final StudyIntervalHttpPolicy policy;
     private final Semaphore permits;
-    StudyIntervalBodyFilter(StudyIntervalHttpPolicy policy) {this.policy=policy;permits=new Semaphore(policy.maxConcurrentRequests());}
+    private final Semaphore submissionPermits;
+    StudyIntervalBodyFilter(StudyIntervalHttpPolicy policy,int submissionLimit) {
+        this.policy=policy;
+        permits=new Semaphore(policy.maxConcurrentRequests());
+        submissionPermits=submissionLimit==0?permits:new Semaphore(submissionLimit);
+    }
+    private static boolean submissionRoute(String path) {return ROUTE.equals(path)||SYNC.equals(path);}
     public static Object body(HttpServletRequest request) {
         var value=request.getAttribute(BODY);
         if(value==null)throw new ObservationFailure("invalid_shape","studyInterval");
@@ -51,9 +58,10 @@ public final class StudyIntervalBodyFilter implements Filter {
         }
         if(request.getContentLengthLong() < -1) {send(response,400,"invalid_payload");return;}
         if(request.getContentLengthLong()>policy.maxJsonBytes()) {send(response,413,"invalid_payload");return;}
-        if(!permits.tryAcquire()) {send(response,503,"temporarily_unavailable");return;}
+        var admission=submissionRoute(request.getRequestURI())?submissionPermits:permits;
+        if(!admission.tryAcquire()) {send(response,503,"temporarily_unavailable");return;}
         request.setAttribute(DEADLINE,System.nanoTime()+policy.requestTimeout().toNanos());
-        var released=new AtomicBoolean();Runnable release=()->{if(released.compareAndSet(false,true))permits.release();};
+        var released=new AtomicBoolean();Runnable release=()->{if(released.compareAndSet(false,true))admission.release();};
         AsyncContext async;
         try {async=request.startAsync(request,response);}
         catch(RuntimeException unsupported) {release.run();send(response,503,"temporarily_unavailable");return;}
@@ -122,7 +130,7 @@ public final class StudyIntervalBodyFilter implements Filter {
     private static Object parse(String route,Object raw) {
         return switch(route) {
             case ROUTE -> com.runnershigh.service.intervals.StudyIntervalWire.batch(raw);
-            case ROUTE+"/sync" -> com.runnershigh.service.intervals.StudyIntervalSyncWire.submission(raw);
+            case SYNC -> com.runnershigh.service.intervals.StudyIntervalSyncWire.submission(raw);
             case ROUTE+"/prepare" -> com.runnershigh.service.intervals.StudyIntervalSyncWire.prepareRequest(raw);
             default -> throw new ObservationFailure("invalid_shape","studyInterval");
         };

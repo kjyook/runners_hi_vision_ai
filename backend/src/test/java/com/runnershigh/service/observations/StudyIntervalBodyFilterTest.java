@@ -5,9 +5,12 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.Ordered;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.mock.web.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -30,7 +33,7 @@ class StudyIntervalBodyFilterTest {
         void pump()throws Exception{stream.listener.onDataAvailable();if(stream.complete)stream.listener.onAllDataRead();}
     }
     static StudyIntervalHttpPolicy policy(int bytes){return new StudyIntervalHttpPolicy(bytes,1,Duration.ofSeconds(10));}
-    StudyIntervalBodyFilter filter(int bytes){return new StudyIntervalBodyFilter(policy(bytes));}
+    StudyIntervalBodyFilter filter(int bytes){return new StudyIntervalBodyFilter(policy(bytes),0);}
     static final String QUERY = "{\"schemaVersion\":1,\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"model\":null}";
     Request request(String body){return new Request(body.getBytes(StandardCharsets.UTF_8),true);}
     void assertError(MockHttpServletResponse output,int status,String reason)throws Exception {
@@ -105,13 +108,69 @@ class StudyIntervalBodyFilterTest {
         assertNotNull(next.stream.listener);
         next.async().complete();
     }
+    @Test void bufferedBodyBudgetCoversBothSubmitRoutesAndLeavesPrepareIndependent() throws Exception {
+        var filter = new StudyIntervalBodyFilter(policy(256), 2);
+        var parked = request(QUERY);
+        parked.setRequestURI(StudyIntervalBodyFilter.ROUTE);
+        filter.doFilter(parked, new MockHttpServletResponse(), (a,b)->fail());
+        var sync = request(QUERY);
+        sync.setRequestURI(StudyIntervalBodyFilter.SYNC);
+        filter.doFilter(sync, new MockHttpServletResponse(), (a,b)->fail());
+        assertNotNull(sync.stream.listener);
+        var overflow = request(QUERY);
+        overflow.setRequestURI(StudyIntervalBodyFilter.SYNC);
+        var denied = new MockHttpServletResponse();
+        filter.doFilter(overflow, denied, (a,b)->fail());
+        assertError(denied, 503, "temporarily_unavailable");
+        assertNull(overflow.stream.listener);
+
+        var prepare = request(QUERY);
+        filter.doFilter(prepare, new MockHttpServletResponse(), (a,b)->fail());
+        assertNotNull(prepare.stream.listener);
+        parked.async().complete();
+        filter.doFilter(overflow, new MockHttpServletResponse(), (a,b)->fail());
+        assertNotNull(overflow.stream.listener);
+        for (var request : java.util.List.of(sync, prepare, overflow)) request.async().complete();
+    }
+    @Test void bufferedSubmitWorkersWaitWithoutTakingCapacityFromOtherIntervalWork() throws Exception {
+        var work = new StudyIntervalWorkBudget(policy(256), 2, 1);
+        var release = new CountDownLatch(1);
+        var started = new CountDownLatch(1);
+        try {
+            var submissions = work.submissionExecutor();
+            var first = submissions.submit(() -> {
+                started.countDown();
+                assertTrue(release.await(5, TimeUnit.SECONDS));
+                return 1;
+            });
+            assertTrue(started.await(5, TimeUnit.SECONDS));
+            var second = submissions.submit(() -> 2);
+            var third = submissions.submit(() -> 3);
+            assertThrows(TaskRejectedException.class, () -> submissions.submit(() -> 4));
+            assertFalse(second.isDone());
+            assertEquals(9, work.executor().submit(() -> 9).get(5, TimeUnit.SECONDS));
+            assertEquals(8, work.receiptExecutor().submit(() -> 8).get(5, TimeUnit.SECONDS));
+            release.countDown();
+            assertEquals(1, first.get(5, TimeUnit.SECONDS));
+            assertEquals(2, second.get(5, TimeUnit.SECONDS));
+            assertEquals(3, third.get(5, TimeUnit.SECONDS));
+        } finally {
+            release.countDown();
+            work.close();
+        }
+    }
     @Test void otherRoutesAndMethodsBypassThisBodyBudget()throws Exception {
         for(String route:java.util.List.of("/api/study/session/read","/api/observations/clock/probe")) {
             var request=request(QUERY);request.setRequestURI(route);var called=new AtomicInteger();filter(4).doFilter(request,new MockHttpServletResponse(),(a,b)->called.incrementAndGet());assertEquals(1,called.get());assertNull(request.stream.listener);
         }
         var request=request(QUERY);request.setMethod("GET");var called=new AtomicInteger();filter(4).doFilter(request,new MockHttpServletResponse(),(a,b)->called.incrementAndGet());assertEquals(1,called.get());assertNull(request.stream.listener);
-        var registration=new StudyIntervalConfiguration().studyIntervalBodyBoundary(policy(128));
-        assertEquals(java.util.Set.of("/api/study-intervals","/api/study-intervals/sync","/api/study-intervals/prepare"),java.util.Set.copyOf(registration.getUrlPatterns()));
-        assertEquals(Ordered.LOWEST_PRECEDENCE-100,registration.getOrder());
+        var work = new StudyIntervalWorkBudget(policy(128), 0, 0);
+        try {
+            var registration = new StudyIntervalConfiguration().studyIntervalBodyBoundary(policy(128), work);
+            assertEquals(java.util.Set.of("/api/study-intervals","/api/study-intervals/sync","/api/study-intervals/prepare"),java.util.Set.copyOf(registration.getUrlPatterns()));
+            assertEquals(Ordered.LOWEST_PRECEDENCE-100, registration.getOrder());
+            assertSame(work.executor(), work.submissionExecutor());
+            assertSame(work.executor(), work.receiptExecutor());
+        } finally { work.close(); }
     }
 }

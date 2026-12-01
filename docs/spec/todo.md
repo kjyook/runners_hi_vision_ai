@@ -128,6 +128,7 @@
 | 99 | SPEC-026 v1 / [SPEC-026-WI-02](026-observation-queue-operations/workitem/wi-02.md) | 부모 세션 · 2026-11-29 승인 | SPEC-026-WI-01의 develop 반영과 통합 산출물 | 없음 | done | [작업 기록](026-observation-queue-operations/workitem/wi-02.md) | [#115](https://github.com/kjyook/runners_hi_vision_ai/pull/115) 병합 `41768c1` | codex/poll-interval-delivery-receipts | 15분 반영을 전달 ID로 조회한다 |
 | 100 | SPEC-026 v1 / [SPEC-026-WI-03](026-observation-queue-operations/workitem/wi-03.md) | 부모 세션 · 2026-11-29 승인 | SPEC-026-WI-02의 develop 반영과 통합 산출물 | 없음 | reviewing | [작업 기록](026-observation-queue-operations/workitem/wi-03.md) | 미게시 | codex/verify-end-report-burst | 동시 종료와 관찰 수신의 발행 지연을 시험한다 |
 | 101 | SPEC-027 v1 / [SPEC-027-WI-01](027-queued-study-end/workitem/wi-01.md) | 부모 세션 · 2026-12-02 승인 | 기존 종료 보고 및 부하 시험의 develop 반영 | 없음 | done | [작업 기록](027-queued-study-end/workitem/wi-01.md) | [#117](https://github.com/kjyook/runners_hi_vision_ai/pull/117) 병합 | develop `799e82054fc437111c456bf8b7f245e90cdf8f59` | 독립 검증·리뷰와 로컬 전체 검사, GitHub CI 통과 |
+| 102 | SPEC-028 v1 / [SPEC-028-WI-01](028-buffer-interval-admission/workitem/wi-01.md) | 부모 세션 · 2026-12-02 승인 | SPEC-027-WI-01과 기존 동시 부하 시험의 develop 반영 | 없음 | reviewing | [작업 기록](028-buffer-interval-admission/workitem/wi-01.md) | 미게시 | codex/buffer-interval-admission | 15분 관찰 503을 재현하고 제출·조회 용량을 분리했다 |
 
 의존성 상세와 개별 완료 조건은 각 WI가 원본입니다. `없음`은 추가 workitem 의존성이 없다는 뜻이며 스펙 승인·배정·개별 실제 검증을 생략하지 않습니다. 이번 로컬 환경/하네스 준비 결과는 [bootstrap](../reports/bootstrap.md)에서 별도로 관리합니다.
 

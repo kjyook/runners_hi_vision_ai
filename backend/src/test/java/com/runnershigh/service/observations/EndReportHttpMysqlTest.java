@@ -264,6 +264,7 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
         var start = new CountDownLatch(1);
         var endBusy = new AtomicInteger();
         var intervalBusy = new AtomicInteger();
+        var intervalReceiptBusy = new AtomicInteger();
         var liveBusy = new AtomicInteger();
         var attempts = new ArrayList<Callable<Long>>();
         for (var row : closing) {
@@ -283,6 +284,7 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
                         return sent.elapsedMs();
                     }
                     assertTrue(receipt.statusCode() == 202 || receipt.statusCode() == 503, receipt.body());
+                    if (receipt.statusCode() == 503) intervalReceiptBusy.incrementAndGet();
                     Thread.sleep(200);
                 }
                 throw new AssertionError("Final observation has not committed");
@@ -337,10 +339,13 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
                 "published", reportLatency.size(), "wallMs", elapsed, "endP95Ms", p95(endLatency),
                 "intervalAdmissionP95Ms", p95(intervalLatency), "reportP95Ms", p95(reportLatency),
                 "reportMaxMs", reportLatency.stream().mapToLong(Long::longValue).max().orElse(-1),
-                "endTransient503", endBusy.get(), "intervalTransient503", intervalBusy.get(), "liveTransient503", liveBusy.get())));
+                "endTransient503", endBusy.get(), "intervalTransient503", intervalBusy.get(),
+                "intervalReceiptTransient503", intervalReceiptBusy.get(), "liveTransient503", liveBusy.get())));
 
         assertEquals(studentCount, reportLatency.size());
         assertEquals(0, endBusy.get(), "The queued END burst must be accepted on the first attempt");
+        assertEquals(0, intervalBusy.get(), "The queued interval burst must be accepted on the first attempt");
+        assertEquals(0, intervalReceiptBusy.get(), "Interval receipt reads must be served during the same burst");
         assertTrue(reportLatency.stream().allMatch(latency -> latency >= 0), "committed reports must follow their END records");
         assertEquals(studentCount, rows("rhv_study_interval_revision"));
         assertEquals(studentCount, rows("rhv_report_student_data WHERE end_event_id IS NOT NULL AND revision=1 AND no_data=FALSE"));
