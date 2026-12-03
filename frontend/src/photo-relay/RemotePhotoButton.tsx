@@ -66,7 +66,7 @@ function PhotoView({ source, evidenceId }: { source: LocalPhotoRelaySource; evid
       <button type="button" className="text-button" onClick={close}>사진 닫기</button>
       <div><img src={state.url} alt="학생 촬영 단말의 선택한 근거 사진" style={{ maxWidth: "100%", maxHeight: "60vh" }} /></div>
     </> : state.pending ? <>
-      <span role="status">학생 촬영 단말에 사진을 요청하는 중입니다.</span>{" "}
+      <span role="status">사진 요청을 처리하고 있습니다.</span>{" "}
       <button type="button" className="text-button" onClick={close}>요청 취소</button>
     </> : <>
       <button type="button" className="text-button" onClick={() => void open()}>사진 열기</button>

@@ -41,6 +41,7 @@ SPEC-001의 승인 대상은 버전 1의 목적·범위·관찰/평가 계약·A
 | [SPEC-026](026-observation-queue-operations/spec.md) | v1 승인. 관찰 큐 복구, 전달 조회, 종료 부하 검증 |
 | [SPEC-027](027-queued-study-end/spec.md) | v1 개발 검증·병합 완료(2026-12-02). END의 RabbitMQ 접수와 기존 종료 보고 연결 |
 | [SPEC-028](028-buffer-interval-admission/spec.md) | v1 승인. 15분 관찰 동시 HTTP 접수 개선 |
+| [SPEC-029](029-local-photo-queue-release/spec.md) | v1 승인. 사진 요청 대기와 최신 출시 준비 |
 
 승인 내용은 각 스펙의 사람 승인 기록, 현재 우선순위·배정·단계는 [TODO](todo.md), 수행 근거는 각 WI와 [보고서](../reports/README.md)를 확인합니다. 이 안내는 별도 승인·상태 원본이 아닙니다.
 
