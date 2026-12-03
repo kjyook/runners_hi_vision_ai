@@ -19,6 +19,10 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -41,6 +45,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 
 @Testcontainers
@@ -118,6 +123,7 @@ class LocalPhotoRelayHttpTest {
         assertThat(result.headers().firstValue("Cache-Control")).hasValueSatisfying(value -> assertThat(value).contains("no-store", "private"));
         assertThat(result.body()).isEqualTo(photo);
         assertThat(upload(student, id, photo).statusCode()).isEqualTo(404);
+        verifyQueuedBurst(admin, photo);
 
         String deniedId = create(admin);
         var denied = view(admin, deniedId);
@@ -146,7 +152,7 @@ class LocalPhotoRelayHttpTest {
             boolean permitted = (boolean) call.callRealMethod();
             if (permitted) reading.countDown();
             return permitted;
-        }).when(relay).startUpload();
+        }).when(relay).startUpload(any());
         String path = API + "/device/" + revokedId + "/image";
         String csrf = csrf(student);
         var cookies = student.cookieHandler().orElseThrow().get(URI.create("http://127.0.0.1:" + port + path), Map.of());
@@ -175,6 +181,78 @@ class LocalPhotoRelayHttpTest {
                 SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()
                   AND table_name IN ('rhv_evidence_asset','rhv_evidence_request','rhv_local_photo')
                 """, Integer.class)).isZero();
+    }
+
+    private record BurstPhoto(HttpClient student, String device, String alert, String capture) {}
+
+    private void verifyQueuedBurst(HttpClient admin, byte[] photo) throws Exception {
+        var fixtures = new ArrayList<BurstPhoto>();
+        var capturedAt = Instant.now().minusSeconds(30).truncatedTo(ChronoUnit.MILLIS);
+        for (int deviceNumber = 0; deviceNumber < 5; deviceNumber++) {
+            var student = login("student");
+            var device = connect(student);
+            for (int frame = 0; frame < 2; frame++) {
+                String suffix = deviceNumber + "-" + frame;
+                var fixture = new BurstPhoto(student, device, "burst-alert-" + suffix, "burst-capture-" + suffix);
+                seedAlert(fixture.alert(), fixture.capture(), device, capturedAt);
+                fixtures.add(fixture);
+            }
+        }
+        String token = csrf(admin);
+        var requests = new ArrayList<CompletableFuture<HttpResponse<byte[]>>>();
+        for (var fixture : fixtures) {
+            byte[] body = JSON.writeValueAsBytes(selection(fixture.alert(), fixture.capture()));
+            requests.add(admin.sendAsync(base(API + "/requests").header("Content-Type", "application/json")
+                    .header("X-CSRF-TOKEN", token).POST(HttpRequest.BodyPublishers.ofByteArray(body)).build(),
+                    HttpResponse.BodyHandlers.ofByteArray()));
+        }
+        var replies = new HashMap<String, CompletableFuture<HttpResponse<byte[]>>>();
+        var requestIds = new HashMap<String, BurstPhoto>();
+        for (int i = 0; i < requests.size(); i++) {
+            var created = requests.get(i).get(5, TimeUnit.SECONDS);
+            assertThat(created.statusCode()).isEqualTo(201);
+            String id = field(created, "requestId");
+            requestIds.put(id, fixtures.get(i));
+            replies.put(id, view(admin, id));
+        }
+        List<BurstPhoto> devices = List.of(fixtures.get(0), fixtures.get(2), fixtures.get(4), fixtures.get(6), fixtures.get(8));
+        var firstOffers = new ArrayList<String>();
+        var delivered = new HashSet<String>();
+        for (var device : devices.subList(0, 4)) firstOffers.add(awaitBurstOffer(device, requestIds));
+        var waitingDevice = devices.getLast();
+        assertThat(post(waitingDevice.student(), "/device/poll", owner(waitingDevice.device())).statusCode()).isEqualTo(204);
+        var notYetOffered = requestIds.entrySet().stream().filter(entry -> entry.getValue().equals(waitingDevice)).findFirst().orElseThrow();
+        assertError(upload(waitingDevice.student(), notYetOffered.getKey(), photo), 409, "offer_pending");
+        deliverBurstPhoto(firstOffers.getFirst(), requestIds, replies, delivered, photo);
+        String newlyOffered = awaitBurstOffer(waitingDevice, requestIds);
+        for (String id : firstOffers.subList(1, 4)) deliverBurstPhoto(id, requestIds, replies, delivered, photo);
+        deliverBurstPhoto(newlyOffered, requestIds, replies, delivered, photo);
+        for (var device : devices) {
+            deliverBurstPhoto(awaitBurstOffer(device, requestIds), requestIds, replies, delivered, photo);
+        }
+        assertThat(delivered).hasSize(10);
+    }
+
+    private String awaitBurstOffer(BurstPhoto device, Map<String, BurstPhoto> requestIds) {
+        var id = new java.util.concurrent.atomic.AtomicReference<String>();
+        await().pollInterval(Duration.ofMillis(50)).atMost(Duration.ofSeconds(4)).untilAsserted(() -> {
+            var offer = post(device.student(), "/device/poll", owner(device.device()));
+            assertThat(offer.statusCode()).isEqualTo(200);
+            var requestId = field(offer, "requestId");
+            assertThat(requestIds.get(requestId).device()).isEqualTo(device.device());
+            assertThat(field(offer, "captureId")).isEqualTo(requestIds.get(requestId).capture());
+            id.set(requestId);
+        });
+        return id.get();
+    }
+
+    private void deliverBurstPhoto(String id, Map<String, BurstPhoto> requestIds,
+            Map<String, CompletableFuture<HttpResponse<byte[]>>> replies, HashSet<String> delivered, byte[] photo) throws Exception {
+        assertThat(delivered.add(id)).isTrue();
+        assertThat(upload(requestIds.get(id).student(), id, photo).statusCode()).isEqualTo(204);
+        var view = replies.get(id).get(5, TimeUnit.SECONDS);
+        assertThat(view.statusCode()).isEqualTo(200);
+        assertThat(view.body()).isEqualTo(photo);
     }
 
     private void runBrowserIfRequested() throws Exception {

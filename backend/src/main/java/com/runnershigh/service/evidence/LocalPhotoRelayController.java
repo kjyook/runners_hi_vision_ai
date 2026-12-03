@@ -83,7 +83,7 @@ final class LocalPhotoRelayController {
     ResponseEntity<?> poll(@AuthenticationPrincipal AccountPrincipal actor, HttpServletRequest http, @RequestBody Map<String, Object> body) {
         if (!body.keySet().equals(OWNER_KEYS)) throw new Failure(400, "invalid_request");
         var owner = new LocalPhotoRelayTargets.Owner(identifier(body, "facilityId"), identifier(body, "studentId"), identifier(body, "deviceId"));
-        var ticket = relay.offer(owner);
+        var ticket = relay.candidate(owner);
         if (ticket == null) return response(204).build();
         try {
             requireDevice(actor, http, owner);
@@ -92,6 +92,7 @@ final class LocalPhotoRelayController {
             return response(204).build();
         }
         requireRequester(ticket);
+        if (!relay.reserveOffer(ticket)) return response(204).build();
         var photo = ticket.photo;
         return response(200).body(map("requestId", ticket.id, "expiresAt", ServiceTime.format(ticket.expiresAt),
                 "facilityId", owner.facilityId(), "studentId", owner.studentId(), "deviceId", owner.deviceId(),
@@ -104,7 +105,7 @@ final class LocalPhotoRelayController {
         var ticket = deviceTicket(id, actor, http);
         int expected = ticket.photo.byteSize() == null ? MAX_IMAGE_BYTES : ticket.photo.byteSize();
         if (http.getContentLengthLong() > expected) throw new Failure(413, "image_too_large");
-        if (!relay.startUpload()) throw new Failure(429, "busy");
+        if (!relay.startUpload(ticket)) throw new Failure(409, "offer_pending");
         boolean delivered = false;
         try {
             byte[] image = readImage(http, ticket, expected);
@@ -124,7 +125,7 @@ final class LocalPhotoRelayController {
         } catch (IOException e) {
             throw new Failure(400, "invalid_image");
         } finally {
-            if (!delivered) relay.endUpload();
+            relay.endUpload(ticket, delivered);
         }
     }
 

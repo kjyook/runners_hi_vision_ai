@@ -22,8 +22,10 @@ import static com.runnershigh.service.observations.ObservationValues.map;
 final class LocalPhotoRelay {
     static final int MAX_IMAGE_BYTES = 16_777_216;
     private static final int MAX_REQUESTS = 32;
+    private static final int MAX_REQUESTS_PER_ACCOUNT = 16;
     private final Clock clock;
     private final Duration wait;
+    private final Duration offerLease;
     private final LinkedHashMap<String, Ticket> tickets = new LinkedHashMap<>();
     private final Semaphore uploads = new Semaphore(4);
 
@@ -48,6 +50,8 @@ final class LocalPhotoRelay {
         private DeferredResult<ResponseEntity<?>> view;
         private HttpSession viewSession;
         private boolean delivering;
+        private Instant offeredUntil;
+        private boolean uploading;
         private boolean releaseUploadOnClose;
 
         Ticket(AccountPrincipal admin, String sessionId, LocalPhotoRelayTargets.Request source,
@@ -64,12 +68,17 @@ final class LocalPhotoRelay {
         }
     }
 
-    LocalPhotoRelay(Clock clock, @Value("${rhv.local-photos.request-ttl:35s}") Duration wait) {
+    LocalPhotoRelay(Clock clock, @Value("${rhv.local-photos.request-ttl:35s}") Duration wait,
+                    @Value("${rhv.local-photos.offer-lease:8s}") Duration offerLease) {
         if (wait.compareTo(Duration.ofSeconds(2)) < 0 || wait.compareTo(Duration.ofSeconds(60)) > 0) {
             throw new IllegalArgumentException("Local photo relay request TTL must be between 2s and 60s");
         }
+        if (offerLease.compareTo(Duration.ofSeconds(1)) < 0 || offerLease.compareTo(Duration.ofSeconds(20)) > 0) {
+            throw new IllegalArgumentException("Local photo offer lease must be between 1s and 20s");
+        }
         this.clock = clock;
         this.wait = wait;
+        this.offerLease = offerLease;
     }
 
     synchronized Ticket create(AccountPrincipal admin, HttpSession session, LocalPhotoRelayTargets.Request source,
@@ -80,7 +89,7 @@ final class LocalPhotoRelay {
         var sessionId = session.getId();
         long activeForAccount = tickets.values().stream()
                 .filter(ticket -> ticket.admin.accountId().equals(admin.accountId())).count();
-        if (tickets.size() >= MAX_REQUESTS || activeForAccount >= 2) throw new Failure(429, "busy");
+        if (tickets.size() >= MAX_REQUESTS || activeForAccount >= MAX_REQUESTS_PER_ACCOUNT) throw new Failure(429, "busy");
         var end = now.plus(wait);
         var ticket = new Ticket(admin, sessionId, source, photo, photo.expiry().isBefore(end) ? photo.expiry() : end);
         tickets.put(ticket.id, ticket);
@@ -105,9 +114,36 @@ final class LocalPhotoRelay {
         return view;
     }
 
-    synchronized Ticket offer(LocalPhotoRelayTargets.Owner owner) {
+    synchronized Ticket candidate(LocalPhotoRelayTargets.Owner owner) {
+        releaseExpiredOffers();
         return tickets.values().stream()
-                .filter(ticket -> waiting(ticket) && ticket.photo.owner().equals(owner)).findFirst().orElse(null);
+                .filter(ticket -> waiting(ticket) && !ticket.uploading && ticket.photo.owner().equals(owner))
+                .findFirst().orElse(null);
+    }
+
+    synchronized boolean reserveOffer(Ticket ticket) {
+        releaseExpiredOffers();
+        if (!waiting(ticket) || ticket.uploading) return false;
+        if (ticket.offeredUntil != null) return true;
+        if (!uploads.tryAcquire()) return false;
+        var deadline = clock.instant().plus(offerLease);
+        ticket.offeredUntil = deadline.isBefore(ticket.expiresAt) ? deadline : ticket.expiresAt;
+        return true;
+    }
+
+    private void releaseExpiredOffers() {
+        var now = clock.instant();
+        for (var ticket : tickets.values()) {
+            if (!ticket.uploading && ticket.offeredUntil != null && !now.isBefore(ticket.offeredUntil)) {
+                releaseOffer(ticket);
+            }
+        }
+    }
+
+    private void releaseOffer(Ticket ticket) {
+        if (ticket.offeredUntil == null) return;
+        ticket.offeredUntil = null;
+        uploads.release();
     }
 
     synchronized Ticket waiting(String id) {
@@ -121,7 +157,8 @@ final class LocalPhotoRelay {
     }
 
     synchronized boolean waiting(Ticket ticket) {
-        return valid(ticket) && ticket.view != null && !ticket.view.isSetOrExpired() && !ticket.delivering;
+        return tickets.get(ticket.id) == ticket && valid(ticket) && ticket.view != null
+                && !ticket.view.isSetOrExpired() && !ticket.delivering;
     }
 
     synchronized void cancel(Ticket ticket) {
@@ -137,7 +174,7 @@ final class LocalPhotoRelay {
     }
 
     synchronized boolean completeImage(Ticket ticket, byte[] image) {
-        if (!valid(ticket) || tickets.get(ticket.id) != ticket || !waiting(ticket)) return false;
+        if (!waiting(ticket) || !ticket.uploading) return false;
         ticket.releaseUploadOnClose = true;
         if (complete(ticket, response(200).contentType(MediaType.IMAGE_JPEG)
                 .contentLength(image.length).body(image))) return true;
@@ -148,15 +185,24 @@ final class LocalPhotoRelay {
     private synchronized void close(Ticket ticket) {
         tickets.remove(ticket.id, ticket);
         ticket.viewSession = null;
-        if (ticket.releaseUploadOnClose) {
-            ticket.releaseUploadOnClose = false;
-            endUpload();
-        }
+        // A cancelled socket may still be reading. Keep its slot until that request unwinds.
+        if (!ticket.uploading || ticket.releaseUploadOnClose) releaseOffer(ticket);
     }
 
     boolean valid(Ticket ticket) { return clock.instant().isBefore(ticket.expiresAt); }
-    boolean startUpload() { return uploads.tryAcquire(); }
-    void endUpload() { uploads.release(); }
+    synchronized boolean startUpload(Ticket ticket) {
+        releaseExpiredOffers();
+        if (!waiting(ticket) || ticket.offeredUntil == null || ticket.uploading) return false;
+        ticket.uploading = true;
+        return true;
+    }
+
+    synchronized void endUpload(Ticket ticket, boolean delivered) {
+        if (delivered) return;
+        ticket.uploading = false;
+        if (!waiting(ticket)) releaseOffer(ticket);
+        else releaseExpiredOffers();
+    }
 
     static ResponseEntity.BodyBuilder response(int status) {
         return ResponseEntity.status(status).cacheControl(CacheControl.noStore().cachePrivate())

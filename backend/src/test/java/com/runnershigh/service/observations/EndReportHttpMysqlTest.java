@@ -7,10 +7,15 @@ import com.runnershigh.service.reports.IntervalReportDevelopmentJob;
 import com.runnershigh.service.reports.ReportInputConfiguration;
 import com.runnershigh.service.intervals.StudyIntervalWire;
 import com.runnershigh.service.retention.StudyRetentionJob;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.net.URI;
+import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -23,6 +28,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.TimeUnit;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -43,6 +49,7 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
     private static final String END = "/api/study/session/end";
     private static final String END_RECEIPT = END + "/receipt";
     private static final String REPORTS = "/api/reports/facility/" + DATE;
+    private static final String LOCAL_PHOTOS = "/api/local-photos";
     private static final String PHOTO = "end-fixture-local-photo";
     @Container static final GenericContainer<?> RABBIT = new GenericContainer<>(
             "rabbitmq:4.1.4-management@sha256:294b01e1796a8acede4619f32a1c394fae1f8021e57986ea01aad38dc2a4f502")
@@ -235,6 +242,9 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
             Map<String,Object> end, Map<String,Object> interval) {}
     private record LiveFixture(CaptureClockHttpIntegrationTest.Active device, String csrf, String student) {}
     private record PublishedEnd(String id, long recordedAt) {}
+    private record BurstPhoto(CaptureClockHttpIntegrationTest.Client admin, String adminCsrf,
+            CaptureClockHttpIntegrationTest.Active device, String deviceCsrf,
+            Map<String, Object> selection, Map<String, Object> owner, byte[] jpeg) {}
 
     @Test
     @EnabledIfEnvironmentVariable(named = "RHV_END_REPORT_BURST", matches = "1")
@@ -260,12 +270,14 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
             var device = startStudent(http, student);
             liveStudents.add(new LiveFixture(device, http.csrf(device.client()), student));
         }
+        var photos = "1".equals(System.getenv("RHV_END_REPORT_BURST_PHOTOS")) ? preparePhotoBurst() : List.<BurstPhoto>of();
 
         var start = new CountDownLatch(1);
         var endBusy = new AtomicInteger();
         var intervalBusy = new AtomicInteger();
         var intervalReceiptBusy = new AtomicInteger();
         var liveBusy = new AtomicInteger();
+        var photoEmptyPolls = new AtomicInteger();
         var attempts = new ArrayList<Callable<Long>>();
         for (var row : closing) {
             attempts.add(() -> {
@@ -298,6 +310,10 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
                     "factors", map("person_visible", "yes", "phone_interaction", "no", "head_down", "no",
                             "reading_or_writing", "yes", "desk_resting", "no"));
             return postWithRetry(row.device().client(), row.csrf(), "/api/supervision/live-status", live, 202, liveBusy).elapsedMs();
+        });
+        for (var photo : photos) attempts.add(() -> {
+            start.await();
+            return relayBurstPhoto(photo, photoEmptyPolls);
         });
 
         List<Long> completed;
@@ -341,6 +357,12 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
                 "reportMaxMs", reportLatency.stream().mapToLong(Long::longValue).max().orElse(-1),
                 "endTransient503", endBusy.get(), "intervalTransient503", intervalBusy.get(),
                 "intervalReceiptTransient503", intervalReceiptBusy.get(), "liveTransient503", liveBusy.get())));
+        if (!photos.isEmpty()) {
+            var photoLatency = completed.subList(2 * studentCount + liveStudents.size(), completed.size());
+            assertEquals(photos.size(), photoLatency.size());
+            System.out.println("END_BURST_PHOTO_RESULT " + canonical(map("completed", photoLatency.size(),
+                    "relayP95Ms", p95(photoLatency), "emptyPolls", photoEmptyPolls.get())));
+        }
 
         assertEquals(studentCount, reportLatency.size());
         assertEquals(0, endBusy.get(), "The queued END burst must be accepted on the first attempt");
@@ -356,6 +378,92 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
         assertEquals("duplicate", http.body(duplicate).get("status"));
         work.runDue();
         assertEquals(studentCount, published());
+    }
+
+    private List<BurstPhoto> preparePhotoBurst() throws Exception {
+        String secondFacility = "burst-neighbor";
+        String adminId = "burst-photo-admin";
+        jdbc.update("INSERT INTO rhv_facility VALUES (?,'Neighbor fixture','active')", secondFacility);
+        insertAccount(adminId, "facility_admin");
+        jdbc.update("""
+                INSERT INTO rhv_access_grant(grant_kind,membership_id,account_id,facility_id,role,valid_from)
+                VALUES ('membership','burst-neighbor-admin',?,?,'facility_admin',?)
+                """, adminId, secondFacility, Timestamp.from(Instant.now().minusSeconds(60)));
+        var admin = http.login(adminId);
+        var adminCsrf = http.csrf(admin);
+        byte[] jpeg;
+        try (var bytes = new ByteArrayOutputStream()) {
+            assertTrue(ImageIO.write(new BufferedImage(3, 3, BufferedImage.TYPE_INT_RGB), "jpeg", bytes));
+            jpeg = bytes.toByteArray();
+        }
+        var photos = new ArrayList<BurstPhoto>();
+        for (int index = 0; index < 10; index++) {
+            String facility = index < 5 ? "facility" : secondFacility;
+            String student = "burst-photo-student-" + index;
+            String reportId = "photo-source-" + index, captureId = "photo-capture-" + index, alertId = "photo-alert-" + index;
+            insertAccount(student, "student", facility);
+            var device = startStudent(http, student, facility);
+            var capturedAt = Timestamp.from(clock.instant());
+            jdbc.update("""
+                    INSERT INTO rhv_supervision_status_sample(facility_id,student_id,report_id,session_id,
+                        captured_at,received_at,analysis_status,frame_state,evidence_ref,outcome)
+                    VALUES (?,?,?,?,?,?,'ok','PHONE_USAGE',?,'applied')
+                    """, facility, student, reportId, device.session(), capturedAt, capturedAt, captureId);
+            jdbc.update("""
+                    INSERT INTO rhv_supervision_alert(alert_id,facility_id,student_id,session_id,kind,behavior,
+                        started_at,confirmed_at,notified,evidence_json,created_at)
+                    VALUES (?,?,?,?,'NON_FOCUS','PHONE_USAGE',?,?,TRUE,?,?)
+                    """, alertId, facility, student, device.session(), capturedAt, capturedAt,
+                    canonical(List.of(map("type", "START", "reportId", reportId, "evidenceRef", captureId,
+                            "capturedAt", iso(capturedAt.getTime())))), capturedAt);
+            photos.add(new BurstPhoto(admin, adminCsrf, device, http.csrf(device.client()),
+                    map("kind", "alert", "facilityId", facility, "studentId", student, "alertId", alertId, "evidenceId", captureId),
+                    map("facilityId", facility, "studentId", student, "deviceId", device.device()), jpeg));
+        }
+        return photos;
+    }
+
+    private long relayBurstPhoto(BurstPhoto photo, AtomicInteger emptyPolls) throws Exception {
+        long started = System.nanoTime();
+        var created = http.send(photo.admin(), "POST", LOCAL_PHOTOS + "/requests", canonical(photo.selection()),
+                photo.adminCsrf(), "application/json");
+        assertEquals(201, created.statusCode(), created.body());
+        var id = http.body(created).get("requestId");
+        var viewer = photo.admin().http().sendAsync(photoRequest("/requests/" + id + "/view").GET().build(),
+                HttpResponse.BodyHandlers.ofByteArray());
+        try {
+            for (int i = 0; i < 60; i++) {
+                var offer = http.send(photo.device().client(), "POST", LOCAL_PHOTOS + "/device/poll", canonical(photo.owner()),
+                        photo.deviceCsrf(), "application/json");
+                if (offer.statusCode() == 204) {
+                    emptyPolls.incrementAndGet();
+                    Thread.sleep(150);
+                    continue;
+                }
+                assertEquals(200, offer.statusCode(), offer.body());
+                assertEquals(id, http.body(offer).get("requestId"));
+                assertEquals(photo.selection().get("evidenceId"), http.body(offer).get("captureId"));
+                var upload = photo.device().client().http().send(photoRequest("/device/" + id + "/image")
+                        .header("Content-Type", "image/jpeg").header("X-CSRF-TOKEN", photo.deviceCsrf())
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(photo.jpeg())).build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(204, upload.statusCode(), upload.body());
+                var image = viewer.get(10, TimeUnit.SECONDS);
+                assertEquals(200, image.statusCode(), "Photo relay view");
+                assertEquals("image/jpeg", image.headers().firstValue("Content-Type").orElseThrow());
+                assertArrayEquals(photo.jpeg(), image.body());
+                return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+            }
+            throw new AssertionError("The photo request was not offered");
+        } finally {
+            if (viewer.cancel(true)) {
+                http.send(photo.admin(), "DELETE", LOCAL_PHOTOS + "/requests/" + id, null, photo.adminCsrf(), null);
+            }
+        }
+    }
+
+    private HttpRequest.Builder photoRequest(String path) {
+        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + LOCAL_PHOTOS + path))
+                .timeout(Duration.ofSeconds(20));
     }
 
     private Run prepareBurstCapture(String student) throws Exception {
@@ -468,15 +576,19 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
     }
 
     private void insertAccount(String id, String role) {
+        insertAccount(id, role, "facility");
+    }
+
+    private void insertAccount(String id, String role, String facility) {
         var valid = Timestamp.from(Instant.now().minusSeconds(60));
         jdbc.update("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)",
                 id, id + ".login", CaptureClockHttpIntegrationTest.passwordHash, valid);
         String student = "student".equals(role) ? id : null;
-        if (student != null) jdbc.update("INSERT INTO rhv_student VALUES (?,'facility',?,'active')", student, student);
+        if (student != null) jdbc.update("INSERT INTO rhv_student VALUES (?,?,?,'active')", student, facility, student);
         jdbc.update("""
                 INSERT INTO rhv_access_grant(grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from)
-                VALUES ('membership',?,?,'facility',?,?,?)
-                """, "membership-" + id, id, role, student, valid);
+                VALUES ('membership',?,?,?,?,?,?)
+                """, "membership-" + id, id, facility, role, student, valid);
     }
 
     private ChromeProbe launchBrowser() throws Exception {
@@ -587,14 +699,19 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
     }
 
     private CaptureClockHttpIntegrationTest.Active startStudent(CaptureClockHttpIntegrationTest app, String student) throws Exception {
+        return startStudent(app, student, "facility");
+    }
+
+    private CaptureClockHttpIntegrationTest.Active startStudent(CaptureClockHttpIntegrationTest app, String student, String facility) throws Exception {
         var client = app.login(student);
-        var registration = app.post(client, "/api/student-devices/register", map("facilityId", "facility",
+        var registration = app.post(client, "/api/student-devices/register", map("facilityId", facility,
                 "studentId", student, "requestId", student + "-device"));
         assertTrue(registration.statusCode() == 200 || registration.statusCode() == 201, registration.body());
         String device = (String) app.body(registration).get("deviceId");
-        assertEquals(200, app.post(client, "/api/student-devices/" + device + "/connect", map("facilityId", "facility",
+        assertEquals(200, app.post(client, "/api/student-devices/" + device + "/connect", map("facilityId", facility,
                 "studentId", student, "requestId", student + "-connection", "expectedRegistrationRevision", 1)).statusCode());
         var cmd = new LinkedHashMap<>(app.command(device, student + "-start", "start", 0, null));
+        cmd.put("facilityId", facility);
         cmd.put("studentId", student);
         var started = app.post(client, COMMANDS, cmd);
         assertEquals(200, started.statusCode(), started.body());
