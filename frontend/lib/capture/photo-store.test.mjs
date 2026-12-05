@@ -505,9 +505,11 @@ test("corrupt index rows fail closed and do not delete a forged filename", async
   row.fileName = "outside.png"; h.files.set("outside.png", new Uint8Array(PNG));
   await assert.rejects(h.store.cleanup(), { message: "index_error" }); assert.equal(h.deletes.length, 0);
 });
-test("expired saved capture cannot be resurrected on retry", async () => {
+test("saving an expired capture neither resurrects it nor triggers cleanup", async () => {
   const h = harness(); const { value } = await saved(h); h.now += 7 * DAY;
-  const result = await h.store.save(value); assert.equal(result.reason, "expired"); assert.equal(h.closes, 1); assert.equal(h.files.size, 0);
+  const result = await h.store.save(value); assert.equal(result.reason, "expired"); assert.equal(h.closes, 1); assert.equal(h.files.size, 1);
+  assert.equal((await h.store.cleanup())[0].status, "deleted");
+  assert.equal(h.files.size, 0);
 });
 
 test("a file conflict discovered after deletion intent survives restart and restored bytes", async () => {

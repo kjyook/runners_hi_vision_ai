@@ -5,6 +5,7 @@ import { openLocalPhotoIndex } from "../../lib/capture/indexed-db.ts";
 import { createLocalPhotoStore } from "../../lib/capture/photo-store.ts";
 import { createBrowserCaptureLocks } from "../../lib/capture/browser-locks.ts";
 import type { CaptureLocks, CaptureOwner, CleanupPhotoResult, LocalPhotoIndex, LocalPhotoStore, LocalPhotoStorePorts } from "../../lib/capture/types.ts";
+import { onPhotoPageReturn } from "../../lib/capture/maintenance.ts";
 import type { DeliveryOwner } from "./delivery-types.ts";
 
 export interface PhotoRetentionRuntime {
@@ -76,24 +77,18 @@ export class PhotoRetentionController {
   private readonly listeners = new Set<() => void>();
   private readonly unsubscribe: (() => void)[] = [];
   private authority: Authority | null = null;
+  private lastCheck: { key: string; state: PhotoRetentionSnapshot } | null = null;
+  private returnPending = false;
   private generation = 0;
   private flight: Flight | null = null;
   private disposed = false;
+  private cleanupOffline: (() => Promise<void>) | null = null;
   constructor(private readonly options: Options) {
     this.runtime = options.runtime ?? productionRuntime();
     try {
       this.unsubscribe.push(options.auth.subscribe(() => this.synchronize()));
       this.unsubscribe.push(options.study.subscribe(() => this.synchronize()));
-      if (typeof document !== "undefined") {
-        const visible = () => { if (document.visibilityState === "visible") void this.run(); };
-        document.addEventListener("visibilitychange", visible);
-        this.unsubscribe.push(() => document.removeEventListener("visibilitychange", visible));
-      }
-      if (typeof window !== "undefined") {
-        const shown = () => { void this.run(); };
-        window.addEventListener("pageshow", shown);
-        this.unsubscribe.push(() => window.removeEventListener("pageshow", shown));
-      }
+      this.unsubscribe.push(onPhotoPageReturn(this.resume));
       this.synchronize();
     } catch {
       this.destroy();
@@ -111,7 +106,8 @@ export class PhotoRetentionController {
     try {
       const auth = this.options.auth.getSnapshot(), host = this.options.study.getSnapshot(), session = auth.session;
       const now = this.runtime.now();
-      if (auth.phase !== "signed_in" || !session || !Number.isFinite(now)
+      if ((typeof navigator !== "undefined" && navigator.onLine === false)
+        || auth.phase !== "signed_in" || !session || !Number.isFinite(now)
         || !id(session.accountId) || !isServiceInstant(session.authenticatedAt) || !isServiceInstant(session.expiresAt)
         || Date.parse(session.authenticatedAt) > now || Date.parse(session.expiresAt) <= now
         || ["destroyed", "signed_out", "checking", "no_membership"].includes(host.phase)
@@ -144,21 +140,43 @@ export class PhotoRetentionController {
   private synchronize(auto = true): void {
     if (this.disposed) return;
     const next = this.readAuthority();
+    if (!next && this.options.auth.getSnapshot().phase === "signed_out") this.lastCheck = null;
     if (next?.key === this.authority?.key && this.state.phase !== "idle") return;
     this.generation++; this.cancel(); this.authority = next;
-    if (!next) this.publish({ phase: "unavailable", issue: null, ...emptyCounts });
-    else if (auto) void this.start(next);
+    if (!next) {
+      this.publish({ phase: "unavailable", issue: null, ...emptyCounts });
+    } else if (auto) {
+      if (!this.returnPending && this.lastCheck?.key === next.key) this.publish(this.lastCheck.state);
+      else if (typeof document === "undefined" || document.visibilityState !== "hidden") void this.start(next);
+    }
   }
+  bindOfflineCleanup(cleanup: () => Promise<void>): () => void {
+    this.cleanupOffline = cleanup;
+    return () => { if (this.cleanupOffline === cleanup) this.cleanupOffline = null; };
+  }
+  resume = (): Promise<void> => {
+    this.returnPending = true;
+    return this.run();
+  };
   /** Explicit retry and page-resume entry point; no user permission or network requests. */
   run = (): Promise<void> => {
     if (this.disposed) return Promise.resolve();
     this.synchronize(false);
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      this.returnPending = false;
+      return this.cleanupOffline?.() ?? Promise.resolve();
+    }
     const authority = this.authority;
     if (!authority) return Promise.resolve();
-    if (this.flight) return this.flight.task;
+    if (this.flight) {
+      this.returnPending = false;
+      return this.flight.task;
+    }
     return this.start(authority);
   };
   private start(authority: Authority): Promise<void> {
+    this.lastCheck = null;
+    this.returnPending = false;
     const task = Promise.resolve().then(() => this.execute(flight));
     const flight: Flight = { authority, generation: this.generation, abort: new AbortController(), index: null, task };
     this.flight = flight;
@@ -194,14 +212,17 @@ export class PhotoRetentionController {
       this.close(flight);
       const current = this.current(flight);
       if (this.flight === flight) this.flight = null;
-      if (current && terminal) this.publish(terminal);
+      if (current && terminal) {
+        this.lastCheck = { key: flight.authority.key, state: terminal };
+        this.publish(terminal);
+      }
       // Direct reads above also fence expiry/changes even when a host failed to emit an event.
       else if (!this.disposed && this.authority?.key === flight.authority.key && this.readAuthority()?.key !== this.authority.key) this.synchronize();
     }
   }
   destroy(): void {
     if (this.disposed) return;
-    this.disposed = true; this.generation++; this.cancel(); this.authority = null;
+    this.disposed = true; this.generation++; this.cancel(); this.authority = null; this.cleanupOffline = null;
     for (const remove of this.unsubscribe.splice(0)) { try { remove(); } catch { /* Continue disposing all owned listeners. */ } }
     this.state = Object.freeze({ phase: "destroyed", issue: null, ...emptyCounts });
     for (const listener of this.listeners) { try { listener(); } catch { /* Dispose despite view failures. */ } }

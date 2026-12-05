@@ -6,6 +6,7 @@ import { TeacherReportWorkspace } from "./teacher-report/workspace";
 import { TeacherObservationsWorkspace } from "./teacher-observations/workspace";
 import { StudyWorkspaceController } from "./study/controller";
 import { StudentStudyWorkspace } from "./study/workspace";
+import { PhotoRetentionController } from "./capture/retention-controller";
 import { StudentCaptureWorkspace } from "./capture/workspace";
 import type { LoginSessionView, ServiceRole } from "@runners-high/contracts";
 import { SupervisionApp } from "./supervision-ui/app";
@@ -35,6 +36,7 @@ const initialSubscribe = () => () => undefined;
 export function App() {
   const [controller, setController] = useState<AuthController | null>(null);
   const [study, setStudy] = useState<StudyWorkspaceController | null>(null);
+  const [retention, setRetention] = useState<PhotoRetentionController | null>(null);
   const [revalidatingSession, setRevalidatingSession] = useState<LoginSessionView | null>(null);
   const auth = useSyncExternalStore(controller?.subscribe ?? initialSubscribe, controller?.getSnapshot ?? initialState, initialState);
   const [loginId, setLoginId] = useState("");
@@ -44,6 +46,8 @@ export function App() {
     const active = new AuthController(createAuthTransport());
     // The study host observes auth synchronously and survives a same-login refresh.
     const activeStudy = new StudyWorkspaceController({ auth: active });
+    const activeRetention = new PhotoRetentionController({ auth: active, study: activeStudy });
+    setRetention(activeRetention);
     setController(active);
     setStudy(activeStudy);
     const rememberForRefresh = active.subscribe(() => {
@@ -62,7 +66,7 @@ export function App() {
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh, true);
       window.removeEventListener("online", refresh, true);
-      rememberForRefresh(); activeStudy.destroy(); active.destroy();
+      rememberForRefresh(); activeRetention.destroy(); activeStudy.destroy(); active.destroy();
     };
   }, []);
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -79,11 +83,11 @@ export function App() {
     return <SupervisionApp session={auth.session} facilityId={membership.facilityId} facilityName={membership.facilityName}
       role={membership.role} onLogout={signOut} />;
   }
-  if (session && membership?.role === "student" && controller && study) {
+  if (session && membership?.role === "student" && controller && study && retention) {
     return <>
       {auth.phase === "checking" && <p role="status">로그인 상태를 확인하고 있습니다.</p>}
       <div hidden={auth.phase === "checking"}>
-        <StudentApp key={JSON.stringify([session.accountId, membership.membershipId])} auth={controller} study={study} onLogout={signOut} />
+        <StudentApp key={JSON.stringify([session.accountId, membership.membershipId])} auth={controller} study={study} retention={retention} onLogout={signOut} />
       </div>
     </>;
   }
@@ -133,7 +137,7 @@ export function App() {
       {auth.phase === "signed_in" && auth.session && <TeacherObservationsWorkspace session={auth.session} />}
       {auth.phase === "signed_in" && auth.session && <TeacherReportWorkspace session={auth.session} />}
       {study && <StudentStudyWorkspace controller={study} />}
-      {controller && study && <StudentCaptureWorkspace auth={controller} study={study} />}
+      {controller && study && retention && <StudentCaptureWorkspace auth={controller} study={study} retention={retention} />}
     </main>
     <footer className="site-footer">러너스하이 학습관</footer>
   </div>;

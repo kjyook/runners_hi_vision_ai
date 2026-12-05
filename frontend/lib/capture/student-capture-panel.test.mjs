@@ -68,7 +68,7 @@ function harness() {
     "../../lib/capture/browser-locks": { createBrowserCaptureLocks: () => ({}) },
     "../../lib/capture/photo-store": { createLocalPhotoStore: ports => { stores.push(ports); return {}; } },
     "../../lib/capture/scheduler": { browserCaptureTimer: {}, StudyCaptureProducer: Producer },
-    "../../lib/capture/maintenance": { startPhotoMaintenance: () => ({ stop() {} }) },
+    "../../lib/capture/maintenance": { createPhotoMaintenance: () => ({ run() {}, stop() {} }), onPhotoPageReturn: () => () => {} },
     "../../lib/capture/policy": { sameOwner, sameBinding: sameOwner },
     "./capture.module.css": {},
   };

@@ -4,7 +4,7 @@ import type { FindLocalPhotoResult } from "../../lib/capture/types.ts";
 import type { AuthController } from "../auth/controller.ts";
 import type { StudyWorkspaceController } from "../study/controller.ts";
 import { CaptureWorkspaceController, type ResumeCaptureAfterRejectedEnd } from "./workspace-controller.ts";
-import { PhotoRetentionController } from "./retention-controller.ts";
+import type { PhotoRetentionController } from "./retention-controller.ts";
 import { useLocalPhotoRelay } from "./photo-relay.ts";
 import "./workspace.css";
 
@@ -120,27 +120,26 @@ function PhotoRetentionStatus({ controller }: {controller: PhotoRetentionControl
     <button type="button" className="text-button" disabled={state.phase === "cleaning" || state.phase === "unavailable" || state.phase === "destroyed"} onClick={() => void controller.run()}>지난 사진 정리 다시 확인</button>
   </div>;
 }
-export function StudentCaptureWorkspace({ auth, study, onObservation, stopBeforeEnd }: {auth: AuthController; study: StudyWorkspaceController;
+export function StudentCaptureWorkspace({ auth, study, retention, onObservation, stopBeforeEnd }: {auth: AuthController; study: StudyWorkspaceController; retention: PhotoRetentionController;
   /** SPEC-018-WI-05: 판독 저장 알림(선택). 바뀌어도 촬영 컨트롤러를 다시 만들지 않는다. */
   onObservation?: OnObservation; stopBeforeEnd?: RefObject<(() => Promise<ResumeCaptureAfterRejectedEnd | null>) | null>}) {
   const observe = useRef(onObservation); observe.current = onObservation;
   const video = useRef<HTMLVideoElement>(null);
   const [controller, setController] = useState<CaptureWorkspaceController | null>(null);
   useLocalPhotoRelay(controller);
-  const [retention, setRetention] = useState<PhotoRetentionController | null>(null);
   const host = useSyncExternalStore(study.subscribe, study.getSnapshot, study.getSnapshot);
   const session = useSyncExternalStore(auth.subscribe, auth.getSnapshot, auth.getSnapshot);
   useEffect(() => {
     if (!video.current) return;
-    const cleanup = new PhotoRetentionController({ auth, study }); setRetention(cleanup);
     const owned = new CaptureWorkspaceController({ auth, study, video: video.current,
       requirePlanPolicy: import.meta.env?.VITE_CAPTURE_PLAN_POLICY_REQUIRED === "true",
       intervalSync: true,
       deliverPlanEvents: import.meta.env?.VITE_CAPTURE_PLAN_EVENT_DELIVERY === "true",
       onObservation: (envelope, capture) => observe.current?.(envelope, capture) });
+    const unbindCleanup = retention.bindOfflineCleanup(() => owned.cleanupOfflinePhotos());
     setController(owned);
-    return () => { owned.destroy(); cleanup.destroy(); };
-  }, [auth, study]);
+    return () => { unbindCleanup(); owned.destroy(); };
+  }, [auth, study, retention]);
   const visible = session.phase === "signed_in" && host.memberships.some(m => m.role === "student");
   useLayoutEffect(() => {
     if (!controller || !stopBeforeEnd) return;
@@ -149,7 +148,7 @@ export function StudentCaptureWorkspace({ auth, study, onObservation, stopBefore
   }, [controller, stopBeforeEnd]);
   return <section className="student-capture-workspace" aria-labelledby="student-capture-title" hidden={!visible}>
     <video ref={video} autoPlay muted playsInline className="capture-preview" aria-label="카메라 미리보기" />
-    {retention && <PhotoRetentionStatus controller={retention} />}
+    <PhotoRetentionStatus controller={retention} />
     {controller && <CaptureControls controller={controller} photoLookupKey={JSON.stringify([session.session?.accountId, session.session?.authenticatedAt, host.selectedMembershipId, host.connection?.deviceId])} />}
   </section>;
 }

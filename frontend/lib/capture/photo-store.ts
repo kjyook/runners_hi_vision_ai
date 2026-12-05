@@ -295,8 +295,6 @@ export function createLocalPhotoStore(ports: LocalPhotoStorePorts): LocalPhotoSt
       if (digest !== input.capture.imageRef?.contentHash) fail("invalid_input");
       budgetLease = await acquire(BUDGET_LOCK, signal);
       owned(input.capture, signal);
-      await cleanup(signal);
-      owned(input.capture, signal);
       lease = await acquire(photoLock(input.evidenceId), signal);
       owned(input.capture, signal);
       const directory = await folder(input.folderId, input.capture);
@@ -328,9 +326,9 @@ export function createLocalPhotoStore(ports: LocalPhotoStorePorts): LocalPhotoSt
         createdIndex = true;
         owned(input.capture, signal);
       }
+      if (row.lastFailure === "file_conflict") fail("file_conflict");
       if (row.ref.localState === "deleted" || row.ref.localState === "deleting"
         || currentTime() >= Date.parse(row.ref.localExpiresAt)) fail("expired");
-      if (row.lastFailure === "file_conflict") fail("file_conflict");
       await permission(directory);
       owned(input.capture, signal);
       const handle = await file(directory, row.fileName);
