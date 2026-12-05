@@ -32,7 +32,7 @@ async function fixture(){
  const runtime={now:()=>now,digestOwner:async value=>Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([value.accountId,value.facilityId,value.studentId,value.deviceId])))).toString("hex"),
   openPhotos:async name=>{opened.push(name);return index;},createLocks:()=>lockPort,
   createStore:value=>{ports.push(value);observedOwners.push(value.currentOwner());const actual=createLocalPhotoStore(value);return{...actual,cleanup:async signal=>{cleanupCalls++;return actual.cleanup(signal);}};}};
- return{auth,study,runtime,index,rows,files,locks,opened,ports,observedOwners,expired,fresh,setPermission:value=>{permission=value;},get requestPermissions(){return requestPermissions;},get closed(){return closed;},get cleanupCalls(){return cleanupCalls;}};
+ return{auth,study,runtime,index,rows,files,locks,opened,ports,observedOwners,expired,fresh,save,setNow:value=>{now=value;},setPermission:value=>{permission=value;},get requestPermissions(){return requestPermissions;},get closed(){return closed;},get cleanupCalls(){return cleanupCalls;}};
 }
 
 test("startup controller uses actual photo store before capture prepare and preserves original expiry",async()=>{
@@ -57,4 +57,46 @@ test("denied permission and modified original stay visible failures with no auto
   await controller.run();assert.equal(f.files.size,2);assert.equal(controller.getSnapshot().issue,"cleanup_failed");
   assert.equal(f.rows.get("evidence-old").lastFailure,"file_conflict");assert.equal(f.rows.get("evidence-old").ref.localExpiresAt,f.expired.localExpiresAt);assert.equal(f.locks.size,0);assert.equal(f.requestPermissions,0);
  }finally{controller.destroy();}
+});
+
+test("same-day and multi-day returns drain every due indexed photo and preserve newer files", async () => {
+ const originalDocument = globalThis.document;
+ const doc = Object.assign(new globalThis.EventTarget(), {visibilityState:"visible"});
+ globalThis.document = doc;
+ let controller;
+ try {
+  const f = await fixture();
+  const auth = f.auth.getSnapshot();
+  f.auth.set({...auth,session:{...auth.session,authenticatedAt:new Date(base).toISOString(),expiresAt:new Date(base+30*day).toISOString()}});
+  const boundary = base + 7 * day;
+  f.setNow(boundary - 60000);
+  controller = new PhotoRetentionController({auth:f.auth, study:f.study, runtime:f.runtime});
+  await until(() => controller.getSnapshot().phase === "ready");
+  assert.equal(f.files.size, 2);
+  async function returnAt(time) {
+   doc.visibilityState = "hidden";
+   doc.dispatchEvent(new globalThis.Event("visibilitychange"));
+   f.setNow(time);
+   doc.visibilityState = "visible";
+   doc.dispatchEvent(new globalThis.Event("visibilitychange"));
+   await until(() => controller.getSnapshot().phase === "ready");
+  }
+  await returnAt(boundary);
+  assert.equal(f.rows.get("evidence-old").ref.localState, "deleted");
+  assert.equal(f.rows.get("evidence-new").ref.localState, "stored");
+  await f.save("after-return");
+  f.setNow(base + 14 * day);
+  await f.save("still-fresh");
+  assert.equal(f.files.size, 3, "a save may check capacity but must not purge expired files");
+  await returnAt(base + 15 * day);
+  assert.equal(controller.getSnapshot().deleted, 2);
+  assert.equal(f.rows.get("evidence-new").ref.localState, "deleted");
+  assert.equal(f.rows.get("evidence-after-return").ref.localState, "deleted");
+  assert.equal(f.rows.get("evidence-still-fresh").ref.localState, "stored");
+  assert.equal(f.files.size, 1);
+  assert.equal(f.cleanupCalls, 3);
+ } finally {
+  controller?.destroy();
+  if (originalDocument === undefined) delete globalThis.document; else globalThis.document = originalDocument;
+ }
 });

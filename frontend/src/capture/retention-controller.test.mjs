@@ -20,6 +20,7 @@ function fixture(overrides={},states={}){
   openPhotos:async name=>{calls.opens++;calls.names.push(name);return index;},createLocks:()=>({tryAcquire:async()=>null}),
   createStore:ports=>{calls.factories++;calls.ports.push(ports);return{save:async()=>{},read:async()=>{},cleanup:async signal=>{calls.cleanup++;calls.signals.push(signal);return[];}};},...overrides};
  const controller=new PhotoRetentionController({auth,study,runtime});
+ if(states.cleanupOffline)controller.bindOfflineCleanup(states.cleanupOffline);
  return{auth,study,calls,runtime,index,controller,setNow(value){now=value;}};
 }
 async function done(f){await f.controller.run();return f.controller.getSnapshot();}
@@ -122,10 +123,54 @@ test("resume events trigger cleanup with no capture setup; destruction removes a
  const doc={visibilityState:"visible",addEventListener:(key,fn)=>documentListeners.set(key,fn),removeEventListener:(key,fn)=>{if(documentListeners.get(key)===fn)documentListeners.delete(key);}};
  const win={addEventListener:(key,fn)=>windowListeners.set(key,fn),removeEventListener:(key,fn)=>{if(windowListeners.get(key)===fn)windowListeners.delete(key);}};
  globalThis.document=doc;globalThis.window=win;
- try{const f=fixture();await done(f);doc.visibilityState="hidden";documentListeners.get("visibilitychange")();await turn();assert.equal(f.calls.cleanup,1);
-  doc.visibilityState="visible";documentListeners.get("visibilitychange")();await done(f);assert.equal(f.calls.cleanup,2);
-  windowListeners.get("pageshow")();await done(f);assert.equal(f.calls.cleanup,3);f.controller.destroy();assert.equal(documentListeners.size,0);assert.equal(windowListeners.size,0);
+ try {
+  const f = fixture();
+  await turn();
+  windowListeners.get("pageshow")();
+  await turn();
+  assert.equal(f.calls.cleanup, 1, "initial pageshow must not repeat the login scan");
+  doc.visibilityState = "hidden";
+  documentListeners.get("visibilitychange")();
+  await turn();
+  assert.equal(f.calls.cleanup, 1);
+  windowListeners.get("pagehide")();
+  doc.visibilityState = "visible";
+  documentListeners.get("visibilitychange")();
+  await turn();
+  windowListeners.get("pageshow")();
+  await turn();
+  assert.equal(f.calls.cleanup, 2, "paired events still coalesce after the first scan finished");
+  f.study.set({...hostState(),connection:null});
+  f.study.set(hostState());
+  await turn();
+  assert.equal(f.calls.cleanup, 2, "a device reconnect alone is not a new login");
+  windowListeners.get("pagehide")();
+  f.study.set({...hostState(),connection:null});
+  windowListeners.get("pageshow")();
+  f.study.set(hostState());
+  await turn();
+  assert.equal(f.calls.cleanup, 3, "a pending return runs after device confirmation");
+  f.controller.destroy();
+  assert.equal(documentListeners.size, 0);
+  assert.equal(windowListeners.size, 0);
  }finally{if(previousDocument===undefined)delete globalThis.document;else globalThis.document=previousDocument;if(previousWindow===undefined)delete globalThis.window;else globalThis.window=previousWindow;}
+});
+test("offline returns use only the live folder path, even if a stale device snapshot remains", async () => {
+ const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+ const network = {onLine:true};
+ Object.defineProperty(globalThis, "navigator", {configurable:true, value:network});
+ let offlineCalls = 0;
+ const f = fixture({}, {cleanupOffline:async () => { offlineCalls++; }});
+ try {
+  await turn();
+  network.onLine = false;
+  await f.controller.run();
+  assert.equal(offlineCalls, 1);
+  assert.equal(f.calls.opens, 1);
+ } finally {
+  f.controller.destroy();
+  if (original) Object.defineProperty(globalThis, "navigator", original); else delete globalThis.navigator;
+ }
 });
 test("partial constructor subscription failure releases the first subscription",()=>{
  const auth=source(authState());assert.throws(()=>new PhotoRetentionController({auth,study:{getSnapshot:()=>hostState(),subscribe(){throw Error("private");}}}),/cleanup_failed/);

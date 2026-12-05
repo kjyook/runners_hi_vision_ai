@@ -4,15 +4,34 @@ export interface PhotoMaintenance {
   run(): Promise<void>;
   stop(): void;
 }
-/** Startup/resume and daily cleanup. Closing the app necessarily postpones filesystem operations. */
-export function startPhotoMaintenance(store: Pick<LocalPhotoStore, "cleanup">, onFailure: () => void,
-  intervalMs = 86_400_000): PhotoMaintenance {
-  if (!Number.isSafeInteger(intervalMs) || intervalMs < 1 || intervalMs > 2_147_483_647)
-    throw new Error("invalid_cleanup_interval");
+/** A hidden tab and a restored page can both notify the same return. Consume it once. */
+export function onPhotoPageReturn(onReturn: () => void): () => void {
+  const doc = typeof document === "undefined" ? null : document;
+  const win = typeof window === "undefined" ? null : window;
+  let away = doc?.visibilityState === "hidden";
+  const hide = () => { away = true; };
+  const show = () => {
+    if (!away || doc?.visibilityState === "hidden") return;
+    away = false;
+    onReturn();
+  };
+  const visibility = () => { if (doc?.visibilityState === "hidden") hide(); else show(); };
+  doc?.addEventListener("visibilitychange", visibility);
+  win?.addEventListener("pagehide", hide);
+  win?.addEventListener("pageshow", show);
+  return () => {
+    doc?.removeEventListener("visibilitychange", visibility);
+    win?.removeEventListener("pagehide", hide);
+    win?.removeEventListener("pageshow", show);
+  };
+}
+
+/** Owns a cancellable cleanup pass. The authenticated host chooses when to run it. */
+export function createPhotoMaintenance(store: Pick<LocalPhotoStore, "cleanup">, onFailure: () => void): PhotoMaintenance {
   let running: Promise<void> | null = null;
   let stopped = false;
   const abort = new AbortController();
-  const failed = () => { if (!stopped) { try { onFailure(); } catch { /* Keep scheduling after a notification error. */ } } };
+  const failed = () => { if (!stopped) { try { onFailure(); } catch { /* A failed notification must not prevent a later retry. */ } } };
   const run = (): Promise<void> => {
     if (stopped) return Promise.resolve();
     if (running) return running;
@@ -21,16 +40,8 @@ export function startPhotoMaintenance(store: Pick<LocalPhotoStore, "cleanup">, o
     }, failed).finally(() => { running = null; });
     return running;
   };
-  const timer = globalThis.setInterval(() => { void run(); }, intervalMs);
-  const resume = () => { if (document.visibilityState === "visible") void run(); };
-  const pageshow = () => { void run(); };
-  if (typeof document !== "undefined") document.addEventListener("visibilitychange", resume);
-  if (typeof window !== "undefined") window.addEventListener("pageshow", pageshow);
-  void run();
   return { run, stop() {
-    if (stopped) return;
-    stopped = true; abort.abort(); globalThis.clearInterval(timer);
-    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", resume);
-    if (typeof window !== "undefined") window.removeEventListener("pageshow", pageshow);
+    stopped = true;
+    abort.abort();
   } };
 }

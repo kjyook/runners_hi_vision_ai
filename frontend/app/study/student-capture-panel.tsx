@@ -7,7 +7,7 @@ import { createBrowserCamera, type BrowserCamera } from "../../lib/capture/brows
 import { createBrowserCaptureLocks } from "../../lib/capture/browser-locks";
 import { createLocalPhotoStore } from "../../lib/capture/photo-store";
 import { browserCaptureTimer, StudyCaptureProducer, type CaptureProducerState } from "../../lib/capture/scheduler";
-import { startPhotoMaintenance } from "../../lib/capture/maintenance";
+import { createPhotoMaintenance, onPhotoPageReturn, type PhotoMaintenance } from "../../lib/capture/maintenance";
 import { sameBinding, sameOwner } from "../../lib/capture/policy";
 import type {
   CaptureOwner, CapturePolicy, CaptureProducerEvent, CaptureSessionBinding, CaptureStoragePolicy,
@@ -46,6 +46,12 @@ const describeProducerIssue = (issue: string) => issue.startsWith("camera_")
     ?? "카메라 오류로 촬영이 중단됐습니다. 카메라를 다시 준비해 주세요."
   : producerIssues[issue] ?? "촬영이 중단됐습니다. 학습 상태와 카메라를 확인한 뒤 다시 시작해 주세요.";
 
+function photoOwner(controller: StudentStudyController): CaptureOwner | null {
+  const s = controller.getSnapshot();
+  return s.query && !["signed_out", "unauthorized", "destroyed"].includes(s.phase)
+    ? { facilityId: s.query.facilityId, studentId: s.query.studentId, deviceId: s.query.deviceId } : null;
+}
+
 /** Authenticated host supplies policies, the durable index and downstream analysis/delivery adapters. */
 export function StudentCapturePanel(props: StudentCapturePanelProps) {
   const { controller, index, policy, storagePolicy, cameraConfig, initialFolderId,
@@ -66,11 +72,7 @@ export function StudentCapturePanel(props: StudentCapturePanelProps) {
   const [preparing, setPreparing] = useState(false);
   const [state, setState] = useState<CaptureProducerState>(idle);
   const [message, setMessage] = useState<string | null>(null);
-  const owner = (): CaptureOwner | null => {
-    const s = controller.getSnapshot();
-    return s.query && !["signed_out", "unauthorized", "destroyed"].includes(s.phase)
-      ? { facilityId: s.query.facilityId, studentId: s.query.studentId, deviceId: s.query.deviceId } : null;
-  };
+  const owner = () => photoOwner(controller);
 
   useEffect(() => {
     if (!video.current) return;
@@ -79,11 +81,7 @@ export function StudentCapturePanel(props: StudentCapturePanelProps) {
     // A replacement runtime owns new resources. Readiness from its predecessor is invalid.
     cameraAttempt.current++;
     setCameraReady(false); setPreparing(false); setState(idle); setMessage(null); setFolderReady(false);
-    const currentOwner = (): CaptureOwner | null => {
-      const s = controller.getSnapshot();
-      return s.query && !["signed_out", "unauthorized", "destroyed"].includes(s.phase)
-        ? { facilityId: s.query.facilityId, studentId: s.query.studentId, deviceId: s.query.deviceId } : null;
-    };
+    const currentOwner = () => photoOwner(controller);
     let previousOwner = currentOwner();
     const camera = createBrowserCamera({ video: video.current, mimeType: policy.mimeType, ...cameraConfig });
     const locks = createBrowserCaptureLocks();
@@ -136,9 +134,6 @@ export function StudentCapturePanel(props: StudentCapturePanelProps) {
       if (active.binding && !sameBinding(active.binding, controller.captureBinding())) stop();
     });
     const visibility = () => { if (document.visibilityState !== "visible") stop(); };
-    const maintenance = startPhotoMaintenance(store, () => {
-      if (current) setMessage("보관 기간이 지난 사진 일부를 정리하지 못했습니다. 저장 폴더 권한을 확인해 주세요.");
-    });
     window.addEventListener("pagehide", stop); window.addEventListener("offline", stop);
     document.addEventListener("visibilitychange", visibility);
     const restoreAttempt = ++folderAttempt.current;
@@ -155,7 +150,7 @@ export function StudentCapturePanel(props: StudentCapturePanelProps) {
       }
     }).catch(() => { if (current) setMessage("이전에 선택한 저장 폴더를 확인할 수 없습니다."); });
     return () => {
-      current = false; abort.abort(); maintenance.stop(); unsubscribe(); unwatchCamera(); unbind(); stop();
+      current = false; abort.abort(); unsubscribe(); unwatchCamera(); unbind(); stop();
       window.removeEventListener("pagehide", stop); window.removeEventListener("offline", stop);
       document.removeEventListener("visibilitychange", visibility);
       if (runtime.current === active) runtime.current = null;
@@ -166,6 +161,30 @@ export function StudentCapturePanel(props: StudentCapturePanelProps) {
     storagePolicy.version, storagePolicy.retentionDays, storagePolicy.maxLocalImageBytes,
     storagePolicy.minFreeBytes, storagePolicy.maxTransferGraceMs,
     cameraConfig.width, cameraConfig.height, cameraConfig.jpegQuality]);
+
+  useEffect(() => {
+    let activeOwner: CaptureOwner | null = null;
+    let maintenance: PhotoMaintenance | null = null;
+    const confirmOwner = () => {
+      const next = photoOwner(controller);
+      if (next === activeOwner || sameOwner(activeOwner, next)) return;
+      maintenance?.stop();
+      maintenance = null;
+      activeOwner = next;
+      if (!next) return;
+      // This legacy host has no live offline folder grant. Defer its sweep until online.
+      const currentOwner = () => (typeof navigator === "undefined" || navigator.onLine !== false)
+        && sameOwner(next, photoOwner(controller)) ? next : null;
+      const store = createLocalPhotoStore({ index, locks: createBrowserCaptureLocks(), clock: { now: Date.now },
+        currentOwner, authorizeRequest: async () => false, freeBytes: async () => null });
+      maintenance = createPhotoMaintenance(store, () => setMessage("보관 기간이 지난 사진 일부를 정리하지 못했습니다. 저장 폴더 권한을 확인해 주세요."));
+      if (document.visibilityState !== "hidden") void maintenance.run();
+    };
+    const unsubscribe = controller.subscribe(confirmOwner);
+    const stopListening = onPhotoPageReturn(() => { void maintenance?.run(); });
+    confirmOwner();
+    return () => { unsubscribe(); stopListening(); maintenance?.stop(); };
+  }, [controller, index]);
 
   const chooseFolder = async () => {
     const selectedOwner = owner(), life = lifetime.current;

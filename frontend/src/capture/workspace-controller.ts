@@ -6,7 +6,7 @@ import { createBrowserCamera, type BrowserCamera } from "../../lib/capture/brows
 import { createBrowserCaptureLocks } from "../../lib/capture/browser-locks.ts";
 import { openLocalPhotoIndex } from "../../lib/capture/indexed-db.ts";
 import { createLocalPhotoStore } from "../../lib/capture/photo-store.ts";
-import { startPhotoMaintenance, type PhotoMaintenance } from "../../lib/capture/maintenance.ts";
+import { createPhotoMaintenance, type PhotoMaintenance } from "../../lib/capture/maintenance.ts";
 import { StudyCaptureProducer, type CaptureProducerState, type CaptureProducerPorts } from "../../lib/capture/scheduler.ts";
 import { sameBinding, sameOwner } from "../../lib/capture/policy.ts";
 import type { FindLocalPhotoResult, ReadLocalPhotoResult, LocalPhotoIndex, LocalPhotoStore, LocalPhotoStorePorts, LocalPhotoRecord, LocalFolderRecord, CaptureSessionBinding, CaptureTimeReading, PhotoDirectoryHandle, CaptureProducerEvent } from "../../lib/capture/types.ts";
@@ -74,7 +74,7 @@ export interface CaptureWorkspaceRuntime {
   readonly createProducer: (ports: CaptureProducerPorts) => Producer;
   readonly createBehaviorModel: () => BehaviorModelRunner;
   readonly createDispatcher: (options: DeliveryDispatcherOptions) => Dispatcher;
-  readonly maintenance: (store: Pick<LocalPhotoStore, "cleanup">, onFailure: () => void, intervalMs: number) => PhotoMaintenance;
+  readonly maintenance: (store: Pick<LocalPhotoStore, "cleanup">, onFailure: () => void) => PhotoMaintenance;
   readonly chooseFolder: () => Promise<PhotoDirectoryHandle>;
 }
 const browserTimer: DeliveryTimer = { now: () => Date.now(), set: (cb, ms) => setTimeout(cb, ms), clear: h => clearTimeout(h as ReturnType<typeof setTimeout>) };
@@ -106,7 +106,7 @@ function browserRuntime(): CaptureWorkspaceRuntime {
     createTransport: () => createCaptureCookieTransport(), createPlanPolicyTransport: createCapturePlanPolicyTransport, createTime: createCaptureTimeSource,
     createProtocol: options => new CaptureProtocolController(options), createCamera: createBrowserCamera,
     createStore: createLocalPhotoStore, createLocks: createBrowserCaptureLocks,
-    createProducer: ports => new StudyCaptureProducer(ports), createBehaviorModel: () => createBrowserBehaviorModelRunner(), createDispatcher: options => new DeliveryDispatcher(options), maintenance: startPhotoMaintenance,
+    createProducer: ports => new StudyCaptureProducer(ports), createBehaviorModel: () => createBrowserBehaviorModelRunner(), createDispatcher: options => new DeliveryDispatcher(options), maintenance: createPhotoMaintenance,
     async chooseFolder() {
       const picker = (globalThis as typeof globalThis & { showDirectoryPicker?: (options: {mode: "readwrite"}) => Promise<PhotoDirectoryHandle> }).showDirectoryPicker;
       if (typeof picker !== "function") throw new Error("unsupported");
@@ -362,6 +362,10 @@ export class CaptureWorkspaceController {
     return browserOffline() && this.resourceCurrent(r) && proof && r.folder === proof.folder
       && this.state.folder === "ready" && host.phase === "disconnected" && host.connection === null && host.issue === null
       ? proof : null;
+  }
+  async cleanupOfflinePhotos(): Promise<void> {
+    const r = this.resources;
+    if (r && this.offlineRetention(r)) await r.maintenance.run();
   }
   private usablePolicy(r: Resources, stream: CaptureStreamBinding | null) {
     const policy = r.planPolicy?.activePolicy();
@@ -699,7 +703,6 @@ export class CaptureWorkspaceController {
       nextLeaseToken: () => this.nextId(), timer: runtime.timer, pollMs: settings.delivery.pollMs });
     rollback.push(() => dispatcher.stop());
     const maintenance = runtime.maintenance({ cleanup: async signal => {
-      if (!browserOffline()) return store.cleanup(signal);
       const proof = this.offlineRetention(r);
       if (!proof) throw new Error("unauthorized");
       // The offline proof authorizes only deletion from the folder verified in this live page.
@@ -723,7 +726,7 @@ export class CaptureWorkspaceController {
       return cleanupStore.cleanup(signal);
     } }, () => {
       if (this.resourceCurrent(r)) this.publish({ issue: "cleanup_failed" });
-    }, settings.maintenanceIntervalMs);
+    });
     rollback.push(() => maintenance.stop());
     const r: Resources = { owner, settings, photos, delivery, plans, time, transport, protocol, planPolicy, camera, producer, dispatcher, analysis, maintenance, evidence, interval, store, folder: null, pendingFolder: null, offlineRetention: null, disposeSubscriptions: [], grantAbort: new AbortController(), evidencePass: null, nextEvidencePoll: -Infinity, lastEvidenceScan: -Infinity, evidenceScanRequested: true, activePlan: null, lastStop: null, planDirty: true, planDrain: null };
     installed = r; this.resources = r;

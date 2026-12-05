@@ -2,6 +2,7 @@ import type { NavigationResponse, NavStudySessionView, SessionLinkRequest, Sessi
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { AuthController } from "../auth/controller";
 import { StudentCaptureWorkspace } from "../capture/workspace";
+import type { PhotoRetentionController } from "../capture/retention-controller";
 import type { ResumeCaptureAfterRejectedEnd } from "../capture/workspace-controller";
 import { endStudySession, type BeforeStudyEnd } from "./study-end";
 import { useSearchParams } from "../ui/router";
@@ -31,7 +32,7 @@ const ISSUE_TEXT: Readonly<Record<string, string>> = {
 };
 const ACTION_TEXT = { start: "학습 시작", pause: "휴식하기", resume: "휴식 끝내기", end: "학습 끝내기" } as const;
 
-export function StudyView({ auth }: { auth: AuthController }) {
+export function StudyView({ auth, retention }: { auth: AuthController; retention: PhotoRetentionController }) {
   const { api, today, study } = useStudent();
   const ws = useSyncExternalStore(study.subscribe, study.getSnapshot, study.getSnapshot);
   const team = ws.study.snapshot?.session ?? null;
@@ -87,7 +88,7 @@ export function StudyView({ auth }: { auth: AuthController }) {
       <Card title="카메라 측정" extra={<span className={cx(styles.small, styles.muted)}>{reportText(report.phase, report.lastSentAt)}</span>}>
         <EstimateNote>사진은 이 기기에만 저장돼요. 감독관에게는 사진 없이 다섯 관찰 값과 사진 ID만 1분마다 전달돼요.</EstimateNote>
         <div style={{ marginTop: 10 }}>
-          <StudentCaptureWorkspace auth={auth} study={study} stopBeforeEnd={stopCaptureBeforeEnd}
+          <StudentCaptureWorkspace auth={auth} study={study} retention={retention} stopBeforeEnd={stopCaptureBeforeEnd}
             onObservation={(envelope, capture) => reporter.observe(envelope, capture)} />
         </div>
         {report.phase === "failed" && <p className={cx(styles.small, styles.error)}>감독관 상태 보고 재시도 중: {report.issue}</p>}
