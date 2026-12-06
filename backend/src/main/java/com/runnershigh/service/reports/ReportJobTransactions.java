@@ -33,19 +33,23 @@ public final class ReportJobTransactions {
     private Grant grant(String facility,String date){var registry=Objects.requireNonNull(currentRegistry.get());String at=now();var selected=registry.select(facility,date,at);require(selected!=null);return new Grant(registry.version(),selected);}
     private void activeFacility(String facility,boolean shared){var rows=jdbc.queryForList("SELECT facility_id,status FROM rhv_facility WHERE facility_id=? "+(shared?"FOR SHARE":"FOR UPDATE"),facility);require(rows.size()==1&&Objects.equals(rows.getFirst().get("facility_id"),facility)&&Objects.equals(rows.getFirst().get("status"),"active"));}
     public <T>T execute(String facilityId,String serviceDate,Function<Context,T> operation){
-        return execute(facilityId,serviceDate,false,operation);
+        return execute(facilityId,serviceDate,false,false,operation);
     }
     /** Short student/job phases share identity locks; directory/facility mutations retain their exclusive barrier. */
     public <T>T executeBounded(String facilityId,String serviceDate,Function<Context,T> operation){
-        return execute(facilityId,serviceDate,true,operation);
+        return execute(facilityId,serviceDate,true,true,operation);
     }
-    private <T>T execute(String facilityId,String serviceDate,boolean shared,Function<Context,T> operation){
+    /** Serialize the facility snapshot while other facilities may publish under the same directory revision. */
+    public <T>T executeFacility(String facilityId,String serviceDate,Function<Context,T> operation){
+        return execute(facilityId,serviceDate,true,false,operation);
+    }
+    private <T>T execute(String facilityId,String serviceDate,boolean sharedDirectory,boolean sharedFacility,Function<Context,T> operation){
         require(id(facilityId)&&serviceDate!=null&&serviceDate.matches("\\d{4}-\\d{2}-\\d{2}")&&instant(serviceDate+"T00:00:00.000Z"));Objects.requireNonNull(operation);
         if(TransactionSynchronizationManager.isActualTransactionActive())throw new IllegalStateException("report_job_requires_outermost_transaction");
         return transaction.execute(status->{
-            var rows=jdbc.queryForList("SELECT 1 AS singleton,current_revision AS revision FROM rhv_report_roster_history WHERE directory_revision=0 "+(shared?"FOR SHARE":"FOR UPDATE"));require(rows.size()==1&&count(rows.getFirst().get("singleton"),1)&&countValue(rows.getFirst().get("singleton"))==1&&count(rows.getFirst().get("revision"),1));
-            activeFacility(facilityId,shared);Grant initial=grant(facilityId,serviceDate);var context=new Context(initial,now());
-            try{T result=operation.apply(context);context.accepting=false;for(Runnable validator:List.copyOf(context.validators))validator.run();context.alive();activeFacility(facilityId,shared);Grant last=grant(facilityId,serviceDate);require(initial.equals(last)&&compare(now(),context.startedAt)>=0);return result;}
+            var rows=jdbc.queryForList("SELECT 1 AS singleton,current_revision AS revision FROM rhv_report_roster_history WHERE directory_revision=0 "+(sharedDirectory?"FOR SHARE":"FOR UPDATE"));require(rows.size()==1&&count(rows.getFirst().get("singleton"),1)&&countValue(rows.getFirst().get("singleton"))==1&&count(rows.getFirst().get("revision"),1));
+            activeFacility(facilityId,sharedFacility);Grant initial=grant(facilityId,serviceDate);var context=new Context(initial,now());
+            try{T result=operation.apply(context);context.accepting=false;for(Runnable validator:List.copyOf(context.validators))validator.run();context.alive();activeFacility(facilityId,sharedFacility);Grant last=grant(facilityId,serviceDate);require(initial.equals(last)&&compare(now(),context.startedAt)>=0);return result;}
             finally{context.active=false;}
         });
     }

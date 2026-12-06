@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import com.runnershigh.service.aggregation.AggregationSupport;
 import com.runnershigh.service.intervals.StudyIntervalWire;
 import com.runnershigh.service.retention.StudyRetentionJob;
+import static com.runnershigh.service.retention.RetentionPollFixture.pollFacility;
 import com.runnershigh.service.shared.ServiceTime;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -315,7 +316,7 @@ class StudentNavHttpTest {
         assertEquals(0, rows("rhv_nav_focus_day"));
 
         testClock.fixed = detailExpiry.minusMillis(1);
-        assertTrue(studyRetention.runOnce().failedPhases().isEmpty());
+        assertTrue(pollFacility(studyRetention, "facility").failedPhases().isEmpty());
         assertEquals(0, archivedDays());
         assertEquals(3, rows("rhv_study_interval_revision"));
 
@@ -329,19 +330,20 @@ class StudentNavHttpTest {
                 END
                 """);
         try {
-            assertTrue(studyRetention.runOnce().failedPhases().contains("interval_stats"));
+            assertTrue(pollFacility(studyRetention, "facility").failedPhases().contains("interval_stats"));
             assertEquals(0, rows("rhv_nav_focus_day"), "failed archive rolls back the student day and its hours");
             assertEquals(0, daysWithHourlyStats());
             assertEquals(3, rows("rhv_study_interval_revision"), "durable summaries precede deletion");
         } finally {
             jdbc.execute("DROP TRIGGER reject_archive_fixture");
+            testClock.fixed = detailExpiry.plusSeconds(5);
         }
 
-        assertTrue(studyRetention.runOnce().failedPhases().isEmpty());
+        assertTrue(pollFacility(studyRetention, "facility").failedPhases().isEmpty());
         assertEquals(2, archivedDays(), "including the next calendar day crossed by a source window");
         assertEquals(0, daysWithHourlyStats(), "no time-of-day stats are materialized for either archive");
         assertEquals(3, rows("rhv_study_interval_revision"), "archive-only poll");
-        assertTrue(studyRetention.runOnce().failedPhases().isEmpty());
+        assertTrue(pollFacility(studyRetention, "facility").failedPhases().isEmpty());
         assertEquals(1, rows("rhv_study_interval_revision"));
         assertEquals(1, rows("rhv_study_sync_control WHERE student_id<>''"));
 
@@ -353,7 +355,7 @@ class StudentNavHttpTest {
         compactDay(day.plusDays(1), nextDaytime.plusSeconds(3600), "following-day-late");
         assertEquals(nextAfterFirstExpiry.get("focus"), daily(login("student"), day.plusDays(1)).get("focus"));
         testClock.fixed = detailExpiry.plusSeconds(86_400);
-        assertTrue(studyRetention.runOnce().failedPhases().isEmpty());
+        assertTrue(pollFacility(studyRetention, "facility").failedPhases().isEmpty());
         assertEquals(0, rows("rhv_study_interval_revision"));
         assertRetainedFocus(daily(login("student"), day.plusDays(1)), nextDaytime.plusSeconds(900), 90);
         var week = json(get(login("student"), "/api/student-nav/reports/weekly?weekStart=" + day));

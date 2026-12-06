@@ -6,6 +6,7 @@
 
 | 문서 | 범위 |
 | --- | --- |
+| [서버 보관 배치의 학습관별 선점](facility-retention-results.md) | SPEC-031의 동시 삭제, 연결 중단·재선점, 고정 기한의 잔여 확인 및 워커 수별 측정 |
 | [등록 기기 권한 진행](device-registration-results.md) | SPEC-008 v3 WI-01 기기provider·공통108/helper12/migration2/wire4 PASS·추가HTTP 및 통합 진행, 전체근거Java/서비스/운영 미완료 |
 | [학생 명부·담당 배정 진행](service-roster-results.md) | SPEC-006 v1 WI-03 source-v4·실MySQL/Vite/Chrome·최종 독립검증/리뷰PASS·V01/C01/R1해결. 새Node172·불변Java758 유지·운영/PR 후속 |
 | [계정 인증·현재 권한·Vite 접속](service-auth-results.md) | SPEC-006 v1 WI-02 source-v2·실제 Spring/MySQL/Vite·전체901검사·Chrome 역할/회수, R1 수정/기존DB업그레이드 PASS·독립 검증/최종 리뷰 PASS·운영/전체 서비스/게시 미완료 |

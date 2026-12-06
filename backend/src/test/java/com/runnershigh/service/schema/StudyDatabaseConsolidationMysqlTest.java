@@ -48,10 +48,14 @@ class StudyDatabaseConsolidationMysqlTest {
     }
 
     @Test
-    void installsExactlyThe37BaseTablesFromScratch() {
+    void retainsThe37ConsolidatedTablesAndAddsOnlyTheFacilityRetentionQueue() {
         var data = source(FRESH);
+        Flyway.configure().dataSource(data).target("49").load().migrate();
+        var jdbc = new JdbcTemplate(data);
+        assertEquals(37, TABLES.size());
+        assertEquals(new TreeSet<>(TABLES), new TreeSet<>(baseTables(jdbc)));
         Flyway.configure().dataSource(data).load().migrate();
-        assertTables(new JdbcTemplate(data));
+        assertTables(jdbc);
     }
 
     @Test
@@ -101,8 +105,9 @@ class StudyDatabaseConsolidationMysqlTest {
     }
 
     private static void assertTables(JdbcTemplate jdbc) {
-        assertEquals(new TreeSet<>(TABLES), new TreeSet<>(baseTables(jdbc)));
-        assertEquals(37, TABLES.size());
+        var expected = new TreeSet<>(TABLES);
+        expected.add("rhv_study_retention_work");
+        assertEquals(expected, new TreeSet<>(baseTables(jdbc)));
     }
 
     private static List<String> baseTables(JdbcTemplate jdbc) {

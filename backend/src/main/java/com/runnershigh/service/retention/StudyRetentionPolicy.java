@@ -40,6 +40,12 @@ public record StudyRetentionPolicy(boolean enabled) {
         return cutoff(now, REPORT_DAYS).toString();
     }
 
+    Instant nextCutoffAt(Instant now) {
+        var local = now.atZone(OPERATING_ZONE);
+        var day = local.toLocalTime().isBefore(DAY_CLOSE) ? local.toLocalDate() : local.toLocalDate().plusDays(1);
+        return day.atTime(DAY_CLOSE).atZone(OPERATING_ZONE).toInstant();
+    }
+
     private static boolean expired(String serviceDate, Instant now, int days) {
         return !LocalDate.parse(serviceDate).isAfter(cutoff(now, days));
     }

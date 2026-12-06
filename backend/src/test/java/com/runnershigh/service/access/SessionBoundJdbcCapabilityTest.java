@@ -28,6 +28,11 @@ class SessionBoundJdbcCapabilityTest {
         });
         final JdbcTemplate jdbc=new JdbcTemplate(source){
             @Override public <T>T queryForObject(String sql,Class<T>type){assertTrue(sql.contains("current_revision"));return type.cast(1L);}
+            @Override public <T> List<T> queryForList(String sql, Class<T> type, Object... args) {
+                assertEquals("SELECT facility_id FROM rhv_facility WHERE facility_id=? FOR SHARE", sql);
+                assertArrayEquals(new Object[]{"facility"}, args);
+                return List.of(type.cast("facility"));
+            }
             @Override public <T>List<T>query(String sql,RowMapper<T>mapper,Object...args){assertTrue(sql.contains("SPRING_SESSION"));var result=(ResultSet)Proxy.newProxyInstance(ResultSet.class.getClassLoader(),new Class<?>[]{ResultSet.class},(r,m,a)->switch(m.getName()){case "getString"->"account";case "getLong"->NOW.plusSeconds(3600).toEpochMilli();default->throw new AssertionError(m.getName());});try{return List.of(mapper.mapRow(result,0));}catch(SQLException e){throw new AssertionError(e);}}
         };
         final DataSourceTransactionManager manager=new DataSourceTransactionManager(source);

@@ -597,7 +597,7 @@ class ConsolidatedReportHttpMysqlTest {
         context.getAutowireCapableBeanFactory().autowireBean(fixture);
         assertNull(fixture.observations);
         assertTrue(context.getBeansOfType(ObservationIntakeController.class).isEmpty());
-        assertEquals(37,fixture.jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type='BASE TABLE'",Long.class));
+        assertEquals(38,fixture.jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type='BASE TABLE'",Long.class));
         fixture.seed(false);
         fixture.predecessorArrivingAfter22OnlyJoinsTheRenewedEpisodeInThe02Report();
     }

@@ -1,6 +1,7 @@
 package com.runnershigh.service.retention;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.runnershigh.service.observations.StudentNavIntervalReader;
@@ -17,6 +18,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
@@ -38,6 +41,7 @@ class StudyRetentionCleanupMysqlTest {
 
     private static JdbcTemplate jdbc;
     private static StudyRetentionCleanup cleanup;
+    private static TransactionTemplate tx;
 
     @BeforeAll
     static void createDatabase() {
@@ -45,7 +49,9 @@ class StudyRetentionCleanupMysqlTest {
         Flyway.configure().dataSource(data).target("44").load().migrate();
         jdbc = new JdbcTemplate(data);
         var studentDays = new DayStatsService(new NavRepository(jdbc), new NavFrameSource(new StudentNavIntervalReader(jdbc)), Clock.systemUTC());
-        cleanup = new StudyRetentionCleanup(jdbc, new DataSourceTransactionManager(data), 1, studentDays);
+        tx = new TransactionTemplate(new DataSourceTransactionManager(data));
+        tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        cleanup = new StudyRetentionCleanup(jdbc, 1, studentDays);
         jdbc.update("INSERT INTO rhv_facility VALUES ('facility','Fixture','active')");
         jdbc.update("INSERT INTO rhv_student VALUES ('student','facility','Fixture','active')");
         jdbc.update("INSERT INTO rhv_account VALUES ('account','account','unused','active',1,'2026-09-01 00:00:00.000')");
@@ -56,19 +62,19 @@ class StudyRetentionCleanupMysqlTest {
         report("old", OLD_DAY);
         report("next", NEXT_DAY);
 
-        assertEquals(0, cleanup.expireReportDetails(POLICY.detailCutoff(DETAIL_EXPIRY.minusMillis(1))));
-        assertEquals(1, cleanup.expireReportDetails(POLICY.detailCutoff(DETAIL_EXPIRY)));
-        assertEquals(0, cleanup.expireReportDetails(POLICY.detailCutoff(DETAIL_EXPIRY)));
+        assertEquals(0, phase(() -> cleanup.expireReportDetails("facility", POLICY.detailCutoff(DETAIL_EXPIRY.minusMillis(1)))));
+        assertEquals(1, phase(() -> cleanup.expireReportDetails("facility", POLICY.detailCutoff(DETAIL_EXPIRY))));
+        assertEquals(0, phase(() -> cleanup.expireReportDetails("facility", POLICY.detailCutoff(DETAIL_EXPIRY))));
         assertEquals(2, count("rhv_report_confirmation"));
         assertEquals(2, count("rhv_report_student"));
         assertEquals(1, count("rhv_report_student_detail"));
 
-        assertEquals(0, cleanup.expireReports(POLICY.reportCutoff(REPORT_EXPIRY.minusMillis(1))));
+        assertEquals(0, phase(() -> cleanup.expireReports("facility", POLICY.reportCutoff(REPORT_EXPIRY.minusMillis(1)))));
         String cutoff = POLICY.reportCutoff(REPORT_EXPIRY);
-        assertEquals(1, cleanup.expireReports(cutoff));
+        assertEquals(1, phase(() -> cleanup.expireReports("facility", cutoff)));
         assertEquals(1, count("rhv_report_confirmation"));
         assertEquals(2, count("rhv_report_student"));
-        drain(() -> cleanup.expireReports(cutoff), 1);
+        drain(() -> cleanup.expireReports("facility", cutoff), 1);
         for (var table : List.of("rhv_report_day", "rhv_report_bundle", "rhv_report_student",
                 "rhv_report_slot", "rhv_report_publication_job", "rhv_report_publication_member",
                 "rhv_report_evidence_selection", "rhv_report_evidence_intent", "rhv_report_confirmation",
@@ -91,8 +97,10 @@ class StudyRetentionCleanupMysqlTest {
                 """, java.sql.Date.valueOf(OLD_DAY));
         legacyFocusHour("facility", "student", OLD_DAY);
         jdbc.update("DELETE FROM rhv_study_interval_revision WHERE service_date=?", OLD_DAY);
-        assertEquals(0, cleanup.expireIntervalStats(DETAIL_EXPIRY.minusMillis(1), POLICY));
-        drain(() -> cleanup.expireIntervalStats(DETAIL_EXPIRY, POLICY), 1);
+        assertEquals(0, phase(() -> cleanup.expireIntervalStats("facility", DETAIL_EXPIRY.minusMillis(1), POLICY)));
+        assertTrue(cleanup.hasRemaining("facility", DETAIL_EXPIRY, POLICY));
+        assertEquals(0, phase(() -> cleanup.expireIntervalStats("other", DETAIL_EXPIRY, POLICY)));
+        drain(() -> cleanup.expireIntervalStats("facility", DETAIL_EXPIRY, POLICY), 1);
         assertEquals(NEXT_DAY, jdbc.queryForObject(
                 "SELECT service_date FROM rhv_study_sync_control WHERE student_id<>''", String.class));
         for (var table : List.of("rhv_study_interval_root", "rhv_study_interval_revision", "rhv_study_recent")) {
@@ -122,9 +130,9 @@ class StudyRetentionCleanupMysqlTest {
                 """, java.sql.Date.valueOf(OLD_DAY));
         legacyFocusHour("legacy-facility", "legacy-student", OLD_DAY);
         legacyFocusHour("legacy-facility", "legacy-student", NEXT_DAY);
-        assertEquals(0, cleanup.expireStudentFocusHours(DETAIL_EXPIRY.minusMillis(1), POLICY));
-        assertEquals(1, cleanup.expireStudentFocusHours(DETAIL_EXPIRY, POLICY));
-        assertEquals(0, cleanup.expireStudentFocusHours(DETAIL_EXPIRY, POLICY));
+        assertEquals(0, phase(() -> cleanup.expireStudentFocusHours("legacy-facility", DETAIL_EXPIRY.minusMillis(1), POLICY)));
+        assertEquals(1, phase(() -> cleanup.expireStudentFocusHours("legacy-facility", DETAIL_EXPIRY, POLICY)));
+        assertEquals(0, phase(() -> cleanup.expireStudentFocusHours("legacy-facility", DETAIL_EXPIRY, POLICY)));
         assertEquals(1, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM rhv_nav_focus_day WHERE facility_id='legacy-facility' AND hourly_stats IS NOT NULL", Integer.class));
         assertEquals(45, jdbc.queryForObject(
@@ -150,15 +158,48 @@ class StudyRetentionCleanupMysqlTest {
         renewal("old-renewal", limit.minusMillis(1));
         renewal("kept-renewal", limit);
 
-        assertEquals(0, cleanup.expireConnectionRenewals(POLICY.detailEventLimit(DETAIL_EXPIRY.minusMillis(1))));
-        assertEquals(1, cleanup.expireConnectionRenewals(limit));
+        assertTrue(cleanup.hasOrphanConnectionRenewals(limit));
+        assertEquals(0, phase(() -> cleanup.expireConnectionRenewals("facility", limit)));
+        assertEquals(0, phase(() -> cleanup.expireOrphanConnectionRenewals(POLICY.detailEventLimit(DETAIL_EXPIRY.minusMillis(1)))));
+        assertEquals(1, phase(() -> cleanup.expireOrphanConnectionRenewals(limit)));
         assertEquals(List.of("kept-renewal", "old-renewal"),
                 jdbc.queryForList("SELECT connection_id FROM rhv_device_connection_version WHERE renewed_at_ms IS NOT NULL ORDER BY connection_id", String.class));
-        assertEquals(1, cleanup.expireConnectionRenewals(limit));
-        assertEquals(0, cleanup.expireConnectionRenewals(limit));
+        assertEquals(1, phase(() -> cleanup.expireOrphanConnectionRenewals(limit)));
+        assertEquals(0, phase(() -> cleanup.expireOrphanConnectionRenewals(limit)));
         assertEquals(List.of("kept-renewal"),
                 jdbc.queryForList("SELECT connection_id FROM rhv_device_connection_version WHERE renewed_at_ms IS NOT NULL", String.class));
+        assertFalse(cleanup.hasOrphanConnectionRenewals(limit));
         assertEquals(3, count("rhv_device_connection_version"));
+    }
+
+    @Test
+    void scopesArchivedConnectionMarkersToTheirRegistrationAndLeavesOtherFacilitiesPending() {
+        tx.executeWithoutResult(status -> {
+            var limit = POLICY.detailEventLimit(DETAIL_EXPIRY);
+            for (var facility : List.of("renewal-a", "renewal-b")) {
+                jdbc.update("INSERT INTO rhv_facility VALUES (?, 'Fixture', 'active')", facility);
+                jdbc.update("INSERT INTO rhv_student VALUES (?, ?, 'Fixture', 'active')", facility, facility);
+                jdbc.update("""
+                        INSERT INTO rhv_device_enrollment VALUES (?, SHA2(?,256),
+                            '2026-09-01 00:00:00.000','2026-12-01 00:00:00.000',NULL)
+                        """, facility, facility);
+                jdbc.update("""
+                        INSERT INTO rhv_device_registration VALUES (?,?, 'account', ?, ?, ?, 1,
+                            '2026-09-01 00:00:00.000','2026-12-01 00:00:00.000',NULL)
+                        """, facility, facility, facility, facility, facility);
+                renewal(facility, facility, limit.minusMillis(1));
+                renewal(facility + "-new", facility, limit);
+            }
+            assertTrue(cleanup.hasRemaining("renewal-a", DETAIL_EXPIRY, POLICY));
+            assertEquals(1, cleanup.expireConnectionRenewals("renewal-a", limit));
+            assertFalse(cleanup.hasRemaining("renewal-a", DETAIL_EXPIRY, POLICY));
+            assertTrue(cleanup.hasRemaining("renewal-b", DETAIL_EXPIRY, POLICY));
+            assertEquals(List.of("renewal-a-new", "renewal-b", "renewal-b-new"), jdbc.queryForList("""
+                    SELECT connection_id FROM rhv_device_connection_version
+                    WHERE device_id IN ('renewal-a','renewal-b') AND renewed_at_ms IS NOT NULL ORDER BY connection_id
+                    """, String.class));
+            status.setRollbackOnly();
+        });
     }
 
     @Test
@@ -186,10 +227,10 @@ class StudyRetentionCleanupMysqlTest {
         jdbc.update("INSERT INTO rhv_observation_alias VALUES ('alias','linked',1)");
 
         var previousLimit = POLICY.detailEventLimit(DETAIL_EXPIRY.minusMillis(1));
-        assertEquals(0, cleanup.expireRawCaptures(previousLimit));
-        assertEquals(0, cleanup.expireOrphanObservations(previousLimit));
-        drain(() -> cleanup.expireRawCaptures(limit), 5);
-        drain(() -> cleanup.expireOrphanObservations(limit), 5);
+        assertEquals(0, phase(() -> cleanup.expireRawCaptures("facility", previousLimit)));
+        assertEquals(0, phase(() -> cleanup.expireOrphanObservations("facility", previousLimit)));
+        drain(() -> cleanup.expireRawCaptures("facility", limit), 5);
+        drain(() -> cleanup.expireOrphanObservations("facility", limit), 5);
         for (var table : List.of("rhv_capture", "rhv_capture_assessment_audit")) {
             assertEquals(List.of("early-receipt", "new-capture"),
                     jdbc.queryForList("SELECT capture_id FROM " + table + " ORDER BY capture_id", String.class), table);
@@ -204,13 +245,17 @@ class StudyRetentionCleanupMysqlTest {
     }
 
     private static void renewal(String connection, Instant renewedAt) {
+        renewal(connection, "removed-device", renewedAt);
+    }
+
+    private static void renewal(String connection, String device, Instant renewedAt) {
         long renewedAtMs = renewedAt.toEpochMilli();
         jdbc.update("""
                 INSERT INTO rhv_device_connection_version
                     (connection_id,revision,device_id,auth_session_key,auth_version,connected_at,expires_at,
                      is_current,closed_at_ms,renewed_at_ms)
-                VALUES (?,1,'device',?,1,FROM_UNIXTIME(? / 1000),FROM_UNIXTIME(? / 1000),FALSE,?,?)
-                """, connection, HASH, renewedAtMs - 1_000, renewedAtMs + 1_000, renewedAtMs, renewedAtMs);
+                VALUES (?,1,?,?,1,FROM_UNIXTIME(? / 1000),FROM_UNIXTIME(? / 1000),FALSE,?,?)
+                """, connection, device, HASH, renewedAtMs - 1_000, renewedAtMs + 1_000, renewedAtMs, renewedAtMs);
     }
 
     private static void report(String id, String date) {
@@ -300,9 +345,13 @@ class StudyRetentionCleanupMysqlTest {
         return jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Long.class);
     }
 
+    private static int phase(IntSupplier operation) {
+        return tx.execute(status -> operation.getAsInt());
+    }
+
     private static void drain(IntSupplier batch, int rowLimit) {
         for (int poll = 0; poll < 20; poll++) {
-            int deleted = batch.getAsInt();
+            int deleted = phase(batch);
             if (deleted == 0) return;
             assertTrue(deleted > 0 && deleted <= rowLimit);
         }

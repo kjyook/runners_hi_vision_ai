@@ -1,6 +1,7 @@
 package com.runnershigh.service.reports;
 
 import com.runnershigh.service.retention.StudyRetentionJob;
+import static com.runnershigh.service.retention.RetentionPollFixture.pollFacility;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
 import java.net.URI;
@@ -88,6 +89,7 @@ class ReportRetentionHttpMysqlTest {
     @Value("${local.server.port}") int port;
 
     @Test
+    @org.springframework.test.context.jdbc.Sql("/db/migration/V50__facility_retention_work.sql")
     void preexistingRevisionsAndConfirmationKeepTheirIdentityUntilTheirOwnDeadline() throws Exception {
         var cutoffs = existingReports();
         String firstPath = reportPath(cutoffs.getFirst());
@@ -109,7 +111,7 @@ class ReportRetentionHttpMysqlTest {
         }
 
         clock.current = DETAIL_EXPIRY.minusMillis(1);
-        assertTrue(retention.runOnce().failedPhases().isEmpty());
+        assertTrue(pollFacility(retention, FACILITY).failedPhases().isEmpty());
         try (var teacher = login("teacher")) {
             assertEquals(first, report(teacher, firstPath));
             assertEquals(second, report(teacher, secondPath));
@@ -125,7 +127,7 @@ class ReportRetentionHttpMysqlTest {
             assertEquals(firstReceipt, get(teacher, firstConfirmation, 200));
             assertEquals(secondReceipt, postConfirmation(teacher, secondConfirmation));
         }
-        assertTrue(retention.runOnce().failedPhases().isEmpty());
+        assertTrue(pollFacility(retention, FACILITY).failedPhases().isEmpty());
         assertEquals(0L, jdbc.queryForObject("SELECT COUNT(*) FROM rhv_report_student_detail", Long.class));
         assertEquals(2L, jdbc.queryForObject("SELECT COUNT(*) FROM rhv_report_confirmation", Long.class));
         assertEquals(0L, jdbc.queryForObject("""
@@ -150,8 +152,7 @@ class ReportRetentionHttpMysqlTest {
             var response = request(teacher, secondConfirmation, "POST", csrf(teacher));
             assertEquals(404, response.statusCode(), response.body());
         }
-        assertTrue(retention.runOnce().failedPhases().isEmpty());
-        assertTrue(retention.runOnce().failedPhases().isEmpty());
+        assertTrue(pollFacility(retention, FACILITY).failedPhases().isEmpty());
         assertEquals(0L, jdbc.queryForObject("SELECT COUNT(*) FROM rhv_report_confirmation", Long.class));
         assertEquals(0L, jdbc.queryForObject("SELECT COUNT(*) FROM rhv_report_bundle", Long.class));
         assertEquals(1L, jdbc.queryForObject("SELECT COUNT(*) FROM rhv_report_day WHERE facility_id='other'", Long.class));

@@ -1,0 +1,16 @@
+// Opt-in benchmark. Pass the same source directory to each revision's backend Gradle project.
+gradle.afterProject { p ->
+    if (!p.plugins.hasPlugin('java')) return
+    def sources = p.sourceSets.create('facilityRetentionBenchmark') {
+        java.srcDir(p.providers.gradleProperty('benchSource').get())
+        compileClasspath = p.sourceSets.test.runtimeClasspath
+    }
+    p.tasks.register('benchmarkFacilityRetention', JavaExec) {
+        dependsOn(p.tasks.named(sources.classesTaskName), p.tasks.named('classes'))
+        classpath(sources.output, sources.compileClasspath)
+        mainClass = 'com.runnershigh.service.retention.FacilityRetentionBenchmark'
+        if (p.providers.gradleProperty('benchDiagnostic').isPresent()) systemProperty('retention.lockDiagnostic', 'true')
+        args(p.providers.gradleProperty('benchMode').get(), p.providers.gradleProperty('benchRounds').getOrElse('3'))
+        if (p.providers.gradleProperty('benchWorkers').isPresent()) args(p.providers.gradleProperty('benchWorkers').get())
+    }
+}

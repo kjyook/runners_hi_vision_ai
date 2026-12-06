@@ -105,6 +105,7 @@ public class DayStatsService {
 
     /** 자세한 하루(시간별 상태 시간·5분 칸). 만료 뒤에는 보관된 요약만 공개한다. */
     public DayStats detailed(String f, String s, LocalDate date) {
+        repo.lockFacilityForDayStats(f);
         Instant now = clock.instant();
         if (detailExpired(f, s, date, now)) return expiredSummary(f, s, date, now);
         DayStats d = compute(f, s, date, true, Observations.LIVE, now);
@@ -114,6 +115,7 @@ public class DayStatsService {
 
     /** 요약 하루(주간·월간·경향). 확정된 날은 캐시한다. */
     public DayStats summary(String f, String s, LocalDate date) {
+        repo.lockFacilityForDayStats(f);
         Instant now = clock.instant();
         if (detailExpired(f, s, date, now)) return expiredSummary(f, s, date, now);
         Instant stableAt = StudyMetrics.dayRange(date)[1].plus(STABLE_AFTER);
@@ -171,8 +173,8 @@ public class DayStatsService {
                 Duration.ofMillis(day.cadenceMs()), day.sourceAsOf(), true, totals);
     }
 
-    /** Joined to physical retention with the directory gate held by the caller. */
-    @Transactional(propagation = Propagation.MANDATORY)
+    /** The retention caller holds the facility lock and rolls back a failed archive to its phase savepoint. */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = RuntimeException.class)
     public void archive(String f, String s, LocalDate date, LocalDate expiringSourceDate, Instant now) {
         if (!repo.lockUnarchivedDay(f, s, date, now)) {
             repo.deleteCachedHours(f, s, date);
@@ -207,6 +209,7 @@ public class DayStatsService {
 
     /** 과목별 AI 지표가 필요한 월간용: 원천에서 계산(관찰 상세가 남아 있는 30일까지) */
     public DayStats withSubjects(String f, String s, LocalDate date) {
+        repo.lockFacilityForDayStats(f);
         Instant now = clock.instant();
         if (detailExpired(f, s, date, now)) return expiredSummary(f, s, date, now);
         DayStats d = compute(f, s, date, false, Observations.LIVE, now);

@@ -133,10 +133,7 @@ public final class EndReportWork {
 
     private void process(Work job, long now) {
         if (retention.detailExpired(job.date(), clock.instant())) {
-            jdbc.update("""
-                    UPDATE rhv_study_event SET end_report_due_ms=NULL
-                    WHERE event_id=? AND event_revision=1 AND end_report_due_ms<=?
-                    """, job.eventId(), now);
+            clearExpired(job, now);
             return;
         }
         var entry = policies.forFacilityDate(job.facility(), job.date());
@@ -153,9 +150,26 @@ public final class EndReportWork {
                 "validFrom", START, "validUntil", END)));
         var boundary = new ReportJobTransactions(jdbc, transactions, clock, () -> registry);
         boundary.executeBounded(job.facility(), job.date(), context -> {
+            // A due END can cross the 02:00 cutoff while waiting for its facility or student.
+            if (retention.detailExpired(job.date(), Instant.parse(context.now()))) {
+                clearExpired(job, now);
+                return null;
+            }
+            context.beforeCommit(() -> {
+                if (retention.detailExpired(job.date(), Instant.parse(context.now()))) {
+                    throw new IllegalStateException("end_report_expired");
+                }
+            });
             storage.generate(context, intervals, config, job.student(), job.eventId(),
                     job.sequence(), job.ended(), now, WAIT_MS, RETRY_MS);
             return null;
         });
+    }
+
+    private void clearExpired(Work job, long dueThrough) {
+        jdbc.update("""
+                UPDATE rhv_study_event SET end_report_due_ms=NULL
+                WHERE event_id=? AND event_revision=1 AND end_report_due_ms<=?
+                """, job.eventId(), dueThrough);
     }
 }

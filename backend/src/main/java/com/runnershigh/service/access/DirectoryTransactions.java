@@ -87,8 +87,18 @@ public class DirectoryTransactions {
         if (TransactionSynchronizationManager.isActualTransactionActive())
             throw new IllegalStateException("Directory transaction must be the outermost boundary");
         return transaction.execute(status -> {
+            // Report reads and confirmations need stable identity and a facility-local snapshot.
+            // Other exclusive domain operations (e.g. enrolment) retain their existing directory lock.
+            boolean report = !mutation && ("report.read".equals(action) || "review.write".equals(action));
             Long revision = jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0 "
-                    + (sharedSnapshot ? "FOR SHARE" : "FOR UPDATE"), Long.class);
+                    + (sharedSnapshot || report ? "FOR SHARE" : "FOR UPDATE"), Long.class);
+            if (!mutation && AccessPolicy.validId(facilityId)
+                    && (report || "study.write".equals(action) || "observation.write".equals(action)
+                        || "evidence.read".equals(action))) {
+                // Keep the directory → facility → session/domain lock order and check time after any wait.
+                jdbc.queryForList("SELECT facility_id FROM rhv_facility WHERE facility_id=? "
+                        + (report && !sharedSnapshot ? "FOR UPDATE" : "FOR SHARE"), String.class, facilityId);
+            }
             Instant now = clock.instant();
             if (principal == null || !accounts.isCurrent(principal)
                     || !now.isBefore(principal.issuedAt().plus(policy.absoluteTimeout())))

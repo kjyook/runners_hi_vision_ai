@@ -155,14 +155,23 @@ public final class LegacyReportDetailStorage {
 
     /** Caller holds one transaction. A locked bundle and both matching copies are verified before writing. */
     public int splitExisting(int limit) {
+        return splitCandidates(null, limit);
+    }
+
+    public int splitExisting(String facility, int limit) {
+        return splitCandidates(Objects.requireNonNull(facility), limit);
+    }
+
+    private int splitCandidates(String facility, int limit) {
         if (limit < 1) throw new IllegalArgumentException("invalid_legacy_report_split_limit");
         try (var boundary = new ReportJdbcBoundary(jdbc)) {
             boundary.check();
             var rows = jdbc.queryForList("""
                     SELECT * FROM rhv_report_bundle
                     WHERE storage_kind='raw-full-v1' AND publication_state='committed' AND summary_hash IS NULL
+                      AND (? IS NULL OR facility_id=?)
                     ORDER BY service_date,facility_id,revision LIMIT ? FOR UPDATE SKIP LOCKED
-                    """,limit);
+                    """, facility, facility, limit);
             for (var row : rows) splitStoredBundle(boundary,row);
             boundary.check();
             return rows.size();

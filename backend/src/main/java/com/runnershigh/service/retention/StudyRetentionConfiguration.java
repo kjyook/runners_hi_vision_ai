@@ -23,18 +23,19 @@ class StudyRetentionConfiguration {
     @EnableScheduling
     static class EnabledCleanup {
         @Bean
-        StudyRetentionCleanup studyRetentionCleanup(JdbcTemplate jdbc, PlatformTransactionManager manager, DayStatsService studentDays,
+        StudyRetentionCleanup studyRetentionCleanup(JdbcTemplate jdbc, DayStatsService studentDays,
                 @Value("${rhv.study-retention.batch-size:500}") int batchSize) {
-            return new StudyRetentionCleanup(jdbc, manager, batchSize, studentDays);
+            return new StudyRetentionCleanup(jdbc, batchSize, studentDays);
         }
 
         @Bean
         StudyRetentionJob studyRetentionJob(StudyRetentionCleanup cleanup, StudyRetentionPolicy policy, Clock clock,
+                JdbcTemplate jdbc, PlatformTransactionManager manager,
                 @Value("${rhv.study-retention.poll-delay:PT15S}") Duration pollDelay) {
             if (pollDelay.compareTo(Duration.ofSeconds(1)) < 0 || pollDelay.compareTo(Duration.ofDays(1)) > 0) {
                 throw new IllegalArgumentException("invalid_study_retention_poll_delay");
             }
-            return new StudyRetentionJob(cleanup, policy, clock);
+            return new StudyRetentionJob(new StudyRetentionQueue(jdbc, manager), cleanup, policy, clock);
         }
     }
 }

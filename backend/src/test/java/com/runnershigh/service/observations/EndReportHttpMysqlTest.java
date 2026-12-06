@@ -7,6 +7,7 @@ import com.runnershigh.service.reports.IntervalReportDevelopmentJob;
 import com.runnershigh.service.reports.ReportInputConfiguration;
 import com.runnershigh.service.intervals.StudyIntervalWire;
 import com.runnershigh.service.retention.StudyRetentionJob;
+import static com.runnershigh.service.retention.RetentionPollFixture.pollFacility;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.net.URI;
@@ -73,7 +74,7 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
     }
 
     private static Map<String, String> overrides() {
-        return Map.ofEntries(Map.entry("spring.flyway.target", "49"), Map.entry("rhv.end-report.enabled", "true"),
+        return Map.ofEntries(Map.entry("spring.flyway.target", "50"), Map.entry("rhv.end-report.enabled", "true"),
                 Map.entry("rhv.end-report.poll-delay", "PT1H"), Map.entry("rhv.study-retention.enabled", "true"),
                 Map.entry("spring.profiles.active", "interval-report-development"),
                 Map.entry("rhv.interval-report-publication.enabled", "true"),
@@ -116,6 +117,49 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
             Thread.sleep(100);
         }
         throw new AssertionError("Queued END did not settle");
+    }
+
+    @Test
+    void endReportWaitingForFacilityLockRechecksDetailExpiry() throws Exception {
+        var active = run();
+        var end = http.command(active.active().device(), "cutoff-end", "end", 1, active.active().session());
+        assertEquals(202, post(active, END, end).statusCode());
+        awaitEndReceipt(active, end);
+        var expiry = DATE.plusDays(31).atTime(2, 0).toInstant(KST);
+        long originalOffset = clock.offset;
+        try (var workers = Executors.newSingleThreadExecutor();
+             var connection = Objects.requireNonNull(jdbc.getDataSource()).getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                try (var stmt = connection.prepareStatement(
+                        "SELECT facility_id FROM rhv_facility WHERE facility_id='facility' FOR UPDATE");
+                     var locked = stmt.executeQuery()) {
+                    assertTrue(locked.next());
+                }
+                clock.advanceTo(expiry.minusSeconds(60).toEpochMilli());
+                var publication = workers.submit(work::runDue);
+                // Observe the job's actual SQL wait before advancing the clock.
+                boolean waiting = false;
+                for (int attempt = 0; attempt < 100 && !waiting; attempt++) {
+                    waiting = Boolean.TRUE.equals(jdbc.queryForObject("""
+                            SELECT EXISTS(SELECT 1 FROM information_schema.PROCESSLIST
+                                WHERE DB=DATABASE() AND ID<>CONNECTION_ID()
+                                AND INFO LIKE 'SELECT facility_id,status FROM rhv_facility WHERE facility_id=%FOR SHARE')
+                            """, Boolean.class));
+                    if (!waiting) Thread.sleep(30);
+                }
+                assertTrue(waiting, "the END worker did not reach its facility lock");
+                clock.advanceTo(expiry.toEpochMilli());
+                connection.commit();
+                publication.get(10, TimeUnit.SECONDS);
+                assertEquals(0, published());
+                assertEquals(1, rows("rhv_study_event WHERE command_id='cutoff-end' AND end_report_due_ms IS NULL"));
+            } finally {
+                connection.rollback();
+            }
+        } finally {
+            clock.offset = originalOffset;
+        }
     }
 
     @Test
@@ -659,7 +703,7 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
         long originalOffset = clock.offset;
         try {
             clock.advanceTo(DATE.plusDays(32).atTime(3, 0).toInstant(KST).toEpochMilli());
-            assertTrue(retention.runOnce().failedPhases().isEmpty());
+            assertTrue(pollFacility(retention, "facility").failedPhases().isEmpty());
             var reader = bridge.login("teacher");
             var result = object(get(bridge, reader, reportPath + "3").get("document"));
             assertEquals("expired", result.get("timelineStatus"));
@@ -669,8 +713,8 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
             assertEquals(0, rows("rhv_report_student_detail"));
 
             clock.advanceTo(DATE.plusDays(92).atTime(3, 0).toInstant(KST).toEpochMilli());
-            assertTrue(retention.runOnce().failedPhases().isEmpty());
-            assertTrue(retention.runOnce().failedPhases().isEmpty());
+            assertTrue(pollFacility(retention, "facility").failedPhases().isEmpty());
+            assertTrue(pollFacility(retention, "facility").failedPhases().isEmpty());
             reader = bridge.login("teacher");
             assertEquals(404, bridge.send(reader, "GET", reportPath + "3", null, null, null).statusCode());
             assertEquals(404, bridge.send(reader, "GET", confirmation, null, null, null).statusCode());
