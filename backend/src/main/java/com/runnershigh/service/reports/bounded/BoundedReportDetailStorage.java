@@ -184,6 +184,14 @@ public final class BoundedReportDetailStorage {
 
     /** Converts a bounded set of existing payloads in the caller's transaction. */
     public int splitExisting(int limit) {
+        return splitCandidates(null, limit);
+    }
+
+    public int splitExisting(String facility, int limit) {
+        return splitCandidates(Objects.requireNonNull(facility), limit);
+    }
+
+    private int splitCandidates(String facility, int limit) {
         if (limit < 1) throw new IllegalArgumentException("invalid_report_detail_batch");
         requireTransaction();
         var rows = jdbc.queryForList("""
@@ -191,9 +199,10 @@ public final class BoundedReportDetailStorage {
                        source_kind, payload_hash, record_json
                 FROM rhv_report_student
                 WHERE payload_schema = ? AND summary_hash IS NULL
+                AND (? IS NULL OR facility_id=?)
                 ORDER BY report_id, revision
                 LIMIT ? FOR UPDATE SKIP LOCKED
-                """, BoundedReportPreparation.PAYLOAD_SCHEMA, limit);
+                """, BoundedReportPreparation.PAYLOAD_SCHEMA, facility, facility, limit);
         for (var row : rows) {
             var payload = BoundedReportRecords.payload(parsed(row.get("record_json")));
             var target = object(payload.get("target"));

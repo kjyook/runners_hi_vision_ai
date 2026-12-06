@@ -49,6 +49,10 @@ public class NavRepository {
         this.named = new NamedParameterJdbcTemplate(jdbc);
     }
 
+    void lockFacilityForDayStats(String facilityId) {
+        jdbc.queryForObject("SELECT facility_id FROM rhv_facility WHERE facility_id=? FOR SHARE", String.class, facilityId);
+    }
+
     // ------------------------------------------------------------------ 과목
 
     public List<Subject> subjects(String facilityId) {

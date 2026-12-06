@@ -1,6 +1,10 @@
 package com.runnershigh.service.access;
 
 import com.runnershigh.service.auth.*;
+import com.runnershigh.service.reports.MysqlReportConfirmationRepository;
+import com.runnershigh.service.reports.MysqlReportPublicationRepository;
+import com.runnershigh.service.reports.ReportJobRegistry;
+import com.runnershigh.service.reports.ReportJobTransactions;
 import com.zaxxer.hikari.*;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
@@ -14,6 +18,7 @@ import org.junit.jupiter.api.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.security.core.AuthenticationException;
 import org.testcontainers.junit.jupiter.*;
 import org.testcontainers.mysql.MySQLContainer;
@@ -78,6 +83,69 @@ class SessionBoundConcurrentTransactionsMysqlTest {
             for(var task:tasks)assertEquals("directory-v1",task.get(10,TimeUnit.SECONDS));
         }finally{release.countDown();}
         assertEquals(1,value(0));assertEquals(1,value(1));assertEquals(1L,jdbc.queryForObject("SELECT current_revision FROM rhv_report_roster_history WHERE directory_revision=0",Long.class));
+    }
+    @Test void deletingOneFacilityBlocksItsConfirmationWhileAnotherFacilityWritesItsReportDay() throws Exception {
+        String date = "2026-11-18";
+        String hash = "a".repeat(64);
+        var target = new MysqlReportConfirmationRepository.Target("facility", "student-0", "old-report", 1);
+        jdbc.update("INSERT INTO rhv_facility VALUES ('other-facility','Other fixture','active')");
+        jdbc.update("UPDATE rhv_access_grant SET role='teacher', student_id=NULL WHERE membership_id='membership-0'");
+        jdbc.update("""
+                INSERT INTO rhv_access_grant (grant_kind,assignment_id,account_id,facility_id,student_id,valid_from)
+                VALUES ('student_assignment','teacher-assignment','account-0','facility','student-0',?)
+                """, Timestamp.from(NOW.minusSeconds(60)));
+        jdbc.update("INSERT INTO rhv_report_day(facility_id,service_date,latest_revision) VALUES ('facility',?,1)", date);
+        jdbc.update("""
+                INSERT INTO rhv_report_bundle (facility_id,service_date,revision,facility_report_id,policy_hash,
+                    semantic_hash,data_cutoff_ms,published_at_ms,record_json)
+                VALUES ('facility',?,1,'old-bundle',?,?,1,1,'{}')
+                """, date, hash, hash);
+        jdbc.update("""
+                INSERT INTO rhv_report_student(report_id,revision,facility_id,service_date,facility_revision,student_id,record_json)
+                VALUES ('old-report',1,'facility',?,1,'student-0','{}')
+                """, date);
+        var registry = new ReportJobRegistry("fixture-v1", List.of(Map.of("jobId", "other-publisher",
+                "facilityId", "other-facility", "serviceDate", date, "policyHash", hash,
+                "validFrom", "2026-01-01T00:00:00.000Z", "validUntil", "2027-01-01T00:00:00.000Z")));
+        var publisher = new MysqlReportPublicationRepository(jdbc, new ReportJobTransactions(jdbc, manager, clock, () -> registry));
+        var confirmations = new MysqlReportConfirmationRepository(jdbc);
+        var held = new CountDownLatch(1);
+        var attempting = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try (var workers = Executors.newFixedThreadPool(3)) {
+            assertEquals(MysqlReportConfirmationRepository.Missing.UNCONFIRMED, guard.execute(actors[0], sessions[0],
+                    "report.read", "facility", "student-0", ctx -> confirmations.read(ctx, target)));
+            var deletion = workers.submit(() -> new TransactionTemplate(manager).executeWithoutResult(tx -> {
+                jdbc.queryForObject("SELECT facility_id FROM rhv_facility WHERE facility_id='facility' FOR UPDATE", String.class);
+                held.countDown();
+                await(release);
+                assertEquals(1, jdbc.update("DELETE FROM rhv_report_student WHERE report_id='old-report' AND revision=1"));
+            }));
+            try {
+                await(held);
+                var confirmation = workers.submit(() -> {
+                    attempting.countDown();
+                    return guard.executeForAssignedTeacher(actors[0], sessions[0], "review.write", "facility", "student-0",
+                            ctx -> confirmations.confirm(ctx, target));
+                });
+                await(attempting);
+                assertThrows(TimeoutException.class, () -> confirmation.get(150, TimeUnit.MILLISECONDS));
+                var other = workers.submit(() -> publisher.getLatest("other-facility", date));
+                assertNull(other.get(5, TimeUnit.SECONDS));
+                assertEquals(1, jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM rhv_report_day WHERE facility_id='other-facility'", Integer.class));
+                release.countDown();
+                deletion.get(10, TimeUnit.SECONDS);
+                assertEquals(MysqlReportConfirmationRepository.Missing.TARGET_NOT_FOUND, confirmation.get(10, TimeUnit.SECONDS));
+                assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM rhv_report_confirmation", Integer.class));
+            } finally {
+                release.countDown();
+            }
+        } finally {
+            jdbc.update("DELETE FROM rhv_report_student WHERE report_id='old-report'");
+            jdbc.update("DELETE FROM rhv_report_bundle WHERE facility_report_id='old-bundle'");
+            jdbc.update("DELETE FROM rhv_report_day WHERE service_date=?", date);
+        }
     }
     @Test void identityMutationWaitsForSharedAuthorityToFinish() throws Exception {
         var held=new CountDownLatch(1);var release=new CountDownLatch(1);var attempted=new CountDownLatch(1);var readFinished=new AtomicBoolean();

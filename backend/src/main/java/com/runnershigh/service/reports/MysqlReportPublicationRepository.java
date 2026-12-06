@@ -77,7 +77,7 @@ public final class MysqlReportPublicationRepository implements ReportPublication
     Map<String,Object> completedSlot(String facility,String date,String slot) {
         identifier(facility,date);
         require(member(slot,"first_22","supplement_02"));
-        return jobs.execute(facility,date,context->{
+        return jobs.executeFacility(facility,date,context->{
             try (var bound = new ReportJdbcBoundary(jdbc)) {
                 bound.check();
                 Instant now = Instant.parse(context.now());
@@ -106,7 +106,7 @@ public final class MysqlReportPublicationRepository implements ReportPublication
     }
     @Override public Map<String,Object> getLatest(String facility,String date){return transaction(facility,date,Transaction::getLatest);}
     @Override public Map<String,Object> getRevision(String facility,String date,long revision){return transaction(facility,date,tx->tx.getRevision(revision));}
-    @Override public <T>T transaction(String facility,String date,Function<Transaction,T> operation){identifier(facility,date);Objects.requireNonNull(operation);return jobs.execute(facility,date,context->{try(var bound=new ReportJdbcBoundary(jdbc)){var tx=new Tx(context,bound);try{tx.lock();T result=operation.apply(tx);tx.validateWrites();tx.alive();return result;}finally{tx.active=false;}}});}
+    @Override public <T>T transaction(String facility,String date,Function<Transaction,T> operation){identifier(facility,date);Objects.requireNonNull(operation);return jobs.executeFacility(facility,date,context->{try(var bound=new ReportJdbcBoundary(jdbc)){var tx=new Tx(context,bound);try{tx.lock();T result=operation.apply(tx);tx.validateWrites();tx.alive();return result;}finally{tx.active=false;}}});}
     @Override public void recordRosterUnavailable(String facility,String date,String policyHash) {
         transaction(facility,date,tx->{
             ((Tx)tx).recordRosterUnavailable(policyHash);

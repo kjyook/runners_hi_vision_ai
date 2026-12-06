@@ -57,7 +57,7 @@ public final class MysqlBoundedReportStore {
         return new JobSnapshot(s(j,"jobId"),s(j,"configuredJobId"),s(j,"registryVersion"),s(j,"facilityId"),s(j,"serviceDate"),s(j,"slot"),s(j,"policyHash"),s(j,"dataCutoff"),s(j,"scheduledAt"),s(j,"snapshotAt"),config.schedule(),config.aggregationPolicy(),config.evidencePolicy(),new FrozenInput(n(f,"rawWatermark"),n(f,"intervalMaxRowId"),n(f,"eventMaxSeq"),n(f,"planEventMaxSeq"),object(f.get("rosterSource"))),n(j,"expectedLatestRevision"),n(j,"candidateRevision"));
     }
     public Claim claim(Request request,String owner){if(!id(owner))throw new IllegalArgumentException("invalid_report_owner");var period=request.configuration().period();String facility=(String)period.get("facilityId"),date=(String)period.get("serviceDate");
-        return transactions.execute(facility,date,c->{configured(c,request);c.requireJdbc(jdbc);
+        return transactions.executeFacility(facility,date,c->{configured(c,request);c.requireJdbc(jdbc);
             if (retention.detailExpired(date, Instant.parse(c.now()))) return new Claim("retention_expired", null, null);
             keepWithinRetention(c);
             var plan=ReportSchedule.plan(request.configuration().schedule(),request.slot(),c.now());if(!Objects.equals(plan.get("status"),"due"))return new Claim((String)plan.get("status"),null,null);
