@@ -40,10 +40,15 @@ public final class SessionBoundedReportReadService {
         return execute(actor,session,facility,null,c->queries.index(c,facility,date,revision,after,limit));
     }
     public Map<String,Object> detail(AccountPrincipal actor,HttpSession session,String facility,String date,String student,String reportId,Long revision){
+        return detail(actor, session, facility, date, student, reportId, revision, false);
+    }
+
+    Map<String,Object> detail(AccountPrincipal actor, HttpSession session, String facility, String date, String student,
+            String reportId, Long revision, boolean dayTimeline) {
         if(!day(facility,date)||!id(student)||!id(reportId)||!count(revision,1))return map("status","invalid_request");
         return execute(actor,session,facility,student,c->{
             var result = detail(c, facility, date, student, reportId, revision);
-            if (!hasTimeline(result)) return result;
+            if (!dayTimeline || !hasTimeline(result)) return result;
             var projected = timeline.read(c, result, student);
             if (retention.detailExpired(date, c.now())) return detail(c, facility, date, student, reportId, revision);
             if (projected.isEmpty()) return result;
@@ -56,12 +61,6 @@ public final class SessionBoundedReportReadService {
             withTimeline.put("document", copy(document));
             return copy(withTimeline);
         });
-    }
-
-    public Map<String,Object> photoReferences(AccountPrincipal actor, HttpSession session, String facility,
-            String date, String student, String reportId, long revision) {
-        if (!day(facility,date) || !id(student) || !id(reportId) || !count(revision,1)) return map("status","invalid_request");
-        return execute(actor, session, facility, student, context -> detail(context, facility, date, student, reportId, revision));
     }
 
     public Map<String,Object> photoSegment(AccountPrincipal actor, HttpSession session, String facility,

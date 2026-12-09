@@ -9,6 +9,7 @@ const password = process.env.RHV_BROWSER_FIXTURE_PASSWORD;
 assert.ok(password && process.env.RHV_PLAYWRIGHT_MODULE && process.env.RHV_CHROME_PATH);
 const { chromium } = await import(pathToFileURL(process.env.RHV_PLAYWRIGHT_MODULE));
 const { createServer } = await import(pathToFileURL(resolve(frontend, "node_modules/vite/dist/node/index.js")));
+const { cookies, ...studentFixture } = await readStudentFixture();
 const server = await createServer({
   root: frontend, configFile: resolve(frontend, "vite.config.ts"), cacheDir: resolve(output, "vite-cache"),
   server: { host: "127.0.0.1", port: 0, strictPort: true, hmr: false, proxy: {
@@ -28,12 +29,14 @@ async function login(page, origin, account) {
   await page.waitForURL("**/supervisor");
 }
 
-async function verifyAdministratorTimeline(origin) {
+async function readStudentFixture() {
   process.stdin.setEncoding("utf8");
   let input = "";
   for await (const chunk of process.stdin) input += chunk;
-  const { cookies, ...fixture } = JSON.parse(input);
-  input = "";
+  return JSON.parse(input);
+}
+
+async function verifyAdministratorTimeline(origin) {
   const student = await browser.newPage();
   const admin = await browser.newPage();
   try {
@@ -54,7 +57,9 @@ async function verifyAdministratorTimeline(origin) {
       .getByRole("listitem").filter({ has: admin.getByText("Student", { exact: true }) });
     await row.getByRole("button", { name: "발행본 3 보기", exact: true }).click();
     const timeline = report.getByRole("region", { name: "하루 학습 타임라인", exact: true });
-    await timeline.getByRole("button", { name: /학습 단서 확인/ }).last().click();
+    const selectedSegment = timeline.getByRole("button", { name: /학습 단서 확인/ }).first();
+    await selectedSegment.focus();
+    await selectedSegment.press("Enter");
     const photo = timeline.getByRole("button", { name: "이 시각 사진 요청", exact: true });
     const studentTransfer = student.evaluate(async ({ deviceId, sessionId, capturedAt }) => {
       const { openLocalPhotoIndex } = await import("/lib/capture/indexed-db.ts");
@@ -101,7 +106,7 @@ async function verifyAdministratorTimeline(origin) {
         }
         throw new Error("Timeline request was not assigned to its student fixture");
       } finally { index.close(); }
-    }, fixture);
+    }, studentFixture);
     const [, expected] = await Promise.all([photo.click(), studentTransfer]);
     const image = timeline.getByRole("img", { name: "학생 촬영 단말의 선택한 근거 사진" });
     await image.waitFor();

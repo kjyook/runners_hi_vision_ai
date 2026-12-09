@@ -74,11 +74,11 @@ export function DayStudyTimeline({segments, target}: {segments: readonly ReportD
       <p><strong>{segmentName(selection.segment)}</strong> · 선택 시각 <time dateTime={selection.at}>
         {selectedClock.format(Date.parse(selection.at))}
       </time></p>
-      {target && (Date.parse(selection.segment.end) + 7 * 86_400_000 <= Date.now()
-        ? <p>사진 보관 기간이 지났습니다.</p>
-        : selection.segment.photo
-          ? <RemotePhotoView selection={{...target, kind: "timeline", segment: selection.segment.index, at: selection.at}}/>
-          : <p>이 구간에 요청할 촬영 기록이 없습니다.</p>)}
+      {target && (!selection.segment.photo
+        ? <p>이 구간에 요청할 촬영 기록이 없습니다.</p>
+        : Date.parse(selection.segment.end) + 7 * 86_400_000 <= Date.now()
+          ? <p>사진 보관 기간이 지났습니다.</p>
+          : <RemotePhotoView selection={{...target, kind: "timeline", segment: selection.segment.index, at: selection.at}}/>)}
     </div>}
   </section>;
 }

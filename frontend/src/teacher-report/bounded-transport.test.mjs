@@ -14,6 +14,24 @@ test("request bounds and byte stream are checked; forbidden doesn't need a JSON 
  for(const response of [new Response("{}",{headers:{"Content-Type":"application/json","Content-Length":"9000000"}}),json({status:"available"}),new Response("bad",{status:403})]){const r=await createBoundedReportSource(async()=>response).readIndex(query(),signal());assert.equal(r.status,response.status===403?"forbidden":"retryable_error");}});
 test("tampered immutable source hash is rejected on the detail boundary",async()=>{const d=structuredClone(detail());d.document.sourceManifest.manifestHash="0".repeat(64);const source=createBoundedReportSource(async()=>json(d));assert.equal((await source.readDetail(d.target,signal())).status,"retryable_error");});
 
+test("both report detail readers opt in to the timeline and accept the previous response shape", async () => {
+  const archived = detail();
+  const { period, publishedAt } = archived.header;
+  const ended = { ...archived, header: { period, publishedAt, publicationKind: "student_end", publicationState: "limited" },
+    revisions: [{ revision: archived.target.revision, publishedAt }] };
+  for (const [read, report] of [
+    [createBoundedReportSource, archived],
+    [createEndReportSource, ended],
+  ]) {
+    const client = read(async (_url, options) => {
+      assert.equal(new Headers(options.headers).get("X-RHV-Report-View"), "day-timeline-v1");
+      return json(report);
+    });
+    const result = await (client.readDetail ?? client.detail)(archived.target, signal());
+    assert.equal(result.status, "available");
+  }
+});
+
 test("error responses retain authentic directory proof so a revoked keyset can recover",async()=>{const source=createBoundedReportSource(async()=>json({status:"invalid_request"},400,{"X-RHV-Directory-Version":"directory-v2"}));const result=await source.readIndex({...query(),facilityRevision:1,afterStudentId:"student-a"},signal());assert.equal(result.status,"invalid_request");assert.equal(result.directoryVersion,"directory-v2");});
 
 test("an expired timeline keeps the exact report available without exposing timeline data", async () => {

@@ -87,7 +87,7 @@ final class LocalPhotoRelayTargets {
     }
 
     private Photo report(AccountPrincipal actor, HttpSession session, Request request) {
-        var result = reports.photoReferences(actor, session, request.facilityId(), request.serviceDate(), request.studentId(),
+        var result = reports.detail(actor, session, request.facilityId(), request.serviceDate(), request.studentId(),
                 request.reportId(), request.revision());
         if ("forbidden".equals(result.get("status"))) throw new AccessDeniedException("forbidden");
         if ("retryable_error".equals(result.get("status"))) throw new LocalPhotoRelay.Failure(503, "dependency_failure");

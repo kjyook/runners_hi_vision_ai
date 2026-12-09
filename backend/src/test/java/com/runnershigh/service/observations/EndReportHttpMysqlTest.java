@@ -223,7 +223,7 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
         assertNull(waiting.get("revision"));
         assertEquals(0, published());
         assertEquals(0L, rows("rhv_study_event WHERE student_id='other' AND end_report_date IS NOT NULL"));
-        try (var browser = launchBrowser()) {
+        try (var browser = launchBrowser(a.active(), iso(a.anchor()))) {
             if (browser != null) browser.await("pending-visible");
             clock.advanceTo(clock.millis() + 121_000);
             work.runDue();
@@ -233,7 +233,7 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
             String reportId = (String) limited.get("reportId");
             String reportPath = REPORTS + "/students/student/" + reportId + "/revisions/";
             String confirmation = "/api/reports/facility/students/student/" + reportId + "/revisions/1/confirmation";
-            var first = get(http, teacher, reportPath + "1");
+            var first = getTimeline(http, teacher, reportPath + "1");
             assertEquals("no-data-v1", object(first.get("document")).get("sourceKind"));
             assertTrue(strings(object(object(first.get("document")).get("facts")).get("limitations"))
                     .contains("final_interval_unavailable"));
@@ -251,7 +251,7 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
                 sendEventually(bridge, a.active().client(), late);
                 worker.runDue();
                 assertEquals(2L, countValue(current(bridge, teacher).get("revision")));
-                var corrected = get(bridge, teacher, reportPath + "2");
+                var corrected = getTimeline(bridge, teacher, reportPath + "2");
                 assertEquals(1L, observed(corrected));
                 assertFalse(strings(object(object(corrected.get("document")).get("facts")).get("limitations"))
                         .contains("final_interval_unavailable"), "the earlier verified STOP must close the late final interval");
@@ -260,7 +260,7 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
                         WHERE plan_id='http-plan' AND event_kind='stop'
                             AND JSON_UNQUOTE(JSON_EXTRACT(receipt_json,'$.verification'))='verified'
                         """, Long.class).longValue());
-                assertEquals(first.get("document"), get(bridge, teacher, reportPath + "1").get("document"));
+                assertEquals(first.get("document"), getTimeline(bridge, teacher, reportPath + "1").get("document"));
                 assertEquals("confirmed", get(bridge, teacher, confirmation).get("status"));
                 assertEquals("duplicate", bridge.body(bridge.post(a.active().client(), COMMANDS, end)).get("status"));
                 assertEquals(403, bridge.send(other.client(), "GET", reportPath + "2", null, null, null).statusCode());
@@ -279,13 +279,11 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
                 worker.runDue();
                 assertEquals(3L, countValue(current(bridge, teacher).get("revision")));
                 assertEquals(2L, observed(get(bridge, teacher, reportPath + "3")));
-                assertEquals(object(corrected.get("document")).get("dayTimeline"),
-                        object(get(bridge, teacher, reportPath + "2").get("document")).get("dayTimeline"));
+                var frozen = object(corrected.get("document")).get("dayTimeline");
+                assertNotNull(frozen);
+                assertEquals(frozen, object(getTimeline(bridge, teacher, reportPath + "2").get("document")).get("dayTimeline"));
                 assertEquals(0, rows("rhv_report_student_data WHERE end_event_id IS NOT NULL AND student_id='other'"));
-                if (browser != null) {
-                    browser.provideStudent(second.active(), iso(second.anchor()));
-                    browser.complete();
-                }
+                if (browser != null) browser.complete();
                 verifyTimelinePhoto(bridge, teacher, second.active(), other, reportId, reportPath);
                 verifyOverlappingRequests(bridge, worker, second.active(), other, reportId, reportPath);
                 verifyReportWithUnavailableTimelineSource(bridge, teacher, reportId, reportPath);
@@ -570,8 +568,11 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
             CaptureClockHttpIntegrationTest.Active original, CaptureClockHttpIntegrationTest.Active other,
             String reportId, String reportPath) throws Exception {
         var admin = bridge.login("admin");
-        var detail = get(bridge, admin, reportPath + "3");
-        var day = records(object(detail.get("document")).get("dayTimeline"));
+        var detail = getTimeline(bridge, admin, reportPath + "3");
+        var document = new LinkedHashMap<>(object(detail.get("document")));
+        var day = records(document.remove("dayTimeline"));
+        assertEquals(document, get(bridge, admin, reportPath + "3").get("document"),
+                "a client without the view header must receive the previous exact shape");
         assertEquals(object(object(detail.get("header")).get("period")).get("start"), day.getFirst().get("start"));
         assertEquals(object(object(detail.get("header")).get("period")).get("end"), day.getLast().get("end"));
         var normal = day.stream().filter(part -> "normal".equals(part.get("status")) && Boolean.TRUE.equals(part.get("photo")))
@@ -634,13 +635,13 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
 
     private void verifyReportWithUnavailableTimelineSource(CaptureClockHttpIntegrationTest bridge,
             CaptureClockHttpIntegrationTest.Client teacher, String reportId, String reportPath) throws Exception {
-        var report = object(get(bridge, teacher, reportPath + "3").get("document"));
+        var report = object(getTimeline(bridge, teacher, reportPath + "3").get("document"));
         var source = records(object(report.get("sourceManifest")).get("selected")).getFirst();
         var segment = records(report.get("dayTimeline")).stream()
                 .filter(entry -> Boolean.TRUE.equals(entry.get("photo"))).findFirst().orElseThrow();
         // A restored publication may have its original report sidecar but lack an interval source.
         assertEquals(1, jdbc.update("DELETE FROM rhv_study_interval_revision WHERE row_id=?", source.get("rowId")));
-        var available = get(bridge, teacher, reportPath + "3");
+        var available = getTimeline(bridge, teacher, reportPath + "3");
         assertEquals(2L, observed(available));
         assertFalse(object(available.get("document")).containsKey("dayTimeline"));
         var admin = bridge.login("admin");
@@ -729,7 +730,7 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
                 """, "membership-" + id, id, facility, role, student, valid);
     }
 
-    private ChromeProbe launchBrowser() throws Exception {
+    private ChromeProbe launchBrowser(CaptureClockHttpIntegrationTest.Active original, String capturedAt) throws Exception {
         if (!"1".equals(System.getenv("RHV_END_REPORT_CHROME"))) return null;
         var legacyDate = DATE.minusDays(1);
         publishHistoricalFixture(legacyDate.toString());
@@ -744,7 +745,14 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
                 Integer.toString(port), DATE.toString(), legacyDate.toString(), output.toString());
         command.environment().put("RHV_BROWSER_FIXTURE_PASSWORD", CaptureClockHttpIntegrationTest.PASSWORD);
         var process = command.redirectErrorStream(true).redirectOutput(output.resolve("process.log").toFile()).start();
-        return new ChromeProbe(process, output);
+        var probe = new ChromeProbe(process, output);
+        try {
+            probe.provideStudent(original, capturedAt);
+            return probe;
+        } catch (Exception failure) {
+            probe.close();
+            throw failure;
+        }
     }
 
     private void publishHistoricalFixture(String date) {
@@ -812,7 +820,7 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
             clock.advanceTo(DATE.plusDays(32).atTime(3, 0).toInstant(KST).toEpochMilli());
             assertTrue(pollFacility(retention, "facility").failedPhases().isEmpty());
             var reader = bridge.login("teacher");
-            var result = object(get(bridge, reader, reportPath + "3").get("document"));
+            var result = object(getTimeline(bridge, reader, reportPath + "3").get("document"));
             assertEquals("expired", result.get("timelineStatus"));
             assertNull(result.get("timeline"));
             assertFalse(result.containsKey("dayTimeline"));
@@ -926,6 +934,16 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
             String path) throws Exception {
         var response = app.send(client, "GET", path, null, null, null);
         assertEquals(200, response.statusCode(), response.body());
+        return app.body(response);
+    }
+
+    private static Map<String,Object> getTimeline(CaptureClockHttpIntegrationTest app, CaptureClockHttpIntegrationTest.Client client,
+            String path) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + app.port + path))
+                .timeout(Duration.ofSeconds(15)).header("X-RHV-Report-View", "day-timeline-v1").GET().build();
+        var response = client.http().send(request, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, response.statusCode(), response.body());
+        assertTrue(response.headers().allValues("Vary").stream().anyMatch(value -> value.contains("X-RHV-Report-View")));
         return app.body(response);
     }
     private static long observed(Map<String, Object> detail) {
