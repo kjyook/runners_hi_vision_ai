@@ -69,6 +69,11 @@ function harness() {
       return structuredClone([...h.rows.values()].find(row => row.ref.facilityId === scope.facilityId
         && row.ref.studentId === scope.studentId && row.ref.deviceId === scope.deviceId && row.ref.captureId === captureId) ?? null);
     },
+    async range(scope, sessionId, start, end) {
+      return structuredClone([...h.rows.values()].filter(row => row.ref.facilityId === scope.facilityId
+        && row.ref.studentId === scope.studentId && row.ref.deviceId === scope.deviceId
+        && row.sessionId === sessionId && row.ref.capturedAt >= start && row.ref.capturedAt < end));
+    },
     async put(row, expected, mode) {
       assert.equal(isLocalPhotoRecord(row), true, "store produced a valid local record");
       await hook("put", row, expected, mode);
@@ -750,4 +755,37 @@ test("selected report and alert photos resolve through the exact local owner and
   assert.deepEqual(await h.store.readRelay(offer, consume, signal), failure("expired"));
   assert.deepEqual(uploaded, [bytes, bytes]);
   assert.equal(h.locks.size, 0);
+});
+
+
+test("timeline relay picks the nearest stored JPEG only in the authorized session and time window", async () => {
+  const h = harness();
+  h.mimeType = "image/jpeg";
+  const bytes = new Uint8Array([255, 216, 255, 217]);
+  const time = offset => new Date(START + offset).toISOString();
+  const contentHash = await digest(bytes);
+  async function save(ordinal, offset, sessionId = "session-a") {
+    const base = await input();
+    const evidenceId = "evidence-" + ordinal;
+    return saved(h, { capture: { ...base.capture, sessionId, capturedAt: time(offset),
+      captureId: "capture-" + ordinal, captureSequence: ordinal, imageRef: { evidenceId, contentHash },
+    }, evidenceId, bytes, mimeType: h.mimeType });
+  }
+  await save(1, 0);
+  await save(2, 4_000);
+  await save(3, 3_000, "session-b");
+  await save(4, 5_000);
+  h.now += 5_000;
+  const offer = { ...owner, requestId: "timeline-a", expiresAt: time(40_000),
+    window: { sessionId: "session-a", start: time(0), end: time(5_000), at: time(3_000) } };
+  const selected = [];
+  const consume = async (verified, metadata) => { assert.deepEqual(verified, bytes); selected.push(metadata); };
+  const signal = new AbortController().signal;
+  assert.deepEqual(await h.store.readRelay(offer, consume, signal), { status: "consumed" });
+  assert.deepEqual(selected, [{ capturedAt: time(4_000), contentHash }]);
+  assert.deepEqual(await h.store.readRelay({ ...offer, window: { ...offer.window, at: time(5_000) } }, consume, signal),
+    { status: "failed", reason: "invalid_input" });
+  h.now += 7 * DAY;
+  assert.deepEqual(await h.store.readRelay(offer, consume, signal), { status: "failed", reason: "expired" });
+  assert.equal(selected.length, 1);
 });

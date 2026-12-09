@@ -20,6 +20,14 @@ export interface BoundedRenderedReport {readonly templateVersion:typeof BOUNDED_
   readonly highlightedFindingIds:readonly string[];
   readonly sentences:readonly {readonly kind:'summary'|'metric'|'timeline'|'quality';readonly text:string;readonly factPaths:readonly string[]}[];
   readonly focusValue:null;}
+export interface ReportDaySegment {
+  readonly index: number;
+  readonly start: string;
+  readonly end: string;
+  readonly status: 'normal' | 'attention' | 'inactive' | 'unknown';
+  readonly reason: keyof BoundedReportCounts['byReason'] | null;
+  readonly photo: boolean;
+}
 export interface BoundedIntervalTimeline {readonly schemaVersion:2;readonly resolution:'interval-v1';readonly status:'available'|'limited';
   readonly entries:readonly {readonly window:{readonly start:string;readonly end:string};
     readonly observedRange:{readonly firstObservedAt:string;readonly lastObservedAt:string}|null;readonly summary:StudyIntervalSummary;
@@ -42,7 +50,7 @@ export interface BoundedReportHeader {readonly schemaVersion:1;readonly facility
 export interface BoundedReportDetail {readonly schemaVersion:2;readonly status:'available';readonly header:BoundedReportHeader;readonly target:BoundedReportTarget;
   readonly supersedes:BoundedStoredStudent['supersedes'];readonly document:{readonly sourceKind:BoundedReportSourceKind;readonly ruleVersion:string|null;
     readonly facts:DayFacts|MergedStudyIntervals|BoundedLimitedFacts;readonly content:RenderedStudentReport|BoundedRenderedReport;
-    readonly timeline:StudentReportTimeline|BoundedIntervalTimeline|null;readonly timelineStatus?:'expired';readonly sourceManifest:BoundedSourceManifest;
+    readonly timeline:StudentReportTimeline|BoundedIntervalTimeline|null;readonly dayTimeline?:readonly ReportDaySegment[];readonly timelineStatus?:'expired';readonly sourceManifest:BoundedSourceManifest;
     readonly generatedAt:string;readonly publishedAt:string};}
 export type BoundedReportIndexItem = Readonly<{studentId:string;displayName:string;status:'available';sourceKind:BoundedReportSourceKind;
   limited:boolean;reason:string|null;target:BoundedReportTarget}> | Readonly<{studentId:string;displayName:string;status:'failed';
@@ -94,6 +102,24 @@ function summary(v:unknown):void {const s=object(v);requireValue(keys(s,['counts
 function intervalFacts(f:Record<string,unknown>,manifest:Record<string,unknown>):void {requireValue(keys(f,['schemaVersion','mode','period','studentId','window','summary','policySegments','samplingPolicyVersions','sessionState','quality','limitations','episodes','findings','absence','intervalRefs','latestObservedAt','focusValue'])&&f.schemaVersion===1&&f.mode==='interval-v1'&&f.focusValue===null&&strings(f.samplingPolicyVersions)&&oneOf(f.sessionState,['observed','not_started','end_unknown','unresolved']));const window=object(f.window),period=object(f.period);requireValue(keys(window,['start','end'])&&instant(window.start)&&instant(window.end)&&window.start<window.end&&(period.start as string)<=window.start&&window.end<=(period.end as string)&&(f.latestObservedAt===null||instant(f.latestObservedAt)&&window.start<=f.latestObservedAt&&f.latestObservedAt<window.end));const absence=object(f.absence);requireValue(keys(absence,['grace','charged','unknown'])&&integer(absence.grace)&&integer(absence.charged)&&integer(absence.unknown));summary(f.summary);for(const v of array(f.policySegments)){const segment=object(v);requireValue(keys(segment,['samplingPolicyVersion','cadenceMs','aggregationVersion','model','summary'])&&text(segment.samplingPolicyVersion)&&text(segment.aggregationVersion)&&integer(segment.cadenceMs,1));summary(segment.summary);}const ids=new Set<unknown>();for(const v of array(f.episodes)){const e=object(v);requireValue(keys(e,['episodeKey','sessionId','captureStreamId','reason','firstObservedAt','lastObservedAt','observationCount','maxObservedGapMs','originPeriodKey','periodKeys','status'])&&text(e.episodeKey)&&!ids.has(e.episodeKey)&&id(e.sessionId)&&id(e.captureStreamId)&&oneOf(e.reason,reasons)&&instant(e.firstObservedAt)&&instant(e.lastObservedAt)&&e.firstObservedAt<=e.lastObservedAt&&integer(e.observationCount,1)&&integer(e.maxObservedGapMs)&&oneOf(e.status,['candidate','limited'])&&strings(e.periodKeys));ids.add(e.episodeKey);}
   for(const v of array(f.findings)){const x=object(v);requireValue(keys(x,['reason','kind','episodeKeys','periodKeys'])&&oneOf(x.reason,[...reasons,'stable_study_observation','limited_observation'])&&oneOf(x.kind,['repeated_across_periods','single_prolonged','stable_study_observation','limited_observation'])&&strings(x.episodeKeys)&&x.episodeKeys.every(k=>ids.has(k))&&strings(x.periodKeys));}for(const v of array(f.intervalRefs)){const ref=object(v);requireValue(keys(ref,['intervalId','batchId','revision'])&&id(ref.intervalId)&&id(ref.batchId)&&integer(ref.revision,1));requireValue(array(manifest.selected).some(v=>{const s=object(v);return s.intervalId===ref.intervalId&&s.batchId===ref.batchId&&s.revision===ref.revision;}));}}
 function timeline(v:unknown,period:StudyPeriod,manifest:Record<string,unknown>):void {const t=object(v);requireValue(keys(t,['schemaVersion','resolution','status','entries'])&&t.schemaVersion===2&&t.resolution==='interval-v1'&&oneOf(t.status,['available','limited']));let previous=period.start;for(const v of array(t.entries)){const e=object(v),w=object(e.window),ref=object(e.sourceRef);requireValue(keys(ref,['intervalId','batchId','revision'])&&id(ref.intervalId)&&id(ref.batchId)&&integer(ref.revision,1));requireValue(keys(e,['window','observedRange','summary','sourceRef'])&&keys(w,['start','end'])&&instant(w.start)&&instant(w.end)&&w.start>=previous&&w.start<w.end&&w.end<=period.end);previous=w.end as string;summary(e.summary);requireValue(array(manifest.selected).some(v=>{const s=object(v);return s.intervalId===ref.intervalId&&s.batchId===ref.batchId&&s.revision===ref.revision;}));if(e.observedRange!==null){const range=object(e.observedRange);requireValue(keys(range,['firstObservedAt','lastObservedAt'])&&instant(range.firstObservedAt)&&instant(range.lastObservedAt)&&range.firstObservedAt<=range.lastObservedAt&&w.start!<=range.firstObservedAt&&range.lastObservedAt<w.end!);}}}
+function dayTimeline(value: unknown, period: Record<string, unknown>, hasIntervals: boolean): void {
+  const segments = array(value);
+  requireValue(segments.length > 0 && typeof period.start === 'string' && typeof period.end === 'string'
+    && instant(period.start) && instant(period.end));
+  let cursor = period.start as string;
+  segments.forEach((raw, index) => {
+    const segment = object(raw);
+    requireValue(keys(segment, ['index', 'start', 'end', 'status', 'reason', 'photo'])
+      && segment.index === index && segment.start === cursor && instant(segment.end) && segment.end > cursor
+      && oneOf(segment.status, ['normal', 'attention', 'inactive', 'unknown'])
+      && typeof segment.photo === 'boolean'
+      && (hasIntervals || (!segment.photo && (segment.status === 'inactive' || segment.status === 'unknown')))
+      && (segment.status === 'inactive' ? !segment.photo : true)
+      && (segment.status === 'attention' ? oneOf(segment.reason, reasons) : segment.reason === null));
+    cursor = segment.end as string;
+  });
+  requireValue(cursor === period.end);
+}
 function rendered(v:unknown):void {const c=object(v);requireValue(keys(c,['templateVersion','summary','priority','findings','highlightedFindingIds','sentences','focusValue'])&&c.templateVersion===BOUNDED_REPORT_VERSIONS.renderer&&text(c.summary)&&oneOf(c.priority,['repeated_across_periods','single_prolonged','limited_observation','stable_study_observation','observation_only'])&&c.focusValue===null&&strings(c.highlightedFindingIds)&&c.highlightedFindingIds.length<=3);const ids=new Set<string>();for(const v of array(c.findings)){const f=object(v);requireValue(keys(f,['findingId','reason','kind','episodeKeys','periodKeys','text'])&&id(f.findingId)&&text(f.text)&&strings(f.episodeKeys)&&strings(f.periodKeys)&&oneOf(f.reason,[...reasons,'stable_study_observation','limited_observation'])&&oneOf(f.kind,['repeated_across_periods','single_prolonged','stable_study_observation','limited_observation'])&&!ids.has(f.findingId as string));ids.add(f.findingId as string);}requireValue((c.highlightedFindingIds as string[]).every(x=>ids.has(x)));for(const v of array(c.sentences)){const s=object(v);requireValue(keys(s,['kind','text','factPaths'])&&oneOf(s.kind,['summary','metric','timeline','quality'])&&text(s.text)&&strings(s.factPaths)&&s.factPaths.every(p=>p.startsWith('facts.')));}}
 /** Same deterministic template as the Java server; input is already checked sufficient statistics. */
 export function renderBoundedReport(facts:MergedStudyIntervals|BoundedLimitedFacts,sourceKind:Exclude<BoundedReportSourceKind,'raw-observations-v1'>):BoundedRenderedReport {
@@ -134,6 +160,11 @@ export function validateBoundedReportDetail(v: unknown): ServiceValidation<Bound
     const h = object(detail.header), document = object(detail.document), t = object(detail.target);
     const fields = ['sourceKind', 'ruleVersion', 'facts', 'content', 'timeline', 'sourceManifest', 'generatedAt', 'publishedAt'];
     const expired = Object.prototype.hasOwnProperty.call(document, 'timelineStatus');
+    if ('dayTimeline' in document) {
+      requireValue(!expired && oneOf(document.sourceKind, ['interval-v1', 'no-data-v1']));
+      fields.push('dayTimeline');
+      dayTimeline(document.dayTimeline, object(h.period), document.sourceKind === 'interval-v1');
+    }
     if (expired) {
       fields.push('timelineStatus');
       requireValue(document.timelineStatus === 'expired' && document.timeline === null);
@@ -195,6 +226,11 @@ export function validateEndReportDetail(value: unknown): ServiceValidation<EndRe
     }
     const fields = ['sourceKind', 'ruleVersion', 'facts', 'content', 'timeline', 'sourceManifest', 'generatedAt', 'publishedAt'];
     const expired = Object.prototype.hasOwnProperty.call(document, 'timelineStatus');
+    if ('dayTimeline' in document) {
+      requireValue(!expired && oneOf(document.sourceKind, ['interval-v1', 'no-data-v1']));
+      fields.push('dayTimeline');
+      dayTimeline(document.dayTimeline, object(header.period), document.sourceKind === 'interval-v1');
+    }
     if (expired) fields.push('timelineStatus');
     requireValue(keys(document, fields) && oneOf(document.sourceKind, ['interval-v1', 'no-data-v1'])
       && (!expired || document.timelineStatus === 'expired' && document.timeline === null)

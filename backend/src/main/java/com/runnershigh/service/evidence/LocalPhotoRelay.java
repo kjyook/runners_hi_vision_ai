@@ -173,11 +173,20 @@ final class LocalPhotoRelay {
         return ticket.view.setResult(response);
     }
 
-    synchronized boolean completeImage(Ticket ticket, byte[] image) {
+    boolean canDeliver(String capturedAt) {
+        return clock.instant().isBefore(LocalPhotoRelayTargets.Photo.expires(capturedAt));
+    }
+
+    synchronized boolean completeImage(Ticket ticket, byte[] image, String capturedAt) {
         if (!waiting(ticket) || !ticket.uploading) return false;
+        if (capturedAt != null && !canDeliver(capturedAt)) {
+            complete(ticket, error(new Failure(410, "expired")));
+            return false;
+        }
+        var reply = response(200).contentType(MediaType.IMAGE_JPEG).contentLength(image.length);
+        if (capturedAt != null) reply.header("X-Photo-Captured-At", capturedAt);
         ticket.releaseUploadOnClose = true;
-        if (complete(ticket, response(200).contentType(MediaType.IMAGE_JPEG)
-                .contentLength(image.length).body(image))) return true;
+        if (complete(ticket, reply.body(image))) return true;
         ticket.releaseUploadOnClose = false;
         return false;
     }

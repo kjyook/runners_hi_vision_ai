@@ -8,6 +8,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpSession;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -46,6 +47,31 @@ class LocalPhotoRelayTest {
         assertThat(relay.reserveOffer(tickets.get(2))).isTrue();
         assertThat(relay.reserveOffer(tickets.get(3))).isFalse();
         relay.endUpload(uploading, false);
+    }
+
+    @Test
+    void aTimelineImageThatExpiresDuringUploadReturnsExpiredToTheViewer() {
+        var clock = new AdvanceableClock();
+        var relay = new LocalPhotoRelay(clock, Duration.ofSeconds(35), Duration.ofSeconds(8));
+        var admin = new AccountPrincipal("admin", "admin", 1, clock.instant());
+        var session = new MockHttpSession();
+        String capturedAt = "2026-11-26T00:00:01.000Z";
+        var window = new LocalPhotoRelayTargets.Window("study", capturedAt, "2026-11-26T00:00:20.000Z", capturedAt);
+        var owner = new LocalPhotoRelayTargets.Owner("facility", "student", "device");
+        var photo = new LocalPhotoRelayTargets.Photo(owner, null, null, null, null, null, window);
+        var request = new LocalPhotoRelayTargets.Request("facility", "student", "timeline", null,
+                "2026-11-26", "report", 1L, null, 0L, capturedAt);
+        var ticket = relay.create(admin, session, request, photo);
+        var view = relay.waitForPhoto(ticket, session);
+        assertThat(relay.reserveOffer(ticket)).isTrue();
+        assertThat(relay.startUpload(ticket)).isTrue();
+
+        clock.now = clock.now.plusSeconds(1);
+
+        assertThat(relay.completeImage(ticket, new byte[0], capturedAt)).isFalse();
+        assertThat(view.getResult()).isInstanceOfSatisfying(ResponseEntity.class,
+                result -> assertThat(result.getStatusCode().value()).isEqualTo(410));
+        relay.endUpload(ticket, false);
     }
 
     private static final class AdvanceableClock extends Clock {

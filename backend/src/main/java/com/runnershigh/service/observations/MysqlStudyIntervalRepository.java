@@ -229,6 +229,42 @@ public final class MysqlStudyIntervalRepository {
     public List<Stored> asOf(SessionBoundTransactions.Context context,Map<String,Object> rawPeriod,String student,String receivedCutoff,long maxRowId){var p=period(rawPeriod);readScope(context,p,student);require(instant(receivedCutoff)&&ms(receivedCutoff)<=context.now().toEpochMilli());try(var bound=ObservationJdbcBoundary.capture(jdbc)){try{var result=read(p,student,receivedCutoff,maxRowId);bound.check();return result;}finally{bound.check();}}}
     public List<Stored> asOf(ReportJobTransactions.Context context,Map<String,Object> rawPeriod,String student,String receivedCutoff,long maxRowId){var p=period(rawPeriod);jobScope(context,p,student);require(instant(receivedCutoff)&&ms(receivedCutoff)<=ms(context.now()));try(var bound=ObservationJdbcBoundary.capture(jdbc)){try{var result=read(p,student,receivedCutoff,maxRowId);for(var stored:result)require(stored.acceptance().serverPolicyHash().equals(context.policyHash()));bound.check();return result;}finally{bound.check();}}}
     public List<Stored> latest(SessionBoundTransactions.Context context,Map<String,Object> rawPeriod,String student){var p=period(rawPeriod);readScope(context,p,student);return asOf(context,p,student,iso(context.now().toEpochMilli()),MAX);}
+    /** Reads the report's pinned versions, or returns empty when its source rows are no longer available. */
+    public Optional<List<Stored>> pinned(SessionBoundTransactions.Context context, Map<String,Object> rawPeriod,
+            String student, List<Long> rowIds) {
+        var period = period(rawPeriod);
+        readScope(context, period, student);
+        require(rowIds.size() <= limits.readRows() && new HashSet<>(rowIds).size() == rowIds.size());
+        if (rowIds.isEmpty()) return Optional.of(List.of());
+        try (var bound = ObservationJdbcBoundary.capture(jdbc)) {
+            try {
+                var rows = jdbc.queryForList("""
+                        SELECT r.row_id,r.canonical_bytes,OCTET_LENGTH(r.packed_payload) AS packed_bytes
+                        FROM rhv_study_interval_revision r
+                        JOIN rhv_study_interval_root root ON root.interval_id=r.interval_id
+                        WHERE r.facility_id=? AND r.student_id=? AND r.service_date=? AND r.row_id IN (
+                        """ + String.join(",", Collections.nCopies(rowIds.size(), "?")) + ")",
+                        java.util.stream.Stream.concat(java.util.stream.Stream.of(period.get("facilityId"), student, date(period)),
+                                rowIds.stream()).toArray());
+                if (rows.size() < rowIds.size()) return Optional.empty();
+                require(rows.size() == rowIds.size());
+                long total = 0;
+                for (var row : rows) {
+                    total += size(row, "canonical_bytes", StudyIntervalWire.MAX_BYTES)
+                            + size(row, "packed_bytes", StudyIntervalWire.MAX_BYTES + 1024);
+                    require(total <= limits.readBytes());
+                }
+                var stored = selectedWithRoots(rows);
+                var result = rowIds.stream().map(stored::get).toList();
+                String canonicalPeriod = AggregationSupport.canonical(period);
+                for (var source : result) require(AggregationSupport.canonical(source.body().get("period")).equals(canonicalPeriod));
+                return Optional.of(result);
+            } finally {
+                bound.check();
+            }
+        }
+    }
+
     /** Selected immutable revisions and their roots are read in bounded joins, preserving the canonical checks. */
     private Map<Long,Stored> selectedWithRoots(List<Map<String,Object>> metadata){
         var result=new HashMap<Long,Stored>();

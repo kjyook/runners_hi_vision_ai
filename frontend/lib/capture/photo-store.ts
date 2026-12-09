@@ -1,7 +1,7 @@
 import {
   isObservationHash, isServiceInstant, isServiceId, validateCaptureSubmission, validateEvidenceFetchRequest,
   validateLocalEvidenceRef,
-  type EvidenceFetchRequest, type LocalEvidenceRef, type LocalEvidenceState, type LocalPhotoRelayOffer,
+  type EvidenceFetchRequest, type LocalEvidenceRef, type LocalEvidenceState, type LocalPhotoRelayOffer, type LocalPhotoRelayImage,
 } from "@runners-high/contracts";
 import { isCaptureOwner, isLocalPhotoRecord, isStoragePolicy, sameOwner } from "./policy.ts";
 import type {
@@ -565,22 +565,46 @@ export function createLocalPhotoStore(ports: LocalPhotoStorePorts): LocalPhotoSt
       lease?.release();
     }
   }
-  async function readRelay(offer: LocalPhotoRelayOffer, consume: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>,
+  async function readRelay(offer: LocalPhotoRelayOffer,
+    consume: (bytes: Uint8Array<ArrayBuffer>, image?: LocalPhotoRelayImage) => Promise<void>,
     signal: AbortSignal): Promise<ReadLocalPhotoResult> {
     let lease: ExclusiveLease | undefined;
     try {
-      if (![offer.facilityId, offer.studentId, offer.deviceId, offer.captureId].every(isServiceId) || !isServiceInstant(offer.capturedAt)
-        || (offer.evidenceId !== null && !isServiceId(offer.evidenceId))) fail("invalid_input");
+      if (![offer.facilityId, offer.studentId, offer.deviceId].every(isServiceId)) fail("invalid_input");
       owned(offer, signal);
-      // Alerts reference the capture ID. Reports bind both IDs and the immutable digest.
-      const evidenceId = offer.evidenceId ?? (await ports.index.getByCapture(offer, offer.captureId))?.ref.evidenceId;
-      owned(offer, signal);
+      let evidenceId: string | undefined;
+      if ("window" in offer) {
+        const { sessionId, start, end, at } = offer.window;
+        if (!isServiceId(sessionId) || ![start, end, at].every(isServiceInstant) || at < start || at >= end)
+          fail("invalid_input");
+        const rows = await ports.index.range(offer, sessionId, start, end);
+        owned(offer, signal);
+        const stored = rows.filter(row => row.ref.mimeType === "image/jpeg" && row.ref.localState === "stored");
+        const now = currentTime();
+        const available = stored.filter(row => now < Math.min(Date.parse(row.ref.localExpiresAt),
+          Date.parse(row.ref.capturedAt) + 7 * DAY));
+        if (available.length === 0 && stored.length > 0) fail("expired");
+        const requestAt = Date.parse(at);
+        available.sort((a, b) => Math.abs(Date.parse(a.ref.capturedAt) - requestAt) - Math.abs(Date.parse(b.ref.capturedAt) - requestAt)
+          || a.ref.capturedAt.localeCompare(b.ref.capturedAt) || a.ref.evidenceId.localeCompare(b.ref.evidenceId));
+        evidenceId = available[0]?.ref.evidenceId;
+      } else {
+        if (!isServiceId(offer.captureId) || !isServiceInstant(offer.capturedAt)
+          || (offer.evidenceId !== null && !isServiceId(offer.evidenceId))) fail("invalid_input");
+        // Alerts map their capture ID locally. Existing reports bind both IDs and the original digest.
+        evidenceId = offer.evidenceId ?? (await ports.index.getByCapture(offer, offer.captureId))?.ref.evidenceId;
+        owned(offer, signal);
+      }
       if (evidenceId === undefined) fail("missing");
       lease = await acquire(photoLock(evidenceId), signal);
       const row = await get(evidenceId);
       owned(offer, signal);
-      if (row === null || !sameOwner(offer, row.ref) || row.ref.captureId !== offer.captureId
-        || row.ref.capturedAt !== offer.capturedAt || row.ref.mimeType !== "image/jpeg"
+      if (row === null || !sameOwner(offer, row.ref) || row.ref.mimeType !== "image/jpeg") fail("missing");
+      if ("window" in offer) {
+        const { sessionId, start, end } = offer.window;
+        if (row.sessionId !== sessionId || row.ref.capturedAt < start || row.ref.capturedAt >= end)
+          fail("missing");
+      } else if (row.ref.captureId !== offer.captureId || row.ref.capturedAt !== offer.capturedAt
         || (offer.expectedHash !== null && offer.expectedHash !== row.ref.contentHash)
         || (offer.byteSize !== null && offer.byteSize !== row.ref.byteSize)) fail("missing");
       const check = () => {
@@ -597,7 +621,8 @@ export function createLocalPhotoStore(ports: LocalPhotoStorePorts): LocalPhotoSt
       const bytes = await checkedBytes(handle, row.ref, check);
       await permission(directory);
       check();
-      await consume(bytes);
+      if ("window" in offer) await consume(bytes, { capturedAt: row.ref.capturedAt, contentHash: row.ref.contentHash });
+      else await consume(bytes);
       check();
       return { status: "consumed" };
     } catch (error) {

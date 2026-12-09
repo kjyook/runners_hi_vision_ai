@@ -1,4 +1,4 @@
-/* global document, navigator, crypto, URL, TextEncoder */
+/* global document, navigator, crypto, URL, TextEncoder, indexedDB, AbortController */
 import assert from "node:assert/strict";
 import { rename, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -95,6 +95,38 @@ try {
       policy: { version: "fixture-retention", retentionDays: 7, maxLocalImageBytes: 100_000,
         minFreeBytes: 0, maxTransferGraceMs: 0 } });
       if (saved.status !== "stored") throw new Error("Synthetic file not saved: " + saved.reason);
+      const priorRow = await index.get(evidenceId);
+      const priorName = name + "-v1-fixture";
+      await new Promise((resolve, reject) => {
+        const pending = indexedDB.open(priorName, 1);
+        pending.onupgradeneeded = () => {
+          const photos = pending.result.createObjectStore("photos", {keyPath: "ref.evidenceId"});
+          photos.createIndex("folder_file", ["folderId", "fileName"], {unique: true});
+          photos.createIndex("capture_binding", ["ref.facilityId", "ref.studentId", "ref.deviceId", "ref.captureId"], {unique: true});
+          photos.add(priorRow);
+          const folders = pending.result.createObjectStore("folders", {keyPath: "folderId"});
+          folders.add({folderId, owner, handle});
+        };
+        pending.onerror = () => reject(pending.error);
+        pending.onsuccess = () => { pending.result.close(); resolve(); };
+      });
+      const upgraded = await openLocalPhotoIndex({name: priorName});
+      try {
+        const timeWindow = {sessionId: "session-browser-alert", start: capturedAt,
+          end: new Date(Date.parse(capturedAt) + 1000).toISOString(), at: capturedAt};
+        const migrated = createLocalPhotoStore({index: upgraded, locks: createBrowserCaptureLocks(), clock: {now: Date.now},
+          currentOwner: () => owner, authorizeRequest: async () => false, freeBytes: async () => null});
+        let returnedHash;
+        const read = await migrated.readRelay({...owner, requestId: "range-browser", expiresAt: timeWindow.end, window: timeWindow},
+          async (selected, meta) => {
+            if (meta?.capturedAt !== capturedAt) throw new Error("Wrong capture timestamp");
+            returnedHash = await digest(selected);
+          }, new AbortController().signal);
+        if (read.status !== "consumed" || returnedHash !== contentHash) throw new Error("Migrated time index did not find original");
+        const excluded = await upgraded.range(owner, timeWindow.sessionId,
+          new Date(Date.parse(capturedAt) - 1000).toISOString(), capturedAt);
+        if (excluded.length !== 0) throw new Error("Range included an exclusive boundary");
+      } finally { upgraded.close(); }
       return { deviceId, capturedAt, contentHash, byteSize: bytes.length };
     } finally { index.close(); }
   }, deviceId);
@@ -133,7 +165,7 @@ try {
   await writeFile(resolve(output, "browser-result.json"), JSON.stringify({
     status: "pass", originalMime: "image/jpeg", exactBytes: photo.byteSize, renderedWidth: rendered.width,
     originalStorage: "isolated Chrome origin-private directory with IndexedDB handle", browserContexts: 2,
-    server: "real Spring Boot / MySQL fixture", console: "/supervisor/alerts", previousDayAlert: true, blobRevokedOnClose: true,
+    server: "real Spring Boot / MySQL fixture", console: "/supervisor/alerts", previousDayAlert: true, blobRevokedOnClose: true, migratedV1TimeIndexExactBytes: true,
   }, null, 2));
 } finally {
   await adminBrowser?.close();

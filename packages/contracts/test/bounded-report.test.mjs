@@ -27,6 +27,30 @@ test('public document joins the parent final time and exact immutable target',()
   const d=detail();assert.equal(validateBoundedReportDetail(d).ok,true);
   for(const change of [d=>d.document.generatedAt=d.header.dataCutoff,d=>d.header.publishedAt=null,d=>d.target.facilityRevision=2,d=>d.header.period.facilityId='other']){const changed=clone(d);change(changed);assert.equal(validateBoundedReportDetail(changed).ok,false);}
 });
+test('day timeline covers the whole report period without overlap, gaps, or inactive photo requests', () => {
+  const report = detail();
+  const { start, end } = report.header.period;
+  const middle = new Date((Date.parse(start) + Date.parse(end)) / 2).toISOString();
+  report.document.dayTimeline = [
+    { index: 0, start, end: middle, status: 'unknown', reason: null, photo: false },
+    { index: 1, start: middle, end, status: 'inactive', reason: null, photo: false },
+  ];
+  assert.equal(validateBoundedReportDetail(report).ok, true);
+  for (const change of [
+    segments => { segments[1].start = start; },
+    segments => { segments[0].end = new Date(Date.parse(middle) - 1).toISOString(); },
+    segments => { segments[0].photo = true; },
+    segments => { segments[0].status = 'normal'; },
+    segments => { segments[1].photo = true; },
+    segments => { segments[0].status = 'attention'; },
+    segments => { segments[1].index = 0; },
+    segments => { segments.pop(); },
+  ]) {
+    const changed = clone(report);
+    change(changed.document.dayTimeline);
+    assert.equal(validateBoundedReportDetail(changed).ok, false);
+  }
+});
 test('index exposes a bounded typed list and never hides failed members',()=>{
   const d=detail();const page={schemaVersion:1,status:'available',header:d.header,counts:counts(),items:[{studentId:d.target.studentId,displayName:'가상 학생',status:'available',sourceKind:'no-data-v1',limited:true,reason:null,target:d.target}],nextCursor:null};assert.equal(validateBoundedReportIndexPage(page).ok,true);
   const failed=clone(page);failed.items=[{studentId:d.target.studentId,displayName:'가상 학생',status:'failed',sourceKind:null,limited:false,reason:'processing_failed',target:null}];assert.equal(validateBoundedReportIndexPage(failed).ok,true);

@@ -52,8 +52,12 @@ function ReportHost({props,target,navigate}:{props:Props;target:BoundedPageQuery
         <p>이 학생 발행본의 학습관 버전 {detail.value.document.target.facilityRevision} · 발행 <ReportAt at={detail.value.document.document.publishedAt}/></p>
         <p>보고 범위 <ReportAt at={detail.value.document.header.period.start}/> ~ <ReportAt at={detail.value.document.header.period.end}/> · 수신 자료 cutoff <ReportAt at={detail.value.document.header.dataCutoff}/></p>
         {detail.value.document.supersedes&&<button type="button" onClick={()=>void controller.previousStudent()}>이전 학생 발행본 보기</button>}
-        <BoundedReportContent document={detail.value.document.document}/>
-        <section aria-label="선정 근거 사진"><h4>선정 근거 사진</h4>{props.renderEvidence?props.renderEvidence(detail.value.document.target,detail.value.document.document,controller.deny):<LocalPhotoReferences references={reportLocalPhotoReferences(detail.value.document)} source={scope === "facility" && detail.value.document.document.sourceKind === "interval-v1" ? {kind:"report",facilityId:detail.value.document.target.facilityId,serviceDate:detail.value.document.target.serviceDate,studentId:detail.value.document.target.studentId,reportId:detail.value.document.target.reportId,revision:detail.value.document.target.revision} : undefined}/>}</section>
+        <BoundedReportContent document={detail.value.document.document} photoTarget={scope === "facility" && detail.value.document.document.sourceKind === "interval-v1" ? {
+          facilityId: detail.value.document.target.facilityId, studentId: detail.value.document.target.studentId,
+          serviceDate: detail.value.document.target.serviceDate, reportId: detail.value.document.target.reportId,
+          revision: detail.value.document.target.revision,
+        } : undefined}/>
+        <details open={!detail.value.document.document.dayTimeline}><summary>선정 근거 사진</summary>{props.renderEvidence?props.renderEvidence(detail.value.document.target,detail.value.document.document,controller.deny):<LocalPhotoReferences references={reportLocalPhotoReferences(detail.value.document)} source={scope === "facility" && detail.value.document.document.sourceKind === "interval-v1" ? {kind:"report",facilityId:detail.value.document.target.facilityId,serviceDate:detail.value.document.target.serviceDate,studentId:detail.value.document.target.studentId,reportId:detail.value.document.target.reportId,revision:detail.value.document.target.revision} : undefined}/>}</details>
         <h4>보고 확인</h4><div aria-live="polite">
           {detail.value.confirmation.status==="loading"&&<p>이 학생 발행본의 내 확인 상태를 불러오는 중입니다.</p>}
           {detail.value.confirmation.status==="saving"&&<p>이 학생 발행본 확인을 기록하는 중입니다.</p>}

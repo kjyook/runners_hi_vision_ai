@@ -24,6 +24,7 @@ import org.springframework.web.context.request.async.DeferredResult;
 import static com.runnershigh.service.evidence.LocalPhotoRelay.*;
 import static com.runnershigh.service.observations.ObservationValues.count;
 import static com.runnershigh.service.observations.ObservationValues.countValue;
+import static com.runnershigh.service.observations.ObservationValues.hash;
 import static com.runnershigh.service.observations.ObservationValues.id;
 import static com.runnershigh.service.observations.ObservationValues.instant;
 import static com.runnershigh.service.observations.ObservationValues.map;
@@ -33,6 +34,7 @@ import static com.runnershigh.service.observations.ObservationValues.map;
 final class LocalPhotoRelayController {
     private static final MediaType JPEG = MediaType.IMAGE_JPEG;
     private static final Set<String> REPORT_KEYS = Set.of("facilityId", "studentId", "kind", "evidenceId", "serviceDate", "reportId", "revision");
+    private static final Set<String> TIMELINE_KEYS = Set.of("facilityId", "studentId", "kind", "serviceDate", "reportId", "revision", "segment", "at");
     private static final Set<String> ALERT_KEYS = Set.of("facilityId", "studentId", "kind", "evidenceId", "alertId");
     private static final Set<String> OWNER_KEYS = Set.of("facilityId", "studentId", "deviceId");
     private static final Set<String> LOCAL_FAILURES = Set.of("permission_required", "not_found", "expired");
@@ -94,6 +96,12 @@ final class LocalPhotoRelayController {
         requireRequester(ticket);
         if (!relay.reserveOffer(ticket)) return response(204).build();
         var photo = ticket.photo;
+        if (photo.window() != null) {
+            var window = photo.window();
+            return response(200).body(map("requestId", ticket.id, "expiresAt", ServiceTime.format(ticket.expiresAt),
+                    "facilityId", owner.facilityId(), "studentId", owner.studentId(), "deviceId", owner.deviceId(),
+                    "window", map("sessionId", window.sessionId(), "start", window.start(), "end", window.end(), "at", window.at())));
+        }
         return response(200).body(map("requestId", ticket.id, "expiresAt", ServiceTime.format(ticket.expiresAt),
                 "facilityId", owner.facilityId(), "studentId", owner.studentId(), "deviceId", owner.deviceId(),
                 "captureId", photo.captureId(), "evidenceId", photo.evidenceId(), "capturedAt", photo.capturedAt(),
@@ -103,6 +111,19 @@ final class LocalPhotoRelayController {
     @PostMapping(path = "/device/{id}/image", consumes = MediaType.IMAGE_JPEG_VALUE)
     ResponseEntity<?> image(@AuthenticationPrincipal AccountPrincipal actor, HttpServletRequest http, @PathVariable String id) {
         var ticket = deviceTicket(id, actor, http);
+        String capturedAt = null;
+        String digest = null;
+        if (ticket.photo.window() != null) {
+            capturedAt = http.getHeader("X-Photo-Captured-At");
+            digest = http.getHeader("X-Photo-SHA256");
+            if (!ticket.photo.window().contains(capturedAt) || !hash(digest))
+                throw new Failure(422, "invalid_image");
+            if (!relay.canDeliver(capturedAt)) {
+                var expired = new Failure(410, "expired");
+                relay.complete(ticket, error(expired));
+                throw expired;
+            }
+        }
         int expected = ticket.photo.byteSize() == null ? MAX_IMAGE_BYTES : ticket.photo.byteSize();
         if (http.getContentLengthLong() > expected) throw new Failure(413, "image_too_large");
         if (!relay.startUpload(ticket)) throw new Failure(409, "offer_pending");
@@ -110,14 +131,14 @@ final class LocalPhotoRelayController {
         try {
             byte[] image = readImage(http, ticket, expected);
             if (image.length > expected) throw new Failure(413, "image_too_large");
-            if (!matches(ticket.photo, image)) throw new Failure(422, "invalid_image");
+            if (!matches(ticket.photo, image) || digest != null && !digest.equals(sha256(image))) throw new Failure(422, "invalid_image");
             requireDevice(actor, http, ticket.photo.owner());
             if (!targets.stillSelected(ticket.source, ticket.photo)) {
                 relay.complete(ticket, error(new Failure(404, "not_found")));
                 throw new Failure(404, "not_found");
             }
             requireRequester(ticket);
-            delivered = relay.completeImage(ticket, image);
+            delivered = relay.completeImage(ticket, image, capturedAt);
             if (!delivered) {
                 throw new Failure(410, "expired");
             }
@@ -191,18 +212,28 @@ final class LocalPhotoRelayController {
     }
 
     private static LocalPhotoRelayTargets.Request selection(Map<String, Object> body) {
-        String facility = identifier(body, "facilityId"), student = identifier(body, "studentId"), evidence = identifier(body, "evidenceId");
+        String facility = identifier(body, "facilityId"), student = identifier(body, "studentId");
+        if ("timeline".equals(body.get("kind")) && body.keySet().equals(TIMELINE_KEYS)) {
+            String date = reportDate(body);
+            if (!count(body.get("segment"), 0) || !instant(body.get("at"))) throw new Failure(400, "invalid_request");
+            return new LocalPhotoRelayTargets.Request(facility, student, "timeline", null, date,
+                    identifier(body, "reportId"), countValue(body.get("revision")), null,
+                    countValue(body.get("segment")), (String) body.get("at"));
+        }
         if ("report".equals(body.get("kind")) && body.keySet().equals(REPORT_KEYS)) {
-            if (!(body.get("serviceDate") instanceof String date) || !instant(date + "T00:00:00.000Z") || !count(body.get("revision"), 1)) {
-                throw new Failure(400, "invalid_request");
-            }
-            return new LocalPhotoRelayTargets.Request(facility, student, "report", evidence, date,
+            return new LocalPhotoRelayTargets.Request(facility, student, "report", identifier(body, "evidenceId"), reportDate(body),
                     identifier(body, "reportId"), countValue(body.get("revision")), null);
         }
         if ("alert".equals(body.get("kind")) && body.keySet().equals(ALERT_KEYS)) {
-            return new LocalPhotoRelayTargets.Request(facility, student, "alert", evidence, null, null, null, identifier(body, "alertId"));
+            return new LocalPhotoRelayTargets.Request(facility, student, "alert", identifier(body, "evidenceId"), null, null, null, identifier(body, "alertId"));
         }
         throw new Failure(400, "invalid_request");
+    }
+
+    private static String reportDate(Map<String, Object> body) {
+        if (!(body.get("serviceDate") instanceof String date) || !instant(date + "T00:00:00.000Z") || !count(body.get("revision"), 1))
+            throw new Failure(400, "invalid_request");
+        return date;
     }
 
     private static String identifier(Map<String, Object> body, String key) {
@@ -213,9 +244,12 @@ final class LocalPhotoRelayController {
     static boolean matches(LocalPhotoRelayTargets.Photo photo, byte[] image) {
         if (!EvidenceImages.matches(image, JPEG.toString())) return false;
         if (photo.expectedHash() == null) return true;
+        return image.length == photo.byteSize() && photo.expectedHash().equals(sha256(image));
+    }
+
+    private static String sha256(byte[] image) {
         try {
-            return image.length == photo.byteSize() && photo.expectedHash().equals(
-                    HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(image)));
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(image));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 unavailable", e);
         }

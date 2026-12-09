@@ -14,6 +14,8 @@ import static com.runnershigh.service.observations.ObservationValues.map;
 @RestController
 @RequestMapping("/api/reports/{facilityId}/{serviceDate}")
 public final class ReportReadController {
+    private static final String REPORT_VIEW_HEADER = "X-RHV-Report-View";
+    private static final String DAY_TIMELINE_VIEW = "day-timeline-v1";
     private final SessionReportReadService reports;
     private final SessionBoundedReportReadService bounded;
     public ReportReadController(SessionReportReadService reports){this(reports,null);}
@@ -61,9 +63,14 @@ public final class ReportReadController {
             @PathVariable("studentId") String studentId, @PathVariable("reportId") String reportId, @PathVariable("reportRevision") String reportRevision,
             @RequestParam MultiValueMap<String,String> params) {
         if (!params.isEmpty()) return invalid();
-        if(bounded!=null){var value=bounded.detail(actor,request.getSession(false),facilityId,serviceDate,studentId,reportId,revision(reportRevision));if(!"legacy".equals(value.get("status")))return response(value);}
+        if (bounded != null) {
+            boolean dayTimeline = DAY_TIMELINE_VIEW.equals(request.getHeader(REPORT_VIEW_HEADER));
+            var value = bounded.detail(actor, request.getSession(false), facilityId, serviceDate, studentId,
+                    reportId, revision(reportRevision), dayTimeline);
+            if (!"legacy".equals(value.get("status"))) return response(value, REPORT_VIEW_HEADER);
+        }
         return response(reports.readStudentRevision(actor, request.getSession(false), facilityId, serviceDate,
-                studentId, reportId, revision(reportRevision)));
+                studentId, reportId, revision(reportRevision)), REPORT_VIEW_HEADER);
     }
 
     private static Long revision(String value) {
@@ -74,7 +81,7 @@ public final class ReportReadController {
         return response(map("status", "invalid_request"));
     }
 
-    private static ResponseEntity<?> response(Map<String,Object> result) {
+    private static ResponseEntity<?> response(Map<String,Object> result, String... varies) {
         int status = switch ((String) result.get("status")) {
             case "available", "roster_unavailable", "legacy" -> 200;
             case "invalid_request" -> 400;
@@ -84,6 +91,7 @@ public final class ReportReadController {
         };
         var body=new java.util.LinkedHashMap<>(result);Object version=body.remove("_directoryVersion");
         var response=ResponseEntity.status(status).header("Cache-Control","private, no-store");
+        if (varies.length > 0) response.varyBy(varies);
         if(version instanceof String v&&v.matches("directory-v[1-9][0-9]*"))response.header("X-RHV-Directory-Version",v);
         return response.body(body);
     }
