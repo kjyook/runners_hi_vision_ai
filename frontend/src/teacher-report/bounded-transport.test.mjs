@@ -1,3 +1,4 @@
+/* global Headers */
 import assert from "node:assert/strict";
 import test from "node:test";
 import {createBoundedReportSource, createEndReportSource} from "./bounded-transport.ts";
