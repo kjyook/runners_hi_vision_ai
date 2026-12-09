@@ -1,4 +1,4 @@
-/* global AbortController, crypto, document, navigator */
+/* global AbortSignal, crypto, document, navigator, setTimeout */
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
