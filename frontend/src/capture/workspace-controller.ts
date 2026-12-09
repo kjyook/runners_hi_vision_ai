@@ -1,4 +1,4 @@
-import { type LocalPhotoRelayOffer, type CapturePlanEventReceipt, type CaptureStreamBinding, type DeviceConnectionView, type StudyIntervalRenewal, isServiceId, validateCapturePlanEventResult, validateStudentCaptureSettingsResult, type StudentCaptureSettings } from "@runners-high/contracts";
+import { type LocalPhotoRelayOffer, type LocalPhotoRelayImage, type CapturePlanEventReceipt, type CaptureStreamBinding, type DeviceConnectionView, type StudyIntervalRenewal, isServiceId, validateCapturePlanEventResult, validateStudentCaptureSettingsResult, type StudentCaptureSettings } from "@runners-high/contracts";
 import type { AuthController } from "../auth/controller.ts";
 import type { StudyWorkspaceController } from "../study/controller.ts";
 import { createCaptureTimeSource, type CaptureTimeSource } from "../../lib/capture/capture-time.ts";
@@ -296,7 +296,7 @@ export class CaptureWorkspaceController {
       ? result
       : { status: "failed", reason: "cancelled" };
   }
-  async readRelayPhoto(offer: LocalPhotoRelayOffer, consume: (bytes: Uint8Array<ArrayBuffer>, signal: AbortSignal) => Promise<void>,
+  async readRelayPhoto(offer: LocalPhotoRelayOffer, consume: (bytes: Uint8Array<ArrayBuffer>, signal: AbortSignal, image?: LocalPhotoRelayImage) => Promise<void>,
     signal: AbortSignal): Promise<ReadLocalPhotoResult> {
     const resources = this.resources;
     const scope = this.captureDeliveryScope();
@@ -305,7 +305,7 @@ export class CaptureWorkspaceController {
       return { status: "failed", reason: "unauthorized" };
     }
     const combined = AbortSignal.any([scope.signal, signal]);
-    return resources.store.readRelay(offer, bytes => consume(bytes, combined), combined);
+    return resources.store.readRelay(offer, (bytes, image) => consume(bytes, combined, image), combined);
   }
   getSnapshot = (): CaptureWorkspaceSnapshot => this.state;
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };

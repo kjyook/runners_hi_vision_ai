@@ -75,6 +75,7 @@ function StudentRevision({props, target, item, version, directoryVersion, open}:
   if (error) return <p role="alert">선택한 발행본을 불러오지 못했습니다. 학생을 다시 선택해 주세요.</p>;
   if (!detail) return <p role="status">학생 발행본을 불러오는 중입니다.</p>;
   const relay = props.scope(target.facilityId) === "facility" && detail.document.sourceKind === "interval-v1";
+  const legacyPhotos = reportLocalPhotoReferences(detail);
   return <article>
     <h3>{item.displayName} · 학생 발행본 {target.revision}</h3>
     <p>발행 <ReportAt at={detail.header.publishedAt}/></p>
@@ -84,14 +85,14 @@ function StudentRevision({props, target, item, version, directoryVersion, open}:
       {!detail.revisions.some(entry => entry.revision === target.revision) && <option value={target.revision}>발행본 {target.revision}</option>}
       {detail.revisions.map(entry => <option value={entry.revision} key={entry.revision}>발행본 {entry.revision}</option>)}
     </select></label>}
-    <BoundedReportContent document={detail.document}/>
-    {detail.document.timelineStatus !== "expired" && <section aria-label="선정 근거 사진">
-      <h4>선정 근거 사진</h4>
-      <LocalPhotoReferences references={reportLocalPhotoReferences(detail)} source={relay ? {
+    <BoundedReportContent document={detail.document} photoTarget={relay ? target : undefined}/>
+    {detail.document.timelineStatus !== "expired" && legacyPhotos.length > 0 && <details open={!detail.document.dayTimeline}>
+      <summary>선정 근거 사진</summary>
+      <LocalPhotoReferences references={legacyPhotos} source={relay ? {
         kind: "report", facilityId: target.facilityId, serviceDate: target.serviceDate, studentId: target.studentId,
         reportId: target.reportId, revision: target.revision,
       } : undefined}/>
-    </section>}
+    </details>}
     <h4>보고 확인</h4>
     <div role="status">{confirmation?.status === "confirmed" ? <>내 확인 완료 · <ReportAt at={confirmation.confirmation.confirmedAt}/></>
       : confirmation?.status === "unconfirmed" ? (canConfirm ? "미확인" : "담당 교사 확인 대기")

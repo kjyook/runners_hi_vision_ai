@@ -21,6 +21,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Component;
 
+import static com.runnershigh.service.aggregation.AggregationSupport.ms;
 import static com.runnershigh.service.aggregation.AggregationSupport.records;
 import static com.runnershigh.service.observations.ObservationValues.*;
 
@@ -28,9 +29,23 @@ import static com.runnershigh.service.observations.ObservationValues.*;
 final class LocalPhotoRelayTargets {
     record Owner(String facilityId, String studentId, String deviceId) {}
     record Request(String facilityId, String studentId, String kind, String evidenceId,
-                   String serviceDate, String reportId, Long revision, String alertId) {}
-    record Photo(Owner owner, String captureId, String evidenceId, String capturedAt, String expectedHash, Integer byteSize) {
-        Instant expiry() { return Instant.parse(capturedAt).plus(Duration.ofDays(7)); }
+                   String serviceDate, String reportId, Long revision, String alertId, Long segment, String at) {
+        Request(String facilityId, String studentId, String kind, String evidenceId,
+                String serviceDate, String reportId, Long revision, String alertId) {
+            this(facilityId, studentId, kind, evidenceId, serviceDate, reportId, revision, alertId, null, null);
+        }
+    }
+    record Window(String sessionId, String start, String end, String at) {
+        boolean contains(String capturedAt) {
+            return instant(capturedAt) && capturedAt.compareTo(start) >= 0 && capturedAt.compareTo(end) < 0;
+        }
+    }
+    record Photo(Owner owner, String captureId, String evidenceId, String capturedAt, String expectedHash, Integer byteSize, Window window) {
+        Photo(Owner owner, String captureId, String evidenceId, String capturedAt, String expectedHash, Integer byteSize) {
+            this(owner, captureId, evidenceId, capturedAt, expectedHash, byteSize, null);
+        }
+        Instant expiry() { return expires(window == null ? capturedAt : window.end()); }
+        static Instant expires(String capturedAt) { return Instant.parse(capturedAt).plus(Duration.ofDays(7)); }
     }
     private record Candidate(Map<String, Object> source, Map<String, Object> photo) {
         String text(String key) { return (String) photo.get(key); }
@@ -66,12 +81,13 @@ final class LocalPhotoRelayTargets {
         return switch (request.kind()) {
             case "report" -> report(actor, session, request);
             case "alert" -> alert(request);
+            case "timeline" -> timeline(actor, session, request);
             default -> throw new LocalPhotoRelay.Failure(400, "invalid_request");
         };
     }
 
     private Photo report(AccountPrincipal actor, HttpSession session, Request request) {
-        var result = reports.detail(actor, session, request.facilityId(), request.serviceDate(), request.studentId(),
+        var result = reports.photoReferences(actor, session, request.facilityId(), request.serviceDate(), request.studentId(),
                 request.reportId(), request.revision());
         if ("forbidden".equals(result.get("status"))) throw new AccessDeniedException("forbidden");
         if ("retryable_error".equals(result.get("status"))) throw new LocalPhotoRelay.Failure(503, "dependency_failure");
@@ -96,6 +112,17 @@ final class LocalPhotoRelayTargets {
                     candidate.text("contentHash"), Math.toIntExact(countValue(candidate.photo().get("byteSize"))));
         }
         return null;
+    }
+
+    private Photo timeline(AccountPrincipal actor, HttpSession session, Request request) {
+        var result = reports.photoSegment(actor, session, request.facilityId(), request.serviceDate(), request.studentId(),
+                request.reportId(), request.revision(), request.segment(), ms(request.at()));
+        if ("forbidden".equals(result.get("status"))) throw new AccessDeniedException("forbidden");
+        if ("retryable_error".equals(result.get("status"))) throw new LocalPhotoRelay.Failure(503, "dependency_failure");
+        if (!"available".equals(result.get("status"))) return null;
+        return new Photo(new Owner(request.facilityId(), request.studentId(), (String) result.get("deviceId")),
+                null, null, null, null, null, new Window((String) result.get("sessionId"),
+                        (String) result.get("start"), (String) result.get("end"), request.at()));
     }
 
     // Same deterministic rules as the report's three displayed references.

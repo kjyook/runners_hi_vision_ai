@@ -1,3 +1,4 @@
+/* global AbortController, crypto, document, navigator */
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -19,6 +20,109 @@ const checks = [], errors = [], requests = [];
 const result = { status: "running", checks, errors };
 const signal = (phase) => writeFile(resolve(output, phase), "observed\n");
 
+async function login(page, origin, account) {
+  await page.goto(origin);
+  await page.getByLabel("아이디", { exact: true }).fill(account + ".login");
+  await page.getByLabel("비밀번호", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "로그인", exact: true }).click();
+  await page.waitForURL("**/supervisor");
+}
+
+async function verifyAdministratorTimeline(origin) {
+  process.stdin.setEncoding("utf8");
+  let input = "";
+  for await (const chunk of process.stdin) input += chunk;
+  const { cookies, ...fixture } = JSON.parse(input);
+  input = "";
+  const student = await browser.newPage();
+  const admin = await browser.newPage();
+  try {
+    await student.context().addCookies(cookies.map(cookie => ({ ...cookie, domain: "127.0.0.1" })))
+      .catch(() => { throw new Error("Unable to set isolated student fixture cookies"); });
+    cookies.length = 0;
+    // Only this empty host page is intercepted. The browser imports and calls real application modules and API routes.
+    await student.route(origin + "/timeline-photo-fixture", route => route.fulfill({
+      contentType: "text/html", body: "<!doctype html><title>Isolated synthetic student fixture</title>",
+    }));
+    await student.goto(origin + "/timeline-photo-fixture");
+    await login(admin, origin, "admin");
+    await admin.goto(origin + "/supervisor/daily-report");
+    const report = admin.getByRole("region", { name: "교사 일일 보고", exact: true });
+    await report.getByLabel("운영일", { exact: true }).fill(day);
+    await report.getByRole("button", { name: "보고 조회", exact: true }).click();
+    const row = report.getByRole("region", { name: "학생별 발행 상태", exact: true })
+      .getByRole("listitem").filter({ has: admin.getByText("Student", { exact: true }) });
+    await row.getByRole("button", { name: "발행본 3 보기", exact: true }).click();
+    const timeline = report.getByRole("region", { name: "하루 학습 타임라인", exact: true });
+    await timeline.getByRole("button", { name: /학습 단서 확인/ }).last().click();
+    const photo = timeline.getByRole("button", { name: "이 시각 사진 요청", exact: true });
+    const studentTransfer = student.evaluate(async ({ deviceId, sessionId, capturedAt }) => {
+      const { openLocalPhotoIndex } = await import("/lib/capture/indexed-db.ts");
+      const { createLocalPhotoStore } = await import("/lib/capture/photo-store.ts");
+      const { createBrowserCaptureLocks } = await import("/lib/capture/browser-locks.ts");
+      const { pollPhoto, sendPhoto } = await import("/src/photo-relay/transport.ts");
+      const owner = { facilityId: "facility", studentId: "student", deviceId };
+      const canvas = document.createElement("canvas");
+      canvas.width = 8;
+      canvas.height = 8;
+      const jpeg = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg"));
+      const bytes = new Uint8Array(await jpeg.arrayBuffer());
+      const contentHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+        byte => byte.toString(16).padStart(2, "0")).join("");
+      const directory = await navigator.storage.getDirectory();
+      const folderId = "end-report-timeline-photos";
+      const handle = await directory.getDirectoryHandle(folderId, { create: true });
+      const index = await openLocalPhotoIndex({ name: "end-report-timeline-fixture" });
+      const signal = AbortSignal.timeout(15_000);
+      try {
+        await index.rememberFolder({ folderId, owner, handle });
+        const store = createLocalPhotoStore({ index, locks: createBrowserCaptureLocks(),
+          clock: { now: () => Date.parse(capturedAt) + 1_000 }, currentOwner: () => owner,
+          authorizeRequest: async () => false, freeBytes: async () => null });
+        const evidenceId = "timeline-browser-photo";
+        const stored = await store.save({ capture: { schemaVersion: 1, ...owner, sessionId,
+          captureId: "timeline-browser-capture", captureSequence: 1, capturedAt,
+          captureStreamId: "fixture-stream", capturePurpose: "study_analysis", samplingPolicyVersion: "fixture-capture",
+          analysisScheduleVersion: "fixture-analysis", analysisSlotId: "slot-0", analysisEligibility: "eligible",
+          clockSyncId: null, clockUncertaintyMs: null, targetScope: "assigned_study_place",
+          imageRef: { evidenceId, contentHash } }, evidenceId, captureTimeTrust: "unverified", bytes,
+        mimeType: "image/jpeg", folderId, policy: { version: "fixture-retention", retentionDays: 7,
+          maxLocalImageBytes: 100_000, minFreeBytes: 0, maxTransferGraceMs: 5000 } });
+        if (stored.status !== "stored") throw new Error("Unable to save synthetic timeline photo: " + stored.reason);
+        for (let attempt = 0; attempt < 80; attempt++) {
+          const offer = await pollPhoto(owner, signal);
+          if (offer) {
+            if (offer.window?.sessionId !== sessionId) throw new Error("Wrong session in timeline window");
+            const result = await store.readRelay(offer, (photoBytes, metadata) => sendPhoto(offer, photoBytes, signal, metadata), signal);
+            if (result.status !== "consumed") throw new Error("Unable to relay timeline photo: " + result.reason);
+            return { contentHash, capturedAt, byteSize: bytes.byteLength };
+          }
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        throw new Error("Timeline request was not assigned to its student fixture");
+      } finally { index.close(); }
+    }, fixture);
+    const [, expected] = await Promise.all([photo.click(), studentTransfer]);
+    const image = timeline.getByRole("img", { name: "학생 촬영 단말의 선택한 근거 사진" });
+    await image.waitFor();
+    const actual = await image.evaluate(async element => {
+      await element.decode();
+      const bytes = await fetch(element.src).then(response => response.arrayBuffer());
+      const contentHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+        byte => byte.toString(16).padStart(2, "0")).join("");
+      return { contentHash, byteSize: bytes.byteLength };
+    });
+    assert.deepEqual(actual, { contentHash: expected.contentHash, byteSize: expected.byteSize });
+    assert.equal(await timeline.locator(`time[datetime="${expected.capturedAt}"]`).count(), 1);
+    await timeline.getByRole("button", { name: "사진 닫기", exact: true }).click();
+    await image.waitFor({ state: "detached" });
+    checks.push("Administrator's selected timeline range relays the exact JPEG from the original student's Chrome folder through Spring");
+  } finally {
+    await admin.context().close();
+    await student.context().close();
+  }
+}
+
 try {
   await server.listen(0);
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
@@ -27,11 +131,7 @@ try {
   page.setDefaultTimeout(30_000);
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("request", (request) => requests.push(new URL(request.url()).pathname));
-  await page.goto(origin);
-  await page.getByLabel("아이디", { exact: true }).fill("teacher.login");
-  await page.getByLabel("비밀번호", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "로그인", exact: true }).click();
-  await page.waitForURL("**/supervisor");
+  await login(page, origin, "teacher");
   await page.goto(origin + "/supervisor/daily-report");
   const report = page.getByRole("region", { name: "교사 일일 보고", exact: true });
   const supervisorReport = page.getByRole("region", { name: "일일 보고", exact: true });
@@ -70,6 +170,14 @@ try {
   assert.equal(confirmation.status(), 200);
   assert.equal((await confirmation.json()).confirmation.target.revision, 3);
   await detail.getByText(/내 확인 완료/).waitFor();
+  const timeline = detail.getByRole("region", {name: "하루 학습 타임라인", exact: true});
+  const normal = timeline.getByRole("button", {name: /학습 단서 확인/});
+  assert.equal(await normal.count(), 2);
+  await normal.last().focus();
+  await normal.last().press("Enter");
+  await timeline.getByText(/선택 시각/).waitFor();
+  assert.equal(await timeline.getByRole("button", {name: "이 시각 사진 요청"}).count(), 0);
+  await detail.getByText("선정 근거 사진", {exact: true}).click();
   await detail.getByText("end-fixture-local-photo", { exact: true }).waitFor();
   assert.equal(await detail.getByRole("img").count(), 0);
   await page.screenshot({ path: resolve(output, "latest.png"), fullPage: true });
@@ -84,6 +192,7 @@ try {
   checks.push("Existing raw-full-v1 publication remains available from the archived view");
   assert.deepEqual(requests.filter(path => path.startsWith("/api/") && /(?:photo|evidence)/.test(path)), []);
   assert.deepEqual(errors, []);
+  await verifyAdministratorTimeline(origin);
   result.status = "pass";
 } catch (error) {
   result.status = "fail";

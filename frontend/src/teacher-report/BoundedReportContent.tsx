@@ -1,3 +1,5 @@
+import { DayStudyTimeline } from "./DayStudyTimeline.tsx";
+import type { StudentTarget } from "./contract.ts";
 import type { BoundedReportDetail, BoundedIntervalTimeline, BoundedRenderedReport, BoundedLimitedFacts,
   MergedStudyIntervals, RenderedStudentReport, DayFacts, StudentReportTimeline, StudyIntervalSummary } from "@runners-high/contracts";
 export function ReportAt({at}:{at:string|null}){return at===null?<>확인된 시각 없음</>:<time dateTime={at}>{new Date(at).toLocaleString("ko-KR",{timeZone:"Asia/Seoul",hour12:false})}</time>;}
@@ -17,7 +19,7 @@ function IntervalTimeline({timeline}:{timeline:BoundedIntervalTimeline}){return 
 const rawKinds:Record<string,string>={study_start:"학습 시작",study_pause:"학습 일시정지",study_resume:"학습 재개",study_end:"학습 종료",capture_start:"촬영 시작",capture_stop:"촬영 중지",capture_cancelled:"촬영 취소",capture_end_unknown:"촬영 종료 기록 미확인",scheduled_capture_missing:"예정 촬영 미수신",observation:"사진 관찰",empty_seat:"빈자리 판독",analysis_failed:"판독 실패",analysis_withheld:"판독 보류",analysis_not_received:"판독 미수신"};
 function RawTimeline({timeline}:{timeline:StudentReportTimeline|null}){if(timeline?.status==="expired")return <ExpiredTimeline/>;return !timeline||timeline.status==="not_stored"?<p>이 발행본에 저장된 타임라인이 없습니다.</p>:<><p>원관찰 타임라인 · 서버에 저장된 실제 촬영/학습 기록입니다.</p><ol className="teacher-report-timeline">{timeline.entries.map((e,i)=><li key={i}><ReportAt at={e.at}/> · {rawKinds[e.kind]}{e.kind==="observation"||e.kind==="empty_seat"?<ul>{Object.entries(e.factors).map(([key,value])=><li key={key}>{factors[key as keyof typeof factors]} · {{yes:"관찰됨",no:"관찰되지 않음",unknown:"판독 불가"}[value]}</li>)}</ul>:null}</li>)}</ol></>;}
 function ExpiredTimeline() { return <p>상세 타임라인의 30일 보관 기간이 지났습니다.</p>; }
-export function BoundedReportContent({document}:{document:BoundedReportDetail["document"]}) {
+export function BoundedReportContent({document, photoTarget}:{document:BoundedReportDetail["document"]; photoTarget?: StudentTarget}) {
   const raw=document.sourceKind==="raw-observations-v1";
   if(raw){const content=document.content as RenderedStudentReport;const facts=document.facts as DayFacts;const c=content.supportingFacts.counts;return <>
     <p>{content.summary}</p>{facts.quality!=="sufficient"&&<p role="status">보고 자료가 부족하여 하루 종합 판단을 제한합니다.</p>}<p>촬영 수신 {c.capturesReceived} · 판독 수신 {c.observationsReceived} · 판독 불가 {c.unknownPresence} · 예정 미수신 {c.missingExpected} · 실패 {c.failed} · 처리 대기 {c.pending} · 건너뜀 {c.skipped} · 제외 {c.excluded} · 불일치 {c.inconsistent}</p><Ratios metrics={facts.metrics}/>
@@ -26,11 +28,18 @@ export function BoundedReportContent({document}:{document:BoundedReportDetail["d
   </>;}
   const facts=document.facts as MergedStudyIntervals|BoundedLimitedFacts;const content=document.content as BoundedRenderedReport;
   return <><p>{content.summary}</p><p className={`bounded-quality-${facts.quality}`}>자료 상태: {{sufficient:"관찰 기준 충족",limited:"자료 부족·판단 제한",no_data:"관찰 자료 없음"}[facts.quality]}</p>
+    {document.dayTimeline && <DayStudyTimeline segments={document.dayTimeline} target={photoTarget}/>}
     {document.sourceKind==="interval-v1"?<Summary summary={(facts as MergedStudyIntervals).summary}/>:<p>{document.sourceKind==="mixed-unsupported-v1"?"서로 다른 입력 자료의 연결을 확인할 수 없습니다.":"서버에 판독 자료가 없습니다."} 자료 없는 구간을 정상 학습이나 자리비움으로 판정하지 않습니다.</p>}
     {document.sourceKind!=="interval-v1"&&<><p>예정 관찰 분모: {(facts as BoundedLimitedFacts).expectedObservations??"미확정"}</p>{(facts as BoundedLimitedFacts).observationCounts&&<dl>{Object.entries((facts as BoundedLimitedFacts).observationCounts!).map(([key,count])=><div key={key}><dt>{({capturesReceived:"촬영 수신",observationsReceived:"판독 수신",unknownPresence:"재석 판독 불가",missingExpected:"예정 미수신",failed:"실패",pending:"처리 대기",skipped:"건너뜀",excluded:"제외",inconsistent:"불일치"} as Record<string,string>)[key]??key}</dt><dd>{count}</dd></div>)}</dl>}</>}
     <h4>관찰 사유</h4>{content.findings.length===0?<p>확정된 관리 사유가 없습니다. 자료 상태를 함께 확인해 주세요.</p>:<ul>{content.findings.map(f=><li key={f.findingId} className={`bounded-finding-${f.kind}`}><strong>{kinds[f.kind]}</strong> · {f.text}</li>)}</ul>}
     <details><summary>보고에 사용한 설명</summary><ul>{content.sentences.filter(s=>s.kind!=="summary").map((s,i)=><li key={i}>{s.text}</li>)}</ul><p>관찰 자료 제한: {facts.limitations.map(limitText).join(" · ")||"추가 제한 없음"}</p></details>
-    <h4>하루 구간 타임라인</h4>{document.timelineStatus==="expired"?<ExpiredTimeline/>:<IntervalTimeline timeline={document.timeline as BoundedIntervalTimeline}/>}
+    {document.dayTimeline && document.sourceKind === "interval-v1" && document.timeline && <>
+      <details><summary>구간별 관찰 상세</summary><IntervalTimeline timeline={document.timeline as BoundedIntervalTimeline}/></details>
+    </>}
+    {!document.dayTimeline && <>
+      <h4>하루 구간 타임라인</h4>
+      {document.timelineStatus === "expired" ? <ExpiredTimeline/> : <IntervalTimeline timeline={document.timeline as BoundedIntervalTimeline}/>}
+    </>}
     <p>숫자형 집중값은 제공하지 않습니다. 모든 대상 관찰을 반영하며 대표 사진 한 장으로 다른 자료를 대체하지 않습니다.</p>
   </>;
 }

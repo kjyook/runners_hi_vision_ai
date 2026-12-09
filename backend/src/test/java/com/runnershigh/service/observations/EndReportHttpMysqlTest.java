@@ -13,6 +13,10 @@ import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import javax.imageio.ImageIO;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Timestamp;
@@ -196,6 +200,7 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
 
     @Test
     void confirmedEndWaitsThenPublishesOnlyItsStudentAndCorrectsAfterRestart() throws Exception {
+        insertAccount("admin", "facility_admin");
         jdbc.update("""
                 INSERT INTO rhv_access_grant(grant_kind,assignment_id,account_id,facility_id,student_id,valid_from)
                 VALUES ('student_assignment','end-assignment','teacher','facility','student',?)
@@ -274,9 +279,16 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
                 worker.runDue();
                 assertEquals(3L, countValue(current(bridge, teacher).get("revision")));
                 assertEquals(2L, observed(get(bridge, teacher, reportPath + "3")));
+                assertEquals(object(corrected.get("document")).get("dayTimeline"),
+                        object(get(bridge, teacher, reportPath + "2").get("document")).get("dayTimeline"));
                 assertEquals(0, rows("rhv_report_student_data WHERE end_event_id IS NOT NULL AND student_id='other'"));
-                if (browser != null) browser.complete();
+                if (browser != null) {
+                    browser.provideStudent(second.active(), iso(second.anchor()));
+                    browser.complete();
+                }
+                verifyTimelinePhoto(bridge, teacher, second.active(), other, reportId, reportPath);
                 verifyOverlappingRequests(bridge, worker, second.active(), other, reportId, reportPath);
+                verifyReportWithUnavailableTimelineSource(bridge, teacher, reportId, reportPath);
                 verifiesRetention(restarted.getBean(StudyRetentionJob.class), bridge, reportPath, confirmation);
             }
         }
@@ -554,10 +566,92 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
         return times.isEmpty() ? -1 : times.stream().sorted().toList().get((times.size() * 95 + 99) / 100 - 1);
     }
 
+    private void verifyTimelinePhoto(CaptureClockHttpIntegrationTest bridge, CaptureClockHttpIntegrationTest.Client teacher,
+            CaptureClockHttpIntegrationTest.Active original, CaptureClockHttpIntegrationTest.Active other,
+            String reportId, String reportPath) throws Exception {
+        var admin = bridge.login("admin");
+        var detail = get(bridge, admin, reportPath + "3");
+        var day = records(object(detail.get("document")).get("dayTimeline"));
+        assertEquals(object(object(detail.get("header")).get("period")).get("start"), day.getFirst().get("start"));
+        assertEquals(object(object(detail.get("header")).get("period")).get("end"), day.getLast().get("end"));
+        var normal = day.stream().filter(part -> "normal".equals(part.get("status")) && Boolean.TRUE.equals(part.get("photo")))
+                .toList();
+        assertEquals(2, normal.size(), "sessions stay independently selectable even on the same device");
+        var selected = normal.getLast();
+        var request = map("kind", "timeline", "facilityId", "facility", "studentId", "student", "serviceDate", DATE.toString(),
+                "reportId", reportId, "revision", 3, "segment", selected.get("index"), "at", selected.get("start"));
+        assertEquals(403, bridge.post(teacher, "/api/local-photos/requests", request).statusCode());
+        var outside = new LinkedHashMap<>(request);
+        outside.put("at", selected.get("end"));
+        assertEquals(404, bridge.post(admin, "/api/local-photos/requests", outside).statusCode());
+        var created = bridge.post(admin, "/api/local-photos/requests", request);
+        assertEquals(201, created.statusCode(), created.body());
+        String ticket = (String) bridge.body(created).get("requestId");
+        var jpeg = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB), "jpeg", jpeg));
+        byte[] bytes = jpeg.toByteArray();
+        String digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        String url = "http://127.0.0.1:" + bridge.port + "/api/local-photos";
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var view = HttpRequest.newBuilder(URI.create(url + "/requests/" + ticket + "/view")).timeout(Duration.ofSeconds(10)).GET().build();
+            var received = pool.submit(() -> admin.http().send(view, HttpResponse.BodyHandlers.ofByteArray()));
+            var poll = map("facilityId", "facility", "studentId", "student", "deviceId", original.device());
+            assertEquals(204, bridge.post(other.client(), "/api/local-photos/device/poll", poll).statusCode());
+            HttpResponse<String> offer = null;
+            for (int attempt = 0; attempt < 30; attempt++) {
+                offer = bridge.post(original.client(), "/api/local-photos/device/poll", poll);
+                if (offer.statusCode() != 204) break;
+                Thread.sleep(30);
+            }
+            assertNotNull(offer);
+            assertEquals(200, offer.statusCode(), offer.body());
+            var window = object(bridge.body(offer).get("window"));
+            assertEquals(original.session(), window.get("sessionId"));
+            assertEquals(selected.get("start"), window.get("start"));
+            assertEquals(selected.get("end"), window.get("end"));
+            String csrf = bridge.csrf(original.client());
+            String imageUrl = url + "/device/" + ticket + "/image";
+            String from = (String) window.get("start"), to = (String) window.get("end");
+            assertEquals(403, sendTimelineImage(other.client(), imageUrl, bridge.csrf(other.client()), from, digest, bytes));
+            assertEquals(422, sendTimelineImage(original.client(), imageUrl, csrf, to, digest, bytes));
+            assertEquals(422, sendTimelineImage(original.client(), imageUrl, csrf, from, "0".repeat(64), bytes));
+            assertEquals(204, sendTimelineImage(original.client(), imageUrl, csrf, from, digest, bytes));
+            var result = received.get(10, TimeUnit.SECONDS);
+            assertEquals(200, result.statusCode());
+            assertEquals(window.get("start"), result.headers().firstValue("X-Photo-Captured-At").orElseThrow());
+            assertArrayEquals(bytes, result.body());
+        }
+    }
+
+    private static int sendTimelineImage(CaptureClockHttpIntegrationTest.Client client, String url, String csrf,
+            String capturedAt, String digest, byte[] bytes) throws Exception {
+        var image = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "image/jpeg").header("X-CSRF-TOKEN", csrf)
+                .header("X-Photo-Captured-At", capturedAt).header("X-Photo-SHA256", digest)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(bytes)).build();
+        return client.http().send(image, HttpResponse.BodyHandlers.discarding()).statusCode();
+    }
+
+    private void verifyReportWithUnavailableTimelineSource(CaptureClockHttpIntegrationTest bridge,
+            CaptureClockHttpIntegrationTest.Client teacher, String reportId, String reportPath) throws Exception {
+        var report = object(get(bridge, teacher, reportPath + "3").get("document"));
+        var source = records(object(report.get("sourceManifest")).get("selected")).getFirst();
+        var segment = records(report.get("dayTimeline")).stream()
+                .filter(entry -> Boolean.TRUE.equals(entry.get("photo"))).findFirst().orElseThrow();
+        // A restored publication may have its original report sidecar but lack an interval source.
+        assertEquals(1, jdbc.update("DELETE FROM rhv_study_interval_revision WHERE row_id=?", source.get("rowId")));
+        var available = get(bridge, teacher, reportPath + "3");
+        assertEquals(2L, observed(available));
+        assertFalse(object(available.get("document")).containsKey("dayTimeline"));
+        var admin = bridge.login("admin");
+        var selection = map("kind", "timeline", "facilityId", "facility", "studentId", "student", "serviceDate", DATE.toString(),
+                "reportId", reportId, "revision", 3, "segment", segment.get("index"), "at", segment.get("start"));
+        assertEquals(404, bridge.post(admin, "/api/local-photos/requests", selection).statusCode());
+    }
+
     private void verifyOverlappingRequests(CaptureClockHttpIntegrationTest bridge, EndReportWork worker,
             CaptureClockHttpIntegrationTest.Active ended, CaptureClockHttpIntegrationTest.Active other,
             String reportId, String reportPath) throws Exception {
-        insertAccount("admin", "facility_admin");
         insertAccount("live", "student");
         var admin = bridge.login("admin");
         var tracking = startStudent(bridge, "live");
@@ -678,6 +772,19 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
     }
 
     private record ChromeProbe(Process process, Path output) implements AutoCloseable {
+        void provideStudent(CaptureClockHttpIntegrationTest.Active original, String capturedAt) throws Exception {
+            var cookies = original.client().cookies().getCookieStore().getCookies().stream()
+                    .filter(cookie -> !cookie.hasExpired())
+                    .map(cookie -> map("name", cookie.getName(), "value", cookie.getValue(),
+                            "path", cookie.getPath() == null ? "/" : cookie.getPath()))
+                    .toList();
+            // Fixture-only credentials stay in the process pipe and out of the retained browser artifacts.
+            try (var input = process.getOutputStream()) {
+                input.write(encode(map("deviceId", original.device(), "sessionId", original.session(),
+                        "capturedAt", capturedAt, "cookies", cookies)).getBytes(StandardCharsets.UTF_8));
+            }
+        }
+
         void await(String phase) throws InterruptedException {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(45);
             while (process.isAlive() && !Files.exists(output.resolve(phase)) && System.nanoTime() < deadline) {
@@ -708,6 +815,7 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
             var result = object(get(bridge, reader, reportPath + "3").get("document"));
             assertEquals("expired", result.get("timelineStatus"));
             assertNull(result.get("timeline"));
+            assertFalse(result.containsKey("dayTimeline"));
             assertEquals(2L, observed(map("document", result)));
             assertEquals("confirmed", get(bridge, reader, confirmation).get("status"));
             assertEquals(0, rows("rhv_report_student_detail"));

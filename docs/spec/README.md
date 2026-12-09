@@ -38,6 +38,7 @@ SPEC-001의 승인 대상은 버전 1의 목적·범위·관찰/평가 계약·A
 | [SPEC-022](022-study-schema-simplification/spec.md) | 동일 저장 단위의 테이블 통합과 V26 자료 이관 |
 | [SPEC-023](023-consolidate-study-database/spec.md) | 37개 스키마로 통합 및 로컬 이관 검증 |
 | [SPEC-024](024-on-demand-photos-and-end-reports/spec.md) | v1 개발 검증·병합 완료(2026-11-27). 관리자 원본 열람, 두 수신 흐름의 큐, 학생 종료 보고 |
+| [SPEC-025](025-report-timeline-photos/spec.md) | v1 승인. 하루 학습 타임라인과 선택 구간의 학생 단말 사진 열람 |
 | [SPEC-026](026-observation-queue-operations/spec.md) | v1 승인. 관찰 큐 복구, 전달 조회, 종료 부하 검증 |
 | [SPEC-027](027-queued-study-end/spec.md) | v1 개발 검증·병합 완료(2026-12-02). END의 RabbitMQ 접수와 기존 종료 보고 연결 |
 | [SPEC-028](028-buffer-interval-admission/spec.md) | v1 승인. 15분 관찰 동시 HTTP 접수 개선 |

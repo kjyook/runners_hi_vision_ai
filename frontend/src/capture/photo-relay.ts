@@ -13,7 +13,7 @@ export function useLocalPhotoRelay(controller: CaptureWorkspaceController | null
       const signal = AbortSignal.any([scope.signal, lifetime.signal, AbortSignal.timeout(15_000)]);
       const offer = await pollPhoto(grant.owner, signal);
       if (offer === null || signal.aborted || !scope.currentGrant()) return false;
-      const result = await controller?.readRelayPhoto(offer, (bytes, permit) => sendPhoto(offer, bytes, permit), signal);
+      const result = await controller?.readRelayPhoto(offer, (bytes, permit, image) => sendPhoto(offer, bytes, permit, image), signal);
       if (!result || signal.aborted || !scope.currentGrant()) return false;
       if (result.status !== "failed") return true;
       if (result.reason === "permission_required" || result.reason === "expired") {

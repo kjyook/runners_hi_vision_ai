@@ -110,3 +110,24 @@
 .bounded-interval-timeline details { padding: .5rem; background: #f1f6f8; border-left: .25rem solid #7a9aa9; }
 .bounded-quality-limited, .bounded-quality-no_data, .bounded-finding-limited_observation { padding: .5rem; background: #fff6df; }
 .bounded-finding-repeated_across_periods, .bounded-finding-single_prolonged { padding: .5rem; background: #fff0e9; border-left: .2rem solid #a86d4e; }
+
+.study-day-timeline { margin: 1.5rem 0; }
+.study-day-hint { font-size: .9rem; color: #40565d; }
+.study-day-legend { display: flex; flex-wrap: wrap; gap: .45rem 1rem; list-style: none; padding: 0; font-size: .85rem; }
+.teacher-report .study-day-legend li { margin: 0; display: flex; align-items: center; gap: .4rem; }
+.study-day-legend .study-segment { width: .8rem; height: .8rem; border-radius: 2px; background: var(--segment-background); }
+.study-day-track { display: flex; border-radius: .4rem; box-shadow: 0 0 0 1px #5f747d; }
+.teacher-report .study-day-track .study-segment { flex-shrink: 0; min-width: 0; height: 2rem; margin: 0; border: 0;
+  border-radius: 0; padding: 0; background: var(--segment-background); cursor: pointer; }
+.teacher-report .study-day-track .study-segment:first-child { border-radius: .4rem 0 0 .4rem; }
+.teacher-report .study-day-track .study-segment:last-child { border-radius: 0 .4rem .4rem 0; }
+.study-day-track .study-segment:focus-visible,
+.study-day-track .study-segment[aria-pressed="true"] { outline: 2px solid #172e3b; outline-offset: 2px; z-index: 1; }
+.study-segment-normal { --segment-background: #25815b; }
+.study-segment-attention { --segment-background: #bb4249; }
+.study-segment-inactive { --segment-background: #cbd2d8; }
+.study-segment-unknown { --segment-background: repeating-linear-gradient(135deg, #e8ecef 0 4px, #adbac2 4px 6px); }
+.study-day-ruler { display: flex; justify-content: space-between; margin-top: .45rem; font-size: .8rem; }
+.study-day-time { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin-top: .85rem; font-size: .85rem; }
+.study-day-time input { max-width: 100%; }
+.study-day-selection { margin-top: .85rem; }

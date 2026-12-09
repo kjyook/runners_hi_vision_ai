@@ -10,6 +10,7 @@ import java.util.*;
 import java.util.function.Function;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
+import static com.runnershigh.service.aggregation.AggregationSupport.iso;
 import static com.runnershigh.service.observations.ObservationValues.*;
 
 /** Authenticated dispatcher for the paged index and a single immutable student document. */
@@ -17,13 +18,14 @@ public final class SessionBoundedReportReadService {
     private final SessionBoundTransactions sessions;private final MysqlBoundedReportQueries queries;
     private final EndReportStorage ended;
     private final StudyRetentionPolicy retention;
+    private final DayReportTimeline timeline;
     public SessionBoundedReportReadService(SessionBoundTransactions sessions,MysqlBoundedReportQueries queries){
-        this(sessions, queries, null, StudyRetentionPolicy.disabled());
+        this(sessions, queries, null, StudyRetentionPolicy.disabled(), null);
     }
     SessionBoundedReportReadService(SessionBoundTransactions sessions,MysqlBoundedReportQueries queries,
-            EndReportStorage ended,StudyRetentionPolicy retention){
+            EndReportStorage ended,StudyRetentionPolicy retention, DayReportTimeline timeline){
         this.sessions=Objects.requireNonNull(sessions);this.queries=Objects.requireNonNull(queries);
-        this.ended=ended;this.retention=Objects.requireNonNull(retention);
+        this.ended=ended;this.retention=Objects.requireNonNull(retention);this.timeline=timeline;
     }
     private static boolean day(String facility,String date){return id(facility)&&date!=null&&date.matches("\\d{4}-\\d{2}-\\d{2}")&&instant(date+"T00:00:00.000Z");}
     private Map<String,Object> execute(AccountPrincipal actor,HttpSession session,String facility,String student,Function<SessionBoundTransactions.Context,Map<String,Object>> call){
@@ -40,13 +42,64 @@ public final class SessionBoundedReportReadService {
     public Map<String,Object> detail(AccountPrincipal actor,HttpSession session,String facility,String date,String student,String reportId,Long revision){
         if(!day(facility,date)||!id(student)||!id(reportId)||!count(revision,1))return map("status","invalid_request");
         return execute(actor,session,facility,student,c->{
-            if (ended != null) {
-                var result = ended.detail(c,retention,facility,date,student,reportId,revision);
-                if (!"not_found".equals(result.get("status"))) return result;
-            }
-            return queries.detail(c,facility,date,student,reportId,revision);
+            var result = detail(c, facility, date, student, reportId, revision);
+            if (!hasTimeline(result)) return result;
+            var projected = timeline.read(c, result, student);
+            if (retention.detailExpired(date, c.now())) return detail(c, facility, date, student, reportId, revision);
+            if (projected.isEmpty()) return result;
+            var segments = projected.orElseThrow();
+            var document = new LinkedHashMap<>(object(result.get("document")));
+            var display = new ArrayList<Map<String,Object>>(segments.size());
+            for (int i = 0; i < segments.size(); i++) display.add(segments.get(i).wire(i));
+            document.put("dayTimeline", List.copyOf(display));
+            var withTimeline = new LinkedHashMap<>(result);
+            withTimeline.put("document", copy(document));
+            return copy(withTimeline);
         });
     }
+
+    public Map<String,Object> photoReferences(AccountPrincipal actor, HttpSession session, String facility,
+            String date, String student, String reportId, long revision) {
+        if (!day(facility,date) || !id(student) || !id(reportId) || !count(revision,1)) return map("status","invalid_request");
+        return execute(actor, session, facility, student, context -> detail(context, facility, date, student, reportId, revision));
+    }
+
+    public Map<String,Object> photoSegment(AccountPrincipal actor, HttpSession session, String facility,
+            String date, String student, String reportId, long revision, long index, long at) {
+        if (!day(facility,date) || !id(student) || !id(reportId) || !count(revision,1) || index < 0)
+            return map("status","invalid_request");
+        return execute(actor, session, facility, student, context -> {
+            var report = detail(context, facility, date, student, reportId, revision);
+            if (!hasTimeline(report)) {
+                return "available".equals(report.get("status")) ? map("status", "not_found") : report;
+            }
+            var projected = timeline.read(context, report, student);
+            if (projected.isEmpty() || retention.detailExpired(date, context.now())) return map("status", "not_found");
+            var segments = projected.orElseThrow();
+            if (index >= segments.size()) return map("status", "not_found");
+            var segment = segments.get((int) index);
+            if (segment.photo() == null || at < segment.start() || at >= segment.end()) return map("status", "not_found");
+            return map("status", "available", "deviceId", segment.photo().deviceId(), "sessionId", segment.photo().sessionId(),
+                    "start", iso(segment.start()), "end", iso(segment.end()));
+        });
+    }
+
+    private Map<String,Object> detail(SessionBoundTransactions.Context context, String facility,
+            String date, String student, String reportId, long revision) {
+        if (ended != null) {
+            var result = ended.detail(context, retention, facility, date, student, reportId, revision);
+            if (!"not_found".equals(result.get("status"))) return result;
+        }
+        return queries.detail(context, facility, date, student, reportId, revision);
+    }
+
+    private boolean hasTimeline(Map<String,Object> result) {
+        if (timeline == null || !"available".equals(result.get("status"))) return false;
+        var document = object(result.get("document"));
+        return !"expired".equals(document.get("timelineStatus"))
+                && member(document.get("sourceKind"), "interval-v1", "no-data-v1");
+    }
+
     public Map<String,Object> ended(AccountPrincipal actor,HttpSession session,String facility,String date,String after){
         if(!day(facility,date)||after!=null&&!id(after))return map("status","invalid_request");
         return execute(actor,session,facility,null,c->ended==null ? map("status","not_found","reason","end_report_disabled")

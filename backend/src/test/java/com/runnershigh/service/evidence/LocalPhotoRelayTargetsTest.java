@@ -35,7 +35,7 @@ class LocalPhotoRelayTargetsTest {
         var additional = map("sourceKind", "interval-v1", "rowId", 6L, "intervalId", "extra-interval",
                 "batchId", "extra-batch", "revision", 1L, "contentHash", DIGEST, "candidates", List.of(
                         candidate("fourth", "45", "absence_observed")));
-        when(reports.detail(admin, session, "facility", "2026-11-27", "student", "report", 2L))
+        when(reports.photoReferences(admin, session, "facility", "2026-11-27", "student", "report", 2L))
                 .thenReturn(map("status", "available", "header", map("period", map("start", "2026-11-27T00:00:00.000Z")),
                         "document", map("sourceKind", "interval-v1", "sourceManifest", map("selected", List.of(source, additional)))));
         when(jdbc.queryForList(contains("AND batch_id=? AND content_hash=?"), eq(String.class),
@@ -50,7 +50,7 @@ class LocalPhotoRelayTargetsTest {
         assertThat(resolver.resolve(admin, session, request("fourth", "report", 2L))).isNull();
         assertThat(resolver.resolve(admin, session, request("unrelated", "report", 2L))).isNull();
 
-        when(reports.detail(admin, session, "facility", "2026-11-27", "student", "other-report", 2L))
+        when(reports.photoReferences(admin, session, "facility", "2026-11-27", "student", "other-report", 2L))
                 .thenReturn(Map.of("status", "not_found"));
         assertThat(resolver.resolve(admin, session, request("phone", "other-report", 2L))).isNull();
         verify(jdbc, times(1)).queryForList(contains("AND batch_id=? AND content_hash=?"), eq(String.class),

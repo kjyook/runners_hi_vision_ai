@@ -1,14 +1,16 @@
-import { isServiceId } from "@runners-high/contracts";
+import { isServiceId, isServiceInstant } from "@runners-high/contracts";
 import { isCaptureOwner, isLocalPhotoRecord, sameOwner } from "./policy.ts";
 import type { CaptureOwner, LocalFolderRecord, LocalPhotoIndex, LocalPhotoRecord, PhotoDirectoryHandle } from "./types.ts";
 
-const VERSION = 1;
+const VERSION = 2;
 const PHOTOS = "photos";
 const FOLDERS = "folders";
 const FILE_INDEX = "folder_file";
 const CAPTURE_INDEX = "capture_binding";
+const TIME_INDEX = "session_capture_time";
 const fileKey = ["folderId", "fileName"];
 const captureKey = ["ref.facilityId", "ref.studentId", "ref.deviceId", "ref.captureId"];
+const timeKey = ["ref.facilityId", "ref.studentId", "ref.deviceId", "sessionId", "ref.capturedAt"];
 
 export type LocalPhotoIndexErrorCode = "invalid_input" | "index_unavailable" | "index_blocked"
   | "index_closed" | "index_corrupt" | "index_conflict" | "schema_mismatch";
@@ -62,17 +64,18 @@ function assertPhoto(value: unknown): asserts value is LocalPhotoRecord {
 function sameStrings(actual: DOMStringList, expected: readonly string[]): boolean {
   return actual.length === expected.length && expected.every((name) => actual.contains(name));
 }
-function assertSchema(db: IDBDatabase): void {
-  if (db.version !== VERSION || !sameStrings(db.objectStoreNames, [PHOTOS, FOLDERS]))
+function assertSchema(db: IDBDatabase, tx: IDBTransaction, withTime: boolean): void {
+  if (!sameStrings(db.objectStoreNames, [PHOTOS, FOLDERS]))
     throw failure("schema_mismatch");
-  const tx = db.transaction([PHOTOS, FOLDERS], "readonly");
   const photos = tx.objectStore(PHOTOS), folders = tx.objectStore(FOLDERS);
   if (photos.keyPath !== "ref.evidenceId" || photos.autoIncrement
     || folders.keyPath !== "folderId" || folders.autoIncrement || folders.indexNames.length !== 0
-    || !sameStrings(photos.indexNames, [FILE_INDEX, CAPTURE_INDEX])) throw failure("schema_mismatch");
-  for (const [name, key] of [[FILE_INDEX, fileKey], [CAPTURE_INDEX, captureKey]] as const) {
+    || !sameStrings(photos.indexNames, withTime ? [FILE_INDEX, CAPTURE_INDEX, TIME_INDEX] : [FILE_INDEX, CAPTURE_INDEX])) throw failure("schema_mismatch");
+  const indexes = [[FILE_INDEX, fileKey, true], [CAPTURE_INDEX, captureKey, true], [TIME_INDEX, timeKey, false]] as const;
+  for (const [name, key, unique] of indexes) {
+    if (name === TIME_INDEX && !withTime) continue;
     const index = photos.index(name);
-    if (!index.unique || index.multiEntry || JSON.stringify(index.keyPath) !== JSON.stringify(key))
+    if (index.unique !== unique || index.multiEntry || JSON.stringify(index.keyPath) !== JSON.stringify(key))
       throw failure("schema_mismatch");
   }
 }
@@ -105,16 +108,19 @@ export async function openLocalPhotoIndex(options: OpenLocalPhotoIndexOptions): 
     request.onupgradeneeded = (event) => {
       try {
         // A blocked/rejected open must not later mutate a database when another tab closes.
-        if (settled || event.oldVersion !== 0 || request.result.objectStoreNames.length !== 0) {
-          request.transaction?.abort();
-          request.result.close();
-          rejectOnce("schema_mismatch");
-          return;
+        const db = request.result, tx = request.transaction;
+        if (settled || !tx) throw failure("schema_mismatch");
+        if (event.oldVersion === 1) {
+          assertSchema(db, tx, false);
+          tx.objectStore(PHOTOS).createIndex(TIME_INDEX, timeKey, { unique: false });
+        } else {
+          if (event.oldVersion !== 0 || db.objectStoreNames.length !== 0) throw failure("schema_mismatch");
+          const photos = db.createObjectStore(PHOTOS, { keyPath: "ref.evidenceId" });
+          photos.createIndex(FILE_INDEX, fileKey, { unique: true });
+          photos.createIndex(CAPTURE_INDEX, captureKey, { unique: true });
+          photos.createIndex(TIME_INDEX, timeKey, { unique: false });
+          db.createObjectStore(FOLDERS, { keyPath: "folderId" });
         }
-        const photos = request.result.createObjectStore(PHOTOS, { keyPath: "ref.evidenceId" });
-        photos.createIndex(FILE_INDEX, fileKey, { unique: true });
-        photos.createIndex(CAPTURE_INDEX, captureKey, { unique: true });
-        request.result.createObjectStore(FOLDERS, { keyPath: "folderId" });
       } catch (error) {
         try { request.transaction?.abort(); } catch { /* Already aborted. */ }
         request.result.close();
@@ -124,7 +130,10 @@ export async function openLocalPhotoIndex(options: OpenLocalPhotoIndexOptions): 
     request.onsuccess = () => {
       const db = request.result;
       if (settled) { db.close(); return; }
-      try { assertSchema(db); }
+      try {
+        if (!sameStrings(db.objectStoreNames, [PHOTOS, FOLDERS])) throw failure("schema_mismatch");
+        assertSchema(db, db.transaction([PHOTOS, FOLDERS], "readonly"), true);
+      }
       catch (error) { db.close(); rejectOnce(errorCode(error)); return; }
       settled = true;
       resolve(createIndex(db));
@@ -261,6 +270,28 @@ function createIndex(db: IDBDatabase): LocalPhotoIndex & { close(): void } {
             assertPhoto(raw);
             if (!sameOwner(scope, raw.ref) || raw.ref.captureId !== captureId) throw failure("index_corrupt");
             result(structuredClone(raw));
+          } catch (error) { fail(error); }
+        };
+      });
+    },
+    async range(owner, sessionId, start, end) {
+      const scope = { facilityId: owner.facilityId, studentId: owner.studentId, deviceId: owner.deviceId };
+      if (!isCaptureOwner(scope) || !isServiceId(sessionId) || !isServiceInstant(start) || !isServiceInstant(end) || start >= end)
+        throw failure("invalid_input");
+      const prefix = [scope.facilityId, scope.studentId, scope.deviceId, sessionId];
+      const bounds = IDBKeyRange.bound([...prefix, start], [...prefix, end], false, true);
+      return transact([PHOTOS], "readonly", (tx, result, fail) => {
+        const request = tx.objectStore(PHOTOS).index(TIME_INDEX).getAll(bounds);
+        request.onsuccess = () => {
+          try {
+            const rows: unknown = request.result;
+            if (!Array.isArray(rows)) throw failure("index_corrupt");
+            rows.forEach(row => {
+              assertPhoto(row);
+              if (!sameOwner(scope, row.ref) || row.sessionId !== sessionId || row.ref.capturedAt < start || row.ref.capturedAt >= end)
+                throw failure("index_corrupt");
+            });
+            result(structuredClone(rows));
           } catch (error) { fail(error); }
         };
       });
