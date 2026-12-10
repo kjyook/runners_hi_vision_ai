@@ -136,6 +136,7 @@
 | 106 | SPEC-033 v1 / [SPEC-033-WI-01](033-study-service-load/workitem/wi-01.md) | 부모 세션 · 2026-12-10 사용자 직접 승인 | develop의 #119·#122 | 없음 | reviewing | [작업 기록](033-study-service-load/workitem/wi-01.md) | 미게시 | codex/study-service-load-hardening | 구현 부하 검증 완료, 독립 검증·리뷰 및 PR 대기 |
 | 107 | SPEC-034 v1 / [SPEC-034-WI-01](034-live-monitoring-photos/workitem/wi-01.md) | 부모 세션 · 2026-12-10 사용자 직접 승인 | develop의 SPEC-024-WI-01 단말 원본 중계와 #123(`2d9470c`)의 시간·세션 범위 검색 | 관리자 UI·서버 중계·학생 단말 파일 조회를 실제 로컬 앱에서 연결 | done | [작업 기록](034-live-monitoring-photos/workitem/wi-01.md) | [#125](https://github.com/kjyook/runners_hi_vision_ai/pull/125) 병합 | develop `c9174c7f75f0f63760747d199ac8134324a5a240` | 실시간 사진과 20초 기본 촬영의 검증·리뷰 및 병합 완료 |
 | 108 | SPEC-035 v1 / [SPEC-035-WI-01](035-student-capture-recovery/workitem/wi-01.md) | 부모 세션 · 2026-12-10 사용자 직접 승인 | 없음 | 없음 | done | [작업 기록](035-student-capture-recovery/workitem/wi-01.md) | [#127](https://github.com/kjyook/runners_hi_vision_ai/pull/127) 병합 | develop `743aba0fcd948905ac6384f147934509632bea97` | 검증·리뷰 및 병합 완료 |
+| 109 | SPEC-036 v1 / [SPEC-036-WI-01](036-photo-relay-sse/workitem/wi-01.md) | 부모 세션 · 2026-12-10 사용자 직접 승인 | develop의 JPEG 중계 및 학생 기기 자동 복구 | 없음 | reviewing | [작업 기록](036-photo-relay-sse/workitem/wi-01.md) | 미게시 | codex/photo-relay-sse | 동일 조건 전후 측정 |
 
 의존성 상세와 개별 완료 조건은 각 WI가 원본입니다. `없음`은 추가 workitem 의존성이 없다는 뜻이며 스펙 승인·배정·개별 실제 검증을 생략하지 않습니다. 이번 로컬 환경/하네스 준비 결과는 [bootstrap](../reports/bootstrap.md)에서 별도로 관리합니다.
 
