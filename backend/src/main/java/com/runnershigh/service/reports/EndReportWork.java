@@ -114,10 +114,11 @@ public final class EndReportWork {
     @Scheduled(fixedDelayString = "${rhv.end-report.poll-delay:PT1S}")
     public void runDue() {
         // Return the shared scheduler to retention after at most 128 attempts.
-        final int maxBatchesPerRun = 4;
+        final int maxAttemptsPerRun = 128;
         var attempted = new ArrayList<String>();
         var queries = new NamedParameterJdbcTemplate(jdbc);
-        for (int batch = 0; batch < maxBatchesPerRun; batch++) {
+        while (attempted.size() < maxAttemptsPerRun) {
+            int batchLimit = Math.min(32, maxAttemptsPerRun - attempted.size());
             long now = clock.millis();
             // A deferred event can become due again while a later batch is running.
             String skipAttempted = attempted.isEmpty() ? "" : "AND event_id NOT IN (:attempted)";
@@ -125,8 +126,8 @@ public final class EndReportWork {
                     SELECT event_id,facility_id,end_report_date,student_id,report_source_seq,occurred_at_ms
                     FROM rhv_study_event WHERE end_report_due_ms<=:now
                     %s
-                    ORDER BY end_report_due_ms,report_source_seq LIMIT 32
-                    """.formatted(skipAttempted), Map.of("now", now, "attempted", attempted),
+                    ORDER BY end_report_due_ms,report_source_seq LIMIT :batchLimit
+                    """.formatted(skipAttempted), Map.of("now", now, "attempted", attempted, "batchLimit", batchLimit),
                     (row, i) -> new Work(row.getString(1), row.getString(2), row.getString(3),
                             row.getString(4), row.getLong(5), row.getLong(6)));
             if (due.isEmpty()) return;

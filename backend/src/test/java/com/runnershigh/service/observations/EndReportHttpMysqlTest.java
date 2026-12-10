@@ -323,7 +323,37 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
     }
 
     @Test
-    void drainReturnsAfterFourBatchesAndLeavesTheRemainderReady() throws Exception {
+    void drainKeepsPollingWhenSixOneStudentBatchesBecomeReadyInSequence() throws Exception {
+        queueReadyEnds(6);
+        assertEquals(5, jdbc.update("""
+                UPDATE rhv_study_event SET end_report_due_ms=?
+                WHERE end_report_date IS NOT NULL AND command_id<>'drain-end-0'
+                """, clock.millis() + TimeUnit.HOURS.toMillis(1)));
+        // Each committed report makes exactly one new END visible to the next due query.
+        jdbc.execute("""
+                CREATE TRIGGER drain_wake_next AFTER INSERT ON rhv_report_student_data FOR EACH ROW
+                BEGIN
+                  IF NEW.end_event_id IS NOT NULL THEN
+                    UPDATE rhv_study_event SET end_report_due_ms=occurred_at_ms
+                    WHERE command_id=CONCAT('drain-end-', CAST(SUBSTRING(NEW.student_id, 7) AS UNSIGNED) + 1);
+                  END IF;
+                END
+                """);
+        try {
+            work.runDue();
+            assertEquals(List.of("drain-0", "drain-1", "drain-2", "drain-3", "drain-4", "drain-5"),
+                    jdbc.queryForList("""
+                            SELECT student_id FROM rhv_report_student_data
+                            WHERE end_event_id IS NOT NULL ORDER BY row_id
+                            """, String.class));
+            assertDrained(6);
+        } finally {
+            jdbc.execute("DROP TRIGGER drain_wake_next");
+        }
+    }
+
+    @Test
+    void drainReturnsAfter128AttemptsAndLeavesTheRemainderReady() throws Exception {
         queueReadyEnds(129);
         work.runDue();
         assertEquals(128, published());
