@@ -10,10 +10,12 @@ import com.runnershigh.service.shared.ServiceTime;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Map;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -111,22 +113,34 @@ public final class EndReportWork {
 
     @Scheduled(fixedDelayString = "${rhv.end-report.poll-delay:PT1S}")
     public void runDue() {
-        long now = clock.millis();
-        var due = jdbc.query("""
-                SELECT event_id,facility_id,end_report_date,student_id,report_source_seq,occurred_at_ms
-                FROM rhv_study_event WHERE end_report_due_ms<=?
-                ORDER BY end_report_due_ms,report_source_seq LIMIT 32
-                """, (row, i) -> new Work(row.getString(1), row.getString(2), row.getString(3),
-                        row.getString(4), row.getLong(5), row.getLong(6)), now);
-        for (var job : due) {
-            try {
-                process(job, now);
-            } catch (RuntimeException unavailable) {
-                LOG.warn("End-report generation deferred ({})", unavailable.getClass().getSimpleName());
-                jdbc.update("""
-                        UPDATE rhv_study_event SET end_report_due_ms=?
-                        WHERE event_id=? AND event_revision=1 AND end_report_due_ms<=?
-                        """, now + RETRY_MS, job.eventId(), now);
+        // Return the shared scheduler to retention after at most 128 attempts.
+        final int maxBatchesPerRun = 4;
+        var attempted = new ArrayList<String>();
+        var queries = new NamedParameterJdbcTemplate(jdbc);
+        for (int batch = 0; batch < maxBatchesPerRun; batch++) {
+            long now = clock.millis();
+            // A deferred event can become due again while a later batch is running.
+            String skipAttempted = attempted.isEmpty() ? "" : "AND event_id NOT IN (:attempted)";
+            var due = queries.query("""
+                    SELECT event_id,facility_id,end_report_date,student_id,report_source_seq,occurred_at_ms
+                    FROM rhv_study_event WHERE end_report_due_ms<=:now
+                    %s
+                    ORDER BY end_report_due_ms,report_source_seq LIMIT 32
+                    """.formatted(skipAttempted), Map.of("now", now, "attempted", attempted),
+                    (row, i) -> new Work(row.getString(1), row.getString(2), row.getString(3),
+                            row.getString(4), row.getLong(5), row.getLong(6)));
+            if (due.isEmpty()) return;
+            for (var job : due) {
+                attempted.add(job.eventId());
+                try {
+                    process(job, now);
+                } catch (RuntimeException unavailable) {
+                    LOG.warn("End-report generation deferred ({})", unavailable.getClass().getSimpleName());
+                    jdbc.update("""
+                            UPDATE rhv_study_event SET end_report_due_ms=?
+                            WHERE event_id=? AND event_revision=1 AND end_report_due_ms<=?
+                            """, now + RETRY_MS, job.eventId(), now);
+                }
             }
         }
     }
