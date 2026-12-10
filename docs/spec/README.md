@@ -48,6 +48,8 @@ SPEC-001의 승인 대상은 버전 1의 목적·범위·관찰/평가 계약·A
 | [SPEC-033](033-study-service-load/spec.md) | 보관 정리와 15분 관찰 수신의 확대 부하 검증 |
 | [SPEC-034](034-live-monitoring-photos/spec.md) | 실시간 시연의 최신 사진 자동·수동 요청, 20초 기본 촬영 |
 | [SPEC-035](035-student-capture-recovery/spec.md) | 학생 단말의 기기 연결과 촬영 자동 복구 |
+| [SPEC-036](036-photo-relay-sse/spec.md) | 사진 요청 SSE 알림과 전후 레이턴시 측정 |
+| [SPEC-037](037-study-admission-metrics/spec.md) | 관찰 접수와 학습 종료의 503 원인을 집계한다 |
 
 승인 내용은 각 스펙의 사람 승인 기록, 현재 우선순위·배정·단계는 [TODO](todo.md), 수행 근거는 각 WI와 [보고서](../reports/README.md)를 확인합니다. 이 안내는 별도 승인·상태 원본이 아닙니다.
 

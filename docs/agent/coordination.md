@@ -18,6 +18,7 @@
 
 | 작업 | 요청 근거 | 도구·세션·역할 | 수정 영역 | 배정 상태·다음 행동 |
 | --- | --- | --- | --- | --- |
+| SPEC-037-WI-01 | 2026-12-10 사용자 두 범위와 순차 병합 승인 | 부모 세션 조율, verifier·reviewer 독립 확인 | 503 집계 코드와 호출 경계, 합성 HTTP/MySQL/RabbitMQ 부하 비교 및 결과 기록 | [작업 기록](../spec/037-study-admission-metrics/workitem/wi-01.md) |
 | REPORT-TIMELINE-PHOTOS-20261209 | 사용자: 1번 개선인 보고 타임라인 구간 선택과 사진 열람 연결, develop 병합 | 부모 /root · 백엔드 구현 담당 · 독립 검증·리뷰 | SPEC-025 v1 WI-01. 부모는 프론트·계약·문서 및 게시, 백엔드 담당은 서버와 통합 시험 | 최신 develop `c30bba9`에서 기존 구현 통합. [작업 기록](../spec/025-report-timeline-photos/workitem/wi-01.md) |
 | STUDY-SERVICE-LOAD-20261210 | 사용자: 첨부 3·4번 부하 고도화와 develop 병합 | 부모 세션 · 보관·관찰 시험 구현 담당 | SPEC-033-WI-01. 보관 실험과 관찰 시험 파일을 나눈다. 통합 검증·기록과 게시를 부모가 맡는다. | [작업 기록](../spec/033-study-service-load/workitem/wi-01.md) |
 | LIVE-MONITORING-PHOTOS-20261210 | 사용자 직접 지시로 실시간 사진과 20초 기본값을 develop에 반영 | 부모 세션 · 스펙 작성 · 독립 검증·리뷰 | SPEC-034-WI-01. 부모가 코드·통합과 게시, 독립 역할은 읽기와 검증 근거 담당 | [작업 기록](../spec/034-live-monitoring-photos/workitem/wi-01.md) |

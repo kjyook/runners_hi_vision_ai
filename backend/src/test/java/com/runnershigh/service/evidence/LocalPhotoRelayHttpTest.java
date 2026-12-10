@@ -37,6 +37,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
@@ -79,6 +80,8 @@ class LocalPhotoRelayHttpTest {
     @MockitoSpyBean LocalPhotoRelay relay;
 
     @Test
+    // Close the SSE response while the database-backed HTTP session is still available.
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
     void onlyTheRequestingAdminAndOriginalConnectedDeviceCanRelayASelectedImage() throws Exception {
         seedDirectory();
         var admin = login("admin");
@@ -89,6 +92,10 @@ class LocalPhotoRelayHttpTest {
         var device = connect(student);
         var otherDevice = connect(otherBrowser);
         assertThat(otherDevice).isNotEqualTo(device);
+        String eventStream = "/device/events?facilityId=facility&studentId=student&deviceId=" + device;
+        assertThat(get(HttpClient.newHttpClient(), eventStream).statusCode()).isEqualTo(401);
+        assertThat(get(otherBrowser, eventStream).statusCode()).isEqualTo(403);
+        assertThat(get(teacher, eventStream).statusCode()).isEqualTo(403);
 
         var capturedAt = Instant.now().minusSeconds(30).truncatedTo(ChronoUnit.MILLIS);
         seedAlert("alert", "capture", device, capturedAt);
@@ -308,6 +315,8 @@ class LocalPhotoRelayHttpTest {
         if (output == null) return;
         var out = Path.of(output);
         Files.createDirectories(out);
+        var ready = out.resolve("ready.json");
+        Files.deleteIfExists(ready);
         var frontend = Path.of("..", "frontend").toRealPath();
         var script = Path.of("src", "test", "browser", "local-photo-relay-rehearsal.mjs").toRealPath();
         var command = new ProcessBuilder(System.getenv("RHV_CHROME_NODE"), script.toString(), frontend.toString(),
@@ -315,7 +324,6 @@ class LocalPhotoRelayHttpTest {
         command.environment().put("RHV_BROWSER_FIXTURE_PASSWORD", PASSWORD);
         var fixture = command.redirectOutput(out.resolve("browser.log").toFile()).redirectErrorStream(true).start();
         try {
-            var ready = out.resolve("ready.json");
             await().atMost(Duration.ofSeconds(45)).until(() -> Files.isRegularFile(ready) || !fixture.isAlive());
             assertThat(ready).exists();
             var photo = JSON.readTree(Files.readString(ready));
@@ -325,8 +333,16 @@ class LocalPhotoRelayHttpTest {
             Timestamp now = Timestamp.from(Instant.now());
             jdbc.update("INSERT INTO rhv_supervision_classroom VALUES ('browser-classroom','facility','Browser Class','active',?,?)", now, now);
             jdbc.update("UPDATE rhv_student SET supervision_classroom_id='browser-classroom',supervision_assigned_at=? WHERE student_id='student'", now);
-            assertThat(fixture.waitFor(60, TimeUnit.SECONDS)).isTrue();
+            boolean compareSse = "1".equals(System.getenv("RHV_LOCAL_PHOTO_RELAY_COMPARE_SSE"));
+            assertThat(fixture.waitFor(compareSse ? 160 : 60, TimeUnit.SECONDS)).isTrue();
             assertThat(fixture.exitValue()).isZero();
+            if (compareSse) {
+                var result = JSON.readTree(Files.readString(out.resolve("browser-result.json")));
+                var latency = result.path("latencyComparison");
+                assertThat(latency.path("sse").path("samplesMs").size()).isEqualTo(6);
+                assertThat(latency.path("polling").path("samplesMs").size()).isEqualTo(6);
+                assertThat(latency.path("sseRecoveredMs").isNumber()).isTrue();
+            }
         } finally {
             fixture.destroy();
         }

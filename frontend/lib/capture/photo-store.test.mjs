@@ -623,9 +623,15 @@ test("cleanup leaves committed deletion intent after authority changes during in
 
 test("cleanup retains native removal lock through revoked in-flight I/O and leaves recoverable intent without a success ACK", async () => {
   const h = harness(); const { row } = await saved(h); h.now += 7 * DAY;
-  const gate = deferred(); let entered = false;
-  h.hooks.removeEntry = () => { entered = true; return gate.promise; };
-  const pending = h.store.cleanup(); await until(() => entered); h.owner = null;
+  const gate = deferred();
+  const entered = deferred();
+  h.hooks.removeEntry = () => { entered.resolve(); return gate.promise; };
+  const pending = h.store.cleanup();
+  await Promise.race([
+    entered.promise,
+    pending.then(() => assert.fail("cleanup completed before starting native removal")),
+  ]);
+  h.owner = null;
   assert.equal(h.locks.has("rhv-photo:evidence-a"), true); assert.equal(h.files.has(row.fileName), true);
   const another = createLocalPhotoStore({ ...h.ports, currentOwner: () => ({ ...owner }) });
   assert.equal((await another.cleanup())[0].reason, "busy"); assert.equal(h.locks.size, 1);

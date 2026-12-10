@@ -1,7 +1,8 @@
-/* global document, navigator, crypto, URL, TextEncoder, indexedDB, AbortController */
+/* global document, navigator, crypto, URL, TextEncoder, indexedDB, AbortController, performance, requestAnimationFrame */
 import assert from "node:assert/strict";
 import { rename, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 const [frontend, springPort, output] = process.argv.slice(2);
@@ -9,6 +10,22 @@ const { chromium } = await import(pathToFileURL(process.env.RHV_PLAYWRIGHT_MODUL
 const { createServer } = await import(pathToFileURL(resolve(frontend, "node_modules/vite/dist/node/index.js")));
 const password = process.env.RHV_BROWSER_FIXTURE_PASSWORD;
 delete process.env.RHV_BROWSER_FIXTURE_PASSWORD;
+const compareSse = process.env.RHV_LOCAL_PHOTO_RELAY_COMPARE_SSE === "1";
+const eventsPath = "/api/local-photos/device/events";
+const pollPath = "/api/local-photos/device/poll";
+
+function summary(samples) {
+  const ascending = [...samples].sort((a, b) => a - b);
+  const middle = Math.floor(ascending.length / 2);
+  return {
+    samplesMs: samples,
+    minMs: ascending[0],
+    medianMs: ascending.length % 2 === 0
+      ? (ascending[middle - 1] + ascending[middle]) / 2
+      : ascending[middle],
+    maxMs: ascending.at(-1),
+  };
+}
 
 const vite = await createServer({
   root: frontend, configFile: resolve(frontend, "vite.config.ts"),
@@ -23,6 +40,17 @@ try {
   const chrome = { executablePath: process.env.RHV_CHROME_PATH, headless: true };
   studentBrowser = await chromium.launch(chrome);
   const student = await studentBrowser.newPage();
+  let blockEvents = false;
+  let wakeEvents = 0;
+  if (compareSse) {
+    await student.route(url => url.pathname === eventsPath, route => blockEvents
+      ? route.fulfill({ status: 503, body: "synthetic SSE outage" }) : route.continue());
+    const network = await student.context().newCDPSession(student);
+    network.on("Network.eventSourceMessageReceived", message => {
+      if (message.eventName === "photo-request") wakeEvents++;
+    });
+    await network.send("Network.enable");
+  }
   const studentRequests = [];
   student.on("response", response => {
     const path = new URL(response.url()).pathname;
@@ -36,6 +64,8 @@ try {
     await page.waitForURL(url => url.pathname === expectedPath);
   }
 
+  const streamResponse = (status, timeout = 20_000) => student.waitForResponse(response =>
+    new URL(response.url()).pathname === eventsPath && response.status() === status, { timeout });
   const connection = student.waitForResponse(response =>
     /\/api\/student-devices\/[^/]+\/connect$/.test(new URL(response.url()).pathname)
       && response.request().method() === "POST" && response.ok());
@@ -43,10 +73,12 @@ try {
   const connected = await (await connection).json();
   const deviceId = connected.deviceId;
   assert.ok(deviceId);
+  const firstStream = compareSse ? streamResponse(200) : null;
   await student.getByRole("link", { name: /학습하기/ }).click();
   await student.waitForURL("**/student/study");
   try {
     await student.getByText(/학습 기기 연결됨/).waitFor();
+    await firstStream;
   } catch (error) {
     await writeFile(resolve(output, "student-diagnostics.json"), JSON.stringify({
       url: student.url(), body: await student.locator("body").innerText(), requests: studentRequests,
@@ -185,11 +217,78 @@ try {
   await panel.getByRole("button", { name: "사진 요청", exact: true }).click();
   await manual;
   assert.equal(uploads.length, 3);
+  let latencyComparison;
+  if (compareSse) {
+    await admin.goto(origin + "/supervisor/alerts");
+    await admin.getByRole("button", { name: /Student.*근거 사진 1장/ }).last().click();
+
+    async function measure(offset, expectWake, label) {
+      // Match elapsed time since the last no-work poll for the two notification modes.
+      await student.waitForResponse(response =>
+        new URL(response.url()).pathname === pollPath && response.status() === 204, { timeout: 15_000 });
+      await delay(offset);
+      const previousWakes = wakeEvents;
+      const previousUploads = uploads.length;
+      const open = row.getByRole("button", { name: "사진 열기", exact: true });
+      await open.evaluate(button => {
+        button.addEventListener("click", () => {
+          button.closest("li").dataset.fixtureClickAt = String(performance.now());
+        }, { once: true });
+      });
+      await open.click();
+      await image.waitFor({ timeout: 22_000 });
+      const shown = await image.evaluate(async element => {
+        await element.decode();
+        await new Promise(requestAnimationFrame);
+        const visibleMs = Math.round(performance.now() - Number(element.closest("li").dataset.fixtureClickAt));
+        const bytes = await fetch(element.src).then(response => response.arrayBuffer());
+        const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+          byte => byte.toString(16).padStart(2, "0")).join("");
+        return { visibleMs, hash, width: element.naturalWidth };
+      });
+      assert.ok(Number.isFinite(shown.visibleMs) && shown.visibleMs >= 0);
+      assert.equal(shown.hash, photo.contentHash, "same original JPEG reaches the administrator");
+      assert.equal(shown.width, 240);
+      assert.equal(uploads.length, previousUploads + 1, "exactly one upload per selection");
+      if (expectWake) assert.ok(wakeEvents > previousWakes, "request reached the student via SSE");
+      else assert.equal(wakeEvents, previousWakes, "SSE was unavailable during the polling sample");
+      await row.getByRole("button", { name: "사진 닫기", exact: true }).click();
+      console.log(JSON.stringify({ label, offsetMs: offset, clickToImageMs: shown.visibleMs }));
+      return shown.visibleMs;
+    }
+
+    const offsetsMs = [350, 2_750, 5_500, 1_250, 6_400, 4_000];
+    const sse = [];
+    for (const offset of offsetsMs) sse.push(await measure(offset, true, "sse"));
+    const rejectedStream = streamResponse(503, 55_000);
+    blockEvents = true;
+    // The current stream ages out before the test rejects the next connection.
+    // Keep the same student workspace and device binding through the outage.
+    await rejectedStream;
+    const polling = [];
+    for (const offset of offsetsMs) polling.push(await measure(offset, false, "polling"));
+    const recoveredStream = streamResponse(200);
+    blockEvents = false;
+    // The loaded student workspace reconnects on its own after the route is restored.
+    await recoveredStream;
+    const recoveredMs = await measure(offsetsMs[0], true, "sse-recovered");
+    latencyComparison = {
+      unit: "ms",
+      metric: "admin DOM click to decoded image and next animation frame",
+      pairedOffsetsAfterIdlePollMs: offsetsMs,
+      sse: summary(sse),
+      polling: summary(polling),
+      sseRecoveredMs: recoveredMs,
+    };
+    assert.ok(latencyComparison.sse.medianMs < latencyComparison.polling.medianMs,
+      "SSE should improve the single-photo median over polling");
+  }
   await writeFile(resolve(output, "browser-result.json"), JSON.stringify({
     status: "pass", originalMime: "image/jpeg", exactBytes: photo.byteSize, renderedWidth: rendered.width,
     originalStorage: "isolated Chrome origin-private directory with IndexedDB handle", browserContexts: 2,
     server: "real Spring Boot / MySQL fixture", console: ["/supervisor/alerts", "/supervisor/monitoring"], previousDayAlert: true,
     blobRevokedOnClose: true, migratedV1TimeIndexExactBytes: true, automaticLivePhoto: true, manualLivePhoto: true,
+    ...(latencyComparison ? { latencyComparison } : {}),
   }, null, 2));
 } finally {
   await adminBrowser?.close();
