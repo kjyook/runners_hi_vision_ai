@@ -6,6 +6,7 @@
 
 | 문서 | 범위 |
 | --- | --- |
+| [삭제 도중 교사 확인 조회의 실행 계획이 바뀌는 조건](facility-retention-plan-switch-results.md) | 대량 적재 후 실행 계획·통계, 일별 만료 시나리오, 수정 조회의 삭제 묶음 크기 비교 |
 | [만료 보고 수에 따른 삭제 배치 비용](facility-retention-scaling-results.md) | 규모별 정리·발행 시간, 교사 확인 조인의 실행 계획과 SQL 변경 전후 비교 |
 | [15분 관찰 접수 한도 비교](study-interval-limit-results.md) | 한도 80·160에서 학생의 재시도 대기, 서버 작업 대기, 보고 발행, 동일 본문 재제출 결과 |
 | [보관 배치와 동시 관찰 수신 부하](study-service-load-results.md) | 4,200건 보관 묶음 비교, 64·128·256명 503과 동일 제출 재시도 및 저장 확인 |
