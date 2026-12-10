@@ -18,7 +18,7 @@
 
 | 작업 | 요청 근거 | 도구·세션·역할 | 수정 영역 | 배정 상태·다음 행동 |
 | --- | --- | --- | --- | --- |
-| END-REPORT-DRAIN-20261211 | 사용자 SPEC-039 v1 / WI-01 승인 | 부모 세션 조율·제품 함수·문서, regression 담당은 backend 시험, measurement 담당은 임시 계측·측정 자료 | 종료 보고 4묶음, 회귀·128명 전후 측정 완료. 사전 기준 미달로 병합 보류, 배정 종료 | [작업 기록](../spec/039-end-report-drain/workitem/wi-01.md) |
+| END-REPORT-DRAIN-20261211 | 사용자 SPEC-039 v2 / WI-01 승인 | 부모 제품·문서, regression 시험, measurement 실측, verify·review 독립 확인 | 128건 상한 최종 비교 및 인계 완료, 채택 기준 충족 | [작업 기록](../spec/039-end-report-drain/workitem/wi-01.md) |
 | SPEC-038-WI-01 | 2026-12-10 사용자 두 범위와 순차 병합 승인 | 부모 세션 조율, verifier·reviewer 독립 확인 | 확인 조회의 조인 순서와 접근 경로, 단계별 기본 크기 128, 연계 회귀와 합성 측정 | [작업 기록](../spec/038-retention-confirmation-lookup/workitem/wi-01.md) |
 | SPEC-037-WI-01 | 2026-12-10 사용자 두 범위와 순차 병합 승인 | 부모 세션 조율, verifier·reviewer 독립 확인 | 503 집계 코드와 호출 경계, 합성 HTTP/MySQL/RabbitMQ 부하 비교 및 결과 기록 | [작업 기록](../spec/037-study-admission-metrics/workitem/wi-01.md) |
 | REPORT-TIMELINE-PHOTOS-20261209 | 사용자: 1번 개선인 보고 타임라인 구간 선택과 사진 열람 연결, develop 병합 | 부모 /root · 백엔드 구현 담당 · 독립 검증·리뷰 | SPEC-025 v1 WI-01. 부모는 프론트·계약·문서 및 게시, 백엔드 담당은 서버와 통합 시험 | 최신 develop `c30bba9`에서 기존 구현 통합. [작업 기록](../spec/025-report-timeline-photos/workitem/wi-01.md) |
