@@ -1,5 +1,8 @@
 package com.runnershigh.service.study;
 
+import com.runnershigh.service.shared.StudyAdmissionMetrics;
+import com.runnershigh.service.shared.StudyAdmissionMetrics.Reason;
+
 import jakarta.servlet.*;
 import jakarta.servlet.http.*;
 import java.io.ByteArrayOutputStream;
@@ -38,7 +41,7 @@ public final class StudyBodyFilter implements Filter {
     public static Object body(HttpServletRequest request) { var value=request.getAttribute(BODY);if(value==null)throw StudyFailure.invalid();return value; }
     public static long remainingMillis(HttpServletRequest request) {
         if(!(request.getAttribute(DEADLINE) instanceof Long deadline))throw StudyFailure.dependency();
-        long remaining=deadline-System.nanoTime();if(remaining<=0)throw StudyFailure.dependency();
+        long remaining=deadline-System.nanoTime();if(remaining<=0) {StudyAdmissionMetrics.mark(request, Reason.deadline_exceeded); throw StudyFailure.dependency();}
         return Math.max(1,TimeUnit.NANOSECONDS.toMillis(remaining));
     }
     @Override public void doFilter(ServletRequest incoming,ServletResponse outgoing,FilterChain chain) throws IOException,ServletException {
@@ -52,7 +55,7 @@ public final class StudyBodyFilter implements Filter {
         boolean queuedEnd=endPolicy.enabled()&&END_ROUTE.equals(request.getRequestURI());
         Semaphore budget=queuedEnd?endPermits:permits;
         Duration timeout=queuedEnd?endPolicy.timeout():policy.requestTimeout();
-        if(!budget.tryAcquire()) { send(response,503,"dependency_failure");return; }
+        if(!budget.tryAcquire()) { StudyAdmissionMetrics.mark(request, Reason.slots_full); send(response,503,"dependency_failure");return; }
         request.setAttribute(DEADLINE,System.nanoTime()+timeout.toNanos());
         var released=new AtomicBoolean();Runnable release=()->{if(released.compareAndSet(false,true))budget.release();};
         AsyncContext async;
@@ -69,7 +72,7 @@ public final class StudyBodyFilter implements Filter {
         async.setTimeout(timeout.toMillis());
         async.addListener(new AsyncListener() {
             public void onComplete(AsyncEvent event) { finished.set(true);release.run(); }
-            public void onTimeout(AsyncEvent event) { completion.fail(503,"dependency_failure"); }
+            public void onTimeout(AsyncEvent event) { StudyAdmissionMetrics.mark(request, Reason.deadline_exceeded); completion.fail(503,"dependency_failure"); }
             public void onError(AsyncEvent event) { completion.fail(decided.get()?503:400,decided.get()?"dependency_failure":"invalid_payload"); }
             public void onStartAsync(AsyncEvent event) { event.getAsyncContext().addListener(this); }
         });

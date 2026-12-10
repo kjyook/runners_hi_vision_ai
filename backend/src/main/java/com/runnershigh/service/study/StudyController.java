@@ -1,5 +1,8 @@
 package com.runnershigh.service.study;
 
+import com.runnershigh.service.shared.StudyAdmissionMetrics;
+import com.runnershigh.service.shared.StudyAdmissionMetrics.Reason;
+
 import com.runnershigh.service.auth.AccountPrincipal;
 import com.runnershigh.service.devices.DevicePolicy;
 import jakarta.servlet.http.HttpServletRequest;
@@ -58,7 +61,7 @@ public final class StudyController {
     }
     private WebAsyncTask<ResponseEntity<?>> task(HttpServletRequest request,AsyncTaskExecutor executor,java.util.concurrent.Callable<ResponseEntity<?>> action) {
         var task=new WebAsyncTask<ResponseEntity<?>>(StudyBodyFilter.remainingMillis(request),executor,action);
-        task.onTimeout(this::unavailable);task.onError(this::unavailable);return task;
+        task.onTimeout(() -> { StudyAdmissionMetrics.mark(request, Reason.deadline_exceeded); return unavailable(); });task.onError(this::unavailable);return task;
     }
     private ResponseEntity<?> unavailable() { return ResponseEntity.status(503).header("Cache-Control","private, no-store").body(StudyWire.failure("dependency_failure")); }
     private ResponseEntity<?> response(java.util.Map<String,Object> result) { return ResponseEntity.status("conflict".equals(result.get("status"))?409:200).header("Cache-Control","private, no-store").body(result); }
