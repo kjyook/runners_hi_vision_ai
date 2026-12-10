@@ -62,6 +62,7 @@ function CaptureControls({ controller, photoLookupKey }: {controller: CaptureWor
     </div>
     {state.phase === "ready" && !state.canPrepareCamera && !state.renewingCapture && state.camera === "idle" &&
       <p className="capture-caption">학습 시작이나 재개가 확인되면 카메라를 준비할 수 있어요.</p>}
+    {state.cadenceMs !== null && <p className="capture-caption">촬영 간격 {state.cadenceMs / 1_000}초 · 감독관 상태 전송 1분</p>}
     <p className="capture-caption" role="status">이 화면에서 저장한 사진 {state.localSaved}장 · 촬영 누락 {state.skipped}회{state.lastPhoto === "failed" ? " · 마지막 사진 저장 확인 필요" : ""}</p>
     <div className="capture-delivery"><span>확인 대기·전송 중 <strong>{state.delivery.queued}</strong></span><span>서버 확인 <strong>{state.delivery.acknowledged}</strong></span>
       <span>실패 <strong>{state.delivery.failed}</strong></span><span>확인 기한 종료 <strong>{state.delivery.expired}</strong></span>

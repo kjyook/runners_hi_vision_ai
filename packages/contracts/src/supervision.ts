@@ -6,7 +6,7 @@ export type SupervisionStatus = "FOCUSED" | "SUSPECTED" | "NON_FOCUSED" | "CHECK
 export type SupervisionBehavior = "ABSENCE" | "LYING_DOWN" | "PHONE_USAGE";
 export type TeamSessionState = "none" | "active" | "paused" | "ended";
 /** 화면 라벨. null = 학습 중이지만 아직 측정 전 */
-export type SupervisionLabel = "FOCUSED" | "LYING_DOWN" | "PHONE_USAGE" | "ABSENCE" | "CHECK_NEEDED" | "PAUSED" | "INACTIVE";
+export type SupervisionLabel = "FOCUSED" | "PRESENT" | "LYING_DOWN" | "PHONE_USAGE" | "ABSENCE" | "CHECK_NEEDED" | "PAUSED" | "INACTIVE";
 export type FrameStateName = "FOCUSED" | "LYING_DOWN" | "PHONE_USAGE" | "ABSENCE" | "UNDETERMINED";
 export type FactorValue = "yes" | "no" | "unknown";
 

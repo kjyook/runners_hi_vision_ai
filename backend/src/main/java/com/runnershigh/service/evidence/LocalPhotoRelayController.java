@@ -36,6 +36,8 @@ final class LocalPhotoRelayController {
     private static final Set<String> REPORT_KEYS = Set.of("facilityId", "studentId", "kind", "evidenceId", "serviceDate", "reportId", "revision");
     private static final Set<String> TIMELINE_KEYS = Set.of("facilityId", "studentId", "kind", "serviceDate", "reportId", "revision", "segment", "at");
     private static final Set<String> ALERT_KEYS = Set.of("facilityId", "studentId", "kind", "evidenceId", "alertId");
+    private static final Set<String> LIVE_KEYS = Set.of("facilityId", "studentId", "kind");
+    private static final Set<String> LIVE_REFRESH_KEYS = Set.of("facilityId", "studentId", "kind", "after");
     private static final Set<String> OWNER_KEYS = Set.of("facilityId", "studentId", "deviceId");
     private static final Set<String> LOCAL_FAILURES = Set.of("permission_required", "not_found", "expired");
     private final LocalPhotoRelay relay;
@@ -213,6 +215,12 @@ final class LocalPhotoRelayController {
 
     private static LocalPhotoRelayTargets.Request selection(Map<String, Object> body) {
         String facility = identifier(body, "facilityId"), student = identifier(body, "studentId");
+        if ("live".equals(body.get("kind"))) {
+            if (body.keySet().equals(LIVE_KEYS))
+                return new LocalPhotoRelayTargets.Request(facility, student, "live", null, null, null, null, null);
+            if (body.keySet().equals(LIVE_REFRESH_KEYS) && instant(body.get("after")))
+                return new LocalPhotoRelayTargets.Request(facility, student, "live", null, null, null, null, null, null, (String)body.get("after"));
+        }
         if ("timeline".equals(body.get("kind")) && body.keySet().equals(TIMELINE_KEYS)) {
             String date = reportDate(body);
             if (!count(body.get("segment"), 0) || !instant(body.get("at"))) throw new Failure(400, "invalid_request");

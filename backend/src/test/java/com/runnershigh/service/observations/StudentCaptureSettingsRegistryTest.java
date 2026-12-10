@@ -27,6 +27,16 @@ class StudentCaptureSettingsRegistryTest {
         assertEquals(facility("second"),registry.select("second"));assertNull(registry.select("unknown"));
         assertNull(new StudentCaptureSettingsRegistry(document()).select("first"));
     }
+    @Test void omittedCadenceDefaultsToTwentySecondsAndExplicitCadenceIsPreserved() {
+        var implicit = object(json(encode(facility("implicit"))));
+        object(implicit.get("capture")).remove("cadenceMs");
+        var explicit = object(json(encode(facility("explicit"))));
+        object(explicit.get("capture")).put("cadenceMs", 60_000L);
+        var registry = new StudentCaptureSettingsRegistry(document(implicit, explicit));
+        assertEquals(20_000L, object(registry.select("implicit").get("capture")).get("cadenceMs"));
+        assertEquals(60_000L, object(registry.select("explicit").get("capture")).get("cadenceMs"));
+        assertNull(registry.select("unconfigured"));
+    }
     @Test void returnedConfigurationIsDeeplyImmutableAndNotMutableThroughTheOriginalDocument() {
         var source=object(json(document(facility("facility"))));var registry=new StudentCaptureSettingsRegistry(encode(source));
         object(object(((List<?>)source.get("facilities")).getFirst()).get("camera")).put("width",1L);

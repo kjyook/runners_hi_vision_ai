@@ -333,6 +333,47 @@ class SupervisionHttpTest {
     }
 
     @Test
+    void 재석이면_일부_판독이_모름이어도_확인_필요로_표시하지_않는다() throws Exception {
+        String room = classroomWith(List.of("student"), List.of("teacher"));
+        Client student = login("student");
+        Client teacher = login("teacher");
+        Instant now = Instant.now();
+        Map<String, String> factors = Map.of("person_visible", "yes", "phone_interaction", "unknown",
+                "head_down", "yes", "reading_or_writing", "unknown", "desk_resting", "unknown");
+        Map<String, Object> present = report("student", "partial-present", now.minusSeconds(5), false, null);
+        present.put("factors", factors);
+        assertEquals("applied", json(post(student, "/api/supervision/live-status", present)).get("status"));
+
+        String overviewPath = "/api/supervision/facility/classrooms/" + room;
+        var overview = get(teacher, overviewPath);
+        assertEquals(200, overview.statusCode(), overview.body());
+        var row = (Map<?, ?>) ((List<?>) json(overview).get("students")).get(0);
+        assertEquals("PRESENT", row.get("label"));
+        assertEquals(false, row.get("attention"));
+        assertEquals(factors, row.get("factors"));
+        assertNull(row.get("focusRateToday"));
+        var summary = (Map<?, ?>) json(overview).get("summary");
+        assertEquals(0, summary.get("attentionCount"));
+
+        var unknown = report("student", "partial-unknown", now.minusSeconds(4), false, null);
+        var unknownFactors = new LinkedHashMap<>(factors);
+        unknownFactors.put("person_visible", "unknown");
+        unknown.put("factors", unknownFactors);
+        assertEquals("applied", json(post(student, "/api/supervision/live-status", unknown)).get("status"));
+        String detailPath = "/api/supervision/facility/students/student";
+        var detail = (Map<?, ?>) json(get(teacher, detailPath)).get("student");
+        assertEquals("CHECK_NEEDED", detail.get("label"));
+
+        var unavailable = report("student", "unavailable", now.minusSeconds(3), false, null);
+        unavailable.put("analysis", "unavailable");
+        unavailable.put("factors", null);
+        assertEquals("applied", json(post(student, "/api/supervision/live-status", unavailable)).get("status"));
+        detail = (Map<?, ?>) json(get(teacher, detailPath)).get("student");
+        assertEquals("CHECK_REQUIRED", detail.get("status"));
+        assertEquals("CHECK_NEEDED", detail.get("label"));
+    }
+
+    @Test
     void 보고가_끊기면_확인_필요가_되고_다시_오면_풀린다() throws Exception {
         Client student = login("student");
         post(student, "/api/supervision/live-status", report("student", "s1", Instant.now().minusSeconds(5), false, null));

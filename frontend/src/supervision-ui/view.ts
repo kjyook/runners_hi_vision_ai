@@ -6,12 +6,12 @@ import type { FrameStateName, SupervisionAlert, SupervisionBehavior, Supervision
 export type LabelKey = SupervisionLabel | "NO_DATA";
 
 export const LABEL_TEXT: Record<LabelKey, string> = {
-  FOCUSED: "몰입", LYING_DOWN: "엎드림", PHONE_USAGE: "폰 사용", ABSENCE: "이탈", CHECK_NEEDED: "확인 필요",
+  FOCUSED: "몰입", PRESENT: "재석", LYING_DOWN: "엎드림", PHONE_USAGE: "폰 사용", ABSENCE: "이탈", CHECK_NEEDED: "확인 필요",
   PAUSED: "휴식 중", INACTIVE: "학습 안 함", NO_DATA: "측정 전",
 };
 
 /** 카메라 모니터링 필터·인원 카드 순서 */
-export const FILTER_LABELS = ["FOCUSED", "LYING_DOWN", "PHONE_USAGE", "ABSENCE", "CHECK_NEEDED"] as const;
+export const FILTER_LABELS = ["FOCUSED", "PRESENT", "LYING_DOWN", "PHONE_USAGE", "ABSENCE", "CHECK_NEEDED"] as const;
 export type FilterKey = "ALL" | (typeof FILTER_LABELS)[number];
 
 export function labelOf(row: Pick<SupervisionStudentRow, "label">): LabelKey {
@@ -86,7 +86,7 @@ export function alertMessage(a: Pick<SupervisionAlert, "kind" | "behavior">): st
 }
 
 export function countByLabel(rows: readonly SupervisionStudentRow[]): Record<FilterKey, number> {
-  const counts = { ALL: rows.length, FOCUSED: 0, LYING_DOWN: 0, PHONE_USAGE: 0, ABSENCE: 0, CHECK_NEEDED: 0 } as Record<FilterKey, number>;
+  const counts: Record<FilterKey, number> = { ALL: rows.length, FOCUSED: 0, PRESENT: 0, LYING_DOWN: 0, PHONE_USAGE: 0, ABSENCE: 0, CHECK_NEEDED: 0 };
   for (const r of rows) {
     const key = labelOf(r);
     if ((FILTER_LABELS as readonly string[]).includes(key)) counts[key as FilterKey] += 1;

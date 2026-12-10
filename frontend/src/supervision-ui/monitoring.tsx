@@ -3,25 +3,26 @@ import type { SupervisionStudentRow as ClassroomStudentRow } from "@runners-high
 import { useRouter } from "../ui/router";
 import { useEffect, useMemo, useState } from "react";
 import { StudentCard } from "./student-card";
+import { useLiveStudentPhoto } from "./live-photo";
 import { NoClassroom, useSupervision as useSupervisor } from "./shell";
 import styles from "./supervisor.module.css";
-import { cx, Placeholder } from "./ui";
+import { cx, LabelBadge, Placeholder } from "./ui";
 import { countByLabel, filterRows, FILTER_LABELS, formatHm, labelOf, LABEL_TEXT, pageCount, paginate, type FilterKey } from "./view";
 
 const SIZES = { 3: 9, 4: 12, 6: 24 } as const;
 type Cols = keyof typeof SIZES;
 
-/** 실시간 모니터링(SPEC-015 디자인): 학생별 상태 카드. 사진은 학생 단말에만 있으므로 표시하지 않는다(ADR-0011 결정 6). */
+/** 학생 타일과 오른쪽 상세는 선택한 학생의 사진 요청을 공유한다. */
 export function MonitoringPage() {
-  const { overview, overviewError, classroomId, setFocusStudentId } = useSupervisor();
+  const { overview, overviewError, classroomId, facilityId, role, setFocusStudentId } = useSupervisor();
   const router = useRouter();
   const [filter, setFilter] = useState<FilterKey>("ALL");
   const [query, setQuery] = useState("");
   const [cols, setCols] = useState<Cols>(4);
   const [page, setPage] = useState(1);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>();
 
-  useEffect(() => { setSelectedId(null); setPage(1); }, [classroomId]);
+  useEffect(() => { setSelectedId(undefined); setPage(1); }, [classroomId]);
   useEffect(() => { setPage(1); }, [filter, query, cols]);
 
   const rows = overview?.students ?? [];
@@ -31,9 +32,13 @@ export function MonitoringPage() {
   const pages = pageCount(shown.length, pageSize);
   const current = paginate(shown, page, pageSize);
 
+  const selected = selectedId === undefined
+    ? current.items.find((row) => role === "facility_admin" && row.sessionState === "active")
+    : current.items.find((row) => row.studentId === selectedId);
+  const enabled = role === "facility_admin" && selected?.sessionState === "active";
+  const photo = useLiveStudentPhoto(enabled ? facilityId : null, enabled ? selected.studentId : null);
   if (classroomId === null) return <NoClassroom />;
   if (!overview) return <Placeholder error={Boolean(overviewError)}>{overviewError ?? "반 현황을 불러오는 중…"}</Placeholder>;
-  const selected = selectedId === null ? null : rows.find((r) => r.studentId === selectedId) ?? null;
   const keys: FilterKey[] = ["ALL", ...FILTER_LABELS];
 
   return (
@@ -62,7 +67,8 @@ export function MonitoringPage() {
           </div>
           {current.items.length === 0 ? <Placeholder>해당하는 학생이 없습니다.</Placeholder> : (
             <div className={cx(styles.grid, styles[`cols-${cols}`])} style={{ marginTop: 16 }}>
-              {current.items.map((r) => <Tile key={r.studentId} row={r} selected={r.studentId === selectedId} onSelect={() => setSelectedId(r.studentId)} />)}
+              {current.items.map((r) => <Tile key={r.studentId} row={r} selected={r.studentId === selected?.studentId}
+                photoUrl={r.studentId === selected?.studentId ? photo.image?.url : undefined} onSelect={() => setSelectedId(r.studentId)} />)}
             </div>
           )}
           {pages > 1 && (
@@ -76,7 +82,7 @@ export function MonitoringPage() {
           )}
         </section>
         {selected ? (
-          <StudentCard key={selected.studentId} row={selected} onClose={() => setSelectedId(null)}
+          <StudentCard key={selected.studentId} row={selected} photo={enabled ? photo : undefined} onClose={() => setSelectedId(null)}
             onAlerts={() => { setFocusStudentId(selected.studentId); router.push("/supervisor/alerts"); }} />
         ) : (
           <section className={styles.card}><Placeholder>학생 카드를 누르면 상세 정보가 나타납니다.</Placeholder></section>
@@ -86,13 +92,16 @@ export function MonitoringPage() {
   );
 }
 
-function Tile({ row, selected, onSelect }: { row: ClassroomStudentRow; selected: boolean; onSelect: () => void }) {
+function Tile({ row, selected, photoUrl, onSelect }: { row: ClassroomStudentRow; selected: boolean; photoUrl?: string; onSelect: () => void }) {
   const label = labelOf(row);
   return (
     <div role="button" tabIndex={0} className={cx(styles.tile, selected && styles.tileSelected)} onClick={onSelect}
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(); } }}
       aria-pressed={selected} aria-label={`${row.displayName} ${LABEL_TEXT[label]}`}>
-      <div className={cx(styles.tileMedia, styles[`s-${label}`])}>{LABEL_TEXT[label]}</div>
+      <div className={styles.tileMedia}>
+        {photoUrl && <img src={photoUrl} alt="" />}
+        <LabelBadge label={label} />
+      </div>
       <div className={styles.tileName}>{row.displayName}</div>
       <div className={styles.tileTime}>마지막 보고 {formatHm(row.lastReportAt)}</div>
     </div>

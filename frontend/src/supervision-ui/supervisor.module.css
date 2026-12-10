@@ -76,6 +76,7 @@
 /* ---------- 상태 배지 ---------- */
 .badge { display: inline-flex; align-items: center; justify-content: center; min-width: 72px; padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 700; white-space: nowrap; }
 .s-FOCUSED { background: var(--focused-bg); color: var(--focused); }
+.s-PRESENT { background: var(--inactive-bg); color: var(--muted); }
 .s-LYING_DOWN { background: var(--lying-bg); color: var(--lying); }
 .s-PHONE_USAGE { background: var(--phone-bg); color: var(--phone); }
 .s-ABSENCE { background: var(--absence-bg); color: var(--absence); }
@@ -148,16 +149,21 @@
 .detailHeader { display: flex; align-items: center; gap: 10px; }
 .detailHeader h3 { margin: 0; font-size: 20px; }
 .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; gap: 10px; margin-top: 14px; }
-.statusHero { display: grid; place-items: center; height: 120px; border-radius: 14px; font-size: 22px; font-weight: 800; }
+.livePhoto { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.livePhoto img { width: 100%; aspect-ratio: 4 / 3; border-radius: 14px; object-fit: contain; background: var(--bg); }
+.livePhoto time { color: var(--muted); font-size: 12px; }
+.livePhoto p { margin: 0; font-size: 13px; }
+.livePhoto button { align-self: flex-start; }
 
 /* ---------- 카메라 모니터링 ---------- */
-.counts { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.counts { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 12px; }
 .countCard { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; text-align: left; font: inherit; cursor: pointer; background: #fff; }
 .countCard h3 { margin: 0; font-size: 15px; font-weight: 700; }
 .countCard b { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .countActive { outline: 2px solid var(--primary); }
 .cc-ALL { background: #eef1fe; }
 .cc-FOCUSED { background: var(--focused-bg); }
+.cc-PRESENT { background: var(--inactive-bg); }
 .cc-LYING_DOWN { background: var(--lying-bg); }
 .cc-PHONE_USAGE { background: var(--phone-bg); }
 .cc-ABSENCE { background: var(--absence-bg); }
@@ -174,7 +180,7 @@
 .tile { border: 1px solid var(--line); border-radius: 14px; background: #fff; overflow: hidden; cursor: pointer; text-align: center; font: inherit; padding: 0; }
 .tile:hover { border-color: #c9c4f7; }
 .tileSelected { outline: 2px solid var(--primary); }
-.tileMedia { position: relative; aspect-ratio: 4 / 3; display: grid; place-items: center; font-size: 28px; font-weight: 800; }
+.tileMedia { position: relative; aspect-ratio: 4 / 3; display: grid; overflow: hidden; background: var(--bg); }
 .tileMedia img { width: 100%; height: 100%; object-fit: cover; }
 .tileMedia .badge { position: absolute; top: 8px; left: 8px; min-width: 0; }
 .tileName { padding: 8px 10px 2px; font-weight: 700; }

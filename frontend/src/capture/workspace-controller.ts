@@ -133,6 +133,7 @@ export interface CaptureWorkspaceSnapshot {
   readonly canPrepareCamera: boolean;
   readonly canCapture: boolean;
   readonly renewingCapture: boolean;
+  readonly cadenceMs: number | null;
   readonly localSaved: number;
   readonly skipped: number;
   readonly lastPhoto: "none" | "stored" | "failed";
@@ -239,7 +240,7 @@ async function hasFolderWritePermission(folder: LocalFolderRecord): Promise<bool
 export class CaptureWorkspaceController {
   private readonly runtime: CaptureWorkspaceRuntime;
   private state: CaptureWorkspaceSnapshot = Object.freeze({ phase: "idle", visible: false, issue: null, folder: "missing", camera: "idle",
-    protocol: emptyProtocol, planPolicy: null, producer: emptyProducer, delivery: emptyDelivery, analysis: emptyAnalysis, interval: null, canPrepareCamera: false, canCapture: false, renewingCapture: false, localSaved: 0, skipped: 0, lastPhoto: "none" });
+    protocol: emptyProtocol, planPolicy: null, producer: emptyProducer, delivery: emptyDelivery, analysis: emptyAnalysis, interval: null, canPrepareCamera: false, canCapture: false, renewingCapture: false, cadenceMs: null, localSaved: 0, skipped: 0, lastPhoto: "none" });
   private readonly listeners = new Set<() => void>();
   private readonly unsubscribe: (() => void)[] = [];
   private disposed = false;
@@ -396,7 +397,7 @@ export class CaptureWorkspaceController {
       const running = producer.phase === "running" || producer.phase === "acquiring";
       if (running && (!canCapture || producer.streamId !== stream?.captureStreamId)) r.producer.stop("readiness_changed");
       const policyState = r.planPolicy?.getSnapshot();
-      this.publish({ protocol, planPolicy: policyState ? policyState.phase === "ready" && !policy ? "blocked" : policyState.phase : null,
+      this.publish({ protocol, cadenceMs: policy?.capture.cadenceMs ?? r.settings.capture.cadenceMs, planPolicy: policyState ? policyState.phase === "ready" && !policy ? "blocked" : policyState.phase : null,
         producer: r.producer.getSnapshot(), renewingCapture: this.renewalAttempt?.resume ?? false, camera: r.camera.getState().status, delivery: r.dispatcher.getSnapshot(), analysis: r.analysis.getSnapshot(), interval: r.interval?.getSnapshot() ?? null, canPrepareCamera, canCapture });
     } finally { this.updatingResources = false; }
   }
@@ -451,7 +452,7 @@ export class CaptureWorkspaceController {
         this.renewalAttempt = null;
         this.invalidateSetup(); this.clearResources(true);
         this.publish({ phase: nextOwner ? "idle" : "unavailable", issue: null, folder: "missing", camera: "idle", protocol: emptyProtocol, planPolicy: null,
-          producer: emptyProducer, delivery: emptyDelivery, analysis: emptyAnalysis, interval: null, canPrepareCamera: false, canCapture: false, renewingCapture: false, localSaved: 0, skipped: 0, lastPhoto: "none" });
+          producer: emptyProducer, delivery: emptyDelivery, analysis: emptyAnalysis, interval: null, canPrepareCamera: false, canCapture: false, renewingCapture: false, cadenceMs: null, localSaved: 0, skipped: 0, lastPhoto: "none" });
       }
       const conn = host.connection;
       const connectionKey = conn && host.phase === "connected" ? JSON.stringify([conn.deviceId, conn.registrationRevision, conn.connectionRevision, conn.checkedAt, conn.expiresAt]) : null;
@@ -734,7 +735,7 @@ export class CaptureWorkspaceController {
     for (const source of [camera, protocol, producer, dispatcher, analysis, ...(planPolicy ? [planPolicy] : []), ...(interval ? [interval] : [])] as Source<unknown>[]) {
       const remove = source.subscribe(() => this.updateResources(r)); subscriptions.push(remove); rollback.push(remove);
     }
-    this.publish({ phase: "ready", issue: null });
+    this.publish({ phase: "ready", issue: null, cadenceMs: settings.capture.cadenceMs });
     this.scheduleRefresh(r);
     } catch (error) {
       if (installed && this.resources === installed) {
