@@ -29,7 +29,9 @@ export class AuthController {
   private mutation: Promise<boolean> | null = null;
   private logoutTask: Promise<boolean> | null = null;
   private expiryTimer: unknown = null;
-  constructor(private readonly transport: AuthTransport, private readonly clock: AuthClock = browserClock) {}
+  private refreshTimer: unknown = null;
+  constructor(private readonly transport: AuthTransport, private readonly clock: AuthClock = browserClock,
+    private readonly keepStudySession = () => false) {}
   getSnapshot = (): AuthSnapshot => this.state;
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   private publish(state: AuthSnapshot): void {
@@ -40,6 +42,22 @@ export class AuthController {
   private cancelReadAndExpiry(): void {
     this.read?.abort(); this.read = null;
     if (this.expiryTimer !== null) { this.clock.clear(this.expiryTimer); this.expiryTimer = null; }
+    this.clearRefreshTimer();
+  }
+  private clearRefreshTimer(): void {
+    if (this.refreshTimer !== null) this.clock.clear(this.refreshTimer);
+    this.refreshTimer = null;
+  }
+  private scheduleRefresh(delay: number): void {
+    this.clearRefreshTimer();
+    this.refreshTimer = this.clock.set(() => {
+      this.refreshTimer = null;
+      if (this.keepStudySession()) void this.refresh();
+      else {
+        const remaining = Date.parse(this.state.session?.expiresAt ?? "") - this.clock.now();
+        if (remaining > 60_000) this.scheduleRefresh(Math.min(300_000, remaining - 30_000));
+      }
+    }, delay);
   }
   private current(epoch: number): boolean { return !this.disposed && epoch === this.epoch; }
   private showSession(session: LoginSessionView, epoch: number): void {
@@ -54,23 +72,40 @@ export class AuthController {
     Object.freeze(stable.memberships); Object.freeze(stable);
     this.publish({ phase: "signed_in", session: stable, issue: null, retryAfterSeconds: null });
     if (!this.current(epoch)) return;
-    this.expiryTimer = this.clock.set(() => { this.expiryTimer = null; this.showSession(stable, epoch); }, Math.min(remaining, 2_147_483_647));
+    this.expiryTimer = this.clock.set(() => {
+      this.cancelReadAndExpiry();
+      this.showSession(stable, ++this.epoch);
+    }, Math.min(remaining, 2_147_483_647));
+    if (stable.memberships.some(m => m.role === "student") && remaining > 60_000)
+      this.scheduleRefresh(Math.min(300_000, remaining - 30_000));
   }
   async refresh(): Promise<boolean> {
     if (this.disposed || this.read || this.mutation || this.logoutTask || this.state.phase === "logout_failed") return false;
-    const epoch = ++this.epoch; this.cancelReadAndExpiry();
+    const previous = this.state.phase === "signed_in" && this.state.session?.memberships.some(m => m.role === "student")
+      ? this.state.session : null;
+    if (previous && Date.parse(previous.expiresAt) <= this.clock.now()) {
+      this.cancelReadAndExpiry();
+      this.showSession(previous, ++this.epoch);
+      return false;
+    }
+    if (previous) this.clearRefreshTimer(); else { this.epoch++; this.cancelReadAndExpiry(); }
+    const epoch = this.epoch;
     const abort = new AbortController(); this.read = abort;
-    this.publish({ phase: "checking", session: null, issue: null, retryAfterSeconds: null });
+    if (!previous) this.publish({ phase: "checking", session: null, issue: null, retryAfterSeconds: null });
     try {
       const session = await this.transport.session(abort.signal);
       if (!this.current(epoch)) return false;
+      this.cancelReadAndExpiry();
       if (session) this.showSession(session, epoch);
-      else this.publish({ phase: "signed_out", session: null, issue: null, retryAfterSeconds: null });
+      else this.publish({ phase: "signed_out", session: null, issue: previous ? "session_expired" : null, retryAfterSeconds: null });
       return true;
     } catch (error) {
       if (!this.current(epoch)) return false;
       const info = errorInfo(error);
-      this.publish({ phase: "error", session: null, issue: info.code, retryAfterSeconds: info.retryAfterSeconds });
+      if (previous) {
+        const delay = Math.max(5_000, (info.retryAfterSeconds ?? 0) * 1_000);
+        if (this.clock.now() + delay < Date.parse(previous.expiresAt)) this.scheduleRefresh(delay);
+      } else this.publish({ phase: "error", session: null, issue: info.code, retryAfterSeconds: info.retryAfterSeconds });
       return false;
     } finally { if (this.read === abort) this.read = null; }
   }

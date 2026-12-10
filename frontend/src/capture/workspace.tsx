@@ -36,13 +36,27 @@ const issues: Readonly<Record<string, string>> = {
   store_corrupt: "기기에 저장된 학습 기록을 확인하지 못했습니다. 선생님에게 문의해 주세요.",
   schema_mismatch: "기기에 저장된 학습 기록의 버전을 확인하지 못했습니다.",
 };
-function CaptureControls({ controller, photoLookupKey }: {controller: CaptureWorkspaceController; photoLookupKey: string}) {
+function CaptureControls({ controller, photoLookupKey, automatic }: {controller: CaptureWorkspaceController; photoLookupKey: string; automatic: boolean}) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   if (!state.visible) return null;
   const busy = state.renewingCapture || state.phase === "preparing" || state.planPolicy === "preparing";
   const planIssue = state.producer.issue?.startsWith("plan_") ? state.producer.issue : null;
   const issue = planIssue ?? state.issue ?? state.interval?.issue ?? state.protocol.issue ?? ((state.planPolicy === "uncertain" || state.planPolicy === "blocked") ? "plan_policy_unavailable" : null) ?? state.delivery.issue ?? state.producer.issue ?? state.analysis.issue;
   const running = state.producer.phase === "running" || state.producer.phase === "acquiring";
+  if (automatic) {
+    const status = state.producer.phase === "running" ? "촬영 중"
+      : state.renewingCapture || state.phase === "preparing" || running ? "촬영 연결 준비 중" : "촬영 대기";
+    const actionable = issue === "permission_denied" ? "브라우저 설정에서 카메라 권한을 허용해 주세요."
+      : issue === "permission_required" ? "사진을 저장할 폴더의 접근 권한이 필요합니다."
+      : issue === "settings_not_configured" || issue === "unsupported" ? issues[issue] : null;
+    return <div className="capture-controls">
+      <div className="capture-heading"><h2 id="student-capture-title">내 학습 사진</h2>
+        <span className={state.producer.phase === "running" ? "capture-pill active" : "capture-pill"}>{status}</span></div>
+      {actionable && <p className="capture-caption">{actionable}</p>}
+      {state.cadenceMs !== null && <p className="capture-caption">촬영 간격 {state.cadenceMs / 1_000}초</p>}
+      <p className="capture-caption">이 화면에서 저장한 사진 {state.localSaved}장</p>
+    </div>;
+  }
   return <div className="capture-controls">
     <div className="capture-heading"><div><span className="eyebrow">사진 기록</span><h2 id="student-capture-title">내 학습 사진</h2></div>
       <span className={state.producer.phase === "running" ? "capture-pill active" : "capture-pill"}>{state.renewingCapture ? "촬영 연결 갱신 중" : state.producer.phase === "running" ? "촬영 중" : running || state.phase === "preparing" ? "준비 중" : "촬영 대기"}</span></div>
@@ -121,9 +135,10 @@ function PhotoRetentionStatus({ controller }: {controller: PhotoRetentionControl
     <button type="button" className="text-button" disabled={state.phase === "cleaning" || state.phase === "unavailable" || state.phase === "destroyed"} onClick={() => void controller.run()}>지난 사진 정리 다시 확인</button>
   </div>;
 }
-export function StudentCaptureWorkspace({ auth, study, retention, onObservation, stopBeforeEnd }: {auth: AuthController; study: StudyWorkspaceController; retention: PhotoRetentionController;
+export function StudentCaptureWorkspace({ auth, study, retention, onObservation, stopBeforeEnd, prepareStudyStart, onStudyStartReady }: {auth: AuthController; study: StudyWorkspaceController; retention: PhotoRetentionController;
   /** SPEC-018-WI-05: 판독 저장 알림(선택). 바뀌어도 촬영 컨트롤러를 다시 만들지 않는다. */
-  onObservation?: OnObservation; stopBeforeEnd?: RefObject<(() => Promise<ResumeCaptureAfterRejectedEnd | null>) | null>}) {
+  onObservation?: OnObservation; stopBeforeEnd?: RefObject<(() => Promise<ResumeCaptureAfterRejectedEnd | null>) | null>;
+  prepareStudyStart?: RefObject<(() => Promise<boolean>) | null>; onStudyStartReady?: (ready: boolean) => void}) {
   const observe = useRef(onObservation); observe.current = onObservation;
   const video = useRef<HTMLVideoElement>(null);
   const [controller, setController] = useState<CaptureWorkspaceController | null>(null);
@@ -135,21 +150,30 @@ export function StudentCaptureWorkspace({ auth, study, retention, onObservation,
     const owned = new CaptureWorkspaceController({ auth, study, video: video.current,
       requirePlanPolicy: import.meta.env?.VITE_CAPTURE_PLAN_POLICY_REQUIRED === "true",
       intervalSync: true,
+      automaticCapture: !!prepareStudyStart,
       deliverPlanEvents: import.meta.env?.VITE_CAPTURE_PLAN_EVENT_DELIVERY === "true",
       onObservation: (envelope, capture) => observe.current?.(envelope, capture) });
     const unbindCleanup = retention.bindOfflineCleanup(() => owned.cleanupOfflinePhotos());
     setController(owned);
     return () => { unbindCleanup(); owned.destroy(); };
-  }, [auth, study, retention]);
+  }, [auth, study, retention, prepareStudyStart]);
   const visible = session.phase === "signed_in" && host.memberships.some(m => m.role === "student");
   useLayoutEffect(() => {
     if (!controller || !stopBeforeEnd) return;
     stopBeforeEnd.current = () => controller.stopBeforeSessionEnd();
     return () => { stopBeforeEnd.current = null; };
   }, [controller, stopBeforeEnd]);
+  useLayoutEffect(() => {
+    if (!controller || !prepareStudyStart) return;
+    prepareStudyStart.current = () => controller.prepareStudyStart();
+    const update = () => onStudyStartReady?.(controller.isStudyStartReady());
+    update();
+    const unsubscribe = controller.subscribe(update);
+    return () => { unsubscribe(); prepareStudyStart.current = null; };
+  }, [controller, prepareStudyStart, onStudyStartReady]);
   return <section className="student-capture-workspace" aria-labelledby="student-capture-title" hidden={!visible}>
     <video ref={video} autoPlay muted playsInline className="capture-preview" aria-label="카메라 미리보기" />
-    <PhotoRetentionStatus controller={retention} />
-    {controller && <CaptureControls controller={controller} photoLookupKey={JSON.stringify([session.session?.accountId, session.session?.authenticatedAt, host.selectedMembershipId, host.connection?.deviceId])} />}
+    {!prepareStudyStart && <PhotoRetentionStatus controller={retention} />}
+    {controller && <CaptureControls controller={controller} automatic={!!prepareStudyStart} photoLookupKey={JSON.stringify([session.session?.accountId, session.session?.authenticatedAt, host.selectedMembershipId, host.connection?.deviceId])} />}
   </section>;
 }

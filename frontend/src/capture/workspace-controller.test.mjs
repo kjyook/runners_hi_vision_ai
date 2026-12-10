@@ -1424,3 +1424,78 @@ test("rebased logout waits for both the real producer work barrier and photo pas
   producerDrain.resolve();for(let i=0;i<100&&journalClosed===0;i++)await turn();assert.equal(journalClosed,1);assert.equal(f.calls.closedPhotos,1);assert.deepEqual(f.calls.enqueues,[]);
  }finally{photoDrain.resolve([]);producerDrain.resolve();f.controller.destroy();await turn();}
 });
+
+test("product capture resumes its owned study after a fresh connection without prompting again", async () => {
+ const f=fixture({}, {automaticCapture:true});
+ try {
+  f.setBinding(null);
+  await turn();
+  assert.equal(f.controller.isStudyStartReady(),true);
+  assert.equal(f.calls.camera,0);
+  assert.equal(await f.controller.prepareStudyStart(),true);
+  assert.equal(f.calls.choose,1);
+  f.setBinding(binding);
+  await turn();
+  assert.equal(f.producer.getSnapshot().phase,"running");
+  f.host.set({...f.host.state,phase:"disconnected",connection:null});
+  assert.equal(f.producer.getSnapshot().phase,"stopped");
+  f.setStreamId("reconnected-stream");
+  f.host.set({...f.host.state,phase:"connected",connection:{...connection,connectionRevision:3}});
+  await turn();
+  assert.equal(f.producer.getSnapshot().streamId,"reconnected-stream");
+  assert.equal(f.producer.getSnapshot().phase,"running");
+  assert.equal(f.calls.choose,1);
+  assert.equal(f.producer.run.renewal,undefined);
+  f.setBinding(null);
+  f.advance(10_000);
+  await turn();
+  assert.equal(f.producer.getSnapshot().phase,"stopped");
+ } finally { f.controller.destroy(); }
+});
+
+test("temporary settings failures restore the Start control without another student action", async () => {
+ let reads=0;
+ const f=fixture({
+  settings:{read:async()=>++reads===1 ? {status:"retryable_error",reason:"dependency_failure"} : structuredClone(ready),cancelPending(){}},
+ }, {automaticCapture:true});
+ try {
+  f.setBinding(null);
+  await turn();
+  assert.equal(f.controller.isStudyStartReady(),false);
+  assert.equal(f.controller.getSnapshot().issue,"dependency_failure");
+  f.advance(5_000);
+  await turn();
+  assert.equal(f.controller.isStudyStartReady(),true);
+  assert.equal(reads,2);
+  assert.equal(f.calls.camera,0);
+  assert.equal(f.calls.choose,0);
+ } finally { f.controller.destroy(); }
+});
+
+test("an explicitly denied camera is reopened only after browser permission is granted", async () => {
+ let cameraAllowed=false, attempts=0;
+ const f=fixture({
+  cameraPermissionGranted:async()=>cameraAllowed,
+  createCamera:()=>({ ...f.camera, start:async()=>{
+   attempts++;
+   if (!cameraAllowed) throw Error("permission_denied");
+   await f.camera.start();
+  }}),
+ }, {automaticCapture:true});
+ try {
+  f.setBinding(null);
+  await turn();
+  assert.equal(await f.controller.prepareStudyStart(),true);
+  f.setBinding(binding);
+  await turn();
+  assert.equal(f.controller.getSnapshot().issue,"permission_denied");
+  f.advance(5_000);
+  await turn();
+  assert.equal(attempts,1);
+  cameraAllowed=true;
+  f.advance(5_000);
+  await turn();
+  assert.equal(attempts,2);
+  assert.equal(f.producer.getSnapshot().phase,"running");
+ } finally { f.controller.destroy(); }
+});

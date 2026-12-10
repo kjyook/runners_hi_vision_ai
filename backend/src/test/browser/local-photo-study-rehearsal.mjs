@@ -252,6 +252,8 @@ async function lookup(capture, evidenceId) {
 
 let status = "failed", fatal;
 try {
+  // The native folder and clock checkpoints predate product auto-start.
+  process.env.VITE_MANUAL_CAPTURE_REHEARSAL = "true";
   process.env.VITE_STUDENT_INTERVAL_SYNC = "true";
   process.env.VITE_STUDY_MODEL_MANIFEST_URL = fixture.manifestUrl;
   server = await createServer({
