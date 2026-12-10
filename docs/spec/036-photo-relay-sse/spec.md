@@ -56,9 +56,9 @@
 ## 기능 전체 완료 기록
 
 - 마지막 통합 workitem과 검증·리뷰 결과 링크는 [WI-01](workitem/wi-01.md)에 기록한다.
-- 모든 workitem 완료 확인은 병합 후 기록한다.
-- 기능 AC별 최종 충족 여부·남은 제한은 WI-01에 기록한다.
-- 부모 세션의 완료 판단·일시·공유 위치는 병합 후 기록한다.
+- SPEC-036-WI-01 완료. [PR #129](https://github.com/kjyook/runners_hi_vision_ai/pull/129)을 develop에 squash 병합했다.
+- AC-01~03을 로컬 합성 JPEG와 실제 Chrome·Spring/MySQL에서 확인했다. 운영 환경과 동시 기기는 이번 단건 검증 범위와 구분한다.
+- 부모 세션은 2026-12-10 21:12 KST develop `07310d73e9f602bbbc17b36e41ae52e658dec2d0`의 병합을 확인했다.
 
 ## 변경 영향과 승인
 
