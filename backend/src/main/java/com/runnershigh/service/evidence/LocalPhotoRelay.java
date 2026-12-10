@@ -220,6 +220,6 @@ final class LocalPhotoRelay {
     }
 
     static ResponseEntity<?> error(Failure failure) {
-        return response(failure.status).body(map("code", failure.code));
+        return response(failure.status).contentType(MediaType.APPLICATION_JSON).body(map("code", failure.code));
     }
 }

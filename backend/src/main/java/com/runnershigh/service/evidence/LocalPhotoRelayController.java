@@ -10,6 +10,8 @@ import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.Set;
@@ -18,8 +20,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.context.request.async.DeferredResult;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import static com.runnershigh.service.evidence.LocalPhotoRelay.*;
 import static com.runnershigh.service.observations.ObservationValues.count;
@@ -41,12 +45,15 @@ final class LocalPhotoRelayController {
     private static final Set<String> OWNER_KEYS = Set.of("facilityId", "studentId", "deviceId");
     private static final Set<String> LOCAL_FAILURES = Set.of("permission_required", "not_found", "expired");
     private final LocalPhotoRelay relay;
+    private final LocalPhotoRelayEvents events;
     private final LocalPhotoRelayTargets targets;
     private final DeviceService devices;
     private final DevicePolicy policy;
 
-    LocalPhotoRelayController(LocalPhotoRelay relay, LocalPhotoRelayTargets targets, DeviceService devices, DevicePolicy policy) {
+    LocalPhotoRelayController(LocalPhotoRelay relay, LocalPhotoRelayEvents events, LocalPhotoRelayTargets targets,
+                              DeviceService devices, DevicePolicy policy) {
         this.relay = relay;
+        this.events = events;
         this.targets = targets;
         this.devices = devices;
         this.policy = policy;
@@ -64,16 +71,14 @@ final class LocalPhotoRelayController {
 
     @GetMapping("/requests/{id}/view")
     DeferredResult<ResponseEntity<?>> view(@AuthenticationPrincipal AccountPrincipal actor, HttpServletRequest http, @PathVariable String id) {
-        var sites = http.getHeaders("Sec-Fetch-Site");
-        if (sites != null && sites.hasMoreElements()) {
-            String site = sites.nextElement();
-            if (sites.hasMoreElements()) throw new Failure(400, "invalid_request");
-            if (!"same-origin".equals(site) && !"none".equals(site)) throw new Failure(403, "forbidden");
-        }
+        requireSameOrigin(http);
         var session = http.getSession(false);
         var ticket = relay.exactAdmin(id, actor, session);
-        targets.requireAdmin(actor, session, ticket.photo.owner().facilityId(), ticket.photo.owner().studentId());
-        return relay.waitForPhoto(ticket, session);
+        var owner = ticket.photo.owner();
+        targets.requireAdmin(actor, session, owner.facilityId(), owner.studentId());
+        var result = relay.waitForPhoto(ticket, session);
+        events.photoRequested(owner);
+        return result;
     }
 
     @DeleteMapping("/requests/{id}")
@@ -81,6 +86,26 @@ final class LocalPhotoRelayController {
         var ticket = relay.exactAdmin(id, actor, http.getSession(false));
         relay.cancel(ticket);
         return response(204).build();
+    }
+
+    @GetMapping("/device/events")
+    ResponseEntity<SseEmitter> deviceEvents(@AuthenticationPrincipal AccountPrincipal actor, HttpServletRequest http,
+                                           @RequestParam MultiValueMap<String, String> query) throws IOException {
+        requireSameOrigin(http);
+        if (!query.keySet().equals(OWNER_KEYS) || query.values().stream().anyMatch(values -> values.size() != 1))
+            throw new Failure(400, "invalid_request");
+        var fields = query.toSingleValueMap();
+        var owner = new LocalPhotoRelayTargets.Owner(identifier(fields, "facilityId"),
+                identifier(fields, "studentId"), identifier(fields, "deviceId"));
+        var session = http.getSession(false);
+        var proof = deviceProof(http);
+        var connection = deviceConnection(actor, session, proof, owner);
+        if (!"connected".equals(connection.get("status"))) throw new Failure(403, "forbidden");
+        long remainingMs = Duration.between(Instant.parse((String) connection.get("checkedAt")),
+                Instant.parse((String) connection.get("expiresAt"))).toMillis();
+        var stream = events.subscribe(owner, remainingMs,
+                () -> "connected".equals(deviceConnection(actor, session, proof, owner).get("status")));
+        return response(200).contentType(MediaType.TEXT_EVENT_STREAM).body(stream);
     }
 
     @PostMapping("/device/poll")
@@ -198,7 +223,15 @@ final class LocalPhotoRelayController {
         }
     }
 
-    private void requireDevice(AccountPrincipal actor, HttpServletRequest http, LocalPhotoRelayTargets.Owner owner) {
+    private static void requireSameOrigin(HttpServletRequest http) {
+        var sites = http.getHeaders("Sec-Fetch-Site");
+        if (sites == null || !sites.hasMoreElements()) return;
+        String site = sites.nextElement();
+        if (sites.hasMoreElements()) throw new Failure(400, "invalid_request");
+        if (!"same-origin".equals(site) && !"none".equals(site)) throw new Failure(403, "forbidden");
+    }
+
+    private String deviceProof(HttpServletRequest http) {
         String proof = null;
         if (http.getCookies() != null) for (var cookie : http.getCookies()) {
             if (!policy.cookieName().equals(cookie.getName())) continue;
@@ -206,8 +239,17 @@ final class LocalPhotoRelayController {
             proof = cookie.getValue();
         }
         if (proof == null) throw new Failure(403, "forbidden");
+        return proof;
+    }
+
+    private void requireDevice(AccountPrincipal actor, HttpServletRequest http, LocalPhotoRelayTargets.Owner owner) {
+        deviceConnection(actor, http.getSession(false), deviceProof(http), owner);
+    }
+
+    private Map<String, Object> deviceConnection(AccountPrincipal actor, HttpSession session, String proof,
+                                                  LocalPhotoRelayTargets.Owner owner) {
         try {
-            devices.connection(actor, http.getSession(false), proof, owner.facilityId(), owner.studentId(), owner.deviceId());
+            return devices.connection(actor, session, proof, owner.facilityId(), owner.studentId(), owner.deviceId());
         } catch (DeviceFailure e) {
             throw new Failure(403, "forbidden");
         }
@@ -244,7 +286,7 @@ final class LocalPhotoRelayController {
         return date;
     }
 
-    private static String identifier(Map<String, Object> body, String key) {
+    private static String identifier(Map<String, ?> body, String key) {
         if (!id(body.get(key))) throw new Failure(400, "invalid_request");
         return (String) body.get(key);
     }
