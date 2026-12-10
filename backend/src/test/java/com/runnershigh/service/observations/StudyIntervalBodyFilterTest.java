@@ -1,5 +1,6 @@
 package com.runnershigh.service.observations;
 
+import com.runnershigh.service.shared.StudyAdmissionMetrics;
 import jakarta.servlet.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -84,6 +85,24 @@ class StudyIntervalBodyFilterTest {
         filter.doFilter(request,output,(a,b)->fail());request.stream.listener.onError(new IOException("fixture_abort"));assertError(output,400,"invalid_payload");
         var unsupported=request(QUERY);unsupported.setAsyncSupported(false);var unavailable=new MockHttpServletResponse();filter.doFilter(unsupported,unavailable,(a,b)->fail());assertError(unavailable,503,"temporarily_unavailable");
         var next=request(QUERY);filter.doFilter(next,new MockHttpServletResponse(),(a,b)->fail());assertNotNull(next.stream.listener);next.pump();next.async().complete();
+    }
+    @Test void deadlineExpiringDuringAsyncSetupRetainsItsCause() throws Exception {
+        var request = new MockHttpServletRequest("POST", StudyIntervalBodyFilter.ROUTE) {
+            @Override public AsyncContext startAsync(ServletRequest req, ServletResponse res) {
+                var context = super.startAsync(req, res);
+                setAttribute(StudyIntervalBodyFilter.class.getName() + ".deadline", System.nanoTime() - 1);
+                return context;
+            }
+        };
+        request.setAsyncSupported(true);
+        request.setContentType("application/json");
+        var response = new MockHttpServletResponse();
+        filter(256).doFilter(request, response, (req, res) -> fail("expired request reached the controller"));
+
+        assertError(response, 503, "temporarily_unavailable");
+        assertNull(response.getHeader("Retry-After"));
+        assertEquals(StudyAdmissionMetrics.Reason.deadline_exceeded,
+                request.getAttribute(StudyAdmissionMetrics.class.getName() + ".reason"));
     }
     @Test void absoluteDeadlineStopsLateDispatchEvenWithoutATimerCallback()throws Exception {
         var request=request(QUERY);var response=new MockHttpServletResponse();var filter=filter(256);

@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.regex.Pattern;
 import org.apache.catalina.AccessLog;
 import org.apache.catalina.connector.Request;
 import org.apache.catalina.connector.Response;
@@ -27,6 +28,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 public class StudyAdmissionMetrics implements WebServerFactoryCustomizer<TomcatServletWebServerFactory> {
     public enum Reason { slots_full, executor_rejected, deadline_exceeded, publish_failed, db_unavailable, other }
     private static final String ATTRIBUTE = StudyAdmissionMetrics.class.getName() + ".reason";
+    private static final Pattern RECEIPT_PATH = Pattern.compile("/api/study-intervals/deliveries/[^/]+");
     private final Map<String, LongAdder> counts = new ConcurrentHashMap<>();
 
     public static void mark(HttpServletRequest request, Reason reason) {
@@ -76,7 +78,7 @@ public class StudyAdmissionMetrics implements WebServerFactoryCustomizer<TomcatS
             String operation;
             if ("POST".equals(request.getMethod()) && ("/api/study-intervals".equals(path)
                     || "/api/study-intervals/sync".equals(path))) operation = "submit";
-            else if ("GET".equals(request.getMethod()) && path.startsWith("/api/study-intervals/deliveries/")) operation = "receipt";
+            else if ("GET".equals(request.getMethod()) && RECEIPT_PATH.matcher(path).matches()) operation = "receipt";
             else if ("POST".equals(request.getMethod()) && "/api/study/session/end".equals(path)) operation = "end";
             else return;
             var reason = request.getAttribute(ATTRIBUTE) instanceof Reason known ? known : Reason.other;

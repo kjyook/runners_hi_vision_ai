@@ -71,10 +71,11 @@ public final class StudyIntervalBodyFilter implements Filter {
         var decided=new AtomicBoolean();var finished=new AtomicBoolean();
         class Completion {
             void timeout() { fail(503, "temporarily_unavailable", Reason.deadline_exceeded); }
-            void fail(int status,String reason) { fail(status, reason, Reason.other); }
+            void fail(int status,String reason) { fail(status, reason, null); }
             void fail(int status,String reason, Reason cause) {
                 if(!finished.compareAndSet(false,true))return;decided.set(true);
-                if(status==503)StudyAdmissionMetrics.mark(request, cause);
+                // Leave an earlier cause intact. The completion logger supplies other when none was recorded.
+                if(cause != null) StudyAdmissionMetrics.mark(request, cause);
                 try {send(response,status,reason);}catch(IOException ignored){}
                 finally {try{async.complete();}catch(IllegalStateException ignored){}finally{release.run();}}
             }
