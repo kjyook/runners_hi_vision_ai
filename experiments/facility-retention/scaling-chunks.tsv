@@ -1,0 +1,938 @@
+series	variant	scale	round	poll	facility	outcome	workerMs	changed	historyLength	phases
+trace	original	1	0	1	f0	progress	61.929334	128	3	{report_details=64, reports=64}
+trace	original	1	0	2	f1	progress	20.964833	128	6	{report_details=64, reports=64}
+trace	original	1	0	3	f2	progress	22.348292	128	8	{report_details=64, reports=64}
+trace	original	1	0	4	f3	progress	20.81125	128	11	{report_details=64, reports=64}
+trace	original	1	0	5	f4	progress	15.673917	128	14	{report_details=64, reports=64}
+trace	original	1	0	6	f5	progress	12.637	64	17	{reports=64}
+trace	original	1	0	7	f6	progress	15.575042	48	20	{reports=48}
+trace	original	1	0	8	f7	progress	13.752584	24	22	{reports=24}
+trace	original	1	0	9	null	empty	3.76125	0	24	{}
+trace	original	1	0	10	f0	progress	16.836708	128	27	{report_details=64, reports=64}
+trace	original	1	0	11	f1	progress	12.392208	128	30	{report_details=64, reports=64}
+trace	original	1	0	12	f2	progress	12.7305	112	33	{report_details=48, reports=64}
+trace	original	1	0	13	f3	progress	12.733375	64	36	{reports=64}
+trace	original	1	0	14	f4	progress	12.163125	64	37	{reports=64}
+trace	original	1	0	15	f5	progress	12.755833	32	38	{reports=32}
+trace	original	1	0	16	f6	empty	11.068834	0	39	{}
+trace	original	1	0	17	f7	empty	10.673	0	40	{}
+trace	original	1	0	18	f0	progress	12.361625	128	41	{report_details=64, reports=64}
+trace	original	1	0	19	f1	progress	12.358875	128	42	{report_details=64, reports=64}
+trace	original	1	0	20	f2	progress	13.38725	64	43	{reports=64}
+trace	original	1	0	21	f3	progress	12.970541	48	44	{reports=48}
+trace	original	1	0	22	f4	empty	9.970417	0	45	{}
+trace	original	1	0	23	f5	empty	9.971	0	46	{}
+trace	original	1	0	24	f0	progress	14.347875	128	47	{report_details=64, reports=64}
+trace	original	1	0	25	f1	progress	13.276333	116	48	{report_details=52, reports=64}
+trace	original	1	0	26	f2	progress	13.399708	56	49	{reports=56}
+trace	original	1	0	27	f3	empty	10.141917	0	50	{}
+trace	original	1	0	28	f0	progress	12.926	128	51	{report_details=64, reports=64}
+trace	original	1	0	29	f1	progress	14.176791	64	52	{reports=64}
+trace	original	1	0	30	f2	empty	10.702542	0	53	{}
+trace	original	1	0	31	f0	progress	12.844	128	54	{report_details=64, reports=64}
+trace	original	1	0	32	f1	progress	15.026458	64	55	{reports=64}
+trace	original	1	0	33	f0	progress	11.928708	128	56	{report_details=64, reports=64}
+trace	original	1	0	34	f1	progress	12.36725	64	57	{reports=64}
+trace	original	1	0	35	f0	progress	13.129333	64	58	{reports=64}
+trace	original	1	0	36	f1	progress	14.361834	58	59	{reports=58}
+trace	original	1	0	37	f0	progress	14.301541	64	60	{reports=64}
+trace	original	1	0	38	f1	empty	10.453083	0	61	{}
+trace	original	1	0	39	f0	progress	14.47025	64	62	{reports=64}
+trace	original	1	0	40	f0	progress	14.161416	64	63	{reports=64}
+trace	original	1	0	41	f0	progress	13.100833	64	64	{reports=64}
+trace	original	1	0	42	f0	progress	14.197459	64	65	{reports=64}
+trace	original	1	0	43	f0	progress	12.1975	64	66	{reports=64}
+trace	original	1	0	44	f0	progress	13.462834	64	67	{reports=64}
+trace	original	1	0	45	f0	progress	12.919833	32	68	{reports=32}
+trace	original	4	0	1	f0	progress	15.462	128	247	{report_details=64, reports=64}
+trace	original	4	0	2	f1	progress	17.506125	128	251	{report_details=64, reports=64}
+trace	original	4	0	3	f2	progress	12.985959	128	255	{report_details=64, reports=64}
+trace	original	4	0	4	f3	progress	11.7765	128	259	{report_details=64, reports=64}
+trace	original	4	0	5	f4	progress	14.037708	128	1	{report_details=64, reports=64}
+trace	original	4	0	6	f5	progress	11.505209	128	6	{report_details=64, reports=64}
+trace	original	4	0	7	f6	progress	12.421083	128	10	{report_details=64, reports=64}
+trace	original	4	0	8	f7	progress	11.802583	64	15	{reports=64}
+trace	original	4	0	9	null	empty	3.015084	0	16	{}
+trace	original	4	0	10	f0	progress	12.083375	128	17	{report_details=64, reports=64}
+trace	original	4	0	11	f1	progress	12.402833	128	18	{report_details=64, reports=64}
+trace	original	4	0	12	f2	progress	12.243292	128	19	{report_details=64, reports=64}
+trace	original	4	0	13	f3	progress	12.313084	128	20	{report_details=64, reports=64}
+trace	original	4	0	14	f4	progress	12.580041	128	21	{report_details=64, reports=64}
+trace	original	4	0	15	f5	progress	12.282417	128	22	{report_details=64, reports=64}
+trace	original	4	0	16	f6	progress	18.855	64	23	{reports=64}
+trace	original	4	0	17	f7	progress	14.073833	32	24	{reports=32}
+trace	original	4	0	18	f0	progress	13.19925	128	25	{report_details=64, reports=64}
+trace	original	4	0	19	f1	progress	12.813208	128	26	{report_details=64, reports=64}
+trace	original	4	0	20	f2	progress	11.983334	128	27	{report_details=64, reports=64}
+trace	original	4	0	21	f3	progress	12.974125	128	28	{report_details=64, reports=64}
+trace	original	4	0	22	f4	progress	12.422833	128	29	{report_details=64, reports=64}
+trace	original	4	0	23	f5	progress	13.240833	64	30	{reports=64}
+trace	original	4	0	24	f6	empty	10.846709	0	31	{}
+trace	original	4	0	25	f7	empty	10.605041	0	32	{}
+trace	original	4	0	26	f0	progress	11.67825	128	33	{report_details=64, reports=64}
+trace	original	4	0	27	f1	progress	12.760458	128	34	{report_details=64, reports=64}
+trace	original	4	0	28	f2	progress	12.779333	128	35	{report_details=64, reports=64}
+trace	original	4	0	29	f3	progress	12.599041	128	36	{report_details=64, reports=64}
+trace	original	4	0	30	f4	progress	12.617375	128	37	{report_details=64, reports=64}
+trace	original	4	0	31	f5	progress	13.763708	64	38	{reports=64}
+trace	original	4	0	32	f0	progress	11.42775	128	39	{report_details=64, reports=64}
+trace	original	4	0	33	f1	progress	12.048959	128	40	{report_details=64, reports=64}
+trace	original	4	0	34	f2	progress	13.595583	128	41	{report_details=64, reports=64}
+trace	original	4	0	35	f3	progress	14.311833	128	42	{report_details=64, reports=64}
+trace	original	4	0	36	f4	progress	13.044542	64	43	{reports=64}
+trace	original	4	0	37	f5	empty	10.203625	0	44	{}
+trace	original	4	0	38	f0	progress	13.737125	128	45	{report_details=64, reports=64}
+trace	original	4	0	39	f1	progress	12.796667	128	46	{report_details=64, reports=64}
+trace	original	4	0	40	f2	progress	12.332083	128	47	{report_details=64, reports=64}
+trace	original	4	0	41	f3	progress	14.645708	64	48	{reports=64}
+trace	original	4	0	42	f4	progress	13.053584	64	49	{reports=64}
+trace	original	4	0	43	f0	progress	12.361583	128	50	{report_details=64, reports=64}
+trace	original	4	0	44	f1	progress	12.593459	128	51	{report_details=64, reports=64}
+trace	original	4	0	45	f2	progress	12.755917	128	52	{report_details=64, reports=64}
+trace	original	4	0	46	f3	progress	14.696625	64	53	{reports=64}
+trace	original	4	0	47	f4	progress	14.214834	64	54	{reports=64}
+trace	original	4	0	48	f0	progress	13.585	128	55	{report_details=64, reports=64}
+trace	original	4	0	49	f1	progress	12.72775	128	56	{report_details=64, reports=64}
+trace	original	4	0	50	f2	progress	13.126209	64	57	{reports=64}
+trace	original	4	0	51	f3	progress	14.362084	64	58	{reports=64}
+trace	original	4	0	52	f4	progress	12.667375	64	59	{reports=64}
+trace	original	4	0	53	f0	progress	12.831709	128	60	{report_details=64, reports=64}
+trace	original	4	0	54	f1	progress	13.490375	128	61	{report_details=64, reports=64}
+trace	original	4	0	55	f2	progress	14.313916	64	62	{reports=64}
+trace	original	4	0	56	f3	progress	12.79475	64	63	{reports=64}
+trace	original	4	0	57	f4	empty	9.955375	0	64	{}
+trace	original	4	0	58	f0	progress	12.45125	128	65	{report_details=64, reports=64}
+trace	original	4	0	59	f1	progress	14.96775	128	66	{report_details=64, reports=64}
+trace	original	4	0	60	f2	progress	14.4725	64	67	{reports=64}
+trace	original	4	0	61	f3	progress	12.445833	64	68	{reports=64}
+trace	original	4	0	62	f0	progress	12.879	128	69	{report_details=64, reports=64}
+trace	original	4	0	63	f1	progress	12.365583	128	70	{report_details=64, reports=64}
+trace	original	4	0	64	f2	progress	13.440667	64	71	{reports=64}
+trace	original	4	0	65	f3	empty	10.071833	0	72	{}
+trace	original	4	0	66	f0	progress	13.725083	128	73	{report_details=64, reports=64}
+trace	original	4	0	67	f1	progress	13.275583	128	74	{report_details=64, reports=64}
+trace	original	4	0	68	f2	progress	13.894125	64	75	{reports=64}
+trace	original	4	0	69	f0	progress	12.947125	128	76	{report_details=64, reports=64}
+trace	original	4	0	70	f1	progress	16.9285	128	77	{report_details=64, reports=64}
+trace	original	4	0	71	f2	progress	13.296167	64	78	{reports=64}
+trace	original	4	0	72	f0	progress	13.593666	128	79	{report_details=64, reports=64}
+trace	original	4	0	73	f1	progress	13.367833	128	80	{report_details=64, reports=64}
+trace	original	4	0	74	f2	progress	12.28	64	81	{reports=64}
+trace	original	4	0	75	f0	progress	14.129625	128	82	{report_details=64, reports=64}
+trace	original	4	0	76	f1	progress	13.0685	128	83	{report_details=64, reports=64}
+trace	original	4	0	77	f2	progress	13.791167	64	84	{reports=64}
+trace	original	4	0	78	f0	progress	13.906458	128	85	{report_details=64, reports=64}
+trace	original	4	0	79	f1	progress	16.459708	80	86	{report_details=16, reports=64}
+trace	original	4	0	80	f2	progress	12.486958	32	87	{reports=32}
+trace	original	4	0	81	f0	progress	15.1965	128	88	{report_details=64, reports=64}
+trace	original	4	0	82	f1	progress	16.370458	64	89	{reports=64}
+trace	original	4	0	83	f2	empty	10.133375	0	90	{}
+trace	original	4	0	84	f0	progress	14.896833	128	91	{report_details=64, reports=64}
+trace	original	4	0	85	f1	progress	17.357667	64	92	{reports=64}
+trace	original	4	0	86	f0	progress	16.116333	128	93	{report_details=64, reports=64}
+trace	original	4	0	87	f1	progress	17.431708	64	94	{reports=64}
+trace	original	4	0	88	f0	progress	15.524292	128	95	{report_details=64, reports=64}
+trace	original	4	0	89	f1	progress	16.896	64	96	{reports=64}
+trace	original	4	0	90	f0	progress	17.589292	128	97	{report_details=64, reports=64}
+trace	original	4	0	91	f1	progress	17.122625	64	98	{reports=64}
+trace	original	4	0	92	f0	progress	15.836458	128	99	{report_details=64, reports=64}
+trace	original	4	0	93	f1	progress	15.596416	64	0	{reports=64}
+trace	original	4	0	94	f0	progress	15.567708	128	1	{report_details=64, reports=64}
+trace	original	4	0	95	f1	progress	14.81425	64	2	{reports=64}
+trace	original	4	0	96	f0	progress	17.097292	128	3	{report_details=64, reports=64}
+trace	original	4	0	97	f1	progress	17.7515	64	4	{reports=64}
+trace	original	4	0	98	f0	progress	18.734875	128	5	{report_details=64, reports=64}
+trace	original	4	0	99	f1	progress	17.074417	64	6	{reports=64}
+trace	original	4	0	100	f0	progress	16.883875	128	7	{report_details=64, reports=64}
+trace	original	4	0	101	f1	progress	14.76025	64	8	{reports=64}
+trace	original	4	0	102	f0	progress	15.063667	128	9	{report_details=64, reports=64}
+trace	original	4	0	103	f1	progress	14.119458	64	10	{reports=64}
+trace	original	4	0	104	f0	progress	15.281917	128	11	{report_details=64, reports=64}
+trace	original	4	0	105	f1	progress	13.309667	64	12	{reports=64}
+trace	original	4	0	106	f0	progress	16.974375	128	13	{report_details=64, reports=64}
+trace	original	4	0	107	f1	progress	12.978542	64	14	{reports=64}
+trace	original	4	0	108	f0	progress	14.816042	128	15	{report_details=64, reports=64}
+trace	original	4	0	109	f1	progress	12.925	64	16	{reports=64}
+trace	original	4	0	110	f0	progress	18.008	64	17	{reports=64}
+trace	original	4	0	111	f1	progress	12.286833	64	18	{reports=64}
+trace	original	4	0	112	f0	progress	17.829791	64	19	{reports=64}
+trace	original	4	0	113	f1	progress	11.75425	40	20	{reports=40}
+trace	original	4	0	114	f0	progress	17.238792	64	21	{reports=64}
+trace	original	4	0	115	f1	empty	10.527834	0	22	{}
+trace	original	4	0	116	f0	progress	19.5065	64	23	{reports=64}
+trace	original	4	0	117	f0	progress	19.238292	64	24	{reports=64}
+trace	original	4	0	118	f0	progress	17.399917	64	25	{reports=64}
+trace	original	4	0	119	f0	progress	18.987833	64	26	{reports=64}
+trace	original	4	0	120	f0	progress	17.283291	64	27	{reports=64}
+trace	original	4	0	121	f0	progress	16.176625	64	28	{reports=64}
+trace	original	4	0	122	f0	progress	17.34075	64	29	{reports=64}
+trace	original	4	0	123	f0	progress	16.92375	64	30	{reports=64}
+trace	original	4	0	124	f0	progress	17.572958	64	31	{reports=64}
+trace	original	4	0	125	f0	progress	15.765458	64	32	{reports=64}
+trace	original	4	0	126	f0	progress	14.331875	64	33	{reports=64}
+trace	original	4	0	127	f0	progress	14.974833	64	34	{reports=64}
+trace	original	4	0	128	f0	progress	22.115417	64	35	{reports=64}
+trace	original	4	0	129	f0	progress	14.661375	64	36	{reports=64}
+trace	original	4	0	130	f0	progress	14.22575	64	37	{reports=64}
+trace	original	4	0	131	f0	progress	14.023041	64	38	{reports=64}
+trace	original	4	0	132	f0	progress	13.539167	64	39	{reports=64}
+trace	original	4	0	133	f0	progress	13.131833	64	40	{reports=64}
+trace	original	4	0	134	f0	progress	13.297542	64	41	{reports=64}
+trace	original	4	0	135	f0	progress	15.352625	64	42	{reports=64}
+trace	original	4	0	136	f0	progress	13.460209	64	43	{reports=64}
+trace	original	4	0	137	f0	progress	13.981083	64	44	{reports=64}
+trace	original	4	0	138	f0	progress	12.725208	64	45	{reports=64}
+trace	original	4	0	139	f0	progress	12.761834	64	46	{reports=64}
+trace	original	4	0	140	f0	progress	12.748542	64	47	{reports=64}
+trace	original	4	0	141	f0	progress	11.385875	64	48	{reports=64}
+trace	original	4	0	142	f0	progress	11.859667	64	49	{reports=64}
+plan	analyze	1	0	1	f0	progress	18.02975	128	73	{report_details=64, reports=64}
+plan	analyze	1	0	2	f1	progress	22.687375	128	77	{report_details=64, reports=64}
+plan	analyze	1	0	3	f2	progress	17.511792	128	81	{report_details=64, reports=64}
+plan	analyze	1	0	4	f3	progress	18.234958	128	85	{report_details=64, reports=64}
+plan	analyze	1	0	5	f4	progress	17.79925	128	89	{report_details=64, reports=64}
+plan	analyze	1	0	6	f5	progress	27.856167	64	93	{reports=64}
+plan	analyze	1	0	7	f6	progress	21.862042	48	97	{reports=48}
+plan	analyze	1	0	8	f7	progress	24.112459	24	102	{reports=24}
+plan	analyze	1	0	9	null	empty	9.926417	0	104	{}
+plan	analyze	1	0	10	f0	progress	25.357417	128	1	{report_details=64, reports=64}
+plan	analyze	1	0	11	f1	progress	21.315791	128	2	{report_details=64, reports=64}
+plan	analyze	1	0	12	f2	progress	23.456541	112	3	{report_details=48, reports=64}
+plan	analyze	1	0	13	f3	progress	20.581209	64	4	{reports=64}
+plan	analyze	1	0	14	f4	progress	18.86525	64	5	{reports=64}
+plan	analyze	1	0	15	f5	progress	16.598917	32	6	{reports=32}
+plan	analyze	1	0	16	f6	empty	14.644917	0	7	{}
+plan	analyze	1	0	17	f7	empty	14.644708	0	8	{}
+plan	analyze	1	0	18	f0	progress	19.567459	128	9	{report_details=64, reports=64}
+plan	analyze	1	0	19	f1	progress	18.366541	128	10	{report_details=64, reports=64}
+plan	analyze	1	0	20	f2	progress	26.074334	64	11	{reports=64}
+plan	analyze	1	0	21	f3	progress	29.482625	48	12	{reports=48}
+plan	analyze	1	0	22	f4	empty	25.906667	0	13	{}
+plan	analyze	1	0	23	f5	empty	29.75575	0	14	{}
+plan	analyze	1	0	24	f0	progress	35.483709	128	15	{report_details=64, reports=64}
+plan	analyze	1	0	25	f1	progress	33.682291	116	16	{report_details=52, reports=64}
+plan	analyze	1	0	26	f2	progress	29.466083	56	17	{reports=56}
+plan	analyze	1	0	27	f3	empty	24.131875	0	18	{}
+plan	analyze	1	0	28	f0	progress	45.828334	128	19	{report_details=64, reports=64}
+plan	analyze	1	0	29	f1	progress	40.030125	64	20	{reports=64}
+plan	analyze	1	0	30	f2	empty	24.296542	0	21	{}
+plan	analyze	1	0	31	f0	progress	19.211541	128	22	{report_details=64, reports=64}
+plan	analyze	1	0	32	f1	progress	18.778833	64	23	{reports=64}
+plan	analyze	1	0	33	f0	progress	13.471125	128	24	{report_details=64, reports=64}
+plan	analyze	1	0	34	f1	progress	13.2135	64	25	{reports=64}
+plan	analyze	1	0	35	f0	progress	13.030583	64	26	{reports=64}
+plan	analyze	1	0	36	f1	progress	14.867709	58	27	{reports=58}
+plan	analyze	1	0	37	f0	progress	21.155208	64	28	{reports=64}
+plan	analyze	1	0	38	f1	empty	15.814917	0	29	{}
+plan	analyze	1	0	39	f0	progress	18.715708	64	30	{reports=64}
+plan	analyze	1	0	40	f0	progress	23.34125	64	31	{reports=64}
+plan	analyze	1	0	41	f0	progress	25.329583	64	32	{reports=64}
+plan	analyze	1	0	42	f0	progress	24.704292	64	33	{reports=64}
+plan	analyze	1	0	43	f0	progress	16.4455	64	34	{reports=64}
+plan	analyze	1	0	44	f0	progress	17.714458	64	35	{reports=64}
+plan	analyze	1	0	45	f0	progress	29.478667	32	36	{reports=32}
+plan	analyze	4	0	1	f0	progress	12.901083	128	3	{report_details=64, reports=64}
+plan	analyze	4	0	2	f1	progress	12.932583	128	9	{report_details=64, reports=64}
+plan	analyze	4	0	3	f2	progress	12.632375	128	14	{report_details=64, reports=64}
+plan	analyze	4	0	4	f3	progress	13.261458	128	20	{report_details=64, reports=64}
+plan	analyze	4	0	5	f4	progress	16.393292	128	25	{report_details=64, reports=64}
+plan	analyze	4	0	6	f5	progress	12.585	128	30	{report_details=64, reports=64}
+plan	analyze	4	0	7	f6	progress	12.918708	128	31	{report_details=64, reports=64}
+plan	analyze	4	0	8	f7	progress	11.780042	64	32	{reports=64}
+plan	analyze	4	0	9	null	empty	3.272917	0	33	{}
+plan	analyze	4	0	10	f0	progress	12.375833	128	34	{report_details=64, reports=64}
+plan	analyze	4	0	11	f1	progress	13.519667	128	35	{report_details=64, reports=64}
+plan	analyze	4	0	12	f2	progress	17.960458	128	36	{report_details=64, reports=64}
+plan	analyze	4	0	13	f3	progress	13.802166	128	37	{report_details=64, reports=64}
+plan	analyze	4	0	14	f4	progress	13.025167	128	38	{report_details=64, reports=64}
+plan	analyze	4	0	15	f5	progress	12.106625	128	39	{report_details=64, reports=64}
+plan	analyze	4	0	16	f6	progress	12.759958	64	40	{reports=64}
+plan	analyze	4	0	17	f7	progress	13.77225	32	41	{reports=32}
+plan	analyze	4	0	18	f0	progress	11.943583	128	42	{report_details=64, reports=64}
+plan	analyze	4	0	19	f1	progress	12.32975	128	43	{report_details=64, reports=64}
+plan	analyze	4	0	20	f2	progress	11.793625	128	44	{report_details=64, reports=64}
+plan	analyze	4	0	21	f3	progress	14.21425	128	45	{report_details=64, reports=64}
+plan	analyze	4	0	22	f4	progress	12.305708	128	46	{report_details=64, reports=64}
+plan	analyze	4	0	23	f5	progress	13.101833	64	47	{reports=64}
+plan	analyze	4	0	24	f6	empty	9.573167	0	48	{}
+plan	analyze	4	0	25	f7	empty	10.803958	0	49	{}
+plan	analyze	4	0	26	f0	progress	12.223041	128	50	{report_details=64, reports=64}
+plan	analyze	4	0	27	f1	progress	12.61125	128	51	{report_details=64, reports=64}
+plan	analyze	4	0	28	f2	progress	15.716166	128	52	{report_details=64, reports=64}
+plan	analyze	4	0	29	f3	progress	12.424125	128	53	{report_details=64, reports=64}
+plan	analyze	4	0	30	f4	progress	13.268	128	54	{report_details=64, reports=64}
+plan	analyze	4	0	31	f5	progress	13.073875	64	55	{reports=64}
+plan	analyze	4	0	32	f0	progress	12.934041	128	56	{report_details=64, reports=64}
+plan	analyze	4	0	33	f1	progress	13.307084	128	57	{report_details=64, reports=64}
+plan	analyze	4	0	34	f2	progress	12.711333	128	58	{report_details=64, reports=64}
+plan	analyze	4	0	35	f3	progress	12.200375	128	59	{report_details=64, reports=64}
+plan	analyze	4	0	36	f4	progress	16.257875	64	60	{reports=64}
+plan	analyze	4	0	37	f5	empty	10.481791	0	61	{}
+plan	analyze	4	0	38	f0	progress	12.713292	128	62	{report_details=64, reports=64}
+plan	analyze	4	0	39	f1	progress	19.312458	128	63	{report_details=64, reports=64}
+plan	analyze	4	0	40	f2	progress	15.264125	128	64	{report_details=64, reports=64}
+plan	analyze	4	0	41	f3	progress	16.549667	64	65	{reports=64}
+plan	analyze	4	0	42	f4	progress	14.410167	64	66	{reports=64}
+plan	analyze	4	0	43	f0	progress	14.310167	128	67	{report_details=64, reports=64}
+plan	analyze	4	0	44	f1	progress	13.538042	128	68	{report_details=64, reports=64}
+plan	analyze	4	0	45	f2	progress	15.232667	128	69	{report_details=64, reports=64}
+plan	analyze	4	0	46	f3	progress	15.04775	64	70	{reports=64}
+plan	analyze	4	0	47	f4	progress	13.197542	64	71	{reports=64}
+plan	analyze	4	0	48	f0	progress	13.277791	128	72	{report_details=64, reports=64}
+plan	analyze	4	0	49	f1	progress	13.553667	128	73	{report_details=64, reports=64}
+plan	analyze	4	0	50	f2	progress	14.483	64	74	{reports=64}
+plan	analyze	4	0	51	f3	progress	13.10475	64	75	{reports=64}
+plan	analyze	4	0	52	f4	progress	15.541916	64	76	{reports=64}
+plan	analyze	4	0	53	f0	progress	14.428625	128	77	{report_details=64, reports=64}
+plan	analyze	4	0	54	f1	progress	14.164208	128	78	{report_details=64, reports=64}
+plan	analyze	4	0	55	f2	progress	16.261333	64	79	{reports=64}
+plan	analyze	4	0	56	f3	progress	15.34175	64	80	{reports=64}
+plan	analyze	4	0	57	f4	empty	11.053625	0	81	{}
+plan	analyze	4	0	58	f0	progress	14.04625	128	82	{report_details=64, reports=64}
+plan	analyze	4	0	59	f1	progress	19.284416	128	83	{report_details=64, reports=64}
+plan	analyze	4	0	60	f2	progress	23.36025	64	84	{reports=64}
+plan	analyze	4	0	61	f3	progress	14.903167	64	85	{reports=64}
+plan	analyze	4	0	62	f0	progress	14.835042	128	86	{report_details=64, reports=64}
+plan	analyze	4	0	63	f1	progress	14.786625	128	87	{report_details=64, reports=64}
+plan	analyze	4	0	64	f2	progress	15.356583	64	88	{reports=64}
+plan	analyze	4	0	65	f3	empty	17.907208	0	89	{}
+plan	analyze	4	0	66	f0	progress	21.851458	128	90	{report_details=64, reports=64}
+plan	analyze	4	0	67	f1	progress	22.773667	128	91	{report_details=64, reports=64}
+plan	analyze	4	0	68	f2	progress	24.015292	64	92	{reports=64}
+plan	analyze	4	0	69	f0	progress	22.679083	128	1	{report_details=64, reports=64}
+plan	analyze	4	0	70	f1	progress	18.245958	128	2	{report_details=64, reports=64}
+plan	analyze	4	0	71	f2	progress	15.450416	64	3	{reports=64}
+plan	analyze	4	0	72	f0	progress	18.003833	128	4	{report_details=64, reports=64}
+plan	analyze	4	0	73	f1	progress	17.475958	128	5	{report_details=64, reports=64}
+plan	analyze	4	0	74	f2	progress	15.99875	64	6	{reports=64}
+plan	analyze	4	0	75	f0	progress	19.863917	128	7	{report_details=64, reports=64}
+plan	analyze	4	0	76	f1	progress	18.7285	128	8	{report_details=64, reports=64}
+plan	analyze	4	0	77	f2	progress	13.79	64	9	{reports=64}
+plan	analyze	4	0	78	f0	progress	16.802459	128	10	{report_details=64, reports=64}
+plan	analyze	4	0	79	f1	progress	24.097042	80	11	{report_details=16, reports=64}
+plan	analyze	4	0	80	f2	progress	15.260417	32	12	{reports=32}
+plan	analyze	4	0	81	f0	progress	18.108708	128	13	{report_details=64, reports=64}
+plan	analyze	4	0	82	f1	progress	19.314375	64	14	{reports=64}
+plan	analyze	4	0	83	f2	empty	10.129416	0	15	{}
+plan	analyze	4	0	84	f0	progress	16.227708	128	16	{report_details=64, reports=64}
+plan	analyze	4	0	85	f1	progress	20.068167	64	17	{reports=64}
+plan	analyze	4	0	86	f0	progress	14.581875	128	18	{report_details=64, reports=64}
+plan	analyze	4	0	87	f1	progress	18.830208	64	19	{reports=64}
+plan	analyze	4	0	88	f0	progress	16.260084	128	20	{report_details=64, reports=64}
+plan	analyze	4	0	89	f1	progress	22.176584	64	21	{reports=64}
+plan	analyze	4	0	90	f0	progress	17.650625	128	22	{report_details=64, reports=64}
+plan	analyze	4	0	91	f1	progress	20.993625	64	23	{reports=64}
+plan	analyze	4	0	92	f0	progress	19.32575	128	24	{report_details=64, reports=64}
+plan	analyze	4	0	93	f1	progress	20.597792	64	25	{reports=64}
+plan	analyze	4	0	94	f0	progress	16.283542	128	26	{report_details=64, reports=64}
+plan	analyze	4	0	95	f1	progress	19.727	64	27	{reports=64}
+plan	analyze	4	0	96	f0	progress	16.251	128	28	{report_details=64, reports=64}
+plan	analyze	4	0	97	f1	progress	19.979167	64	29	{reports=64}
+plan	analyze	4	0	98	f0	progress	15.74675	128	30	{report_details=64, reports=64}
+plan	analyze	4	0	99	f1	progress	18.260792	64	31	{reports=64}
+plan	analyze	4	0	100	f0	progress	17.083167	128	32	{report_details=64, reports=64}
+plan	analyze	4	0	101	f1	progress	16.50075	64	33	{reports=64}
+plan	analyze	4	0	102	f0	progress	12.983959	128	34	{report_details=64, reports=64}
+plan	analyze	4	0	103	f1	progress	16.637583	64	35	{reports=64}
+plan	analyze	4	0	104	f0	progress	14.4285	128	36	{report_details=64, reports=64}
+plan	analyze	4	0	105	f1	progress	20.554583	64	37	{reports=64}
+plan	analyze	4	0	106	f0	progress	12.697208	128	38	{report_details=64, reports=64}
+plan	analyze	4	0	107	f1	progress	15.935584	64	39	{reports=64}
+plan	analyze	4	0	108	f0	progress	13.293292	128	40	{report_details=64, reports=64}
+plan	analyze	4	0	109	f1	progress	15.02675	64	41	{reports=64}
+plan	analyze	4	0	110	f0	progress	14.043833	64	42	{reports=64}
+plan	analyze	4	0	111	f1	progress	14.614542	64	43	{reports=64}
+plan	analyze	4	0	112	f0	progress	14.162834	64	44	{reports=64}
+plan	analyze	4	0	113	f1	progress	13.828125	40	45	{reports=40}
+plan	analyze	4	0	114	f0	progress	13.620791	64	46	{reports=64}
+plan	analyze	4	0	115	f1	empty	11.677125	0	47	{}
+plan	analyze	4	0	116	f0	progress	19.460167	64	48	{reports=64}
+plan	analyze	4	0	117	f0	progress	15.363	64	49	{reports=64}
+plan	analyze	4	0	118	f0	progress	18.632084	64	50	{reports=64}
+plan	analyze	4	0	119	f0	progress	22.996459	64	51	{reports=64}
+plan	analyze	4	0	120	f0	progress	20.397958	64	52	{reports=64}
+plan	analyze	4	0	121	f0	progress	18.950208	64	53	{reports=64}
+plan	analyze	4	0	122	f0	progress	19.558917	64	54	{reports=64}
+plan	analyze	4	0	123	f0	progress	17.691625	64	55	{reports=64}
+plan	analyze	4	0	124	f0	progress	18.372042	64	56	{reports=64}
+plan	analyze	4	0	125	f0	progress	20.113916	64	57	{reports=64}
+plan	analyze	4	0	126	f0	progress	25.093167	64	58	{reports=64}
+plan	analyze	4	0	127	f0	progress	17.37675	64	59	{reports=64}
+plan	analyze	4	0	128	f0	progress	16.769708	64	60	{reports=64}
+plan	analyze	4	0	129	f0	progress	16.290584	64	61	{reports=64}
+plan	analyze	4	0	130	f0	progress	14.492709	64	62	{reports=64}
+plan	analyze	4	0	131	f0	progress	17.396208	64	63	{reports=64}
+plan	analyze	4	0	132	f0	progress	13.763625	64	64	{reports=64}
+plan	analyze	4	0	133	f0	progress	13.378708	64	65	{reports=64}
+plan	analyze	4	0	134	f0	progress	14.85725	64	66	{reports=64}
+plan	analyze	4	0	135	f0	progress	12.637208	64	67	{reports=64}
+plan	analyze	4	0	136	f0	progress	14.539625	64	68	{reports=64}
+plan	analyze	4	0	137	f0	progress	18.027458	64	69	{reports=64}
+plan	analyze	4	0	138	f0	progress	12.36025	64	70	{reports=64}
+plan	analyze	4	0	139	f0	progress	14.439209	64	71	{reports=64}
+plan	analyze	4	0	140	f0	progress	15.208833	64	0	{reports=64}
+plan	analyze	4	0	141	f0	progress	14.018333	64	1	{reports=64}
+plan	analyze	4	0	142	f0	progress	12.751541	64	2	{reports=64}
+plan	original	1	0	1	f0	progress	72.382833	128	200	{report_details=64, reports=64}
+plan	original	1	0	2	f1	progress	17.204875	128	203	{report_details=64, reports=64}
+plan	original	1	0	3	f2	progress	14.127167	128	206	{report_details=64, reports=64}
+plan	original	1	0	4	f3	progress	14.027833	128	209	{report_details=64, reports=64}
+plan	original	1	0	5	f4	progress	19.219542	128	212	{report_details=64, reports=64}
+plan	original	1	0	6	f5	progress	14.071208	64	215	{reports=64}
+plan	original	1	0	7	f6	progress	20.270834	48	217	{reports=48}
+plan	original	1	0	8	f7	progress	16.045584	24	219	{reports=24}
+plan	original	1	0	9	null	empty	3.914666	0	221	{}
+plan	original	1	0	10	f0	progress	16.875458	128	2	{report_details=64, reports=64}
+plan	original	1	0	11	f1	progress	80.716083	128	9	{report_details=64, reports=64}
+plan	original	1	0	12	f2	progress	57.222083	112	10	{report_details=48, reports=64}
+plan	original	1	0	13	f3	progress	41.458917	64	11	{reports=64}
+plan	original	1	0	14	f4	progress	34.530083	64	12	{reports=64}
+plan	original	1	0	15	f5	progress	26.180625	32	13	{reports=32}
+plan	original	1	0	16	f6	empty	15.475208	0	14	{}
+plan	original	1	0	17	f7	empty	10.233708	0	15	{}
+plan	original	1	0	18	f0	progress	32.198125	128	16	{report_details=64, reports=64}
+plan	original	1	0	19	f1	progress	70.319709	128	17	{report_details=64, reports=64}
+plan	original	1	0	20	f2	progress	42.736375	64	18	{reports=64}
+plan	original	1	0	21	f3	progress	25.825208	48	19	{reports=48}
+plan	original	1	0	22	f4	empty	10.809042	0	20	{}
+plan	original	1	0	23	f5	empty	10.789083	0	21	{}
+plan	original	1	0	24	f0	progress	32.34575	128	22	{report_details=64, reports=64}
+plan	original	1	0	25	f1	progress	62.702667	116	23	{report_details=52, reports=64}
+plan	original	1	0	26	f2	progress	23.065958	56	24	{reports=56}
+plan	original	1	0	27	f3	empty	11.249125	0	25	{}
+plan	original	1	0	28	f0	progress	32.623917	128	26	{report_details=64, reports=64}
+plan	original	1	0	29	f1	progress	46.124334	64	27	{reports=64}
+plan	original	1	0	30	f2	empty	10.648042	0	28	{}
+plan	original	1	0	31	f0	progress	32.207041	128	29	{report_details=64, reports=64}
+plan	original	1	0	32	f1	progress	27.962125	64	30	{reports=64}
+plan	original	1	0	33	f0	progress	33.093125	128	31	{report_details=64, reports=64}
+plan	original	1	0	34	f1	progress	17.922833	64	32	{reports=64}
+plan	original	1	0	35	f0	progress	31.964041	64	33	{reports=64}
+plan	original	1	0	36	f1	progress	15.934084	58	34	{reports=58}
+plan	original	1	0	37	f0	progress	22.81975	64	35	{reports=64}
+plan	original	1	0	38	f1	empty	9.966875	0	36	{}
+plan	original	1	0	39	f0	progress	23.070459	64	37	{reports=64}
+plan	original	1	0	40	f0	progress	14.092584	64	38	{reports=64}
+plan	original	1	0	41	f0	progress	18.255916	64	39	{reports=64}
+plan	original	1	0	42	f0	progress	17.505875	64	40	{reports=64}
+plan	original	1	0	43	f0	progress	12.72675	64	41	{reports=64}
+plan	original	1	0	44	f0	progress	12.872792	64	42	{reports=64}
+plan	original	1	0	45	f0	progress	13.573916	32	43	{reports=32}
+plan	original	1	0	46	f0	empty	10.141084	0	44	{}
+plan	original	4	0	1	f0	progress	13.10475	128	13	{report_details=64, reports=64}
+plan	original	4	0	2	f1	progress	12.176209	128	21	{report_details=64, reports=64}
+plan	original	4	0	3	f2	progress	13.494459	128	27	{report_details=64, reports=64}
+plan	original	4	0	4	f3	progress	15.534292	128	34	{report_details=64, reports=64}
+plan	original	4	0	5	f4	progress	13.472042	128	37	{report_details=64, reports=64}
+plan	original	4	0	6	f5	progress	12.046209	128	38	{report_details=64, reports=64}
+plan	original	4	0	7	f6	progress	16.88325	128	39	{report_details=64, reports=64}
+plan	original	4	0	8	f7	progress	27.262125	64	40	{reports=64}
+plan	original	4	0	9	null	empty	4.165917	0	41	{}
+plan	original	4	0	10	f0	progress	16.273917	128	42	{report_details=64, reports=64}
+plan	original	4	0	11	f1	progress	17.935042	128	43	{report_details=64, reports=64}
+plan	original	4	0	12	f2	progress	22.363042	128	44	{report_details=64, reports=64}
+plan	original	4	0	13	f3	progress	17.829375	128	45	{report_details=64, reports=64}
+plan	original	4	0	14	f4	progress	14.870625	128	46	{report_details=64, reports=64}
+plan	original	4	0	15	f5	progress	18.433542	128	47	{report_details=64, reports=64}
+plan	original	4	0	16	f6	progress	17.487333	64	48	{reports=64}
+plan	original	4	0	17	f7	progress	20.620042	32	49	{reports=32}
+plan	original	4	0	18	f0	progress	12.291458	128	50	{report_details=64, reports=64}
+plan	original	4	0	19	f1	progress	15.177833	128	51	{report_details=64, reports=64}
+plan	original	4	0	20	f2	progress	12.631917	128	52	{report_details=64, reports=64}
+plan	original	4	0	21	f3	progress	13.265375	128	53	{report_details=64, reports=64}
+plan	original	4	0	22	f4	progress	20.991416	128	54	{report_details=64, reports=64}
+plan	original	4	0	23	f5	progress	14.053125	64	55	{reports=64}
+plan	original	4	0	24	f6	empty	11.292292	0	56	{}
+plan	original	4	0	25	f7	empty	11.839583	0	57	{}
+plan	original	4	0	26	f0	progress	13.422083	128	58	{report_details=64, reports=64}
+plan	original	4	0	27	f1	progress	17.736125	128	59	{report_details=64, reports=64}
+plan	original	4	0	28	f2	progress	12.260125	128	60	{report_details=64, reports=64}
+plan	original	4	0	29	f3	progress	13.150917	128	61	{report_details=64, reports=64}
+plan	original	4	0	30	f4	progress	12.843666	128	62	{report_details=64, reports=64}
+plan	original	4	0	31	f5	progress	12.716	64	63	{reports=64}
+plan	original	4	0	32	f0	progress	13.661042	128	64	{report_details=64, reports=64}
+plan	original	4	0	33	f1	progress	13.878291	128	65	{report_details=64, reports=64}
+plan	original	4	0	34	f2	progress	21.762083	128	66	{report_details=64, reports=64}
+plan	original	4	0	35	f3	progress	21.873708	128	0	{report_details=64, reports=64}
+plan	original	4	0	36	f4	progress	16.678542	64	1	{reports=64}
+plan	original	4	0	37	f5	empty	11.667709	0	2	{}
+plan	original	4	0	38	f0	progress	23.629625	128	3	{report_details=64, reports=64}
+plan	original	4	0	39	f1	progress	13.985	128	4	{report_details=64, reports=64}
+plan	original	4	0	40	f2	progress	14.246541	128	5	{report_details=64, reports=64}
+plan	original	4	0	41	f3	progress	15.632792	64	6	{reports=64}
+plan	original	4	0	42	f4	progress	16.102542	64	7	{reports=64}
+plan	original	4	0	43	f0	progress	18.537625	128	8	{report_details=64, reports=64}
+plan	original	4	0	44	f1	progress	19.2205	128	9	{report_details=64, reports=64}
+plan	original	4	0	45	f2	progress	17.04975	128	10	{report_details=64, reports=64}
+plan	original	4	0	46	f3	progress	14.410417	64	11	{reports=64}
+plan	original	4	0	47	f4	progress	12.88075	64	12	{reports=64}
+plan	original	4	0	48	f0	progress	109.215083	128	13	{report_details=64, reports=64}
+plan	original	4	0	49	f1	progress	1139.959333	128	14	{report_details=64, reports=64}
+plan	original	4	0	50	f2	progress	747.951417	64	15	{reports=64}
+plan	original	4	0	51	f3	progress	291.007	64	16	{reports=64}
+plan	original	4	0	52	f4	progress	13.489375	64	17	{reports=64}
+plan	original	4	0	53	f0	progress	108.786083	128	18	{report_details=64, reports=64}
+plan	original	4	0	54	f1	progress	1096.08825	128	19	{report_details=64, reports=64}
+plan	original	4	0	55	f2	progress	658.831792	64	20	{reports=64}
+plan	original	4	0	56	f3	progress	180.514875	64	21	{reports=64}
+plan	original	4	0	57	f4	empty	12.7545	0	22	{}
+plan	original	4	0	58	f0	progress	107.659541	128	23	{report_details=64, reports=64}
+plan	original	4	0	59	f1	progress	1043.974	128	24	{report_details=64, reports=64}
+plan	original	4	0	60	f2	progress	533.412958	64	25	{reports=64}
+plan	original	4	0	61	f3	progress	91.359834	64	26	{reports=64}
+plan	original	4	0	62	f0	progress	118.229625	128	27	{report_details=64, reports=64}
+plan	original	4	0	63	f1	progress	1004.774541	128	29	{report_details=64, reports=64}
+plan	original	4	0	64	f2	progress	417.104375	64	30	{reports=64}
+plan	original	4	0	65	f3	empty	10.809916	0	31	{}
+plan	original	4	0	66	f0	progress	109.557209	128	32	{report_details=64, reports=64}
+plan	original	4	0	67	f1	progress	983.008583	128	33	{report_details=64, reports=64}
+plan	original	4	0	68	f2	progress	314.686958	64	34	{reports=64}
+plan	original	4	0	69	f0	progress	115.33025	128	35	{report_details=64, reports=64}
+plan	original	4	0	70	f1	progress	903.402209	128	36	{report_details=64, reports=64}
+plan	original	4	0	71	f2	progress	218.985375	64	37	{reports=64}
+plan	original	4	0	72	f0	progress	112.1855	128	38	{report_details=64, reports=64}
+plan	original	4	0	73	f1	progress	829.725084	128	39	{report_details=64, reports=64}
+plan	original	4	0	74	f2	progress	153.313833	64	40	{reports=64}
+plan	original	4	0	75	f0	progress	108.516208	128	1	{report_details=64, reports=64}
+plan	original	4	0	76	f1	progress	792.69075	128	2	{report_details=64, reports=64}
+plan	original	4	0	77	f2	progress	85.090875	64	3	{reports=64}
+plan	original	4	0	78	f0	progress	107.876917	128	4	{report_details=64, reports=64}
+plan	original	4	0	79	f1	progress	746.78725	80	5	{report_details=16, reports=64}
+plan	original	4	0	80	f2	progress	38.069959	32	6	{reports=32}
+plan	original	4	0	81	f0	progress	120.304	128	7	{report_details=64, reports=64}
+plan	original	4	0	82	f1	progress	663.470875	64	8	{reports=64}
+plan	original	4	0	83	f2	empty	10.975958	0	9	{}
+plan	original	4	0	84	f0	progress	105.860542	128	10	{report_details=64, reports=64}
+plan	original	4	0	85	f1	progress	585.04475	64	11	{reports=64}
+plan	original	4	0	86	f0	progress	110.002417	128	12	{report_details=64, reports=64}
+plan	original	4	0	87	f1	progress	505.715292	64	13	{reports=64}
+plan	original	4	0	88	f0	progress	109.349209	128	14	{report_details=64, reports=64}
+plan	original	4	0	89	f1	progress	428.268	64	16	{reports=64}
+plan	original	4	0	90	f0	progress	106.65925	128	18	{report_details=64, reports=64}
+plan	original	4	0	91	f1	progress	342.80925	64	19	{reports=64}
+plan	original	4	0	92	f0	progress	115.691166	128	20	{report_details=64, reports=64}
+plan	original	4	0	93	f1	progress	235.594459	64	21	{reports=64}
+plan	original	4	0	94	f0	progress	96.331292	128	23	{report_details=64, reports=64}
+plan	original	4	0	95	f1	progress	205.724167	64	24	{reports=64}
+plan	original	4	0	96	f0	progress	99.247958	128	25	{report_details=64, reports=64}
+plan	original	4	0	97	f1	progress	157.639417	64	26	{reports=64}
+plan	original	4	0	98	f0	progress	96.842583	128	27	{report_details=64, reports=64}
+plan	original	4	0	99	f1	progress	133.377209	64	28	{reports=64}
+plan	original	4	0	100	f0	progress	99.396958	128	29	{report_details=64, reports=64}
+plan	original	4	0	101	f1	progress	88.507917	64	30	{reports=64}
+plan	original	4	0	102	f0	progress	94.355333	128	31	{report_details=64, reports=64}
+plan	original	4	0	103	f1	progress	63.742833	64	32	{reports=64}
+plan	original	4	0	104	f0	progress	100.152708	128	33	{report_details=64, reports=64}
+plan	original	4	0	105	f1	progress	45.502541	64	34	{reports=64}
+plan	original	4	0	106	f0	progress	17.332875	128	35	{report_details=64, reports=64}
+plan	original	4	0	107	f1	progress	31.932375	64	36	{reports=64}
+plan	original	4	0	108	f0	progress	15.548792	128	37	{report_details=64, reports=64}
+plan	original	4	0	109	f1	progress	16.359	64	1	{reports=64}
+plan	original	4	0	110	f0	progress	19.29425	64	2	{reports=64}
+plan	original	4	0	111	f1	progress	14.875625	64	3	{reports=64}
+plan	original	4	0	112	f0	progress	17.553125	64	4	{reports=64}
+plan	original	4	0	113	f1	progress	18.34525	40	5	{reports=40}
+plan	original	4	0	114	f0	progress	16.873791	64	6	{reports=64}
+plan	original	4	0	115	f1	empty	9.326167	0	7	{}
+plan	original	4	0	116	f0	progress	17.334875	64	8	{reports=64}
+plan	original	4	0	117	f0	progress	17.404125	64	9	{reports=64}
+plan	original	4	0	118	f0	progress	16.558209	64	10	{reports=64}
+plan	original	4	0	119	f0	progress	16.401625	64	11	{reports=64}
+plan	original	4	0	120	f0	progress	17.4205	64	12	{reports=64}
+plan	original	4	0	121	f0	progress	14.986709	64	13	{reports=64}
+plan	original	4	0	122	f0	progress	14.346375	64	14	{reports=64}
+plan	original	4	0	123	f0	progress	14.870916	64	15	{reports=64}
+plan	original	4	0	124	f0	progress	15.731875	64	16	{reports=64}
+plan	original	4	0	125	f0	progress	13.9185	64	17	{reports=64}
+plan	original	4	0	126	f0	progress	13.017458	64	18	{reports=64}
+plan	original	4	0	127	f0	progress	14.398625	64	19	{reports=64}
+plan	original	4	0	128	f0	progress	13.120875	64	20	{reports=64}
+plan	original	4	0	129	f0	progress	12.846375	64	21	{reports=64}
+plan	original	4	0	130	f0	progress	13.222667	64	22	{reports=64}
+plan	original	4	0	131	f0	progress	15.203125	64	23	{reports=64}
+plan	original	4	0	132	f0	progress	14.328542	64	24	{reports=64}
+plan	original	4	0	133	f0	progress	13.238	64	25	{reports=64}
+plan	original	4	0	134	f0	progress	13.078917	64	26	{reports=64}
+plan	original	4	0	135	f0	progress	13.801541	64	27	{reports=64}
+plan	original	4	0	136	f0	progress	14.305041	64	28	{reports=64}
+plan	original	4	0	137	f0	progress	12.91175	64	29	{reports=64}
+plan	original	4	0	138	f0	progress	12.709084	64	30	{reports=64}
+plan	original	4	0	139	f0	progress	12.542	64	31	{reports=64}
+plan	original	4	0	140	f0	progress	11.16925	64	32	{reports=64}
+plan	original	4	0	141	f0	progress	10.706625	64	33	{reports=64}
+plan	original	4	0	142	f0	progress	15.373292	64	34	{reports=64}
+candidate-plan	candidate	1	0	1	f0	progress	24.738458	128	12	{report_details=64, reports=64}
+candidate-plan	candidate	1	0	2	f1	progress	11.697042	128	16	{report_details=64, reports=64}
+candidate-plan	candidate	1	0	3	f2	progress	18.325292	128	20	{report_details=64, reports=64}
+candidate-plan	candidate	1	0	4	f3	progress	11.38975	128	23	{report_details=64, reports=64}
+candidate-plan	candidate	1	0	5	f4	progress	11.188792	128	27	{report_details=64, reports=64}
+candidate-plan	candidate	1	0	6	f5	progress	11.915	64	32	{reports=64}
+candidate-plan	candidate	1	0	7	f6	progress	13.164375	48	36	{reports=48}
+candidate-plan	candidate	1	0	8	f7	progress	13.110083	24	39	{reports=24}
+candidate-plan	candidate	1	0	9	null	empty	3.463792	0	40	{}
+candidate-plan	candidate	1	0	10	f0	progress	11.423834	128	41	{report_details=64, reports=64}
+candidate-plan	candidate	1	0	11	f1	progress	11.483458	128	42	{report_details=64, reports=64}
+candidate-plan	candidate	1	0	12	f2	progress	12.546959	112	43	{report_details=48, reports=64}
+candidate-plan	candidate	1	0	13	f3	progress	12.888959	64	44	{reports=64}
+candidate-plan	candidate	1	0	14	f4	progress	12.210042	64	45	{reports=64}
+candidate-plan	candidate	1	0	15	f5	progress	12.784708	32	46	{reports=32}
+candidate-plan	candidate	1	0	16	f6	empty	11.227167	0	47	{}
+candidate-plan	candidate	1	0	17	f7	empty	10.128625	0	48	{}
+candidate-plan	candidate	1	0	18	f0	progress	11.824834	128	49	{report_details=64, reports=64}
+candidate-plan	candidate	1	0	19	f1	progress	13.358542	128	50	{report_details=64, reports=64}
+candidate-plan	candidate	1	0	20	f2	progress	13.337625	64	51	{reports=64}
+candidate-plan	candidate	1	0	21	f3	progress	13.276875	48	52	{reports=48}
+candidate-plan	candidate	1	0	22	f4	empty	9.830791	0	53	{}
+candidate-plan	candidate	1	0	23	f5	empty	11.446875	0	54	{}
+candidate-plan	candidate	1	0	24	f0	progress	12.360042	128	55	{report_details=64, reports=64}
+candidate-plan	candidate	1	0	25	f1	progress	13.458375	116	56	{report_details=52, reports=64}
+candidate-plan	candidate	1	0	26	f2	progress	12.961417	56	57	{reports=56}
+candidate-plan	candidate	1	0	27	f3	empty	10.581167	0	58	{}
+candidate-plan	candidate	1	0	28	f0	progress	11.318	128	59	{report_details=64, reports=64}
+candidate-plan	candidate	1	0	29	f1	progress	12.955167	64	60	{reports=64}
+candidate-plan	candidate	1	0	30	f2	empty	9.584417	0	61	{}
+candidate-plan	candidate	1	0	31	f0	progress	11.744458	128	62	{report_details=64, reports=64}
+candidate-plan	candidate	1	0	32	f1	progress	12.143833	64	63	{reports=64}
+candidate-plan	candidate	1	0	33	f0	progress	11.892916	128	64	{report_details=64, reports=64}
+candidate-plan	candidate	1	0	34	f1	progress	14.590208	64	65	{reports=64}
+candidate-plan	candidate	1	0	35	f0	progress	13.238875	64	66	{reports=64}
+candidate-plan	candidate	1	0	36	f1	progress	12.710458	58	67	{reports=58}
+candidate-plan	candidate	1	0	37	f0	progress	14.0025	64	68	{reports=64}
+candidate-plan	candidate	1	0	38	f1	empty	10.449333	0	69	{}
+candidate-plan	candidate	1	0	39	f0	progress	14.015666	64	70	{reports=64}
+candidate-plan	candidate	1	0	40	f0	progress	14.930042	64	71	{reports=64}
+candidate-plan	candidate	1	0	41	f0	progress	14.007917	64	72	{reports=64}
+candidate-plan	candidate	1	0	42	f0	progress	13.924875	64	73	{reports=64}
+candidate-plan	candidate	1	0	43	f0	progress	13.889	64	74	{reports=64}
+candidate-plan	candidate	1	0	44	f0	progress	14.183083	64	75	{reports=64}
+candidate-plan	candidate	1	0	45	f0	progress	14.226917	32	76	{reports=32}
+candidate-plan	candidate	4	0	1	f0	progress	12.968625	128	109	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	2	f1	progress	12.051375	128	114	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	3	f2	progress	11.730417	128	120	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	4	f3	progress	11.998125	128	126	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	5	f4	progress	12.751458	128	131	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	6	f5	progress	12.088167	128	136	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	7	f6	progress	11.725292	128	137	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	8	f7	progress	11.385584	64	138	{reports=64}
+candidate-plan	candidate	4	0	9	null	empty	4.7585	0	139	{}
+candidate-plan	candidate	4	0	10	f0	progress	12.16175	128	140	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	11	f1	progress	16.62475	128	141	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	12	f2	progress	11.708167	128	142	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	13	f3	progress	11.604917	128	143	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	14	f4	progress	11.702125	128	0	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	15	f5	progress	11.780459	128	1	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	16	f6	progress	12.921459	64	2	{reports=64}
+candidate-plan	candidate	4	0	17	f7	progress	12.63	32	3	{reports=32}
+candidate-plan	candidate	4	0	18	f0	progress	11.714	128	4	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	19	f1	progress	13.114708	128	5	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	20	f2	progress	12.158416	128	6	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	21	f3	progress	12.01075	128	7	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	22	f4	progress	12.151583	128	8	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	23	f5	progress	12.664541	64	9	{reports=64}
+candidate-plan	candidate	4	0	24	f6	empty	10.674166	0	10	{}
+candidate-plan	candidate	4	0	25	f7	empty	9.820083	0	11	{}
+candidate-plan	candidate	4	0	26	f0	progress	11.722875	128	12	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	27	f1	progress	13.862584	128	13	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	28	f2	progress	12.4035	128	14	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	29	f3	progress	12.579708	128	15	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	30	f4	progress	12.399958	128	16	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	31	f5	progress	12.331542	64	17	{reports=64}
+candidate-plan	candidate	4	0	32	f0	progress	13.844917	128	18	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	33	f1	progress	12.895084	128	19	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	34	f2	progress	12.254417	128	20	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	35	f3	progress	13.19525	128	21	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	36	f4	progress	13.829875	64	22	{reports=64}
+candidate-plan	candidate	4	0	37	f5	empty	11.183417	0	23	{}
+candidate-plan	candidate	4	0	38	f0	progress	12.968083	128	24	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	39	f1	progress	12.630417	128	25	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	40	f2	progress	13.521333	128	26	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	41	f3	progress	14.050584	64	27	{reports=64}
+candidate-plan	candidate	4	0	42	f4	progress	13.364416	64	28	{reports=64}
+candidate-plan	candidate	4	0	43	f0	progress	12.626083	128	29	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	44	f1	progress	12.241416	128	30	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	45	f2	progress	13.049917	128	31	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	46	f3	progress	13.141541	64	32	{reports=64}
+candidate-plan	candidate	4	0	47	f4	progress	13.09675	64	33	{reports=64}
+candidate-plan	candidate	4	0	48	f0	progress	28.248625	128	34	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	49	f1	progress	14.456708	128	35	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	50	f2	progress	17.308417	64	36	{reports=64}
+candidate-plan	candidate	4	0	51	f3	progress	17.751334	64	37	{reports=64}
+candidate-plan	candidate	4	0	52	f4	progress	19.550833	64	38	{reports=64}
+candidate-plan	candidate	4	0	53	f0	progress	15.498042	128	39	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	54	f1	progress	17.018958	128	40	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	55	f2	progress	15.166375	64	41	{reports=64}
+candidate-plan	candidate	4	0	56	f3	progress	16.585958	64	42	{reports=64}
+candidate-plan	candidate	4	0	57	f4	empty	12.854125	0	43	{}
+candidate-plan	candidate	4	0	58	f0	progress	15.33275	128	44	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	59	f1	progress	16.246791	128	45	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	60	f2	progress	18.415542	64	46	{reports=64}
+candidate-plan	candidate	4	0	61	f3	progress	16.508458	64	47	{reports=64}
+candidate-plan	candidate	4	0	62	f0	progress	13.6595	128	48	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	63	f1	progress	14.223833	128	49	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	64	f2	progress	13.477375	64	50	{reports=64}
+candidate-plan	candidate	4	0	65	f3	empty	9.950333	0	51	{}
+candidate-plan	candidate	4	0	66	f0	progress	12.916917	128	52	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	67	f1	progress	14.778917	128	53	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	68	f2	progress	14.573667	64	54	{reports=64}
+candidate-plan	candidate	4	0	69	f0	progress	14.223292	128	55	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	70	f1	progress	14.849709	128	56	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	71	f2	progress	13.542125	64	57	{reports=64}
+candidate-plan	candidate	4	0	72	f0	progress	14.901916	128	58	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	73	f1	progress	15.265958	128	59	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	74	f2	progress	12.584542	64	60	{reports=64}
+candidate-plan	candidate	4	0	75	f0	progress	15.20975	128	61	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	76	f1	progress	14.074084	128	62	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	77	f2	progress	18.527958	64	63	{reports=64}
+candidate-plan	candidate	4	0	78	f0	progress	18.502083	128	64	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	79	f1	progress	15.917375	80	65	{report_details=16, reports=64}
+candidate-plan	candidate	4	0	80	f2	progress	12.289708	32	66	{reports=32}
+candidate-plan	candidate	4	0	81	f0	progress	14.214084	128	67	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	82	f1	progress	15.646875	64	68	{reports=64}
+candidate-plan	candidate	4	0	83	f2	empty	9.908125	0	69	{}
+candidate-plan	candidate	4	0	84	f0	progress	14.898625	128	70	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	85	f1	progress	16.023	64	71	{reports=64}
+candidate-plan	candidate	4	0	86	f0	progress	15.033083	128	72	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	87	f1	progress	15.610959	64	73	{reports=64}
+candidate-plan	candidate	4	0	88	f0	progress	13.54825	128	74	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	89	f1	progress	16.600209	64	75	{reports=64}
+candidate-plan	candidate	4	0	90	f0	progress	14.94425	128	76	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	91	f1	progress	16.118834	64	77	{reports=64}
+candidate-plan	candidate	4	0	92	f0	progress	14.649833	128	78	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	93	f1	progress	15.961042	64	79	{reports=64}
+candidate-plan	candidate	4	0	94	f0	progress	14.376208	128	80	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	95	f1	progress	23.6845	64	81	{reports=64}
+candidate-plan	candidate	4	0	96	f0	progress	15.728208	128	82	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	97	f1	progress	14.607458	64	83	{reports=64}
+candidate-plan	candidate	4	0	98	f0	progress	14.944333	128	1	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	99	f1	progress	13.820958	64	2	{reports=64}
+candidate-plan	candidate	4	0	100	f0	progress	14.310792	128	3	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	101	f1	progress	13.311042	64	4	{reports=64}
+candidate-plan	candidate	4	0	102	f0	progress	15.473958	128	5	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	103	f1	progress	12.443042	64	6	{reports=64}
+candidate-plan	candidate	4	0	104	f0	progress	14.910125	128	7	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	105	f1	progress	13.308584	64	8	{reports=64}
+candidate-plan	candidate	4	0	106	f0	progress	15.104708	128	9	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	107	f1	progress	13.157125	64	10	{reports=64}
+candidate-plan	candidate	4	0	108	f0	progress	14.508125	128	11	{report_details=64, reports=64}
+candidate-plan	candidate	4	0	109	f1	progress	12.027959	64	12	{reports=64}
+candidate-plan	candidate	4	0	110	f0	progress	19.380917	64	13	{reports=64}
+candidate-plan	candidate	4	0	111	f1	progress	12.706375	64	14	{reports=64}
+candidate-plan	candidate	4	0	112	f0	progress	20.745333	64	15	{reports=64}
+candidate-plan	candidate	4	0	113	f1	progress	12.44725	40	16	{reports=40}
+candidate-plan	candidate	4	0	114	f0	progress	32.55625	64	17	{reports=64}
+candidate-plan	candidate	4	0	115	f1	empty	10.830917	0	18	{}
+candidate-plan	candidate	4	0	116	f0	progress	18.354625	64	19	{reports=64}
+candidate-plan	candidate	4	0	117	f0	progress	18.685792	64	20	{reports=64}
+candidate-plan	candidate	4	0	118	f0	progress	19.03725	64	21	{reports=64}
+candidate-plan	candidate	4	0	119	f0	progress	16.677125	64	22	{reports=64}
+candidate-plan	candidate	4	0	120	f0	progress	15.72375	64	23	{reports=64}
+candidate-plan	candidate	4	0	121	f0	progress	16.563875	64	24	{reports=64}
+candidate-plan	candidate	4	0	122	f0	progress	16.419834	64	25	{reports=64}
+candidate-plan	candidate	4	0	123	f0	progress	15.815042	64	26	{reports=64}
+candidate-plan	candidate	4	0	124	f0	progress	14.904208	64	27	{reports=64}
+candidate-plan	candidate	4	0	125	f0	progress	14.110083	64	28	{reports=64}
+candidate-plan	candidate	4	0	126	f0	progress	15.782375	64	29	{reports=64}
+candidate-plan	candidate	4	0	127	f0	progress	15.552917	64	30	{reports=64}
+candidate-plan	candidate	4	0	128	f0	progress	15.766667	64	31	{reports=64}
+candidate-plan	candidate	4	0	129	f0	progress	20.526666	64	32	{reports=64}
+candidate-plan	candidate	4	0	130	f0	progress	13.882125	64	33	{reports=64}
+candidate-plan	candidate	4	0	131	f0	progress	13.685041	64	34	{reports=64}
+candidate-plan	candidate	4	0	132	f0	progress	13.840334	64	35	{reports=64}
+candidate-plan	candidate	4	0	133	f0	progress	13.50775	64	36	{reports=64}
+candidate-plan	candidate	4	0	134	f0	progress	14.036084	64	37	{reports=64}
+candidate-plan	candidate	4	0	135	f0	progress	28.034375	64	38	{reports=64}
+candidate-plan	candidate	4	0	136	f0	progress	20.547375	64	39	{reports=64}
+candidate-plan	candidate	4	0	137	f0	progress	16.985167	64	40	{reports=64}
+candidate-plan	candidate	4	0	138	f0	progress	13.923083	64	41	{reports=64}
+candidate-plan	candidate	4	0	139	f0	progress	12.716792	64	42	{reports=64}
+candidate-plan	candidate	4	0	140	f0	progress	12.717084	64	43	{reports=64}
+candidate-plan	candidate	4	0	141	f0	progress	14.106042	64	44	{reports=64}
+candidate-plan	candidate	4	0	142	f0	progress	15.373709	64	45	{reports=64}
+candidate-plan	original	1	0	1	f0	progress	67.039625	128	127	{report_details=64, reports=64}
+candidate-plan	original	1	0	2	f1	progress	17.535875	128	130	{report_details=64, reports=64}
+candidate-plan	original	1	0	3	f2	progress	17.587041	128	132	{report_details=64, reports=64}
+candidate-plan	original	1	0	4	f3	progress	17.450208	128	135	{report_details=64, reports=64}
+candidate-plan	original	1	0	5	f4	progress	14.630708	128	138	{report_details=64, reports=64}
+candidate-plan	original	1	0	6	f5	progress	15.644708	64	141	{reports=64}
+candidate-plan	original	1	0	7	f6	progress	20.125458	48	144	{reports=48}
+candidate-plan	original	1	0	8	f7	progress	16.921333	24	146	{reports=24}
+candidate-plan	original	1	0	9	null	empty	5.131917	0	148	{}
+candidate-plan	original	1	0	10	f0	progress	18.624792	128	151	{report_details=64, reports=64}
+candidate-plan	original	1	0	11	f1	progress	89.400833	128	158	{report_details=64, reports=64}
+candidate-plan	original	1	0	12	f2	progress	65.065958	112	159	{report_details=48, reports=64}
+candidate-plan	original	1	0	13	f3	progress	48.180333	64	160	{reports=64}
+candidate-plan	original	1	0	14	f4	progress	39.266334	64	161	{reports=64}
+candidate-plan	original	1	0	15	f5	progress	28.922875	32	0	{reports=32}
+candidate-plan	original	1	0	16	f6	empty	16.0005	0	1	{}
+candidate-plan	original	1	0	17	f7	empty	13.215083	0	2	{}
+candidate-plan	original	1	0	18	f0	progress	39.725625	128	3	{report_details=64, reports=64}
+candidate-plan	original	1	0	19	f1	progress	73.306792	128	4	{report_details=64, reports=64}
+candidate-plan	original	1	0	20	f2	progress	46.184959	64	5	{reports=64}
+candidate-plan	original	1	0	21	f3	progress	25.803125	48	6	{reports=48}
+candidate-plan	original	1	0	22	f4	empty	10.99475	0	7	{}
+candidate-plan	original	1	0	23	f5	empty	10.453959	0	8	{}
+candidate-plan	original	1	0	24	f0	progress	33.06975	128	9	{report_details=64, reports=64}
+candidate-plan	original	1	0	25	f1	progress	70.457333	116	10	{report_details=52, reports=64}
+candidate-plan	original	1	0	26	f2	progress	23.34475	56	11	{reports=56}
+candidate-plan	original	1	0	27	f3	empty	10.638709	0	12	{}
+candidate-plan	original	1	0	28	f0	progress	33.540833	128	13	{report_details=64, reports=64}
+candidate-plan	original	1	0	29	f1	progress	44.059083	64	14	{reports=64}
+candidate-plan	original	1	0	30	f2	empty	11.102958	0	15	{}
+candidate-plan	original	1	0	31	f0	progress	32.531708	128	16	{report_details=64, reports=64}
+candidate-plan	original	1	0	32	f1	progress	29.129958	64	17	{reports=64}
+candidate-plan	original	1	0	33	f0	progress	32.276417	128	18	{report_details=64, reports=64}
+candidate-plan	original	1	0	34	f1	progress	17.644208	64	19	{reports=64}
+candidate-plan	original	1	0	35	f0	progress	32.178709	64	20	{reports=64}
+candidate-plan	original	1	0	36	f1	progress	14.244833	58	21	{reports=58}
+candidate-plan	original	1	0	37	f0	progress	22.979167	64	22	{reports=64}
+candidate-plan	original	1	0	38	f1	empty	10.72625	0	23	{}
+candidate-plan	original	1	0	39	f0	progress	21.7815	64	24	{reports=64}
+candidate-plan	original	1	0	40	f0	progress	21.433125	64	25	{reports=64}
+candidate-plan	original	1	0	41	f0	progress	21.539542	64	26	{reports=64}
+candidate-plan	original	1	0	42	f0	progress	12.860958	64	27	{reports=64}
+candidate-plan	original	1	0	43	f0	progress	12.742167	64	28	{reports=64}
+candidate-plan	original	1	0	44	f0	progress	12.815375	64	29	{reports=64}
+candidate-plan	original	1	0	45	f0	progress	12.398166	32	30	{reports=32}
+candidate-plan	original	1	0	46	f0	empty	10.702792	0	31	{}
+candidate-plan	original	4	0	1	f0	progress	12.21125	128	7	{report_details=64, reports=64}
+candidate-plan	original	4	0	2	f1	progress	13.8935	128	16	{report_details=64, reports=64}
+candidate-plan	original	4	0	3	f2	progress	12.47925	128	24	{report_details=64, reports=64}
+candidate-plan	original	4	0	4	f3	progress	12.498083	128	29	{report_details=64, reports=64}
+candidate-plan	original	4	0	5	f4	progress	11.771916	128	30	{report_details=64, reports=64}
+candidate-plan	original	4	0	6	f5	progress	11.646083	128	31	{report_details=64, reports=64}
+candidate-plan	original	4	0	7	f6	progress	11.3505	128	32	{report_details=64, reports=64}
+candidate-plan	original	4	0	8	f7	progress	11.231792	64	33	{reports=64}
+candidate-plan	original	4	0	9	null	empty	3.003875	0	34	{}
+candidate-plan	original	4	0	10	f0	progress	10.283584	128	35	{report_details=64, reports=64}
+candidate-plan	original	4	0	11	f1	progress	11.095792	128	36	{report_details=64, reports=64}
+candidate-plan	original	4	0	12	f2	progress	11.450333	128	37	{report_details=64, reports=64}
+candidate-plan	original	4	0	13	f3	progress	11.641084	128	38	{report_details=64, reports=64}
+candidate-plan	original	4	0	14	f4	progress	12.748125	128	39	{report_details=64, reports=64}
+candidate-plan	original	4	0	15	f5	progress	12.059042	128	40	{report_details=64, reports=64}
+candidate-plan	original	4	0	16	f6	progress	12.996083	64	41	{reports=64}
+candidate-plan	original	4	0	17	f7	progress	12.665334	32	42	{reports=32}
+candidate-plan	original	4	0	18	f0	progress	12.01525	128	43	{report_details=64, reports=64}
+candidate-plan	original	4	0	19	f1	progress	12.136292	128	44	{report_details=64, reports=64}
+candidate-plan	original	4	0	20	f2	progress	12.360583	128	45	{report_details=64, reports=64}
+candidate-plan	original	4	0	21	f3	progress	12.246833	128	46	{report_details=64, reports=64}
+candidate-plan	original	4	0	22	f4	progress	11.993167	128	47	{report_details=64, reports=64}
+candidate-plan	original	4	0	23	f5	progress	13.296	64	48	{reports=64}
+candidate-plan	original	4	0	24	f6	empty	11.718667	0	49	{}
+candidate-plan	original	4	0	25	f7	empty	13.802667	0	50	{}
+candidate-plan	original	4	0	26	f0	progress	11.902125	128	51	{report_details=64, reports=64}
+candidate-plan	original	4	0	27	f1	progress	11.605875	128	52	{report_details=64, reports=64}
+candidate-plan	original	4	0	28	f2	progress	12.279541	128	53	{report_details=64, reports=64}
+candidate-plan	original	4	0	29	f3	progress	11.954083	128	54	{report_details=64, reports=64}
+candidate-plan	original	4	0	30	f4	progress	13.831375	128	55	{report_details=64, reports=64}
+candidate-plan	original	4	0	31	f5	progress	13.280041	64	56	{reports=64}
+candidate-plan	original	4	0	32	f0	progress	12.661334	128	57	{report_details=64, reports=64}
+candidate-plan	original	4	0	33	f1	progress	12.417667	128	58	{report_details=64, reports=64}
+candidate-plan	original	4	0	34	f2	progress	11.894875	128	59	{report_details=64, reports=64}
+candidate-plan	original	4	0	35	f3	progress	13.598416	128	60	{report_details=64, reports=64}
+candidate-plan	original	4	0	36	f4	progress	18.7595	64	61	{reports=64}
+candidate-plan	original	4	0	37	f5	empty	10.984542	0	62	{}
+candidate-plan	original	4	0	38	f0	progress	13.007166	128	63	{report_details=64, reports=64}
+candidate-plan	original	4	0	39	f1	progress	13.470417	128	64	{report_details=64, reports=64}
+candidate-plan	original	4	0	40	f2	progress	13.095458	128	65	{report_details=64, reports=64}
+candidate-plan	original	4	0	41	f3	progress	16.014334	64	66	{reports=64}
+candidate-plan	original	4	0	42	f4	progress	14.6235	64	67	{reports=64}
+candidate-plan	original	4	0	43	f0	progress	14.267083	128	68	{report_details=64, reports=64}
+candidate-plan	original	4	0	44	f1	progress	12.754542	128	69	{report_details=64, reports=64}
+candidate-plan	original	4	0	45	f2	progress	13.435084	128	70	{report_details=64, reports=64}
+candidate-plan	original	4	0	46	f3	progress	14.522959	64	71	{reports=64}
+candidate-plan	original	4	0	47	f4	progress	14.396917	64	72	{reports=64}
+candidate-plan	original	4	0	48	f0	progress	107.361708	128	73	{report_details=64, reports=64}
+candidate-plan	original	4	0	49	f1	progress	1140.558792	128	74	{report_details=64, reports=64}
+candidate-plan	original	4	0	50	f2	progress	721.893709	64	75	{reports=64}
+candidate-plan	original	4	0	51	f3	progress	285.004708	64	1	{reports=64}
+candidate-plan	original	4	0	52	f4	progress	12.956375	64	2	{reports=64}
+candidate-plan	original	4	0	53	f0	progress	103.67975	128	3	{report_details=64, reports=64}
+candidate-plan	original	4	0	54	f1	progress	1057.823667	128	4	{report_details=64, reports=64}
+candidate-plan	original	4	0	55	f2	progress	646.172	64	5	{reports=64}
+candidate-plan	original	4	0	56	f3	progress	173.429167	64	6	{reports=64}
+candidate-plan	original	4	0	57	f4	empty	10.218125	0	7	{}
+candidate-plan	original	4	0	58	f0	progress	105.629	128	8	{report_details=64, reports=64}
+candidate-plan	original	4	0	59	f1	progress	1057.742792	128	9	{report_details=64, reports=64}
+candidate-plan	original	4	0	60	f2	progress	536.423125	64	10	{reports=64}
+candidate-plan	original	4	0	61	f3	progress	89.831041	64	11	{reports=64}
+candidate-plan	original	4	0	62	f0	progress	105.984708	128	12	{report_details=64, reports=64}
+candidate-plan	original	4	0	63	f1	progress	987.843417	128	13	{report_details=64, reports=64}
+candidate-plan	original	4	0	64	f2	progress	417.88925	64	15	{reports=64}
+candidate-plan	original	4	0	65	f3	empty	10.770958	0	16	{}
+candidate-plan	original	4	0	66	f0	progress	114.470125	128	17	{report_details=64, reports=64}
+candidate-plan	original	4	0	67	f1	progress	944.058834	128	18	{report_details=64, reports=64}
+candidate-plan	original	4	0	68	f2	progress	314.129167	64	19	{reports=64}
+candidate-plan	original	4	0	69	f0	progress	111.23625	128	20	{report_details=64, reports=64}
+candidate-plan	original	4	0	70	f1	progress	881.231708	128	21	{report_details=64, reports=64}
+candidate-plan	original	4	0	71	f2	progress	220.602833	64	22	{reports=64}
+candidate-plan	original	4	0	72	f0	progress	108.27325	128	23	{report_details=64, reports=64}
+candidate-plan	original	4	0	73	f1	progress	832.631041	128	24	{report_details=64, reports=64}
+candidate-plan	original	4	0	74	f2	progress	150.463416	64	25	{reports=64}
+candidate-plan	original	4	0	75	f0	progress	120.687041	128	26	{report_details=64, reports=64}
+candidate-plan	original	4	0	76	f1	progress	807.87625	128	27	{report_details=64, reports=64}
+candidate-plan	original	4	0	77	f2	progress	85.899209	64	28	{reports=64}
+candidate-plan	original	4	0	78	f0	progress	111.155	128	29	{report_details=64, reports=64}
+candidate-plan	original	4	0	79	f1	progress	723.963625	80	30	{report_details=16, reports=64}
+candidate-plan	original	4	0	80	f2	progress	33.278959	32	31	{reports=32}
+candidate-plan	original	4	0	81	f0	progress	107.546917	128	32	{report_details=64, reports=64}
+candidate-plan	original	4	0	82	f1	progress	628.206834	64	33	{reports=64}
+candidate-plan	original	4	0	83	f2	empty	9.989416	0	34	{}
+candidate-plan	original	4	0	84	f0	progress	109.983167	128	35	{report_details=64, reports=64}
+candidate-plan	original	4	0	85	f1	progress	558.479292	64	36	{reports=64}
+candidate-plan	original	4	0	86	f0	progress	111.578542	128	1	{report_details=64, reports=64}
+candidate-plan	original	4	0	87	f1	progress	462.2965	64	2	{reports=64}
+candidate-plan	original	4	0	88	f0	progress	105.948708	128	3	{report_details=64, reports=64}
+candidate-plan	original	4	0	89	f1	progress	394.291542	64	4	{reports=64}
+candidate-plan	original	4	0	90	f0	progress	108.594041	128	5	{report_details=64, reports=64}
+candidate-plan	original	4	0	91	f1	progress	335.256208	64	6	{reports=64}
+candidate-plan	original	4	0	92	f0	progress	122.058041	128	7	{report_details=64, reports=64}
+candidate-plan	original	4	0	93	f1	progress	283.764125	64	9	{reports=64}
+candidate-plan	original	4	0	94	f0	progress	108.597416	128	11	{report_details=64, reports=64}
+candidate-plan	original	4	0	95	f1	progress	220.678042	64	12	{reports=64}
+candidate-plan	original	4	0	96	f0	progress	106.236292	128	13	{report_details=64, reports=64}
+candidate-plan	original	4	0	97	f1	progress	174.182459	64	14	{reports=64}
+candidate-plan	original	4	0	98	f0	progress	107.145042	128	15	{report_details=64, reports=64}
+candidate-plan	original	4	0	99	f1	progress	131.074041	64	17	{reports=64}
+candidate-plan	original	4	0	100	f0	progress	104.38625	128	18	{report_details=64, reports=64}
+candidate-plan	original	4	0	101	f1	progress	99.71925	64	19	{reports=64}
+candidate-plan	original	4	0	102	f0	progress	106.006958	128	20	{report_details=64, reports=64}
+candidate-plan	original	4	0	103	f1	progress	68.07725	64	21	{reports=64}
+candidate-plan	original	4	0	104	f0	progress	108.506916	128	22	{report_details=64, reports=64}
+candidate-plan	original	4	0	105	f1	progress	46.168	64	23	{reports=64}
+candidate-plan	original	4	0	106	f0	progress	104.94825	128	24	{report_details=64, reports=64}
+candidate-plan	original	4	0	107	f1	progress	28.624625	64	25	{reports=64}
+candidate-plan	original	4	0	108	f0	progress	102.36425	128	26	{report_details=64, reports=64}
+candidate-plan	original	4	0	109	f1	progress	15.7495	64	27	{reports=64}
+candidate-plan	original	4	0	110	f0	progress	56.981625	64	28	{reports=64}
+candidate-plan	original	4	0	111	f1	progress	14.7065	64	29	{reports=64}
+candidate-plan	original	4	0	112	f0	progress	56.385542	64	30	{reports=64}
+candidate-plan	original	4	0	113	f1	progress	13.567083	40	31	{reports=40}
+candidate-plan	original	4	0	114	f0	progress	16.470041	64	32	{reports=64}
+candidate-plan	original	4	0	115	f1	empty	9.778834	0	33	{}
+candidate-plan	original	4	0	116	f0	progress	15.559084	64	34	{reports=64}
+candidate-plan	original	4	0	117	f0	progress	15.892	64	35	{reports=64}
+candidate-plan	original	4	0	118	f0	progress	15.931792	64	36	{reports=64}
+candidate-plan	original	4	0	119	f0	progress	15.417125	64	37	{reports=64}
+candidate-plan	original	4	0	120	f0	progress	15.4635	64	38	{reports=64}
+candidate-plan	original	4	0	121	f0	progress	15.622458	64	39	{reports=64}
+candidate-plan	original	4	0	122	f0	progress	14.926708	64	40	{reports=64}
+candidate-plan	original	4	0	123	f0	progress	14.931791	64	41	{reports=64}
+candidate-plan	original	4	0	124	f0	progress	16.391709	64	42	{reports=64}
+candidate-plan	original	4	0	125	f0	progress	15.56675	64	43	{reports=64}
+candidate-plan	original	4	0	126	f0	progress	31.7155	64	44	{reports=64}
+candidate-plan	original	4	0	127	f0	progress	14.276375	64	45	{reports=64}
+candidate-plan	original	4	0	128	f0	progress	14.35425	64	46	{reports=64}
+candidate-plan	original	4	0	129	f0	progress	13.725333	64	47	{reports=64}
+candidate-plan	original	4	0	130	f0	progress	14.989334	64	48	{reports=64}
+candidate-plan	original	4	0	131	f0	progress	14.759167	64	1	{reports=64}
+candidate-plan	original	4	0	132	f0	progress	13.56725	64	2	{reports=64}
+candidate-plan	original	4	0	133	f0	progress	13.067792	64	3	{reports=64}
+candidate-plan	original	4	0	134	f0	progress	13.872833	64	4	{reports=64}
+candidate-plan	original	4	0	135	f0	progress	13.115584	64	5	{reports=64}
+candidate-plan	original	4	0	136	f0	progress	12.843208	64	6	{reports=64}
+candidate-plan	original	4	0	137	f0	progress	11.491708	64	7	{reports=64}
+candidate-plan	original	4	0	138	f0	progress	12.358625	64	8	{reports=64}
+candidate-plan	original	4	0	139	f0	progress	11.364041	64	9	{reports=64}
+candidate-plan	original	4	0	140	f0	progress	10.736333	64	10	{reports=64}
+candidate-plan	original	4	0	141	f0	progress	11.519083	64	11	{reports=64}
+candidate-plan	original	4	0	142	f0	progress	12.9285	64	12	{reports=64}

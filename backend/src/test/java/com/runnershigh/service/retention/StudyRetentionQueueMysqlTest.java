@@ -72,6 +72,9 @@ class StudyRetentionQueueMysqlTest {
         facility("a"); facility("b");
         report("a", "a-old", "2026-08-01"); report("b", "b-old", "2026-08-01");
         report("a", "a-fresh", "2026-12-05"); report("b", "b-fresh", "2026-12-05");
+        jdbc.update("INSERT INTO rhv_account VALUES ('loss-reviewer','loss-reviewer','unused','active',1,'2026-08-01')");
+        jdbc.update("INSERT INTO rhv_report_confirmation VALUES ('a-old',1,'loss-reviewer','before-loss',1)");
+        jdbc.update("INSERT INTO rhv_report_student_detail VALUES ('a-old',1,'{}')");
         // The named 'entered' lock identifies the actual connection executing A's DELETE.
         jdbc.execute("""
                 CREATE TRIGGER pause_or_fail_retention BEFORE DELETE ON rhv_report_student_data FOR EACH ROW
@@ -106,6 +109,8 @@ class StudyRetentionQueueMysqlTest {
                 jdbc.execute("KILL CONNECTION " + connection);
                 assertEquals(StudyRetentionJob.Outcome.RETRY, a.get(10,TimeUnit.SECONDS).outcome());
                 assertEquals(1, reportCount("a-old"), "connection loss rolls back the unfinished facility");
+                assertEquals(1, count("SELECT COUNT(*) FROM rhv_report_confirmation WHERE confirmation_id='before-loss'"));
+                assertEquals(1, count("SELECT COUNT(*) FROM rhv_report_student_detail WHERE report_id='a-old'"));
             } finally {
                 scalar(gate,"SELECT RELEASE_LOCK('retention-a-release')");
             }
@@ -113,6 +118,8 @@ class StudyRetentionQueueMysqlTest {
         clock.now = CUTOFF.plusSeconds(5);
         drain();
         assertEquals(0,reportCount("a-old"));
+        assertEquals(0,count("SELECT COUNT(*) FROM rhv_report_confirmation WHERE confirmation_id='before-loss'"));
+        assertEquals(0,count("SELECT COUNT(*) FROM rhv_report_student_detail WHERE report_id='a-old'"));
         assertEquals(1,reportCount("a-fresh"));
         assertEquals(1,reportCount("b-fresh"));
         assertTrue(job.inspect(CUTOFF).complete());
@@ -125,6 +132,27 @@ class StudyRetentionQueueMysqlTest {
                 assertFalse(job.inspect(CUTOFF).complete(), "empty DB with an active claim is still busy");
             } finally { connection.rollback(); }
         }
+    }
+
+    @Test void failedReportDeleteRestoresItsConfirmationsBeforeRetry() {
+        facility("rollback");
+        report("rollback", "confirmed", "2026-08-01");
+        jdbc.update("INSERT INTO rhv_account VALUES ('reviewer','reviewer','unused','active',1,'2026-08-01')");
+        jdbc.update("INSERT INTO rhv_report_confirmation VALUES ('confirmed',1,'reviewer','confirmation',1)");
+        jdbc.execute("""
+                CREATE TRIGGER pause_or_fail_retention BEFORE DELETE ON rhv_report_student_data FOR EACH ROW
+                SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fail after deleting confirmations'
+                """);
+        var failed = RetentionPollFixture.pollFacility(job, "rollback");
+        assertTrue(failed.failedPhases().contains("reports"), failed::toString);
+        assertEquals(1, reportCount("confirmed"));
+        assertEquals(1, count("SELECT COUNT(*) FROM rhv_report_confirmation WHERE confirmation_id='confirmation'"));
+
+        jdbc.execute("DROP TRIGGER pause_or_fail_retention");
+        clock.now = CUTOFF.plusSeconds(5);
+        drain();
+        assertEquals(0, reportCount("confirmed"));
+        assertEquals(0, count("SELECT COUNT(*) FROM rhv_report_confirmation WHERE confirmation_id='confirmation'"));
     }
 
     @Test void failedFacilityBacksOffWhileOthersFinishAndRestoredRowsInvalidateTheAudit() {

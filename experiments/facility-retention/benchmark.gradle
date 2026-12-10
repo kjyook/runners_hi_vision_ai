@@ -12,6 +12,9 @@ gradle.afterProject { p ->
         systemProperty('bench.batches', p.providers.gradleProperty('benchBatches').getOrElse('64'))
         systemProperty('bench.scale', p.providers.gradleProperty('benchScale').getOrElse('1'))
         systemProperty('bench.seed', p.providers.gradleProperty('benchSeed').getOrElse('20261210'))
+        for (name in ['variants','timeoutMinutes','profileDir','digestDir','originalClasses','planChunks']) {
+            if (p.hasProperty('bench.' + name)) systemProperty('bench.' + name, p.property('bench.' + name))
+        }
         if (p.providers.gradleProperty('benchDiagnostic').isPresent()) systemProperty('retention.lockDiagnostic', 'true')
         args(p.providers.gradleProperty('benchMode').get(), p.providers.gradleProperty('benchRounds').getOrElse('3'))
         if (p.providers.gradleProperty('benchWorkers').isPresent()) args(p.providers.gradleProperty('benchWorkers').get())
