@@ -1,0 +1,14 @@
+gradle.afterProject { project ->
+    if (!project.plugins.hasPlugin('java')) return
+    def src = project.sourceSets.create('traceHarness') {
+        java.srcDir(project.providers.gradleProperty('traceSrc').get())
+        compileClasspath = project.sourceSets.test.runtimeClasspath
+    }
+    project.tasks.register('prepareTraceClasspath') {
+        dependsOn(project.tasks.named(src.classesTaskName), project.tasks.named('classes'))
+        doLast {
+            new File(project.providers.gradleProperty('traceWork').get(), 'classpath')
+                .text = project.files(src.output, src.compileClasspath).asPath
+        }
+    }
+}

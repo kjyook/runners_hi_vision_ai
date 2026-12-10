@@ -138,7 +138,8 @@
 | 108 | SPEC-035 v1 / [SPEC-035-WI-01](035-student-capture-recovery/workitem/wi-01.md) | 부모 세션 · 2026-12-10 사용자 직접 승인 | 없음 | 없음 | done | [작업 기록](035-student-capture-recovery/workitem/wi-01.md) | [#127](https://github.com/kjyook/runners_hi_vision_ai/pull/127) 병합 | develop `743aba0fcd948905ac6384f147934509632bea97` | 검증·리뷰 및 병합 완료 |
 | 109 | SPEC-036 v1 / [SPEC-036-WI-01](036-photo-relay-sse/workitem/wi-01.md) | 부모 세션 · 2026-12-10 사용자 직접 승인 | develop의 JPEG 중계 및 학생 기기 자동 복구 | 없음 | done | [작업 기록](036-photo-relay-sse/workitem/wi-01.md) | [PR #129](https://github.com/kjyook/runners_hi_vision_ai/pull/129) 병합 | develop `07310d73e9f602bbbc17b36e41ae52e658dec2d0` | 단건 A/B 및 독립 검증·리뷰·CI 완료 |
 | 110 | SPEC-037 v1 / [SPEC-037-WI-01](037-study-admission-metrics/workitem/wi-01.md) | 부모 세션 · 2026-12-10 사용자 승인 | 기준 develop의 관찰 접수·영수증·학습 종료 경로 | 없음 | done | [작업 기록](037-study-admission-metrics/workitem/wi-01.md) | [PR #131](https://github.com/kjyook/runners_hi_vision_ai/pull/131) 병합 | develop `c4be4905a702fa069f49bf796f8efff262d8788e` | 첫 실패 2건 해결·정확한 기준 독립 검증·리뷰·CI 완료 |
-| 111 | SPEC-038 v1 / [SPEC-038-WI-01](038-retention-confirmation-lookup/workitem/wi-01.md) | 부모 세션 · 2026-12-10 사용자 승인 | SPEC-037-WI-01의 develop 병합본 및 기존 보관 경로 | 없음 | reviewing | [작업 기록](038-retention-confirmation-lookup/workitem/wi-01.md) | 미게시 | codex/measure-retention-scaling | 동일 source/base 독립 검증·리뷰 후 게시 |
+| 111 | SPEC-038 v2 / [SPEC-038-WI-01](038-retention-confirmation-lookup/workitem/wi-01.md) | 부모 세션 · 2026-12-10 사용자 승인 | SPEC-037-WI-01의 develop 병합본 및 기존 보관 경로 | 없음 | done | [작업 기록](038-retention-confirmation-lookup/workitem/wi-01.md) | [PR #132](https://github.com/kjyook/runners_hi_vision_ai/pull/132) 병합 | develop `b9473da06fd3bd1059f7d923bf6647427c1a5f32` | v1의 128건 검증·리뷰·CI 및 병합 완료. v2의 변경은 WI-02에서 검증 |
+| 112 | SPEC-038 v2 / [SPEC-038-WI-02](038-retention-confirmation-lookup/workitem/wi-02.md) | 부모 세션 · 2026-12-11 사용자 승인 | SPEC-038-WI-01과 4,200건 묶음 비교 결과 | 없음 | reviewing | [작업 기록](038-retention-confirmation-lookup/workitem/wi-02.md) | [이 브랜치의 작업 PR](https://github.com/kjyook/runners_hi_vision_ai/pulls?q=is%3Apr+head%3Acodex%2Fmeasure-retention-plan-switch) · draft | codex/measure-retention-plan-switch · 실험 결과 `176df1c68138d7d7dde5474531e00b6c52adedeb` | 기본값 500·명시 7·보관 회귀 검증 및 독립 리뷰 통과, 원격 CI는 PR에서 확인 |
 
 의존성 상세와 개별 완료 조건은 각 WI가 원본입니다. `없음`은 추가 workitem 의존성이 없다는 뜻이며 스펙 승인·배정·개별 실제 검증을 생략하지 않습니다. 이번 로컬 환경/하네스 준비 결과는 [bootstrap](../reports/bootstrap.md)에서 별도로 관리합니다.
 
@@ -166,6 +167,7 @@
 
 | 일시 | 변경 전후·이유 | 사용자 지시 또는 담당 변경 합의 | 영향받는 작업·다음 행동 |
 | --- | --- | --- | --- |
+| 2026-12-11 | SPEC-038 v2에 WI-02 추가, 이미 병합한 WI-01의 v1 검증 기록 보존 | 사용자 “500건 변경과 별도 PR 승인” | WI-02에서 기본값·운영 안내·회귀 검증, develop 대상 draft PR 및 CI |
 | 2026-11-18 | 신규 SPEC-012 v1·WI-01~07 계획. 구간/행동 충분통계와 단말 영속·15분 전송·서버 보고/최대3장·교사조회·전체 검증을 분리, 기존 완료WI 유지 | 사용자 ADR-0008 추천 수용 뒤 스펙/목록 갱신·개발·작업별 PR 및 검증/리뷰 후 순차 병합 지시 | DEVICE-FIRST-SYNC-20261118. 부모 승인 매핑 확인 완료. WI-01 공통 계약부터 진행, 서버 보관 일수의 운영 삭제는 제외 |
 | 2026-11-02 | 기존 1일/7일 선택지의 초기 기본값을 7일로 확정. 버전/AC/의존성/실행 상태 유지 | 사용자 답변: 7일 보관 후 자동 삭제 | RETENTION-7D-20261102. 설계·HTML v3.1에 기록, 실제 삭제/제품 구현 없음 |
 | 2026-11-02 | 5개 스펙·18 WI의 근거 확보/자동 정리 계약 갱신, 의존성/실행 상태 유지 | 사용자: 근거 활용 시 서버 요청·로컬 사진 하루/일주일 삭제 | EVIDENCE-RETENTION-20261102. 사진 삭제/제품 구현 없음. 기본 보관 기간 답변 대기 |
