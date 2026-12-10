@@ -54,9 +54,9 @@
 ## 기능 전체 완료 기록
 
 - 마지막 통합 workitem과 검증·리뷰 결과 링크: [WI-01](workitem/wi-01.md#검증-결과)
-- 모든 workitem 완료 확인: [PR 기록](workitem/wi-01.md#pr-기록)
-- 기능 AC별 최종 충족 여부·남은 제한: WI-01에서 기록한다.
-- 부모 세션의 완료 판단·일시·공유 위치: PR 기록에서 확인한다.
+- 모든 workitem 완료 확인: [#127](https://github.com/kjyook/runners_hi_vision_ai/pull/127) develop 병합
+- 기능 AC별 최종 충족 여부·남은 제한: AC-01~03 통과. 운영 태블릿과 물리 권한 창은 별도 검증.
+- 부모 세션의 완료 판단·일시·공유 위치: 2026-12-10, develop `743aba0fcd948905ac6384f147934509632bea97`.
 
 ## 변경 영향과 승인
 
