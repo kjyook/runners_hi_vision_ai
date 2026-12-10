@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { AuthController, type AuthSnapshot } from "./auth/controller";
 import { createAuthTransport } from "./auth/transport";
 import { RosterWorkspace } from "./roster/workspace";
@@ -8,6 +8,7 @@ import { StudyWorkspaceController } from "./study/controller";
 import { StudentStudyWorkspace } from "./study/workspace";
 import { PhotoRetentionController } from "./capture/retention-controller";
 import { StudentCaptureWorkspace } from "./capture/workspace";
+import type { ResumeCaptureAfterRejectedEnd } from "./capture/workspace-controller";
 import type { LoginSessionView, ServiceRole } from "@runners-high/contracts";
 import { SupervisionApp } from "./supervision-ui/app";
 import { StudentApp } from "./student-ui/app";
@@ -37,15 +38,21 @@ export function App() {
   const [controller, setController] = useState<AuthController | null>(null);
   const [study, setStudy] = useState<StudyWorkspaceController | null>(null);
   const [retention, setRetention] = useState<PhotoRetentionController | null>(null);
+  const prepareLegacyStudy = useRef<(() => Promise<boolean>) | null>(null);
+  const stopLegacyCapture = useRef<(() => Promise<ResumeCaptureAfterRejectedEnd | null>) | null>(null);
+  const [legacyCaptureReady, setLegacyCaptureReady] = useState(false);
   const [revalidatingSession, setRevalidatingSession] = useState<LoginSessionView | null>(null);
   const auth = useSyncExternalStore(controller?.subscribe ?? initialSubscribe, controller?.getSnapshot ?? initialState, initialState);
   const [loginId, setLoginId] = useState("");
   const [password, setPassword] = useState("");
   useEffect(() => {
     // The effect owns its controller, including Strict Mode / hot-reload setup-cleanup cycles.
-    const active = new AuthController(createAuthTransport());
+    const active = new AuthController(createAuthTransport(), undefined, () => {
+      const state = activeStudy.getSnapshot().study.snapshot?.session?.state;
+      return state === "active" || state === "paused";
+    });
     // The study host observes auth synchronously and survives a same-login refresh.
-    const activeStudy = new StudyWorkspaceController({ auth: active });
+    const activeStudy: StudyWorkspaceController = new StudyWorkspaceController({ auth: active });
     const activeRetention = new PhotoRetentionController({ auth: active, study: activeStudy });
     setRetention(activeRetention);
     setController(active);
@@ -59,7 +66,7 @@ export function App() {
       if (document.visibilityState === "visible" && navigator.onLine) void active.refresh();
     };
     window.addEventListener("focus", refresh);
-    // Put auth in checking before the study and capture listeners can resume.
+    // On return, revalidate the account and let the study controller restore its device connection.
     document.addEventListener("visibilitychange", refresh, true);
     window.addEventListener("online", refresh, true);
     return () => {
@@ -111,7 +118,7 @@ export function App() {
             </li>)}
           </ul> : <div className="empty-membership" role="status"><strong>연결된 학습관 권한이 없습니다.</strong><p>학습관 선생님이나 관리자에게 계정 연결을 요청해 주세요.</p></div>}
           <p className="availability-note">내 권한에 맞는 학습관 기능을 이용할 수 있습니다.</p>
-          <div className="button-row"><button className="secondary-button" type="button" onClick={() => void controller?.refresh()}>권한 다시 확인</button><button className="text-button" type="button" onClick={() => void controller?.logout()}>로그아웃</button></div>
+          <div className="button-row">{!auth.session.memberships.some(m => m.role === "student") && <button className="secondary-button" type="button" onClick={() => void controller?.refresh()}>권한 다시 확인</button>}<button className="text-button" type="button" onClick={() => void controller?.logout()}>로그아웃</button></div>
         </> : <>
           <div className="card-heading"><span className="eyebrow">학습관 서비스</span><h2 id="auth-title">로그인</h2><p>발급받은 아이디와 비밀번호를 입력해 주세요.</p></div>
           {canLogin ? <form onSubmit={submit}>
@@ -136,8 +143,10 @@ export function App() {
       {auth.phase === "signed_in" && auth.session && <RosterWorkspace key={auth.session.accountId} session={auth.session} onRelogin={() => void controller?.logout()} />}
       {auth.phase === "signed_in" && auth.session && <TeacherObservationsWorkspace session={auth.session} />}
       {auth.phase === "signed_in" && auth.session && <TeacherReportWorkspace session={auth.session} />}
-      {study && <StudentStudyWorkspace controller={study} />}
-      {controller && study && retention && <StudentCaptureWorkspace auth={controller} study={study} retention={retention} />}
+      {study && <StudentStudyWorkspace controller={study} canStart={legacyCaptureReady}
+        prepareStart={() => prepareLegacyStudy.current?.()} beforeEnd={() => stopLegacyCapture.current?.()} />}
+      {controller && study && retention && <StudentCaptureWorkspace auth={controller} study={study} retention={retention}
+        prepareStudyStart={prepareLegacyStudy} onStudyStartReady={setLegacyCaptureReady} stopBeforeEnd={stopLegacyCapture} />}
     </main>
     <footer className="site-footer">러너스하이 학습관</footer>
   </div>;

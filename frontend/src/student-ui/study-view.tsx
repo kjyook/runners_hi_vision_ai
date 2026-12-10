@@ -17,19 +17,14 @@ import { formatDuration, formatHm, formatPercent, progressText, STATE_TEXT, UNIT
 // 계획·과목·자습/수업은 세션이 생긴 뒤 연결한다(PUT link). 휴식 = 팀 일시정지. 판독은 1분마다 감독관 최신 상태로 보낸다.
 
 const ISSUE_TEXT: Readonly<Record<string, string>> = {
-  unauthenticated: "로그인 시간이 지났어요. 다시 로그인해 주세요.",
   forbidden: "이 학생의 학습을 시작할 권한이 없어요.",
-  device_denied: "이 기기의 연결 권한을 확인할 수 없어요. 다시 연결해 주세요.",
-  connection_expired: "기기 연결 시간이 지났어요. 다시 연결해 주세요.",
-  connection_disconnected: "기기 연결이 해제됐어요. 다시 연결해 주세요.",
-  capacity_exceeded: "지금은 새 기기를 연결할 수 없어요. 학습관에 문의해 주세요.",
+  registration_revoked: "이 기기의 등록이 해제됐어요. 학습관에 문의해 주세요.",
   writer_conflict: "다른 탭이나 기기에서 시작한 학습이에요.",
   session_conflict: "현재 학습이 바뀌었어요. 상태를 확인해 주세요.",
   revision_conflict: "다른 요청이 먼저 처리됐어요. 상태를 확인해 주세요.",
   invalid_transition: "지금 상태에서는 할 수 없는 요청이에요.",
-  network_error: "인터넷 연결을 확인해 주세요.",
-  timeout: "응답이 늦어지고 있어요. 결과를 확인한 뒤 다시 시도해 주세요.",
 };
+const manualCaptureRehearsal = import.meta.env.DEV && import.meta.env.VITE_MANUAL_CAPTURE_REHEARSAL === "true";
 const ACTION_TEXT = { start: "학습 시작", pause: "휴식하기", resume: "휴식 끝내기", end: "학습 끝내기" } as const;
 
 export function StudyView({ auth, retention }: { auth: AuthController; retention: PhotoRetentionController }) {
@@ -45,6 +40,10 @@ export function StudyView({ auth, retention }: { auth: AuthController; retention
   const [linkError, setLinkError] = useState<string | null>(null);
   const stopCaptureBeforeEnd = useRef<(() => Promise<ResumeCaptureAfterRejectedEnd | null>) | null>(null);
   const pendingLink = useRef<SessionLinkRequest | null>(null);
+  const prepareCaptureBeforeStart = useRef<(() => Promise<boolean>) | null>(null);
+  const [startNotice, setStartNotice] = useState(false);
+  const [fallbackEnding, setFallbackEnding] = useState(false);
+  const [captureStartReady, setCaptureStartReady] = useState(false);
 
   // 시작 전에 고른 계획·유형을 새 팀 세션에 붙인다.
   useEffect(() => {
@@ -63,7 +62,26 @@ export function StudyView({ auth, retention }: { auth: AuthController; retention
   }, [reporter, team?.sessionId, team?.state]);
   const report = useSyncExternalStore(reporter.subscribe, reporter.getSnapshot, reporter.getSnapshot);
 
+  useEffect(() => {
+    if (load.kind !== "error") return;
+    const timer = window.setTimeout(reload, 5_000);
+    return () => window.clearTimeout(timer);
+  }, [load, reload]);
+
+  const beforeEnd: BeforeStudyEnd = () => stopCaptureBeforeEnd.current?.();
+  const endWhileDetailsUnavailable = async () => {
+    if (!team || fallbackEnding) return;
+    setFallbackEnding(true);
+    try { await endStudySession(study, team.sessionId, beforeEnd); }
+    finally { setFallbackEnding(false); }
+  };
+  const canStart = (manualCaptureRehearsal || captureStartReady) && ws.study.allowedActions.includes("start");
   const start = async (link: SessionLinkRequest) => {
+    setStartNotice(false);
+    if (!manualCaptureRehearsal && !await prepareCaptureBeforeStart.current?.()) {
+      setStartNotice(true);
+      return;
+    }
     setFinished(null);
     pendingLink.current = link;
     if (!(await study.command("start"))) pendingLink.current = null;
@@ -73,25 +91,33 @@ export function StudyView({ auth, retention }: { auth: AuthController; retention
     <div className={styles.grid2}>
       <div className={styles.stack}>
         <DeviceStatus />
-        <LoadView load={load} onRetry={reload}>
+        {load.kind !== "ready" && team?.state && team.state !== "ended"
+          ? <Card title="내 학습">
+              <button type="button" className={cx(styles.btn, styles.btnDark)}
+                disabled={fallbackEnding || !ws.study.allowedActions.includes("end")}
+                onClick={() => void endWhileDetailsUnavailable()}>{ACTION_TEXT.end}</button>
+            </Card>
+          : load.kind === "error"
+            ? <StartForm plans={[]} subjects={[]} canStart={canStart} onStart={start} />
+            : <LoadView load={load}>
           {(d) => d.session && d.session.state !== "ended"
             ? <ActiveSession key={d.session.sessionId} session={d.session} plans={d.plans} subjects={d.subjects} onChanged={reload}
-                beforeEnd={() => stopCaptureBeforeEnd.current?.()}
+                beforeEnd={beforeEnd}
                 onFinished={(s) => { setFinished(s); reload(); }} />
             : <>
-                <StartForm plans={d.plans} subjects={d.subjects} canStart={ws.study.allowedActions.includes("start")} onStart={start} />
+                <StartForm plans={d.plans} subjects={d.subjects} canStart={canStart} onStart={start} />
                 {finished ? <SummaryCard session={finished} /> : <GuideCard />}
               </>}
-        </LoadView>
+        </LoadView>}
+        {startNotice && <p className={cx(styles.small, styles.muted)} role="status">학습을 시작하려면 이 기기의 저장 폴더가 필요해요.</p>}
         {linkError && <p className={styles.error} role="alert">{linkError}</p>}
       </div>
       <Card title="카메라 측정" extra={<span className={cx(styles.small, styles.muted)}>{reportText(report.phase, report.lastSentAt)}</span>}>
         <EstimateNote>사진은 이 기기에만 저장돼요. 감독관에게는 사진 없이 다섯 관찰 값과 사진 ID만 1분마다 전달돼요.</EstimateNote>
         <div style={{ marginTop: 10 }}>
-          <StudentCaptureWorkspace auth={auth} study={study} retention={retention} stopBeforeEnd={stopCaptureBeforeEnd}
+          <StudentCaptureWorkspace auth={auth} study={study} retention={retention} stopBeforeEnd={stopCaptureBeforeEnd} prepareStudyStart={manualCaptureRehearsal ? undefined : prepareCaptureBeforeStart} onStudyStartReady={setCaptureStartReady}
             onObservation={(envelope, capture) => reporter.observe(envelope, capture)} />
         </div>
-        {report.phase === "failed" && <p className={cx(styles.small, styles.error)}>감독관 상태 보고 재시도 중: {report.issue}</p>}
       </Card>
     </div>
   );
@@ -112,12 +138,9 @@ function DeviceStatus() {
   const ending = s.phase === "sending" && s.pendingCommand?.kind === "end";
   const label = ending ? "학습 종료 처리 중"
     : connected ? "학습 기기 연결됨"
-    : s.phase === "uncertain" ? "요청 결과 확인 필요"
-    : ws.phase === "connecting" ? "기기 연결 확인 중"
-    : ws.phase === "checking" ? "로그인 권한 확인 중"
+    : s.phase === "uncertain" ? "요청 결과 확인 중"
     : ws.phase === "no_membership" ? "학생 학습 권한 없음"
-    : ws.phase === "disconnected" ? "학습 연결 중단"
-    : s.phase === "loading" ? "학습 상태 확인 중" : "학습 연결 확인 필요";
+    : "학습 기기 연결 중";
   const issue = ws.issue ?? s.issue;
   return (
     <div className={styles.card} style={{ padding: 14, gap: 8 }}>
@@ -129,13 +152,11 @@ function DeviceStatus() {
               {ws.memberships.map((m) => <option key={m.membershipId} value={m.membershipId}>{m.facilityName}</option>)}
             </select>
           )}
-          {s.pendingCommand && <button type="button" className={cx(styles.btn, styles.btnSm)} disabled={ws.phase !== "connected" || s.phase === "sending"} onClick={() => void study.retryPending()}>같은 요청 다시 확인</button>}
-          <button type="button" className={cx(styles.btn, styles.btnSm)} disabled={ws.phase === "connecting" || ws.phase === "checking" || s.phase === "sending"} onClick={() => void study.refresh()}>{ws.phase === "connected" ? "상태 다시 확인" : "다시 연결"}</button>
         </div>
       </div>
       {s.controlledElsewhere && <p className={cx(styles.small, styles.muted)}>다른 탭이나 기기에서 시작한 학습이에요. 그 화면에서 이어 가거나, 여기서 종료한 뒤 새로 시작할 수 있어요.</p>}
-      {s.phase === "uncertain" && <p className={cx(styles.small, styles.muted)} role="status">요청이 저장됐을 수 있어요. 같은 요청을 다시 확인해도 중복 학습이 생기지 않아요.</p>}
-      {issue && <p className={cx(styles.small, styles.error)} role="alert">{ISSUE_TEXT[issue] ?? "처리 결과를 확인하지 못했어요. 상태를 다시 확인해 주세요."}</p>}
+      {issue && ["forbidden", "registration_revoked", "writer_conflict", "session_conflict", "revision_conflict", "invalid_transition"].includes(issue)
+        && <p className={cx(styles.small, styles.error)} role="alert">{ISSUE_TEXT[issue] ?? "학습관에 문의해 주세요."}</p>}
     </div>
   );
 }
@@ -145,7 +166,7 @@ function GuideCard() {
     <Card title="학습 세션 안내">
       <ul className={cx(styles.small, styles.muted)} style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6 }}>
         <li>학습을 시작하면 공부시간이, 휴식을 빼면 순공시간이 기록돼요.</li>
-        <li>카메라를 준비하면 AI 가 다섯 가지 관찰(자리·휴대폰·고개 숙임·읽기·쓰기·엎드림)로 몰입을 추정해요.</li>
+        <li>학습을 시작하면 AI가 다섯 가지 관찰(자리·휴대폰·고개 숙임·읽기·쓰기·엎드림)로 몰입을 추정해요.</li>
         <li>사진 원본은 이 기기에만 저장되고, 서버에는 사진 ID 와 판독 값만 보내요.</li>
         <li>진도는 원할 때 입력해요. 강제 팝업은 없어요.</li>
       </ul>
@@ -249,10 +270,10 @@ function ActiveSession({ session, plans, subjects, onChanged, onFinished, before
       const result = await endStudySession(study, session.sessionId, beforeEnd);
       if (result === "ended") { onFinished(await api.session(session.sessionId)); return; }
       setError({
-        pending: "종료 결과를 확인하지 못했어요. 위에서 같은 요청을 다시 확인해 주세요.",
+        pending: "학습 종료 결과를 자동으로 확인하고 있어요.",
         restored: "학습 종료가 처리되지 않아 촬영을 다시 시작했어요. 학습 끝내기를 다시 누를 수 있어요.",
-        rejected: "종료 요청이 처리되지 않았어요. 연결 상태를 확인한 뒤 다시 종료하거나, 카메라 측정에서 촬영을 다시 준비해 주세요.",
-        changed: "현재 학습 상태가 바뀌었어요. 위에서 상태를 다시 확인해 주세요.",
+        rejected: "학습 종료가 처리되지 않았어요. 학습 끝내기를 다시 눌러 주세요.",
+        changed: "현재 학습 상태가 바뀌었어요.",
       }[result]);
       return;
     }
@@ -278,7 +299,7 @@ function ActiveSession({ session, plans, subjects, onChanged, onFinished, before
             ))}
             <button type="button" className={cx(styles.btn, styles.btnSm)} onClick={() => setEditing((v) => !v)}>{editing ? "닫기" : "계획 바꾸기"}</button>
           </div>
-          {allowed.length === 0 && ws.study.pendingCommand?.kind !== "end" && <p className={cx(styles.small, styles.muted)}>이 기기에서는 지금 세션을 바꿀 수 없어요. 연결 상태를 확인해 주세요.</p>}
+          {allowed.length === 0 && ws.study.pendingCommand?.kind !== "end" && <p className={cx(styles.small, styles.muted)}>학습 연결 상태를 자동으로 확인하고 있어요.</p>}
           {error && <p className={styles.error} role="alert">{error}</p>}
           {focus && (
             <p className={cx(styles.small, styles.muted)}>

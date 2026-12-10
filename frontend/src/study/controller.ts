@@ -15,7 +15,7 @@ export interface StudyWorkspaceClock {
   set(callback: () => void, ms: number): unknown;
   clear(handle: unknown): void;
 }
-export interface StudyAuthSource { getSnapshot(): AuthSnapshot; subscribe(listener: () => void): () => void }
+export interface StudyAuthSource { getSnapshot(): AuthSnapshot; subscribe(listener: () => void): () => void; refresh?(): Promise<boolean> }
 export type StudyWorkspacePhase = "signed_out" | "checking" | "no_membership" | "connecting" | "connected" | "disconnected" | "error" | "destroyed";
 export interface StudyWorkspaceState {
   readonly phase: StudyWorkspacePhase;
@@ -71,6 +71,8 @@ export class StudyWorkspaceController {
   private abort: AbortController | null = null;
   private connecting: Promise<void> | null = null;
   private renewTimer: unknown = null;
+  private recoveryTimer: unknown = null;
+  private recoveryDelay = 1_000;
   private expiryTimer: unknown = null;
   private readonly removeEnvironment: () => void;
 
@@ -84,8 +86,14 @@ export class StudyWorkspaceController {
     this.unsubscribeStudy = this.study.subscribe(() => {
       const study = this.study.getSnapshot();
       if (study.phase === "unauthorized") {
-        this.stop(); this.publish({ phase: "error", connection: null, issue: study.issue, study: this.study.getSnapshot() });
-      } else this.publish({ study });
+        this.stop();
+        this.publish({ phase: "error", connection: null, issue: study.issue, study: this.study.getSnapshot() });
+        if (study.issue === "unauthorized") void this.auth.refresh?.();
+        this.scheduleRecovery();
+      } else {
+        this.publish({ study });
+        if (study.phase === "uncertain" && this.authorized()) this.scheduleRecovery();
+      }
     });
     this.unsubscribeAuth = this.auth.subscribe(() => this.updateAuthentication());
     if (options.available === undefined && typeof document !== "undefined" && typeof window !== "undefined") {
@@ -113,7 +121,21 @@ export class StudyWorkspaceController {
   }
   private stop(): void {
     this.generation++; this.abort?.abort(); this.abort = null; this.connecting = null;
-    this.clearTimers(); this.connectionDeadline = -Infinity; this.study.setAvailable(false);
+    this.clearTimers(); this.clearRecovery(); this.connectionDeadline = -Infinity; this.study.setAvailable(false);
+  }
+  private clearRecovery(): void {
+    if (this.recoveryTimer !== null) this.clock.clear(this.recoveryTimer);
+    this.recoveryTimer = null;
+  }
+  private scheduleRecovery(): void {
+    if (this.recoveryTimer !== null || !this.authReady || !this.available || this.disposed || !this.selected) return;
+    const delay = this.recoveryDelay;
+    this.recoveryDelay = Math.min(30_000, delay * 2);
+    this.recoveryTimer = this.clock.set(() => {
+      this.recoveryTimer = null;
+      if (this.authorized()) void this.study.retryPending();
+      else void this.connect();
+    }, delay);
   }
   private clearIdentity(): void {
     this.stop(); this.session = null; this.selected = null; this.registration = null; this.writer = null;
@@ -146,7 +168,8 @@ export class StudyWorkspaceController {
     }
     if (!prior || scopeKey(prior) !== scopeKey(selected)) this.changeSelection(selected);
     this.publish({ memberships, selectedMembershipId: selected.membershipId, issue: null });
-    if (this.available) void this.connect(); else this.publish({ phase: "disconnected", connection: null });
+    if (!this.available) this.publish({ phase: "disconnected", connection: null });
+    else if (!this.authorized() && this.recoveryTimer === null) void this.connect();
   }
   private changeSelection(member: LoginMembership): void {
     this.stop(); this.selected = freeze({ ...member }); this.registration = null; this.writer = null;
@@ -173,7 +196,7 @@ export class StudyWorkspaceController {
   private connectDevice(renewing: boolean): Promise<void> {
     if (this.disposed || !this.authReady || !this.available || !this.selected || !this.session) return Promise.resolve();
     if (this.connecting) return this.connecting;
-    if (!renewing) { this.study.setAvailable(false); this.clearTimers(); this.connectionDeadline = -Infinity; this.publish({ phase: "connecting", connection: null, issue: null }); }
+    if (!renewing) { this.clearRecovery(); this.study.setAvailable(false); this.clearTimers(); this.connectionDeadline = -Infinity; this.publish({ phase: "connecting", connection: null, issue: null }); }
     const epoch = this.generation; const member = this.selected; const controller = new AbortController(); this.abort = controller;
     const current = () => !this.disposed && epoch === this.generation && this.authReady && this.available && this.selected === member && !controller.signal.aborted;
     const scope = { facilityId: member.facilityId, studentId: member.studentId! };
@@ -197,7 +220,9 @@ export class StudyWorkspaceController {
         if (renewing && this.beforeLeaseRenewal.size > 0) {
           await Promise.all([...this.beforeLeaseRenewal].map(listener => listener(controller.signal)));
           if (!current()) return;
-          if (!this.authorized()) { this.closeConnection("connection_expired", "disconnected"); return; }
+          if (!this.authorized()) {
+            this.closeConnection("connection_expired", "disconnected"); this.scheduleRecovery(); return;
+          }
         }
         const registration = this.registration;
         const renewal = renewing ? this.lastConnection?.connectionRevision : undefined;
@@ -219,7 +244,8 @@ export class StudyWorkspaceController {
         if (!Number.isFinite(elapsed) || elapsed < 0 || !Number.isFinite(remaining)) throw new CookieJsonError("invalid_response");
         this.connectRequest = null; this.lastConnection = freeze(connection);
         if (connection.status !== "connected" || remaining <= 0) {
-          this.closeConnection(connection.status === "disconnected" ? "connection_disconnected" : "connection_expired", "disconnected"); return;
+          this.closeConnection(connection.status === "disconnected" ? "connection_disconnected" : "connection_expired", "disconnected");
+          this.scheduleRecovery(); return;
         }
         this.clearTimers(); this.connectionDeadline = this.clock.now() + remaining;
         if (!this.writer) this.writer = this.nextId();
@@ -227,19 +253,36 @@ export class StudyWorkspaceController {
         const previous = this.study.getSnapshot().query;
         if (!previous || Object.keys(query).some((key) => query[key as keyof typeof query] !== previous[key as keyof typeof previous])) this.study.bindIdentity(query);
         this.study.setAvailable(true); this.publish({ phase: "connected", issue: null, connection });
-        this.expiryTimer = this.clock.set(() => { if (!current()) return; this.stop(); this.publish({ phase: "disconnected", connection: null, issue: "connection_expired" }); }, remaining);
+        this.expiryTimer = this.clock.set(() => {
+          if (!current()) return;
+          this.stop(); this.publish({ phase: "disconnected", connection: null, issue: "connection_expired" }); this.scheduleRecovery();
+        }, remaining);
         // Renewal is a connection lease operation; it never creates a study event.
         // Start the capture handover shortly before the midpoint so a stream
         // whose lifetime is half the lease still has time to record a valid STOP.
         const lead = this.beforeLeaseRenewal.size ? Math.min(10_000, Math.floor(remaining / 20)) : 0;
         this.renewTimer = this.clock.set(() => { this.renewTimer = null; if (current()) void this.connectDevice(true); }, Math.max(1, Math.floor(remaining / 2) - lead));
-        if (!renewing) await this.study.refresh();
+        if (!renewing) {
+          await this.study.refresh();
+          if (!current()) return;
+          const phase = this.study.getSnapshot().phase;
+          if (phase === "disconnected" || phase === "error") {
+            this.closeConnection(this.study.getSnapshot().issue ?? "connection_failed", "error"); this.scheduleRecovery();
+            return;
+          }
+        }
+        if (!this.study.getSnapshot().pendingCommand) this.recoveryDelay = 1_000;
       } catch (error) {
         if (!current()) return;
         const code = error instanceof CookieJsonError ? error.code : "network_error";
         if (error instanceof CookieJsonError && error.status !== null) { this.registerRequestId = null; this.connectRequest = null; }
-        if (error instanceof CookieJsonError && error.status !== null && ["proof_required", "device_denied", "version_conflict"].includes(code)) this.registration = null;
+        // Keep the known registration. A denied connection may mean an administrator revoked
+        // the device, so recovery must not create another registration for the same browser.
         this.closeConnection(code, "error");
+        if (code === "unauthenticated") void this.auth.refresh?.();
+        if (["network_error", "timeout", "temporarily_unavailable", "unauthenticated", "csrf_rejected",
+          "proof_required", "device_denied", "version_conflict", "registration_expired", "capacity_exceeded", "not_connected"].includes(code)
+          || error instanceof CookieJsonError && (error.status ?? 0) >= 500) this.scheduleRecovery();
       } finally {
         if (this.abort === controller) this.abort = null;
         if (this.connecting === task) this.connecting = null;

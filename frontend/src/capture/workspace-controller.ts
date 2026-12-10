@@ -76,6 +76,7 @@ export interface CaptureWorkspaceRuntime {
   readonly createDispatcher: (options: DeliveryDispatcherOptions) => Dispatcher;
   readonly maintenance: (store: Pick<LocalPhotoStore, "cleanup">, onFailure: () => void) => PhotoMaintenance;
   readonly chooseFolder: () => Promise<PhotoDirectoryHandle>;
+  readonly cameraPermissionGranted?: () => Promise<boolean>;
 }
 const browserTimer: DeliveryTimer = { now: () => Date.now(), set: (cb, ms) => setTimeout(cb, ms), clear: h => clearTimeout(h as ReturnType<typeof setTimeout>) };
 const evidenceRegistrationsPerRefresh = 8;
@@ -107,6 +108,10 @@ function browserRuntime(): CaptureWorkspaceRuntime {
     createProtocol: options => new CaptureProtocolController(options), createCamera: createBrowserCamera,
     createStore: createLocalPhotoStore, createLocks: createBrowserCaptureLocks,
     createProducer: ports => new StudyCaptureProducer(ports), createBehaviorModel: () => createBrowserBehaviorModelRunner(), createDispatcher: options => new DeliveryDispatcher(options), maintenance: createPhotoMaintenance,
+    async cameraPermissionGranted() {
+      try { return (await navigator.permissions.query({ name: "camera" as PermissionName })).state === "granted"; }
+      catch { return false; }
+    },
     async chooseFolder() {
       const picker = (globalThis as typeof globalThis & { showDirectoryPicker?: (options: {mode: "readwrite"}) => Promise<PhotoDirectoryHandle> }).showDirectoryPicker;
       if (typeof picker !== "function") throw new Error("unsupported");
@@ -221,6 +226,7 @@ interface Options {
   readonly deliverPlanEvents?: boolean;
   /** Explicit migration mode; prepare/storage failure is blocked and never falls back to raw HTTP. */
   readonly intervalSync?: boolean;
+  readonly automaticCapture?: boolean;
   readonly onCaptureAcknowledged?: (event: CaptureAcknowledgement, scope: CaptureDeliveryScope) => void;
   /** SPEC-018-WI-05: 판독 결과를 기기에 저장한 뒤 알린다(감독관 1분 최신 상태 보고용). 저장·전송 동작은 바꾸지 않는다. */
   readonly onObservation?: OnObservation;
@@ -268,6 +274,9 @@ export class CaptureWorkspaceController {
   private refreshTimer: unknown = null;
   private folderOperation = 0;
   private startAttempt: symbol | null = null;
+  private automaticTask: Promise<void> | null = null;
+  private automaticRetryAt = -Infinity;
+  private setupRetryTimer: unknown = null;
   constructor(private readonly options: Options) {
     this.runtime = options.runtime ?? browserRuntime();
     this.available = options.available ?? (typeof document === "undefined" || document.visibilityState !== "hidden" && navigator.onLine);
@@ -421,6 +430,9 @@ export class CaptureWorkspaceController {
   }
   private invalidateSetup(): void {
     this.startAttempt = null;
+    if (this.setupRetryTimer !== null) this.runtime.timer.clear(this.setupRetryTimer);
+    this.setupRetryTimer = null;
+    this.automaticRetryAt = -Infinity;
     this.operation++; this.abort?.abort(); this.abort = null; this.setup = null; this.runtime.settings.cancelPending(); this.folderOperation++;
     this.prepareCaptureAfterRestore = false;
     if (!this.resources && this.state.phase === "preparing") this.publish({ phase: "idle" });
@@ -489,9 +501,11 @@ export class CaptureWorkspaceController {
         }
       }
       this.publish({ visible: !!membership, phase: this.resources ? "ready" : this.setup ? "preparing" : this.state.phase });
-      if (this.resources) this.updateResources(this.resources);
-      else if (restoreDelivery && (this.options.deliverEvidence || this.options.deliverPlanEvents || this.options.intervalSync) && this.grant() && !this.setup)
-        void this.prepareWorkspace(false);
+      if (this.resources) {
+        this.updateResources(this.resources);
+        this.runAutomaticCapture(this.resources);
+      } else if (restoreDelivery && (this.options.deliverEvidence || this.options.deliverPlanEvents || this.options.intervalSync || this.options.automaticCapture)
+        && this.grant() && !this.setup && this.setupRetryTimer === null) void this.prepareWorkspace(false);
     } finally { this.syncing = false; }
   }
   setAvailable(available: boolean): void { if (this.disposed || this.available === available) return; this.available = available; this.synchronize(); }
@@ -553,7 +567,18 @@ export class CaptureWorkspaceController {
         return await this.prepareProtocol(r);
       } catch (error) {
         photos?.close(); delivery?.close(); plans?.close(); details?.close();photoJournal?.close();
-        if (current()) { this.clearResources(); this.publish({ phase: "error", issue: issueCode(error), canCapture: false, camera: "idle", folder: "missing", protocol: emptyProtocol, planPolicy: null, producer: emptyProducer, delivery: emptyDelivery, analysis: emptyAnalysis }); }
+        if (current()) {
+          this.clearResources();
+          const issue = issueCode(error);
+          this.publish({ phase: "error", issue, canCapture: false, camera: "idle", folder: "missing", protocol: emptyProtocol, planPolicy: null, producer: emptyProducer, delivery: emptyDelivery, analysis: emptyAnalysis });
+          if (this.options.automaticCapture && ["unauthorized", "unauthenticated", "device_denied",
+            "network_error", "timeout", "temporarily_unavailable", "dependency_failure", "csrf_rejected"].includes(issue)) {
+            this.setupRetryTimer = this.runtime.timer.set(() => {
+              this.setupRetryTimer = null;
+              this.synchronize();
+            }, 5_000);
+          }
+        }
         return false;
       } finally {
         if (this.setup === task) {
@@ -859,6 +884,13 @@ export class CaptureWorkspaceController {
       r.folder = folder; this.publish({ folder: permitted ? "ready" : "permission_required" }); return;
     }
   }
+  isStudyStartReady = (): boolean => !!this.resources && !this.setup && !!this.grant();
+  /** Only the student's existing Start gesture may open the native folder dialog. */
+  prepareStudyStart(): Promise<boolean> {
+    if (!this.isStudyStartReady()) return Promise.resolve(false);
+    if (this.state.folder === "ready") return Promise.resolve(true);
+    return this.state.folder === "permission_required" ? this.grantFolderPermission() : this.chooseFolder();
+  }
   async chooseFolder(): Promise<boolean> {
     const r = this.resources; if (!r || !this.resourceCurrent(r) || !this.grant()) return false;
     const operation = ++this.folderOperation, epoch = this.epoch;
@@ -963,6 +995,32 @@ export class CaptureWorkspaceController {
       const finish = () => { this.runtime.timer.clear(timer); signal.removeEventListener("abort", finish); resolve(); };
       const timer = this.runtime.timer.set(finish, waitMs);
       signal.addEventListener("abort", finish, { once: true });
+    });
+  }
+  private runAutomaticCapture(r: Resources): void {
+    if (!this.options.automaticCapture || this.setup || this.automaticTask || this.startAttempt || this.renewalAttempt
+      || this.waitingForEndStop || this.state.folder !== "ready" || !this.binding()
+      || this.runtime.monotonicNow() < this.automaticRetryAt) return;
+    const phase = r.producer.getSnapshot().phase;
+    if (phase === "running" || phase === "acquiring") return;
+    const epoch = this.epoch, stopGeneration = this.stopGeneration;
+    const current = () => this.resourceCurrent(r) && epoch === this.epoch && stopGeneration === this.stopGeneration
+      && !this.waitingForEndStop && !this.renewalAttempt && !!this.binding();
+    this.automaticTask = Promise.resolve().then(async () => {
+      if (this.state.issue === "permission_denied") {
+        if (!await this.runtime.cameraPermissionGranted?.() || !current()) return;
+        this.publish({ issue: null });
+      }
+      await r.producer.whenPlanSettled();
+      await r.producer.whenWorkSettled?.();
+      if (!current() || !await this.prepareProtocol(r) || !current()) return;
+      if (!await this.openCamera(r, current) || !current()) return;
+      await this.beginCapture(r);
+    }).catch(error => {
+      if (current()) this.publish({ issue: issueCode(error) });
+    }).finally(() => {
+      this.automaticTask = null;
+      if (current()) this.automaticRetryAt = this.runtime.monotonicNow() + 5_000;
     });
   }
   private async continueCapture(r: Resources, renewal: CaptureRenewal): Promise<void> {
@@ -1113,7 +1171,7 @@ export class CaptureWorkspaceController {
       this.waitingForEndStop = false;
       if (this.resources) this.updateResources(this.resources);
     }
-    return wasCapturing ? async () => {
+    return wasCapturing && !this.options.automaticCapture ? async () => {
       const stillOriginal = () => this.stopGeneration === stopGeneration && this.resourceCurrent(r)
         && r.folder === folder && sameBinding(binding, this.binding()) && this.connectionAvailable() && !browserOffline();
       if (!stillOriginal()) return false;

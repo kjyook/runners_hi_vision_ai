@@ -27,8 +27,12 @@ test("a verified empty membership list is signed in, not a connection failure", 
   await h.controller.refresh(); assert.equal(h.controller.getSnapshot().phase, "signed_in");
   assert.deepEqual(h.controller.getSnapshot().session.memberships, []); h.controller.destroy();
 });
-test("refresh failure hides previous personal data and remains an error, not empty permissions", async () => {
-  const h = harness(); await h.controller.login("student.a", "password");
+test("teacher refresh failure hides previous personal data and remains an error", async () => {
+  const h = harness({ login: async () => {
+    const teacher = session();
+    return { ...teacher, memberships: [{ ...teacher.memberships[0], role: "teacher", studentId: null }] };
+  } });
+  await h.controller.login("student.a", "password");
   h.transport.session = async () => { throw new AuthClientError("temporarily_unavailable"); };
   await h.controller.refresh(); assert.equal(h.controller.getSnapshot().phase, "error");
   assert.equal(h.controller.getSnapshot().session, null); assert.equal(h.controller.getSnapshot().issue, "temporarily_unavailable");
@@ -102,4 +106,35 @@ test("logout requested by a state subscriber cannot be overtaken by an unsent lo
   h.controller.subscribe(() => { if (h.controller.getSnapshot().phase === "signing_in") logout = h.controller.logout(); });
   assert.equal(await h.controller.login("student.a", "password"), false); assert.equal(await logout, true);
   assert.equal(logins, 0); assert.equal(logouts, 1); assert.equal(h.controller.getSnapshot().phase, "signed_out");
+});
+
+test("a student's transient refresh stays in the study and retries until the server confirms the session", async () => {
+  const time = clock();
+  const original = { ...session(), expiresAt: new Date(START + 300_000).toISOString() };
+  let attempts = 0;
+  const controller = new AuthController({
+    login: async () => original,
+    session: async () => {
+      attempts++;
+      if (attempts === 1) throw new AuthClientError("temporarily_unavailable");
+      if (attempts === 2) return { ...original, expiresAt: new Date(START + 360_000).toISOString() };
+      return null;
+    },
+    logout: async () => {},
+  }, time.port, () => true);
+  try {
+    await controller.login("student.a", "password");
+    const phases = [];
+    controller.subscribe(() => phases.push(controller.getSnapshot().phase));
+    assert.equal(await controller.refresh(), false);
+    assert.equal(controller.getSnapshot().phase, "signed_in");
+    time.advance(5_000);
+    await Promise.resolve();
+    assert.equal(attempts, 2);
+    assert.equal(controller.getSnapshot().session.expiresAt, new Date(START + 360_000).toISOString());
+    await controller.refresh();
+    assert.deepEqual(phases, ["signed_in", "signed_out"]);
+    assert.equal(controller.getSnapshot().issue, "session_expired");
+    assert.equal(time.timers.size, 0);
+  } finally { controller.destroy(); }
 });

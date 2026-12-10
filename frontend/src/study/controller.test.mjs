@@ -73,7 +73,11 @@ test('lease renewal uses monotonic server interval and failure closes existing p
  let fail=false;const h=harness(t,{connect:async(id,body,_signal,revision)=>{
   if(fail)throw new CookieJsonError('network_error');return{schemaVersion:1,deviceId:id,facilityId:body.facilityId,studentId:body.studentId,registrationRevision:1,connectionRevision:revision,connectedAt:at,expiresAt:'2026-11-03T00:00:00.100Z',disconnectedAt:null,checkedAt:at,status:'connected'};
  }});await flush();await h.host.command('start');assert.ok(h.host.captureBinding());h.clock.advance(50);await flush();assert.equal(h.calls.connect.length,2);assert.ok(h.host.captureBinding());
- fail=true;h.clock.advance(50);await flush();assert.equal(h.host.getSnapshot().phase,'error');assert.equal(h.host.captureBinding(),null);assert.equal(h.clock.timers.size,0);
+ fail=true;h.clock.advance(50);await flush();assert.equal(h.host.getSnapshot().phase,'error');assert.equal(h.host.captureBinding(),null);assert.equal(h.clock.timers.size,1);
+ fail=false;h.clock.advance(1000);await flush();
+ assert.equal(h.calls.connect.length,4);
+ assert.equal(h.calls.connect.at(-1).body.renewalOfConnectionRevision,undefined);
+ assert.ok(h.host.captureBinding());
 });
 test('automatic renewal waits for the prior capture boundary and aborts it on disconnect', async t=>{
  const h=harness(t);await flush();await h.host.command('start');
@@ -128,19 +132,27 @@ test('expired-in-flight lease response cannot enable the study controller',async
   clock.value+=200;return{schemaVersion:1,deviceId:id,facilityId:body.facilityId,studentId:body.studentId,registrationRevision:1,connectionRevision:revision,connectedAt:at,expiresAt:'2026-11-03T00:00:00.100Z',disconnectedAt:null,checkedAt:at,status:'connected'};
  }});clock=h.clock;await flush();assert.equal(h.host.getSnapshot().issue,'connection_expired');assert.equal(h.host.captureBinding(),null);assert.equal(h.host.getSnapshot().study.query,null);
 });
-test('server device denial closes the lease and permission instead of renewing an unauthorized controller',async t=>{
- const h=harness(t,{read:async()=>({status:'rejected',reason:'device_denied'})});await flush();assert.equal(h.host.getSnapshot().phase,'error');assert.equal(h.host.getSnapshot().issue,'device_denied');assert.equal(h.host.captureBinding(),null);assert.equal(h.clock.timers.size,0);
+test('server device denial closes authority and never renews the denied lease',async t=>{
+ const h=harness(t,{read:async()=>({status:'rejected',reason:'device_denied'})});
+ await flush();
+ assert.equal(h.host.getSnapshot().phase,'error');
+ assert.equal(h.host.getSnapshot().issue,'device_denied');
+ assert.equal(h.host.captureBinding(),null);
+ h.clock.advance(1000);await flush();
+ assert.equal(h.host.captureBinding(),null);
+ assert.equal(h.calls.connect[1].body.renewalOfConnectionRevision,undefined);
+ assert.equal(h.calls.register.length,1);
 });
-test('definitive device registration denial permits a fresh self-owned registration attempt',async t=>{
+test('device denial retries the same registration without silently replacing a revoked device',async t=>{
  let first=true;const h=harness(t,{connect:async(id,body,_signal,revision)=>{
   if(first){first=false;throw new CookieJsonError('device_denied',403);}
   return{schemaVersion:1,deviceId:id,facilityId:body.facilityId,studentId:body.studentId,registrationRevision:1,connectionRevision:revision,connectedAt:at,expiresAt:'2026-11-03T00:10:00.000Z',disconnectedAt:null,checkedAt:at,status:'connected'};
- }});await flush();await h.host.connect();assert.equal(h.calls.register.length,2);assert.notEqual(h.calls.register[0].body.requestId,h.calls.register[1].body.requestId);assert.equal(h.host.getSnapshot().phase,'connected');
+ }});await flush();h.clock.advance(1000);await flush();assert.equal(h.calls.register.length,1);assert.equal(h.calls.connect[0].id,h.calls.connect[1].id);assert.equal(h.host.getSnapshot().phase,'connected');
 });
 test('connection revision rollback is rejected after suspension while same login stays bound',async t=>{
  const h=harness(t,{connect:async(id,body,_signal,revision)=>({schemaVersion:1,deviceId:id,facilityId:body.facilityId,studentId:body.studentId,registrationRevision:1,connectionRevision:revision===1?2:1,connectedAt:at,expiresAt:'2026-11-03T00:10:00.000Z',disconnectedAt:null,checkedAt:at,status:'connected'})});await flush();h.host.setAvailable(false);h.host.setAvailable(true);await flush();assert.equal(h.host.getSnapshot().issue,'invalid_response');assert.equal(h.host.captureBinding(),null);
 });
-test('lost connect response can acknowledge an expired receipt before a new explicit reconnect',async t=>{
+test('lost connect response can acknowledge an expired receipt before a fresh background connection',async t=>{
  let clock,revision=0;const receipts=new Map();let lost=true;
  const iso=elapsed=>new Date(Date.parse(at)+elapsed).toISOString();
  const h=harness(t,{connect:async(id,body)=>{
@@ -148,8 +160,8 @@ test('lost connect response can acknowledge an expired receipt before a new expl
   const receipt=receipts.get(body.requestId);if(lost){lost=false;throw new CookieJsonError('timeout');}
   return{schemaVersion:1,deviceId:id,facilityId:body.facilityId,studentId:body.studentId,registrationRevision:1,connectionRevision:receipt.revision,connectedAt:iso(receipt.created),expiresAt:iso(receipt.expires),disconnectedAt:null,checkedAt:iso(clock.value),status:clock.value>=receipt.expires?'expired':'connected'};
  }});clock=h.clock;await flush();clock.value=200;await h.host.connect();
- assert.deepEqual(h.calls.connect[0].body,h.calls.connect[1].body);assert.equal(h.host.getSnapshot().phase,'disconnected');assert.equal(h.host.getSnapshot().issue,'connection_expired');assert.equal(h.host.captureBinding(),null);assert.equal(h.clock.timers.size,0);assert.equal(h.calls.connect.length,2);
- await h.host.connect();assert.notEqual(h.calls.connect[2].body.requestId,h.calls.connect[0].body.requestId);assert.equal(h.host.getSnapshot().phase,'connected');
+ assert.deepEqual(h.calls.connect[0].body,h.calls.connect[1].body);assert.equal(h.host.getSnapshot().phase,'disconnected');assert.equal(h.host.getSnapshot().issue,'connection_expired');assert.equal(h.host.captureBinding(),null);assert.equal(h.clock.timers.size,1);assert.equal(h.calls.connect.length,2);
+ h.clock.advance(2000);await flush();assert.notEqual(h.calls.connect[2].body.requestId,h.calls.connect[0].body.requestId);assert.equal(h.host.getSnapshot().phase,'connected');
 });
 test('confirmed disconnected view releases only connection request while keeping uncertain study command and writer',async t=>{
  let clock;const pending=deferred();let calls=0;
@@ -159,8 +171,8 @@ test('confirmed disconnected view releases only connection request while keeping
   if(calls===3)return{...base,disconnectedAt:at,status:'disconnected'};
   return base;
  }});clock=h.clock;await flush();const sent=h.host.command('start');await flush();const original=h.calls.commands[0].body;
- await h.host.connect();await h.host.connect();assert.equal(h.host.getSnapshot().issue,'connection_disconnected');assert.equal(h.host.captureBinding(),null);assert.deepEqual(h.host.getSnapshot().study.pendingCommand,original);assert.equal(clock.timers.size,0);
- assert.deepEqual(h.calls.connect[1].body,h.calls.connect[2].body);await h.host.connect();assert.notEqual(h.calls.connect[3].body.requestId,h.calls.connect[2].body.requestId);
+ await h.host.connect();await h.host.connect();assert.equal(h.host.getSnapshot().issue,'connection_disconnected');assert.equal(h.host.captureBinding(),null);assert.deepEqual(h.host.getSnapshot().study.pendingCommand,original);assert.equal(clock.timers.size,1);
+ assert.deepEqual(h.calls.connect[1].body,h.calls.connect[2].body);clock.advance(2000);await flush();assert.notEqual(h.calls.connect[3].body.requestId,h.calls.connect[2].body.requestId);
  assert.deepEqual(h.host.getSnapshot().study.pendingCommand,original);await h.host.retryPending();assert.deepEqual(h.calls.commands[1].body,original);assert.equal(h.host.captureBinding().clientInstanceId,original.clientInstanceId);
  pending.resolve({status:'retryable_error',reason:'dependency_failure'});await sent;
 });
@@ -188,16 +200,37 @@ test('a terminal view with regressed connection revision does not release the re
   return ++attempt===1?view:{...view,connectionRevision:1,checkedAt:'2026-11-03T00:00:00.200Z',status:'expired'};
  }});await flush();await h.host.connect();await h.host.connect();assert.equal(h.host.getSnapshot().issue,'invalid_response');assert.equal(h.calls.connect[1].body.requestId,h.calls.connect[2].body.requestId);assert.equal(h.host.captureBinding(),null);
 });
-test('a fresh device after terminal registration creates a new identity boundary without transferring an uncertain command',async t=>{
+test('a denied connection keeps its registration and a fresh login fences its uncertain command',async t=>{
  const pending=deferred();let registrations=0,connections=0;
- const h=harness(t,{command:()=>pending.promise,register:async body=>{
-  registrations++;const view={schemaVersion:1,deviceId:registrations<3?'device-old':'device-new',facilityId:body.facilityId,studentId:body.studentId,registrationRevision:1,registeredAt:at,expiresAt:'2026-11-10T00:00:00.000Z',revokedAt:null,checkedAt:at,status:'active'};
-  return registrations===2?{...view,registrationRevision:2,revokedAt:at,status:'revoked'}:view;
- },connect:async(id,body)=>{
-  if(++connections===2)throw new CookieJsonError('device_denied',403);
+ const h=harness(t,{command:()=>pending.promise,register:async body=>({
+  schemaVersion:1,deviceId:++registrations===1?'device-old':'device-new',facilityId:body.facilityId,studentId:body.studentId,registrationRevision:1,registeredAt:at,expiresAt:'2026-11-10T00:00:00.000Z',revokedAt:null,checkedAt:at,status:'active',
+ }),connect:async(id,body)=>{
+  if(++connections>1&&id==='device-old')throw new CookieJsonError('device_denied',403);
   return{schemaVersion:1,deviceId:id,facilityId:body.facilityId,studentId:body.studentId,registrationRevision:1,connectionRevision:connections,connectedAt:at,expiresAt:'2026-11-03T00:10:00.000Z',disconnectedAt:null,checkedAt:at,status:'connected'};
  }});await flush();const sent=h.host.command('start');await flush();const original=h.calls.commands[0].body;
- await h.host.connect();await h.host.connect();assert.equal(h.host.getSnapshot().issue,'registration_revoked');assert.deepEqual(h.host.getSnapshot().study.pendingCommand,original);
- await h.host.connect();assert.equal(h.host.getSnapshot().study.query.deviceId,'device-new');assert.notEqual(h.host.getSnapshot().study.query.clientInstanceId,original.clientInstanceId);assert.equal(h.host.getSnapshot().study.pendingCommand,null);assert.equal(h.host.getSnapshot().study.snapshot.session.deviceId,'device-old');assert.equal(h.host.captureBinding(),null);assert.equal(h.calls.commands.length,1);
- pending.resolve({status:'retryable_error',reason:'dependency_failure'});await sent;assert.equal(h.host.getSnapshot().study.query.deviceId,'device-new');
+ await h.host.connect();h.clock.advance(1000);await flush();
+ assert.equal(h.host.getSnapshot().issue,'device_denied');
+ assert.equal(registrations,1);
+ assert.deepEqual(h.host.getSnapshot().study.pendingCommand,original);
+ h.auth.publish('signed_in',session({authenticatedAt:'2026-11-03T00:01:00.000Z'}));
+ await flush();
+ assert.equal(h.host.getSnapshot().study.query.deviceId,'device-new');
+ assert.notEqual(h.host.getSnapshot().study.query.clientInstanceId,original.clientInstanceId);
+ assert.equal(h.host.getSnapshot().study.pendingCommand,null);
+ assert.equal(h.host.getSnapshot().study.snapshot.session.deviceId,'device-old');
+ assert.equal(h.host.captureBinding(),null);
+ assert.equal(h.calls.commands.length,1);
+ pending.resolve({status:'retryable_error',reason:'dependency_failure'});
+ await sent;
+ assert.equal(h.host.getSnapshot().study.query.deviceId,'device-new');
+});
+
+test("a lost command response is checked again automatically with the original command ID", async t => {
+ const h=harness(t,{command:async()=>{throw new CookieJsonError("timeout");}});
+ await flush();
+ await h.host.command("start");
+ assert.equal(h.host.getSnapshot().study.phase,"uncertain");
+ h.clock.advance(1000);await flush();
+ assert.deepEqual(h.calls.commands[1].body,h.calls.commands[0].body);
+ assert.ok(h.host.captureBinding());
 });
