@@ -19,6 +19,7 @@
 | 작업 | 요청 근거 | 도구·세션·역할 | 수정 영역 | 배정 상태·다음 행동 |
 | --- | --- | --- | --- | --- |
 | REPORT-TIMELINE-PHOTOS-20261209 | 사용자: 1번 개선인 보고 타임라인 구간 선택과 사진 열람 연결, develop 병합 | 부모 /root · 백엔드 구현 담당 · 독립 검증·리뷰 | SPEC-025 v1 WI-01. 부모는 프론트·계약·문서 및 게시, 백엔드 담당은 서버와 통합 시험 | 최신 develop `c30bba9`에서 기존 구현 통합. [작업 기록](../spec/025-report-timeline-photos/workitem/wi-01.md) |
+| STUDY-SERVICE-LOAD-20261210 | 사용자: 첨부 3·4번 부하 고도화와 develop 병합 | 부모 세션 · 보관·관찰 시험 구현 담당 | SPEC-033-WI-01. 보관 실험과 관찰 시험 파일을 나눈다. 통합 검증·기록과 게시를 부모가 맡는다. | [작업 기록](../spec/033-study-service-load/workitem/wi-01.md) |
 | DEVICE-FIRST-SYNC-20261118 | 사용자: ADR-0008·SPEC-012 v1 개발·작업별 PR·독립검증/리뷰 후 순차 병합 | 부모 /root 결과docs·Git·최종게시조율; 제품쓰기 종료 | PR77~82 MERGED·actual551. PR83 f32 CI성공/새P2로미병합→교정7da 독립actual54/native3/0skip·제품APPROVE·일반전체 PASS. root만WI/TODO/이행 수정·원proof보존 | 결과docs-only 동등성·최종 exact역할/gate→새head CI/리뷰·스레드해결·squash. 다음 WI07 실제A/OS폴더/복구/규모 필수. 두worker 읽기전용 준비완료·미착수 |
 | LOCAL-PHOTO-REFERENCES-20261120 | 사용자 직접 사진 저장 정책 변경 승인 | 부모 /root / codex/local-photo-references | SPEC-013 v1의 서버·프런트·문서 | [#84](https://github.com/kjyook/runners_hi_vision_ai/pull/84) 검증·리뷰 통과 및 develop `aee445595d70ad2b2875b35fe70017658244f8b8` 반영. 구현 배정 종료 |
 | LOCAL-PHOTO-REHEARSAL-20261122 | 사용자 승인 종단 리허설·게시 | 부모 /root | SPEC-013 v2 WI-02의 개발 검증·문서 | [#86](https://github.com/kjyook/runners_hi_vision_ai/pull/86) 검증·리뷰 통과 및 develop `00001427f6fd29bcbadc834e2f7b40a98c93eaa8` 반영. 배정 종료 |

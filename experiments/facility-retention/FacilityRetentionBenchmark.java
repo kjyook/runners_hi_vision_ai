@@ -22,6 +22,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -37,7 +38,8 @@ import org.testcontainers.mysql.MySQLContainer;
 /** Cross-revision harness. Run against one checkout's actual job, migrations and report publisher at a time. */
 public final class FacilityRetentionBenchmark {
     private static final int[] EXPIRED = {480, 250, 120, 80, 64, 32, 16, 8};
-    private static final int BATCH = 64;
+    private static final List<Integer> WORKER_COUNTS = List.of(1, 2, 4);
+    private static final int PRESERVED_PER_FACILITY = 4;
     private static final int PUBLISH_COUNT = 24;
     private static final Instant NOW = Instant.parse("2026-12-05T03:00:00Z");
     private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
@@ -48,45 +50,55 @@ public final class FacilityRetentionBenchmark {
     private record Publication(String student, String event, long sequence, long end,
             ReportInputConfiguration config, ReportJobTransactions boundary, String facility) {}
 
-    private static StudyRetentionJob job(String mode, JdbcTemplate jdbc, PlatformTransactionManager manager, Clock jobClock) throws Exception {
+    private record Scenario(int batch, int workers) {}
+    private record PublicationTiming(long startedAt, double durationMs) {}
+
+    private static StudyRetentionJob job(String mode, int batch, JdbcTemplate jdbc,
+            PlatformTransactionManager manager, Clock jobClock) throws Exception {
         var days = new DayStatsService(new NavRepository(jdbc), new NavFrameSource(new StudentNavIntervalReader(jdbc)), CLOCK);
         var policy = new StudyRetentionPolicy(true);
         if (mode.equals("baseline")) {
             var cleanup = StudyRetentionCleanup.class
                     .getDeclaredConstructor(JdbcTemplate.class, PlatformTransactionManager.class, int.class, DayStatsService.class)
-                    .newInstance(jdbc, manager, BATCH, days);
+                    .newInstance(jdbc, manager, batch, days);
             return StudyRetentionJob.class.getDeclaredConstructor(StudyRetentionCleanup.class, StudyRetentionPolicy.class, Clock.class)
                     .newInstance(cleanup, policy, jobClock);
         }
         var queueType = Class.forName("com.runnershigh.service.retention.StudyRetentionQueue");
         var queue = queueType.getDeclaredConstructor(JdbcTemplate.class, PlatformTransactionManager.class).newInstance(jdbc, manager);
         var cleanup = StudyRetentionCleanup.class.getDeclaredConstructor(JdbcTemplate.class, int.class, DayStatsService.class)
-                .newInstance(jdbc, BATCH, days);
+                .newInstance(jdbc, batch, days);
         return StudyRetentionJob.class.getDeclaredConstructor(queueType, StudyRetentionCleanup.class, StudyRetentionPolicy.class, Clock.class)
                 .newInstance(queue, cleanup, policy, jobClock);
     }
 
-    private static List<Publication> seed(JdbcTemplate j, DataSourceTransactionManager tx) {
+    private static List<Publication> seed(JdbcTemplate j, DataSourceTransactionManager tx, int scale) {
         j.update("insert into rhv_account values ('bench','bench','unused','active',1,'2026-01-01 00:00:00.000')");
         j.update("insert into rhv_device_enrollment values ('bench',?,'2026-01-01','2027-01-01',null)", HASH);
         j.execute("create table bench_digits(n int primary key)");
         j.update("insert into bench_digits values(0),(1),(2),(3),(4),(5),(6),(7),(8),(9)");
-        j.execute("create table bench_nums as select a.n*100+b.n*10+c.n n from bench_digits a cross join bench_digits b cross join bench_digits c");
+        j.execute("""
+                create table bench_nums as
+                select a.n*1000+b.n*100+c.n*10+d.n n
+                from bench_digits a cross join bench_digits b cross join bench_digits c cross join bench_digits d
+                """);
         List<Publication> jobs = new ArrayList<>();
         for (int i = 0; i<EXPIRED.length; i++) {
             String f = "f" + i;
             j.update("insert into rhv_facility values (?,?,'active')", f, f);
-            j.update("insert into rhv_student select concat(?,n),?,concat('student',n),'active' from bench_nums where n<?", f+"s", f, EXPIRED[i] + 4);
+            int expired = EXPIRED[i] * scale;
+            int total = expired + PRESERVED_PER_FACILITY;
+            j.update("insert into rhv_student select concat(?,n),?,concat('student',n),'active' from bench_nums where n<?", f+"s", f, total);
             j.update("""
                     insert into rhv_report_student_data(report_id,revision,facility_id,service_date,student_id,
                         record_json,payload_schema,source_kind,payload_hash,summary_hash,detail_hash,semantic_hash,
                         end_event_id,end_input_hash,end_published_at_ms)
                     select concat(?,n),1,?,if(n<?,?,?),concat(?,n),'{}','bounded-student-payload-v1','interval-v1',
                         ?,?,?,?,concat(?,n),?,1 from bench_nums where n<?
-                    """, f+"r", f, EXPIRED[i], STALE, TODAY, f+"s", HASH, HASH, HASH, HASH, f+"end", HASH, EXPIRED[i] + 4);
-            j.update("insert into rhv_report_student_detail select concat(?,n),1,'{}' from bench_nums where n<?", f+"r", EXPIRED[i] + 4);
+                    """, f+"r", f, expired, STALE, TODAY, f+"s", HASH, HASH, HASH, HASH, f+"end", HASH, total);
+            j.update("insert into rhv_report_student_detail select concat(?,n),1,'{}' from bench_nums where n<?", f+"r", total);
             j.update("insert into rhv_report_confirmation select concat(?,n),1,'bench',concat(?,n),1 from bench_nums where n<?",
-                    f+"r", f+"confirm", EXPIRED[i] + 4);
+                    f+"r", f+"confirm", total);
         }
         for (int i = 0; i<PUBLISH_COUNT; i++) {
             String f = "f" + i % EXPIRED.length;
@@ -124,6 +136,13 @@ public final class FacilityRetentionBenchmark {
         return Long.parseLong(j.queryForObject("SHOW GLOBAL STATUS LIKE '" + name+"'", (rs, n) -> rs.getString(2)));
     }
 
+    private static long deadlockCount(JdbcTemplate jdbc) {
+        return jdbc.queryForObject("""
+                SELECT COUNT FROM information_schema.innodb_metrics
+                WHERE NAME = 'lock_deadlocks' AND STATUS = 'enabled'
+                """, Long.class);
+    }
+
     // Checking independent, committed data avoids equating an idle worker with an empty backlog.
     private static int overdue(JdbcTemplate j) {
         return j.queryForObject("select count(*) from rhv_report_student where service_date=?", Integer.class, STALE);
@@ -141,7 +160,7 @@ public final class FacilityRetentionBenchmark {
                 """, TODAY);
     }
 
-    private static void verifyDrained(String mode, StudyRetentionJob job) throws Exception {
+    private static void verifyDrained(String mode, StudyRetentionJob job, AtomicInteger retries) throws Exception {
         if (mode.equals("baseline")) {
             var result = job.runOnce();
             if (result.updated().values().stream().anyMatch(n -> n > 0) || !result.failedPhases().isEmpty()) {
@@ -155,23 +174,28 @@ public final class FacilityRetentionBenchmark {
         Object result = inspect.invoke(job, NOW);
         while (!(boolean) complete.invoke(result)) {
             if (System.nanoTime() >= deadline) throw new AssertionError("incomplete: " + result);
-            job.runOnce();
+            var attempt = job.runOnce();
+            if (!attempt.failedPhases().isEmpty()) retries.incrementAndGet();
             result = inspect.invoke(job, NOW);
         }
     }
 
-    private static void measure(String mode, int workers, int repetition, HikariDataSource ds) throws Exception {
+    private static void measure(String mode, Scenario scenario, int scale, int repetition, int sequence,
+            HikariDataSource ds) throws Exception {
+        int workers = scenario.workers();
         var flyway = Flyway.configure().dataSource(ds).cleanDisabled(false).load();
         flyway.clean();
         flyway.migrate();
         var j = new JdbcTemplate(ds);
         var tx = new DataSourceTransactionManager(ds);
-        var publications = seed(j, tx);
+        var publications = seed(j, tx, scale);
         var expectedRows = preserved(j);
-        if (expectedRows.size() != 32) throw new AssertionError("invalid fixture");
+        int preservedCount = EXPIRED.length * PRESERVED_PER_FACILITY;
+        int expiredCount = Arrays.stream(EXPIRED).sum() * scale;
+        if (expectedRows.size() != preservedCount || overdue(j) != expiredCount) throw new AssertionError("invalid fixture");
         var wallClock = Clock.systemUTC();
         var jobClock = Clock.offset(wallClock, Duration.between(wallClock.instant(), NOW));
-        var job = job(mode, j, tx, jobClock);
+        var job = job(mode, scenario.batch(), j, tx, jobClock);
         var storage = new EndReportStorage(j);
         var intervals = new MysqlStudyIntervalRepository(j, new MysqlStudyIntervalRepository.Limits(1000, 10, 10000000, 10000, 10000000, 50));
         var stopped = new AtomicBoolean(false);
@@ -179,10 +203,12 @@ public final class FacilityRetentionBenchmark {
         var ready = new CountDownLatch(workers + 1);
         var retries = new AtomicInteger();
         List<Future<?>> futures = new ArrayList<>();
-        List<Double> latencies = new ArrayList<>();
+        List<PublicationTiming> timings = new ArrayList<>();
         long oldWait = gauge(j, "Innodb_row_lock_time");
         long oldCount = gauge(j, "Innodb_row_lock_waits");
-        long elapsed;
+        long oldDeadlocks = deadlockCount(j);
+        long begin;
+        long drainedAt;
         try (var threads = Executors.newFixedThreadPool(workers + 1)) {
             try {
                 for (int i = 0;i<workers;i++) futures.add(threads.submit(() -> {
@@ -192,7 +218,8 @@ public final class FacilityRetentionBenchmark {
                         var result = job.runOnce();
                         if (!result.failedPhases().isEmpty()) {
                             if (retries.incrementAndGet() == 1) {
-                                System.out.println("RETRY round=" + repetition+" workers=" + workers+" phases=" + result.failedPhases());
+                                System.out.println("RETRY round=" + repetition + " batch=" + scenario.batch()
+                                        + " workers=" + workers + " phases=" + result.failedPhases());
                                 if (Boolean.getBoolean("retention.lockDiagnostic")) {
                                     System.out.println(j.<String>queryForObject("SHOW ENGINE INNODB STATUS", (rs, n) -> rs.getString("Status")));
                                 }
@@ -210,12 +237,12 @@ public final class FacilityRetentionBenchmark {
                             storage.generate(c, intervals, p.config(), p.student(), p.event(), p.sequence(), p.end(), NOW.toEpochMilli(), 120_000, 10_000);
                             return null;
                         });
-                        latencies.add((System.nanoTime()-before)/1e6);
+                        timings.add(new PublicationTiming(before, (System.nanoTime() - before) / 1e6));
                     }
                     return null;
                 });
                 if (!ready.await(10, TimeUnit.SECONDS)) throw new AssertionError("worker startup");
-                long begin = System.nanoTime();
+                begin = System.nanoTime();
                 start.countDown();
                 while (overdue(j)>0) {
                     for (var f:futures) if (f.isDone()) f.get();
@@ -223,7 +250,7 @@ public final class FacilityRetentionBenchmark {
                     if (System.nanoTime()-begin>TimeUnit.MINUTES.toNanos(2)) throw new AssertionError("did not drain");
                     Thread.sleep(10);
                 }
-                elapsed = System.nanoTime()-begin;
+                drainedAt = System.nanoTime();
                 stopped.set(true);
                 for (var f:futures) f.get(30, TimeUnit.SECONDS);
                 publisher.get(30, TimeUnit.SECONDS);
@@ -239,9 +266,10 @@ public final class FacilityRetentionBenchmark {
         int details = j.queryForObject("select count(*) from rhv_report_student_detail", Integer.class);
         int confirms = j.queryForObject("select count(*) from rhv_report_confirmation", Integer.class);
         int done = j.queryForObject("select count(*) from rhv_study_event where end_report_due_ms is null", Integer.class);
-        if (summaries != 32 + PUBLISH_COUNT || details != summaries || confirms != 32 || done != PUBLISH_COUNT)
+        if (summaries != preservedCount + PUBLISH_COUNT || details != summaries || confirms != preservedCount || done != PUBLISH_COUNT)
             throw new AssertionError("invalid remainder " + List.of(summaries, details, confirms, done));
-        verifyDrained(mode, job);
+        verifyDrained(mode, job, retries);
+        long deadlocks = deadlockCount(j) - oldDeadlocks;
         if (!expectedRows.equals(preserved(j))) throw new AssertionError("valid report contents changed");
         int linked = j.queryForObject("""
                 SELECT COUNT(*) FROM rhv_study_event e JOIN rhv_report_student_data s
@@ -249,11 +277,15 @@ public final class FacilityRetentionBenchmark {
                 WHERE s.record_kind='student' AND e.end_report_due_ms IS NULL
                 """, Integer.class);
         if (linked != PUBLISH_COUNT) throw new AssertionError("published event linkage: " + linked);
-        Collections.sort(latencies);
+        var latencies = timings.stream().map(PublicationTiming::durationMs).sorted().toList();
+        if (latencies.size() != PUBLISH_COUNT) throw new AssertionError("publication timings missing");
+        long concurrentPublications = timings.stream().filter(timing -> timing.startedAt() < drainedAt).count();
         System.out.printf(Locale.ROOT,
-                "BENCH mode=%s round=%d workers=%d drainMs=%.2f lockWaitMs=%d lockWaits=%d publishP95Ms=%.2f expired=%d preserved=32 published=%d retries=%d%n",
-                mode, repetition, workers, elapsed/1e6, wait, waits, latencies.get((int)Math.ceil(PUBLISH_COUNT*.95)-1),
-                Arrays.stream(EXPIRED).sum(), PUBLISH_COUNT, retries.get());
+                "BENCH mode=%s round=%d order=%d scale=%d batch=%d workers=%d drainMs=%.2f lockWaitMs=%d lockWaits=%d publishP95Ms=%.2f expired=%d largestFacility=%d preserved=%d published=%d concurrentPublications=%d retries=%d deadlocks=%d%n",
+                mode, repetition, sequence, scale, scenario.batch(), workers, (drainedAt - begin) / 1e6, wait, waits,
+                latencies.get((int) Math.ceil(PUBLISH_COUNT * .95) - 1), expiredCount,
+                Arrays.stream(EXPIRED).max().orElseThrow() * scale, preservedCount, PUBLISH_COUNT,
+                concurrentPublications, retries.get(), deadlocks);
     }
 
     public static void main(String[] args) throws Exception {
@@ -261,6 +293,20 @@ public final class FacilityRetentionBenchmark {
             throw new IllegalArgumentException("baseline|facility rounds [single worker count]");
         }
         int rounds = Integer.parseInt(args[1]);
+        int scale = Integer.parseInt(System.getProperty("bench.scale", "1"));
+        long shuffleSeed = Long.parseLong(System.getProperty("bench.seed", "20261210"));
+        var batches = Arrays.stream(System.getProperty("bench.batches", "64").split(",", -1))
+                .map(String::trim).mapToInt(Integer::parseInt).boxed().toList();
+        if (rounds < 1 || scale < 1 || scale > 20 || batches.stream().anyMatch(size -> size < 1 || size > 500)
+                || batches.stream().distinct().count() != batches.size()) {
+            throw new IllegalArgumentException("rounds >= 1, scale 1..20, and unique batch sizes 1..500 required");
+        }
+        var workerCounts = args.length == 3 ? List.of(Integer.parseInt(args[2])) : WORKER_COUNTS;
+        if (!WORKER_COUNTS.containsAll(workerCounts)) {
+            throw new IllegalArgumentException("worker count must be 1, 2 or 4");
+        }
+        var scenarios = batches.stream().flatMap(batch -> workerCounts.stream().map(workers -> new Scenario(batch, workers))).toList();
+        var random = new Random(shuffleSeed);
         try (var mysql = new MySQLContainer(IMAGE).withCommand("--skip-log-bin").withDatabaseName("scratch_retention")) {
             mysql.start();
             try (var ds = new HikariDataSource()) {
@@ -270,13 +316,14 @@ public final class FacilityRetentionBenchmark {
                 ds.setMaximumPoolSize(12);
                 ds.setMinimumIdle(8);
                 var j = new JdbcTemplate(ds);
-                System.out.println("ENV mysql=" + j.queryForObject("select version()", String.class)+" java=" + System.getProperty("java.version")+" batch=" + BATCH);
-                measure(args[0], 2, 0, ds);
-                int[][] orders = {{1, 2, 4}, {4, 1, 2}, {2, 4, 1}};
-                if (args.length == 3) orders = new int[][] {{Integer.parseInt(args[2])}};
-                for (int round = 1; round <= rounds; round++) {
-                    for (int workers : orders[(round - 1) % orders.length]) {
-                        measure(args[0], workers, round, ds);
+                j.execute("SET GLOBAL innodb_monitor_enable = 'lock_deadlocks'");
+                System.out.println("ENV mysql=" + j.queryForObject("select version()", String.class)
+                        + " java=" + System.getProperty("java.version") + " pool=12 scale=" + scale + " seed=" + shuffleSeed);
+                for (int round = 0; round <= rounds; round++) {
+                    var order = new ArrayList<>(scenarios);
+                    Collections.shuffle(order, random);
+                    for (int i = 0; i < order.size(); i++) {
+                        measure(args[0], order.get(i), scale, round, i + 1, ds);
                     }
                 }
             }

@@ -10,6 +10,7 @@ import com.runnershigh.service.retention.StudyRetentionJob;
 import static com.runnershigh.service.retention.RetentionPollFixture.pollFacility;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -28,9 +29,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
@@ -38,10 +42,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import static com.runnershigh.service.aggregation.AggregationSupport.*;
@@ -60,6 +67,9 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
             "rabbitmq:4.1.4-management@sha256:294b01e1796a8acede4619f32a1c394fae1f8021e57986ea01aad38dc2a4f502")
             .withExposedPorts(5672).withEnv("RABBITMQ_DEFAULT_USER", "ends").withEnv("RABBITMQ_DEFAULT_PASS", "fixture-only");
     @Autowired EndReportWork work;
+    @Autowired StudyIntervalWorkBudget intervalBudget;
+    @Autowired @Qualifier("studyIntervalBodyBoundary")
+    FilterRegistrationBean<StudyIntervalBodyFilter> intervalBodyBoundary;
 
     @Override boolean retiredSchema() { return true; }
 
@@ -75,6 +85,13 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
 
     @DynamicPropertySource static void endSettings(DynamicPropertyRegistry properties) {
         overrides().forEach((name, value) -> properties.add(name, () -> value));
+        if ("1".equals(System.getenv("RHV_END_REPORT_BURST"))) {
+            // Setup uses one policy and two capture events per closing student. Enlarge
+            // only the fixture's global storage caps so the burst reaches the measured lanes.
+            properties.add("rhv.capture-plan-policies.max-policies", () -> 512);
+            properties.add("rhv.capture-plan-policies.max-requests", () -> 512);
+            properties.add("rhv.capture-plan-events.max-records", () -> 1024);
+        }
     }
 
     private static Map<String, String> overrides() {
@@ -296,6 +313,37 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
             Map<String,Object> end, Map<String,Object> interval) {}
     private record LiveFixture(CaptureClockHttpIntegrationTest.Active device, String csrf, String student) {}
     private record PublishedEnd(String id, long recordedAt) {}
+    private record BatchIdentity(String batchId, String intervalId, long revision, String hash) {
+        static BatchIdentity from(Map<String, Object> submission) {
+            var batch = object(submission.get("batch"));
+            return new BatchIdentity((String) batch.get("batchId"), (String) batch.get("intervalId"),
+                    countValue(batch.get("revision")), StudyIntervalWire.contentHash(batch));
+        }
+    }
+
+    private static final class Rejections {
+        private final AtomicInteger total = new AtomicInteger();
+        private final AtomicInteger firstAttempt = new AtomicInteger();
+        private final Map<String, Integer> reasons = new ConcurrentSkipListMap<>();
+        private final Map<String, Integer> transportFailures = new ConcurrentSkipListMap<>();
+
+        void record(IOException failure) {
+            transportFailures.merge(failure.getClass().getSimpleName(), 1, Integer::sum);
+        }
+
+        void record(Map<String, Object> result, int attempt) {
+            total.incrementAndGet();
+            if (attempt == 0) firstAttempt.incrementAndGet();
+            var reason = result.containsKey("batch") ? object(result.get("batch")).get("reason")
+                    : result.getOrDefault("reason", result.getOrDefault("code", "unknown"));
+            reasons.merge(String.valueOf(reason), 1, Integer::sum);
+        }
+
+        Map<String, Object> summary() {
+            return map("firstAttempt503", firstAttempt.get(), "total503", total.get(), "byResponseReason", reasons,
+                    "transportFailures", transportFailures);
+        }
+    }
     private record BurstPhoto(CaptureClockHttpIntegrationTest.Client admin, String adminCsrf,
             CaptureClockHttpIntegrationTest.Active device, String deviceCsrf,
             Map<String, Object> selection, Map<String, Object> owner, byte[] jpeg) {}
@@ -304,7 +352,7 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
     @EnabledIfEnvironmentVariable(named = "RHV_END_REPORT_BURST", matches = "1")
     void measuresAClassEndingWhileBothQueuesAreActive() throws Exception {
         int studentCount = Integer.parseInt(System.getenv().getOrDefault("RHV_END_REPORT_BURST_STUDENTS", "40"));
-        assertTrue(studentCount >= 8 && studentCount <= 64);
+        assertTrue(studentCount >= 8 && studentCount <= 256, "use 8 to 256 synthetic students");
         var closing = new ArrayList<Closing>();
         var liveStudents = new ArrayList<LiveFixture>();
         for (int i = 0; i < studentCount; i++) {
@@ -327,37 +375,27 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
         var photos = "1".equals(System.getenv("RHV_END_REPORT_BURST_PHOTOS")) ? preparePhotoBurst() : List.<BurstPhoto>of();
 
         var start = new CountDownLatch(1);
-        var endBusy = new AtomicInteger();
-        var intervalBusy = new AtomicInteger();
-        var intervalReceiptBusy = new AtomicInteger();
-        var liveBusy = new AtomicInteger();
+        var endBusy = new Rejections();
+        var intervalBusy = new Rejections();
+        var intervalReceiptBusy = new Rejections();
+        var liveBusy = new Rejections();
+        var maxActiveIntervalSubmissions = new AtomicInteger();
+        var submissionPermits = submissionPermits();
+        int submissionLimit = intervalBudget.submissionLimit();
         var photoEmptyPolls = new AtomicInteger();
         var attempts = new ArrayList<Callable<Long>>();
         for (var row : closing) {
             attempts.add(() -> {
-                start.await();
                 return postWithRetry(row.device().client(), row.csrf(), END, row.end(), 202, endBusy).elapsedMs();
             });
             attempts.add(() -> {
-                start.await();
                 // Release each student's final batch with the same burst of END commands.
                 var sent = postWithRetry(row.device().client(), row.csrf(), SYNC, row.interval(), 202, intervalBusy);
-                String location = sent.reply().headers().firstValue("Location").orElseThrow();
-                for (int check = 0; check < 60; check++) {
-                    var receipt = http.send(row.device().client(), "GET", location, null, null, null);
-                    if (receipt.statusCode() == 200) {
-                        assertEquals("accepted", object(http.body(receipt).get("batch")).get("status"), receipt.body());
-                        return sent.elapsedMs();
-                    }
-                    assertTrue(receipt.statusCode() == 202 || receipt.statusCode() == 503, receipt.body());
-                    if (receipt.statusCode() == 503) intervalReceiptBusy.incrementAndGet();
-                    Thread.sleep(200);
-                }
-                throw new AssertionError("Final observation has not committed");
+                awaitIntervalReceipt(row, sent.reply(), intervalReceiptBusy);
+                return sent.elapsedMs();
             });
         }
         for (var row : liveStudents) attempts.add(() -> {
-            start.await();
             var live = map("schemaVersion", 1, "facilityId", "facility", "studentId", row.student(),
                     "deviceId", row.device().device(), "sessionId", row.device().session(), "reportId", row.student() + "-report",
                     "capturedAt", iso(clock.millis()), "analysis", "ok", "evidenceRef", null,
@@ -366,7 +404,6 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
             return postWithRetry(row.device().client(), row.csrf(), "/api/supervision/live-status", live, 202, liveBusy).elapsedMs();
         });
         for (var photo : photos) attempts.add(() -> {
-            start.await();
             return relayBurstPhoto(photo, photoEmptyPolls);
         });
 
@@ -374,11 +411,23 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
         var reportLatencyByEnd = new LinkedHashMap<String, Long>();
         long elapsed;
         try (var requests = Executors.newVirtualThreadPerTaskExecutor();
-             var scheduler = Executors.newSingleThreadScheduledExecutor()) {
-            var jobs = attempts.stream().map(requests::submit).toList();
+             var scheduler = Executors.newScheduledThreadPool(2)) {
+            var ready = new CountDownLatch(attempts.size());
+            var jobs = attempts.stream().map(task -> requests.submit(() -> {
+                ready.countDown();
+                start.await();
+                return task.call();
+            })).toList();
             scheduler.scheduleWithFixedDelay(work::runDue, 0, 1, TimeUnit.SECONDS);
-            long started = System.nanoTime();
-            start.countDown();
+            scheduler.scheduleWithFixedDelay(() -> maxActiveIntervalSubmissions.accumulateAndGet(
+                    submissionLimit - submissionPermits.availablePermits(), Math::max), 0, 2, TimeUnit.MILLISECONDS);
+            long started;
+            try {
+                assertTrue(ready.await(10, TimeUnit.SECONDS), "all clients must reach the start gate");
+            } finally {
+                started = System.nanoTime();
+                start.countDown();
+            }
             long deadline = started + TimeUnit.SECONDS.toNanos(90);
             // Observe from a separate connection while requests and the report scheduler are active.
             // The stored publication timestamp is the input cutoff, which precedes the report commit.
@@ -405,12 +454,15 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
             intervalLatency.add(completed.get(2 * i + 1));
         }
         var reportLatency = List.copyOf(reportLatencyByEnd.values());
+        long largestIntervalBody = closing.stream().mapToLong(row ->
+                canonical(row.interval()).getBytes(StandardCharsets.UTF_8).length).max().orElseThrow();
         System.out.println("END_BURST_RESULT " + canonical(map("students", studentCount, "liveReports", liveStudents.size(),
                 "published", reportLatency.size(), "wallMs", elapsed, "endP95Ms", p95(endLatency),
                 "intervalAdmissionP95Ms", p95(intervalLatency), "reportP95Ms", p95(reportLatency),
                 "reportMaxMs", reportLatency.stream().mapToLong(Long::longValue).max().orElse(-1),
-                "endTransient503", endBusy.get(), "intervalTransient503", intervalBusy.get(),
-                "intervalReceiptTransient503", intervalReceiptBusy.get(), "liveTransient503", liveBusy.get())));
+                "intervalHttpLimit", submissionLimit, "intervalHttpPeakSampled", maxActiveIntervalSubmissions.get(),
+                "largestIntervalBodyBytes", largestIntervalBody, "end503", endBusy.summary(), "interval503", intervalBusy.summary(),
+                "intervalReceipt503", intervalReceiptBusy.summary(), "live503", liveBusy.summary())));
         if (!photos.isEmpty()) {
             var photoLatency = completed.subList(2 * studentCount + liveStudents.size(), completed.size());
             assertEquals(photos.size(), photoLatency.size());
@@ -419,12 +471,13 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
         }
 
         assertEquals(studentCount, reportLatency.size());
-        assertEquals(0, endBusy.get(), "The queued END burst must be accepted on the first attempt");
-        assertEquals(0, intervalBusy.get(), "The queued interval burst must be accepted on the first attempt");
-        assertEquals(0, intervalReceiptBusy.get(), "Interval receipt reads must be served during the same burst");
+        if (studentCount <= 64) {
+            assertEquals(0, endBusy.total.get(), "The reference END burst must be accepted on the first attempt");
+            assertEquals(0, intervalBusy.total.get(), "The reference interval burst must be accepted on the first attempt");
+            assertEquals(0, intervalReceiptBusy.total.get(), "Interval receipts must be served during the reference burst");
+        }
         assertTrue(reportLatency.stream().allMatch(latency -> latency >= 0), "committed reports must follow their END records");
-        assertEquals(studentCount, rows("rhv_study_interval_revision"));
-        assertEquals(studentCount, rows("rhv_report_student_data WHERE end_event_id IS NOT NULL AND revision=1 AND no_data=FALSE"));
+        assertBurstPersistence(closing);
         assertEquals(liveStudents.size(), rows("rhv_supervision_status_sample WHERE report_id LIKE 'burst-live-%' AND outcome='applied'"));
         assertEquals(0, rows("rhv_study_interval_delivery WHERE delivery_recovery_payload IS NOT NULL"));
         var first = closing.getFirst();
@@ -432,6 +485,83 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
         assertEquals("duplicate", http.body(duplicate).get("status"));
         work.runDue();
         assertEquals(studentCount, published());
+        // Simulate lost device responses: send the same frozen payload again after it has committed.
+        for (var row : closing) {
+            var replay = http.send(row.device().client(), "POST", SYNC, canonical(row.interval()), row.csrf(), "application/json");
+            assertTrue(replay.statusCode() == 200 || replay.statusCode() == 201, replay.body());
+            assertIntervalReceipt(row, replay);
+        }
+        assertBurstPersistence(closing);
+        System.out.println("END_BURST_INTEGRITY " + canonical(map("students", studentCount, "intervalReplays", closing.size(),
+                "missingOrDuplicateIntervals", 0, "missingOrDuplicateEndReports", 0)));
+    }
+
+    private void assertBurstPersistence(List<Closing> closing) {
+        var expectedBatches = new LinkedHashMap<String, BatchIdentity>();
+        var expectedEnds = new LinkedHashMap<String, String>();
+        for (var row : closing) {
+            String student = (String) row.end().get("studentId");
+            expectedBatches.put(student, BatchIdentity.from(row.interval()));
+            expectedEnds.put(student, (String) row.end().get("commandId"));
+        }
+        var storedBatches = new LinkedHashMap<String, BatchIdentity>();
+        jdbc.query("SELECT student_id, batch_id, interval_id, interval_revision, content_hash FROM rhv_study_interval_revision", row -> {
+            assertNull(storedBatches.put(row.getString(1), new BatchIdentity(row.getString(2), row.getString(3), row.getLong(4), row.getString(5))),
+                    "a student must have exactly one final interval");
+        });
+        assertEquals(expectedBatches, storedBatches);
+        var storedEnds = new LinkedHashMap<String, String>();
+        jdbc.query("""
+                SELECT e.student_id, e.command_id, r.revision, r.no_data, r.student_id
+                FROM rhv_study_event e
+                LEFT JOIN rhv_report_student_data r ON r.end_event_id=e.event_id AND r.record_kind='student'
+                WHERE e.event_revision=1 AND e.command_id LIKE 'burst-student-%-end'
+                """, row -> {
+            String student = row.getString(1);
+            assertEquals(student, row.getString(5), "the END must have a report owned by the same student");
+            assertEquals(1, row.getLong(3), "the final interval must be present at first publication");
+            assertFalse(row.getBoolean(4), "the report must include its initial observation");
+            assertNull(storedEnds.put(student, row.getString(2)), "a student must have exactly one END and publication");
+        });
+        assertEquals(expectedEnds, storedEnds);
+    }
+
+    private Semaphore submissionPermits() {
+        return (Semaphore) Objects.requireNonNull(ReflectionTestUtils.getField(intervalBodyBoundary.getFilter(), "submissionPermits"));
+    }
+
+    private void awaitIntervalReceipt(Closing row, HttpResponse<String> accepted, Rejections receiptBusy) throws Exception {
+        if (accepted.statusCode() == 200 || accepted.statusCode() == 201) {
+            assertIntervalReceipt(row, accepted);
+            return;
+        }
+        assertEquals(BatchIdentity.from(row.interval()).batchId(), http.body(accepted).get("batchId"));
+        String location = accepted.headers().firstValue("Location").orElseThrow();
+        assertEquals(BASE + "/deliveries/" + StudyIntervalQueue.deliveryId(row.interval()), location);
+        for (int check = 0; check < 60; check++) {
+            try {
+                var receipt = http.send(row.device().client(), "GET", location, null, null, null);
+                if (receipt.statusCode() == 200) {
+                    assertIntervalReceipt(row, receipt);
+                    return;
+                }
+                assertTrue(receipt.statusCode() == 202 || receipt.statusCode() == 503, receipt.body());
+                if (receipt.statusCode() == 503) receiptBusy.record(http.body(receipt), check);
+            } catch (IOException failure) {
+                receiptBusy.record(failure);
+            }
+            Thread.sleep(200);
+        }
+        throw new AssertionError("Final observation has not committed: " + BatchIdentity.from(row.interval()).batchId());
+    }
+
+    private void assertIntervalReceipt(Closing row, HttpResponse<String> response) {
+        var body = object(http.body(response).get("batch"));
+        assertTrue(member(body.get("status"), "accepted", "duplicate"), response.body());
+        var receipt = object(body.get("receipt"));
+        assertEquals(BatchIdentity.from(row.interval()),
+                new BatchIdentity((String) receipt.get("batchId"), (String) receipt.get("intervalId"),
+                        countValue(receipt.get("revision")), (String) receipt.get("contentHash")));
     }
 
     private List<BurstPhoto> preparePhotoBurst() throws Exception {
@@ -539,25 +669,34 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
     private record TimedReply(long elapsedMs, HttpResponse<String> reply) {}
 
     private TimedReply postWithRetry(CaptureClockHttpIntegrationTest.Client client, String csrf,
-            String path, Object body, int expected, AtomicInteger busy) throws Exception {
+            String path, Object body, int expected, Rejections busy) throws Exception {
         long started = System.nanoTime();
         String packet = canonical(body);
         boolean ending = END.equals(path);
         var endBackoff = List.of(150, 350, 750, 1500, 3000, 5000);
-        int maxAttempts = ending ? endBackoff.size() + 1 : 25;
+        boolean interval = SYNC.equals(path);
+        int maxAttempts = ending ? endBackoff.size() + 1 : interval ? 12 : 25;
         for (int attempt = 0; attempt < maxAttempts; attempt++) {
-            var reply = http.send(client, "POST", path, packet, csrf, "application/json");
-            if (reply.statusCode() == expected)
-                return new TimedReply(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started), reply);
-            assertEquals(503, reply.statusCode(), reply.body());
-            busy.incrementAndGet();
+            try {
+                var reply = http.send(client, "POST", path, packet, csrf, "application/json");
+                int status = reply.statusCode();
+                if (status == expected || interval && (status == 200 || status == 201)) {
+                    return new TimedReply(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started), reply);
+                }
+                assertEquals(503, status, reply.body());
+                busy.record(http.body(reply), attempt);
+            } catch (IOException failure) {
+                busy.record(failure);
+            }
             if (attempt + 1 < maxAttempts) {
-                int wait = ending ? endBackoff.get(attempt) : 80;
+                // Keep the original submission and its identifiers. Interval retries use the local
+                // device's 5s delay, with small harness jitter to separate simultaneous clients.
+                int wait = ending ? endBackoff.get(attempt) : interval ? 5000 : 80;
                 int spread = ending ? Math.max(120, wait / 3) : 160;
-                Thread.sleep(wait + java.util.concurrent.ThreadLocalRandom.current().nextInt(spread));
+                Thread.sleep(wait + ThreadLocalRandom.current().nextInt(spread));
             }
         }
-        throw new AssertionError("Transient back-pressure did not clear for " + path);
+        throw new AssertionError("Transient back-pressure did not clear for " + path + ": " + canonical(busy.summary()));
     }
 
     private static long p95(List<Long> times) {
