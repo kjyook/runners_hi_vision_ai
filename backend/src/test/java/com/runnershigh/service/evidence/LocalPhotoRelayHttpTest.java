@@ -37,6 +37,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
@@ -79,6 +80,8 @@ class LocalPhotoRelayHttpTest {
     @MockitoSpyBean LocalPhotoRelay relay;
 
     @Test
+    // Close the SSE response while the database-backed HTTP session is still available.
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
     void onlyTheRequestingAdminAndOriginalConnectedDeviceCanRelayASelectedImage() throws Exception {
         seedDirectory();
         var admin = login("admin");
