@@ -4,6 +4,7 @@ import { useRouter } from "../ui/router";
 import { useEffect, useMemo, useState } from "react";
 import { filterRows, formatHm, formatMinutes, formatPercent, labelOf, LABEL_TEXT, TIMELINE_TEXT, FILTER_LABELS, type FilterKey } from "./view";
 import { StudentCard } from "./student-card";
+import { useLiveStudentPhoto } from "./live-photo";
 import { NoClassroom, useSupervision as useSupervisor } from "./shell";
 import styles from "./supervisor.module.css";
 import { cx, LabelBadge, Placeholder } from "./ui";
@@ -12,7 +13,7 @@ type Tab = "status" | "report";
 
 /** 감독관 대시보드(SPEC-015 디자인, SPEC-018 데이터): 요약 4종 · 학생 현황/리포트 탭 · 오른쪽 카드(시간대별 몰입도 ↔ 학생 상세) */
 export function Dashboard() {
-  const { overview, overviewError, classroomId, setFocusStudentId } = useSupervisor();
+  const { overview, overviewError, classroomId, facilityId, role, setFocusStudentId } = useSupervisor();
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("status");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -24,10 +25,11 @@ export function Dashboard() {
     setReportFocusId(null);
   }, [classroomId]);
 
+  const selected = overview?.students.find((s) => s.studentId === selectedId);
+  const enabled = tab === "status" && role === "facility_admin" && selected?.sessionState === "active";
+  const photo = useLiveStudentPhoto(enabled ? facilityId : null, enabled ? selected.studentId : null);
   if (classroomId === null) return <NoClassroom />;
   if (!overview) return <Placeholder error={Boolean(overviewError)}>{overviewError ?? "반 현황을 불러오는 중…"}</Placeholder>;
-
-  const selected = selectedId === null ? null : overview.students.find((s) => s.studentId === selectedId) ?? null;
 
   return (
     <>
@@ -46,6 +48,7 @@ export function Dashboard() {
           <StudentCard
             key={selected.studentId}
             row={selected}
+            photo={enabled ? photo : undefined}
             onClose={() => setSelectedId(null)}
             onReport={() => { setReportFocusId(selected.studentId); setTab("report"); }}
             onAlerts={() => { setFocusStudentId(selected.studentId); router.push("/supervisor/alerts"); }}

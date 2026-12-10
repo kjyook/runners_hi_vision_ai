@@ -11,6 +11,7 @@ import com.runnershigh.service.supervision.SupervisionRepository.StudySession;
 import com.runnershigh.service.supervision.engine.BehaviorProgress;
 import com.runnershigh.service.supervision.engine.MonitoringEngine;
 import com.runnershigh.service.supervision.engine.MonitoringStatus;
+import com.runnershigh.service.supervision.engine.Observation;
 import com.runnershigh.service.supervision.engine.StudyFactors;
 import com.runnershigh.service.supervision.metrics.FocusMetrics;
 import com.runnershigh.service.supervision.metrics.FocusMetrics.Frame;
@@ -282,16 +283,17 @@ public class SupervisionQueryService {
                                     List<Frame> currentFrames, Instant now) {
         boolean active = "active".equals(sessionState);
         MonitoringStatus status = live == null ? null : live.snapshot().status();
+        StudyFactors observed = live == null ? null : live.factors();
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("studentId", s.studentId());
         m.put("displayName", s.displayName());
         m.put("sessionState", sessionState == null ? "none" : sessionState);
-        m.put("label", label(sessionState, status, live == null ? null : live.frameState()));
+        m.put("label", label(sessionState, status, live == null ? null : live.frameState(), observed));
         m.put("status", active && status != null ? status.name() : null);
         m.put("reason", active && live != null && live.snapshot().reason() != null ? live.snapshot().reason().name() : null);
         m.put("attention", active && status != null && status != MonitoringStatus.FOCUSED);
         m.put("progress", active && live != null ? progress(engine.progress(live.snapshot())) : List.of());
-        m.put("factors", live == null ? null : factors(live.factors()));
+        m.put("factors", factors(observed));
         m.put("lastReportAt", live == null || live.lastReceivedAt() == null ? null : live.lastReceivedAt().toString());
         m.put("openAlertId", live == null ? null : live.openAlertId());
         StudyMetrics.Counts counts = StudyMetrics.count(today);
@@ -306,13 +308,16 @@ public class SupervisionQueryService {
         return m;
     }
 
-    /** 화면 라벨: INACTIVE(세션 없음·종료)·PAUSED(휴식)·CHECK_NEEDED·FOCUSED·LYING_DOWN·PHONE_USAGE·ABSENCE, 측정 전 null */
-    static String label(String sessionState, MonitoringStatus status, FrameState last) {
+    /** 재석이 확인된 판단 보류 프레임에는 화면에만 재석을 표시한다. */
+    private static String label(String sessionState, MonitoringStatus status, FrameState last, StudyFactors observed) {
         if (!"active".equals(sessionState) && !"paused".equals(sessionState)) return "INACTIVE";
         if ("paused".equals(sessionState)) return "PAUSED";
         if (status == MonitoringStatus.CHECK_REQUIRED) return "CHECK_NEEDED";
         if (last == null) return null;
-        return last == FrameState.UNDETERMINED ? "CHECK_NEEDED" : last.name();
+        if (last == FrameState.UNDETERMINED) {
+            return observed != null && observed.personVisible() == Observation.YES ? "PRESENT" : "CHECK_NEEDED";
+        }
+        return last.name();
     }
 
     private static Map<String, Object> summary(List<Map<String, Object>> rows) {

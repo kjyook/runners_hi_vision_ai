@@ -41,7 +41,7 @@ class LocalPhotoRelayTargetsTest {
         when(jdbc.queryForList(contains("AND batch_id=? AND content_hash=?"), eq(String.class),
                 eq(5L), eq("facility"), eq("student"), eq("interval"), eq(2L), eq("batch"), eq(DIGEST), eq("2026-11-27")))
                 .thenReturn(List.of("capture-device"));
-        var resolver = new LocalPhotoRelayTargets(sessions, reports, jdbc);
+        var resolver = new LocalPhotoRelayTargets(sessions, reports, jdbc, mock(com.runnershigh.service.supervision.SupervisionRepository.class), java.time.Clock.systemUTC());
 
         var selected = resolver.resolve(admin, session, request("phone", "report", 2L));
         assertThat(selected).isEqualTo(new LocalPhotoRelayTargets.Photo(

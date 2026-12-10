@@ -46,6 +46,7 @@ SPEC-001의 승인 대상은 버전 1의 목적·범위·관찰/평가 계약·A
 | [SPEC-030](030-photo-retention-on-resume/spec.md) | 학생 로그인·학습 화면 복귀 시 단말 만료 사진 정리 |
 | [SPEC-031](031-facility-retention/spec.md) | 학습관별 보관 배치 동적 선점·복구 |
 | [SPEC-033](033-study-service-load/spec.md) | 보관 정리와 15분 관찰 수신의 확대 부하 검증 |
+| [SPEC-034](034-live-monitoring-photos/spec.md) | 실시간 시연의 최신 사진 자동·수동 요청, 20초 기본 촬영 |
 
 승인 내용은 각 스펙의 사람 승인 기록, 현재 우선순위·배정·단계는 [TODO](todo.md), 수행 근거는 각 WI와 [보고서](../reports/README.md)를 확인합니다. 이 안내는 별도 승인·상태 원본이 아닙니다.
 

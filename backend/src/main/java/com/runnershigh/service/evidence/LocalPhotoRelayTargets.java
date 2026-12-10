@@ -7,8 +7,11 @@ import com.runnershigh.service.intervals.StudyIntervalWire;
 import com.runnershigh.service.reports.SessionBoundedReportReadService;
 import com.runnershigh.service.shared.ServiceTime;
 import jakarta.servlet.http.HttpSession;
+import com.runnershigh.service.supervision.SupervisionRepository;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Comparator;
@@ -61,11 +64,16 @@ final class LocalPhotoRelayTargets {
     private final SessionBoundTransactions sessions;
     private final SessionBoundedReportReadService reports;
     private final JdbcTemplate jdbc;
+    private final SupervisionRepository supervision;
+    private final Clock clock;
 
-    LocalPhotoRelayTargets(SessionBoundTransactions sessions, SessionBoundedReportReadService reports, JdbcTemplate jdbc) {
+    LocalPhotoRelayTargets(SessionBoundTransactions sessions, SessionBoundedReportReadService reports, JdbcTemplate jdbc,
+                           SupervisionRepository supervision, Clock clock) {
         this.sessions = sessions;
         this.reports = reports;
         this.jdbc = jdbc;
+        this.supervision = supervision;
+        this.clock = clock;
     }
 
     void requireAdmin(AccountPrincipal actor, HttpSession session, String facility, String student) {
@@ -82,6 +90,7 @@ final class LocalPhotoRelayTargets {
             case "report" -> report(actor, session, request);
             case "alert" -> alert(request);
             case "timeline" -> timeline(actor, session, request);
+            case "live" -> live(request);
             default -> throw new LocalPhotoRelay.Failure(400, "invalid_request");
         };
     }
@@ -123,6 +132,30 @@ final class LocalPhotoRelayTargets {
         return new Photo(new Owner(request.facilityId(), request.studentId(), (String) result.get("deviceId")),
                 null, null, null, null, null, new Window((String) result.get("sessionId"),
                         (String) result.get("start"), (String) result.get("end"), request.at()));
+    }
+
+    private SupervisionRepository.StudySession activeSession(Request request) {
+        return supervision.studySession(request.facilityId(), request.studentId())
+                .filter(session -> "active".equals(session.state()) && id(session.sessionId())
+                        && id(session.deviceId()) && !"null".equals(session.deviceId()))
+                .orElse(null);
+    }
+
+    private Photo live(Request request) {
+        var session = activeSession(request);
+        if (session == null) return null;
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        Instant start = now.minusSeconds(60);
+        if (session.changedAt() != null && session.changedAt().isAfter(start)) {
+            start = session.changedAt();
+        }
+        if (request.at() != null) {
+            Instant after = Instant.parse(request.at()).plusMillis(1);
+            if (after.isAfter(start)) start = after;
+        }
+        if (start.isAfter(now)) return null;
+        return new Photo(new Owner(request.facilityId(), request.studentId(), session.deviceId()), null, null, null, null, null,
+                new Window(session.sessionId(), ServiceTime.format(start), ServiceTime.format(now.plusMillis(1)), ServiceTime.format(now)));
     }
 
     // Same deterministic rules as the report's three displayed references.
@@ -172,6 +205,12 @@ final class LocalPhotoRelayTargets {
     boolean stillSelected(Request request, Photo photo) {
         // Alert sources may be removed while the device is reading. Report revisions are immutable,
         // their source retention is longer than this relay's photo window.
+        if ("live".equals(request.kind())) {
+            var session = activeSession(request);
+            return session != null && session.sessionId().equals(photo.window().sessionId())
+                    && session.deviceId().equals(photo.owner().deviceId())
+                    && (session.changedAt() == null || !session.changedAt().isAfter(Instant.parse(photo.window().start())));
+        }
         return !"alert".equals(request.kind()) || Objects.equals(alert(request), photo);
     }
 

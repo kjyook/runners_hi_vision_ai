@@ -14,6 +14,11 @@ const issueText: Readonly<Record<string, string>> = {
   busy: "다른 사진 요청이 진행 중입니다. 잠시 후 다시 시도해 주세요.",
 };
 
+export function photoIssue(error: unknown): string {
+  const code = error instanceof ApiRequestError ? error.code : "";
+  return issueText[code] ?? "사진을 열 수 없습니다. 잠시 후 다시 시도해 주세요.";
+}
+
 function release(active: PhotoOpen | null) {
   if (!active) return;
   active.controller.abort();
@@ -57,8 +62,7 @@ function PhotoView({ selection }: { selection: LocalPhotoRelayRequest }) {
       if (current.controller.signal.aborted) return;
       release(current);
       active.current = null;
-      const code = e instanceof ApiRequestError ? e.code : "";
-      setState({ error: issueText[code] ?? "사진을 열 수 없습니다. 잠시 후 다시 시도해 주세요." });
+      setState({ error: photoIssue(e) });
     }
   }
   return <div>
