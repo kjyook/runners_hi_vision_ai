@@ -16,9 +16,14 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.boot.convert.ApplicationConversionService;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
@@ -66,6 +71,36 @@ class StudyRetentionQueueMysqlTest {
         var days = new DayStatsService(new NavRepository(jdbc), new NavFrameSource(new StudentNavIntervalReader(jdbc)), clock);
         job = new StudyRetentionJob(new StudyRetentionQueue(jdbc, manager), new StudyRetentionCleanup(jdbc, 20, days),
                 new StudyRetentionPolicy(true), clock);
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {"DEFAULT,500", "7,7"}, nullValues = "DEFAULT")
+    void configuredReportBatchAppliesToARealCleanupStep(String override, int expected) {
+        var manager = new DataSourceTransactionManager(data);
+        var transaction = new TransactionTemplate(manager);
+        facility("batch");
+        transaction.executeWithoutResult(status -> {
+            for (int i = 0; i < 501; i++) report("batch", "expired-" + i, "2026-08-01");
+            report("batch", "current", "2026-12-05");
+        });
+        var contexts = new ApplicationContextRunner()
+                .withInitializer(ctx -> ctx.getBeanFactory().setConversionService(ApplicationConversionService.getSharedInstance()))
+                .withUserConfiguration(StudyRetentionConfiguration.class)
+                .withBean(JdbcTemplate.class, () -> jdbc)
+                .withBean(DataSourceTransactionManager.class, () -> manager)
+                .withBean(Clock.class, () -> clock)
+                .withBean(DayStatsService.class, () -> new DayStatsService(new NavRepository(jdbc),
+                        new NavFrameSource(new StudentNavIntervalReader(jdbc)), clock))
+                .withPropertyValues("rhv.study-retention.enabled=true", "rhv.study-retention.poll-delay=PT24H");
+        if (override != null) contexts = contexts.withPropertyValues("rhv.study-retention.batch-size=" + override);
+
+        contexts.run(context -> {
+            var cleanup = context.getBean(StudyRetentionCleanup.class);
+            int changed = transaction.execute(status -> cleanup.expireReports("batch", "2026-08-01"));
+            assertEquals(expected, changed);
+            assertEquals(501 - expected, count("SELECT COUNT(*) FROM rhv_report_student WHERE service_date='2026-08-01'"));
+            assertEquals(1, reportCount("current"));
+        });
     }
 
     @Test void blockedDeleteSkipsToAnotherFacilityAndLostConnectionCanBeReclaimed() throws Exception {
