@@ -1,0 +1,2 @@
+day	expiredDate	simulatedNow	confirmedPercent	expiredReports	newReports	batch	wakes	drainMs	queryN	queryMs	queryRows	reportFirst	confirmationFirst	unknownPlan	unmeasuredPlan	switchesWithinDay	switchesWithinFacilityDay	allPublished	publishedStartingBeforeDrain	pubP95Ms	pubMaxMs	pubOverlappedWake	pubActiveP95Ms	pubActiveMaxMs	verifiedEndBindings	deadlocks	identityAudit
+1	2026-08-01	2026-10-31T03:00:00Z	100	1050	1050	128	3	32107.035875	20	17.264599999999998	4524	20	0	0	0	0	0	24	24	91.157375	168.138084	24	91.157375	168.138084	24	0	pass
