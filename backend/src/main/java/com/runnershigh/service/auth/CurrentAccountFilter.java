@@ -1,5 +1,8 @@
 package com.runnershigh.service.auth;
 
+import com.runnershigh.service.shared.StudyAdmissionMetrics;
+import com.runnershigh.service.shared.StudyAdmissionMetrics.Reason;
+
 import java.io.IOException;
 import java.time.Clock;
 import jakarta.servlet.FilterChain;
@@ -29,6 +32,7 @@ final class CurrentAccountFilter extends OncePerRequestFilter {
                     AuthResponses.error(response, 401, "unauthenticated"); return;
                 }
             } catch (DataAccessException unavailable) {
+                StudyAdmissionMetrics.mark(request, Reason.db_unavailable);
                 AuthResponses.error(response, 503, "temporarily_unavailable"); return;
             }
         }

@@ -1,5 +1,8 @@
 package com.runnershigh.service.auth;
 
+import com.runnershigh.service.shared.StudyAdmissionMetrics;
+import com.runnershigh.service.shared.StudyAdmissionMetrics.Reason;
+
 import java.io.IOException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -23,6 +26,7 @@ final class SessionStoreFailureFilter extends OncePerRequestFilter {
             if (buffered != null) buffered.copyBodyToResponse();
         } catch (RuntimeException | ServletException failure) {
             if (!isStoreFailure(failure) || response.isCommitted()) throw failure;
+            StudyAdmissionMetrics.mark(request, Reason.db_unavailable);
             response.reset();
             response.setHeader("X-Content-Type-Options", "nosniff");
             AuthResponses.error(response, 503, "temporarily_unavailable");

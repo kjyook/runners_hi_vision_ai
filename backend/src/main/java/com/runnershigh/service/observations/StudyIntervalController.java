@@ -1,5 +1,8 @@
 package com.runnershigh.service.observations;
 
+import com.runnershigh.service.shared.StudyAdmissionMetrics;
+import com.runnershigh.service.shared.StudyAdmissionMetrics.Reason;
+
 import com.runnershigh.service.auth.AccountPrincipal;
 import com.runnershigh.service.devices.DeviceFailure;
 import com.runnershigh.service.devices.DevicePolicy;
@@ -54,7 +57,7 @@ public final class StudyIntervalController {
         var deviceProof = proof(request);
         boolean invalid = !ObservationValues.hash(id) || request.getQueryString() != null;
         var timeout = work.requestTimeout();
-        return task(System.nanoTime() + timeout.toNanos(), timeout.toMillis(), work.receiptExecutor(), () -> {
+        return task(request, System.nanoTime() + timeout.toNanos(), timeout.toMillis(), work.receiptExecutor(), () -> {
             if (invalid) return StudyIntervalErrors.error(400, "invalid_payload");
             var queue = intervalQueue.getIfAvailable();
             if (queue == null) return StudyIntervalErrors.error(404, "not_found");
@@ -76,14 +79,18 @@ public final class StudyIntervalController {
     }
     private WebAsyncTask<ResponseEntity<?>> task(HttpServletRequest request, AsyncTaskExecutor executor,
             Supplier<ResponseEntity<?>> action) {
-        return task(StudyIntervalBodyFilter.deadline(request), StudyIntervalBodyFilter.remainingMillis(request), executor, action);
+        return task(request, StudyIntervalBodyFilter.deadline(request), StudyIntervalBodyFilter.remainingMillis(request), executor, action);
     }
-    private WebAsyncTask<ResponseEntity<?>> task(long deadline, long timeoutMillis, AsyncTaskExecutor executor,
+    private WebAsyncTask<ResponseEntity<?>> task(HttpServletRequest request, long deadline, long timeoutMillis, AsyncTaskExecutor executor,
             Supplier<ResponseEntity<?>> action) {
         var task=new WebAsyncTask<ResponseEntity<?>>(timeoutMillis,executor,()->{
-            if(deadline-System.nanoTime()<=0)return unavailable();
-            var result=action.get();return deadline-System.nanoTime()<=0?unavailable():result;
-        });task.onTimeout(this::unavailable);task.onError(this::unavailable);return task;
+            if(deadline-System.nanoTime()<=0)return deadlineExceeded(request);
+            var result=action.get();return deadline-System.nanoTime()<=0?deadlineExceeded(request):result;
+        });task.onTimeout(() -> deadlineExceeded(request));task.onError(this::unavailable);return task;
+    }
+    private ResponseEntity<?> deadlineExceeded(HttpServletRequest request) {
+        StudyAdmissionMetrics.mark(request, Reason.deadline_exceeded);
+        return unavailable();
     }
     private ResponseEntity<?> unavailable(){return StudyIntervalErrors.error(503,"temporarily_unavailable");}
     static ResponseEntity<?> response(Map<String,Object> result,boolean sync){
