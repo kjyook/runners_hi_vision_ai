@@ -221,9 +221,12 @@ public final class StudyRetentionCleanup {
         var day = days.getFirst();
         jdbc.queryForList("SELECT facility_id FROM rhv_report_day WHERE facility_id=? AND service_date=? FOR UPDATE",
                 day.args());
+        // Bound the outer side to this facility/day and probe confirmations by their composite key.
+        // Freshly loaded tables can otherwise join all confirmations to each candidate report.
         var confirmations = jdbc.query("""
-                SELECT c.confirmation_id FROM rhv_report_student s
-                JOIN rhv_report_confirmation c ON c.report_id=s.report_id AND c.report_revision=s.revision
+                SELECT /*+ NO_BNL(c) */ c.confirmation_id FROM rhv_report_student s
+                STRAIGHT_JOIN rhv_report_confirmation c FORCE INDEX (PRIMARY)
+                    ON c.report_id=s.report_id AND c.report_revision=s.revision
                 WHERE s.facility_id=? AND s.service_date=? LIMIT ?
                 """, (row, index) -> row.getString(1), day.facility(), day.date(), batchSize);
         int remaining = batchSize;
