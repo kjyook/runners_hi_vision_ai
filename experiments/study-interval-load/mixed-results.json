@@ -1,0 +1,145 @@
+[
+  {
+    "sample": {
+      "end503": {
+        "byResponseReason": {},
+        "firstAttempt503": 0,
+        "total503": 0,
+        "transportFailures": {}
+      },
+      "endP95Ms": 979,
+      "interval503": {
+        "byResponseReason": {},
+        "firstAttempt503": 0,
+        "total503": 0,
+        "transportFailures": {}
+      },
+      "intervalAdmissionP95Ms": 2390,
+      "intervalHttpLimit": 80,
+      "intervalHttpPeakSampled": 64,
+      "intervalReceipt503": {
+        "byResponseReason": {},
+        "firstAttempt503": 0,
+        "total503": 0,
+        "transportFailures": {}
+      },
+      "largestIntervalBodyBytes": 3238,
+      "live503": {
+        "byResponseReason": {},
+        "firstAttempt503": 0,
+        "total503": 0,
+        "transportFailures": {}
+      },
+      "liveReports": 4,
+      "published": 64,
+      "reportMaxMs": 6094,
+      "reportP95Ms": 5900,
+      "students": 64,
+      "wallMs": 6166
+    },
+    "integrity": {
+      "intervalReplays": 64,
+      "missingOrDuplicateEndReports": 0,
+      "missingOrDuplicateIntervals": 0,
+      "students": 64
+    }
+  },
+  {
+    "sample": {
+      "end503": {
+        "byResponseReason": {},
+        "firstAttempt503": 0,
+        "total503": 0,
+        "transportFailures": {}
+      },
+      "endP95Ms": 1521,
+      "interval503": {
+        "byResponseReason": {
+          "temporarily_unavailable": 43
+        },
+        "firstAttempt503": 43,
+        "total503": 43,
+        "transportFailures": {}
+      },
+      "intervalAdmissionP95Ms": 6601,
+      "intervalHttpLimit": 80,
+      "intervalHttpPeakSampled": 80,
+      "intervalReceipt503": {
+        "byResponseReason": {},
+        "firstAttempt503": 0,
+        "total503": 0,
+        "transportFailures": {}
+      },
+      "largestIntervalBodyBytes": 3242,
+      "live503": {
+        "byResponseReason": {},
+        "firstAttempt503": 0,
+        "total503": 0,
+        "transportFailures": {}
+      },
+      "liveReports": 4,
+      "published": 128,
+      "reportMaxMs": 9968,
+      "reportP95Ms": 9728,
+      "students": 128,
+      "wallMs": 10663
+    },
+    "integrity": {
+      "intervalReplays": 128,
+      "missingOrDuplicateEndReports": 0,
+      "missingOrDuplicateIntervals": 0,
+      "students": 128
+    }
+  },
+  {
+    "sample": {
+      "end503": {
+        "byResponseReason": {
+          "dependency_failure": 54
+        },
+        "firstAttempt503": 54,
+        "total503": 54,
+        "transportFailures": {}
+      },
+      "endP95Ms": 3066,
+      "interval503": {
+        "byResponseReason": {
+          "temporarily_unavailable": 215
+        },
+        "firstAttempt503": 167,
+        "total503": 215,
+        "transportFailures": {}
+      },
+      "intervalAdmissionP95Ms": 12973,
+      "intervalHttpLimit": 80,
+      "intervalHttpPeakSampled": 80,
+      "intervalReceipt503": {
+        "byResponseReason": {
+          "temporarily_unavailable": 21
+        },
+        "firstAttempt503": 2,
+        "total503": 21,
+        "transportFailures": {}
+      },
+      "largestIntervalBodyBytes": 3242,
+      "live503": {
+        "byResponseReason": {},
+        "firstAttempt503": 0,
+        "total503": 0,
+        "transportFailures": {}
+      },
+      "liveReports": 4,
+      "published": 256,
+      "reportMaxMs": 21295,
+      "reportP95Ms": 19494,
+      "students": 256,
+      "wallMs": 21731
+    },
+    "integrity": {
+      "intervalReplays": 256,
+      "missingOrDuplicateEndReports": 0,
+      "missingOrDuplicateIntervals": 0,
+      "students": 256
+    }
+  }
+]

@@ -5,6 +5,7 @@ import { StudentAnalysisPipeline } from "./analysis-pipeline.ts";
 import { createStudyDetailPersistence } from "./study-detail-adapter.ts";
 import { openStudyDetailStore } from "./study-detail-store.ts";
 import { StudyIntervalOutbox } from "./study-interval-outbox.ts";
+import { CookieJsonError } from "../shared/cookie-json.ts";
 import { studyIntervalParts, buildStudyIntervalPart } from "./study-interval-builder.ts";
 import { createDeliveryIdbFixture, deliveryIdbKeyRanges } from "./test-support/delivery-idb-fixture.mjs";
 import { studyBase as base, studyOwner as owner, studyBinding as binding, studyModel as model, studyProduced, studyPlan, studyReady, studyBehavior, studyHash, studyDeliveryPolicy as policy } from "./test-support/study-interval-fixture.mjs";
@@ -71,6 +72,35 @@ test("lost ACK retries the exact frozen submission/hash and original receipt wit
     const row = (await new StudyIntervalOutbox(h.store, h.timer, policy).list(owner))[0];
     assert.equal(row.entry.state, "acknowledged", row.entry.lastError); assert.deepEqual(row.entry.batchReceipt, h.receipts.get(firstSend.batch.batchId));
     assert.equal((await h.store.get(owner, "capture-0")).analysis.submission.observationId, "observation-0");
+  } finally { await h.controller.close(); }
+});
+test("HTTP admission 503 leaves the original batch queued until its committed receipt", async () => {
+  const h = await harness();
+  try {
+    await h.controller.prepare(model);
+    await h.controller.recordStart(studyPlan(), "assigned_study_place");
+    await h.observe(0);
+    h.hooks.sync = async () => { throw new CookieJsonError("temporarily_unavailable", 503); };
+    h.setNow(base + 900_000);
+    await h.controller.tick();
+
+    const outbox = new StudyIntervalOutbox(h.store, h.timer, policy);
+    const [pending] = await outbox.list(owner);
+    assert.equal(pending.entry.state, "queued");
+    assert.equal(pending.entry.batchReceipt, null);
+    assert.equal(pending.entry.lastError, "temporarily_unavailable");
+    assert.equal(h.receipts.size, 0);
+    assert.equal(h.controller.getSnapshot().acknowledged, 0);
+
+    delete h.hooks.sync;
+    h.setNow(base + 901_001);
+    await h.controller.flush();
+    const sent = h.calls.filter(call => call.kind === "sync").map(call => call.submission);
+    assert.deepEqual(sent, [pending.entry.submission, pending.entry.submission]);
+    const [committed] = await outbox.list(owner);
+    assert.equal(committed.entry.state, "acknowledged");
+    assert.equal(h.receipts.size, 1);
+    assert.deepEqual(committed.entry.batchReceipt, h.receipts.get(pending.entry.submission.batch.batchId));
   } finally { await h.controller.close(); }
 });
 test("durable admission preserves the frozen batch while waiting for the committed receipt", async () => {

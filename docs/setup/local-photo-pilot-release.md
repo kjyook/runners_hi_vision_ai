@@ -77,7 +77,7 @@ location ^~ /api/local-photos/ {
 
 보관 종료는 운영일 다음 날 한국 시간 02시에 각각 30일과 90일을 더한 시각이다. 22시 발행본과 02시 보완본에 함께 적용한다. 상세가 만료되면 보고서에 만료 상태를 표시하고 요약과 교사 확인은 90일까지 제공한다. 예약 작업에서 상세·관찰 구간과 만료된 보고·확인을 순차 삭제한다.
 
-Flyway V50 이관과 [기한·보관 정책 검증](../spec/014-study-report-retention/workitem/wi-01.md#검증-결과), [학습관별 선점·복구 검증](../reports/facility-retention-results.md)을 확인한 뒤 대상 환경에서 `RHV_STUDY_RETENTION_ENABLED=true`로 활성화한다. 기본값은 비활성이다. 기본 폴링 간격은 15초이며 개발 환경에서는 `rhv.study-retention.poll-delay`와 `rhv.study-retention.batch-size`로 조정할 수 있다. 작업 로그에서 학습관·단계별 처리 건수와 실패를 확인한다. `IDLE`은 지금 가져올 수 있는 작업이 없다는 뜻이다. 고정 기한에서의 완료 여부는 별도의 `StudyRetentionJob.inspect(Instant)`로 확인한다. 학습관별 유입량을 반영한 개발 부하로 정리 처리량을 확인하고, 정리 적체가 발생하면 활성화 전에 간격과 최대 처리량을 조정한다. 롤백으로 작업을 중지할 수 있으며 이미 지운 행을 복구하려면 별도의 복구 절차가 필요하다.
+Flyway V50 이관과 [기한·보관 정책 검증](../spec/014-study-report-retention/workitem/wi-01.md#검증-결과), [학습관별 선점·복구 검증](../reports/facility-retention-results.md)을 확인한 뒤 대상 환경에서 `RHV_STUDY_RETENTION_ENABLED=true`로 활성화한다. 기본값은 비활성이다. 기본 폴링 간격은 15초, 기본 정리 묶음은 64건이다. `rhv.study-retention.poll-delay`와 `rhv.study-retention.batch-size`로 조정할 수 있다. 작업 로그에서 학습관·단계별 처리 건수와 실패를 확인한다. `IDLE`은 지금 가져올 수 있는 작업이 없다는 뜻이다. 고정 기한에서의 완료 여부는 별도의 `StudyRetentionJob.inspect(Instant)`로 확인한다. 학습관별 유입량을 반영한 개발 부하로 정리 처리량을 확인하고, 정리 적체가 발생하면 활성화 전에 간격과 최대 처리량을 조정한다. 롤백으로 작업을 중지할 수 있으며 이미 지운 행을 복구하려면 별도의 복구 절차가 필요하다.
 
 예전 서버 사진은 먼저 읽기 전용으로 DB의 이미지 메타데이터·파일 저장소·백업별 건수와 크기를 조사한다. 지점, 원장 링크와 미확인 파일을 구분하고 원본·해시·파일명이나 학생 정보를 공개 로그에 기록하지 않는다. 적용 전에는 사용할 보고와 확인 이력을 대조한다. 운영에서 적용할 삭제 대상과 소유자, 검증본, 복구 후 만료 정책을 확정한 뒤 별도 실행한다.
 

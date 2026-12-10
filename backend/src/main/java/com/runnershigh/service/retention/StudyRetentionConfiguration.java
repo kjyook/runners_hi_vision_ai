@@ -24,7 +24,7 @@ class StudyRetentionConfiguration {
     static class EnabledCleanup {
         @Bean
         StudyRetentionCleanup studyRetentionCleanup(JdbcTemplate jdbc, DayStatsService studentDays,
-                @Value("${rhv.study-retention.batch-size:500}") int batchSize) {
+                @Value("${rhv.study-retention.batch-size:64}") int batchSize) {
             return new StudyRetentionCleanup(jdbc, batchSize, studentDays);
         }
 

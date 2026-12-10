@@ -133,6 +133,7 @@
 | 103 | SPEC-029 v1 / [SPEC-029-WI-01](029-local-photo-queue-release/workitem/wi-01.md) | 부모 세션 · 2026-12-03 승인 | SPEC-024-WI-01과 최신 develop의 관찰 수신 개선 | 없음 | reviewing | [작업 기록](029-local-photo-queue-release/workitem/wi-01.md) | 미게시 | codex/queue-local-photo-requests | 사진 열람 대기열과 출시 검증 |
 | 104 | SPEC-030 v1 / [SPEC-030-WI-01](030-photo-retention-on-resume/workitem/wi-01.md) | 부모 세션 · 2026-12-06 사용자 승인 | develop의 학생 학습 화면과 단말 만료 사진 저장소 | 없음 | reviewing | [작업 기록](030-photo-retention-on-resume/workitem/wi-01.md) | 미게시 | codex/simplify-photo-retention | 독립 검증·리뷰 및 PR 검사 |
 | 105 | SPEC-031 v1 / [SPEC-031-WI-01](031-facility-retention/workitem/wi-01.md) | 부모 세션 · 2026-12-06 사용자 승인 | develop의 서버 보관·발행 코드 | 없음 | reviewing | [작업 기록](031-facility-retention/workitem/wi-01.md) | 미게시 | codex/claim-facility-retention | 로컬 구현·검증·리뷰 완료, 게시 대기 |
+| 106 | SPEC-033 v1 / [SPEC-033-WI-01](033-study-service-load/workitem/wi-01.md) | 부모 세션 · 2026-12-10 사용자 직접 승인 | develop의 #119·#122 | 없음 | reviewing | [작업 기록](033-study-service-load/workitem/wi-01.md) | 미게시 | codex/study-service-load-hardening | 구현 부하 검증 완료, 독립 검증·리뷰 및 PR 대기 |
 
 의존성 상세와 개별 완료 조건은 각 WI가 원본입니다. `없음`은 추가 workitem 의존성이 없다는 뜻이며 스펙 승인·배정·개별 실제 검증을 생략하지 않습니다. 이번 로컬 환경/하네스 준비 결과는 [bootstrap](../reports/bootstrap.md)에서 별도로 관리합니다.
 

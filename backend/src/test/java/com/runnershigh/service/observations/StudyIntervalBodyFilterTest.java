@@ -4,11 +4,14 @@ import jakarta.servlet.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.Ordered;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.mock.web.*;
@@ -108,29 +111,36 @@ class StudyIntervalBodyFilterTest {
         assertNotNull(next.stream.listener);
         next.async().complete();
     }
-    @Test void bufferedBodyBudgetCoversBothSubmitRoutesAndLeavesPrepareIndependent() throws Exception {
-        var filter = new StudyIntervalBodyFilter(policy(256), 2);
-        var parked = request(QUERY);
-        parked.setRequestURI(StudyIntervalBodyFilter.ROUTE);
-        filter.doFilter(parked, new MockHttpServletResponse(), (a,b)->fail());
-        var sync = request(QUERY);
-        sync.setRequestURI(StudyIntervalBodyFilter.SYNC);
-        filter.doFilter(sync, new MockHttpServletResponse(), (a,b)->fail());
-        assertNotNull(sync.stream.listener);
+    @ParameterizedTest
+    @ValueSource(ints = {2, 80})
+    void bufferedBodyBudgetCoversBothSubmitRoutesAndLeavesPrepareIndependent(int capacity) throws Exception {
+        var filter = new StudyIntervalBodyFilter(policy(256), capacity);
+        var parked = new ArrayList<Request>(capacity);
+        for (int i = 0; i < capacity; i++) {
+            var submission = request(QUERY);
+            submission.setRequestURI(i == 0 ? StudyIntervalBodyFilter.ROUTE : StudyIntervalBodyFilter.SYNC);
+            filter.doFilter(submission, new MockHttpServletResponse(), (a, b) -> fail());
+            assertNotNull(submission.stream.listener);
+            parked.add(submission);
+        }
+
         var overflow = request(QUERY);
         overflow.setRequestURI(StudyIntervalBodyFilter.SYNC);
         var denied = new MockHttpServletResponse();
-        filter.doFilter(overflow, denied, (a,b)->fail());
+        filter.doFilter(overflow, denied, (a, b) -> fail());
         assertError(denied, 503, "temporarily_unavailable");
-        assertNull(overflow.stream.listener);
+        assertNull(overflow.stream.listener, "overflow must stop before reading the body");
 
         var prepare = request(QUERY);
-        filter.doFilter(prepare, new MockHttpServletResponse(), (a,b)->fail());
+        filter.doFilter(prepare, new MockHttpServletResponse(), (a, b) -> fail());
         assertNotNull(prepare.stream.listener);
-        parked.async().complete();
-        filter.doFilter(overflow, new MockHttpServletResponse(), (a,b)->fail());
+        parked.removeFirst().async().complete();
+
+        filter.doFilter(overflow, new MockHttpServletResponse(), (a, b) -> fail());
         assertNotNull(overflow.stream.listener);
-        for (var request : java.util.List.of(sync, prepare, overflow)) request.async().complete();
+        parked.add(overflow);
+        parked.add(prepare);
+        for (var request : parked) request.async().complete();
     }
     @Test void bufferedSubmitWorkersWaitWithoutTakingCapacityFromOtherIntervalWork() throws Exception {
         var work = new StudyIntervalWorkBudget(policy(256), 2, 1);
