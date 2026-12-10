@@ -50,7 +50,7 @@ public final class FacilityRetentionBenchmark {
     private record Publication(String student, String event, long sequence, long end,
             ReportInputConfiguration config, ReportJobTransactions boundary, String facility) {}
 
-    private record Scenario(int batch, int workers) {}
+    private record Scenario(int scale, int batch, int workers, String variant) {}
     private record PublicationTiming(long startedAt, double durationMs) {}
 
     private static StudyRetentionJob job(String mode, int batch, JdbcTemplate jdbc,
@@ -189,127 +189,186 @@ public final class FacilityRetentionBenchmark {
         var j = new JdbcTemplate(ds);
         var tx = new DataSourceTransactionManager(ds);
         var publications = seed(j, tx, scale);
+        if (scenario.variant().equals("analyze")) {
+            j.execute("ANALYZE TABLE rhv_report_student_data, rhv_report_confirmation, rhv_report_publication");
+        }
         var expectedRows = preserved(j);
         int preservedCount = EXPIRED.length * PRESERVED_PER_FACILITY;
         int expiredCount = Arrays.stream(EXPIRED).sum() * scale;
         if (expectedRows.size() != preservedCount || overdue(j) != expiredCount) throw new AssertionError("invalid fixture");
         var wallClock = Clock.systemUTC();
         var jobClock = Clock.offset(wallClock, Duration.between(wallClock.instant(), NOW));
-        var job = job(mode, scenario.batch(), j, tx, jobClock);
-        var storage = new EndReportStorage(j);
-        var intervals = new MysqlStudyIntervalRepository(j, new MysqlStudyIntervalRepository.Limits(1000, 10, 10000000, 10000, 10000000, 50));
-        var stopped = new AtomicBoolean(false);
-        var start = new CountDownLatch(1);
-        var ready = new CountDownLatch(workers + 1);
-        var retries = new AtomicInteger();
-        List<Future<?>> futures = new ArrayList<>();
-        List<PublicationTiming> timings = new ArrayList<>();
-        long oldWait = gauge(j, "Innodb_row_lock_time");
-        long oldCount = gauge(j, "Innodb_row_lock_waits");
-        long oldDeadlocks = deadlockCount(j);
-        long begin;
-        long drainedAt;
-        try (var threads = Executors.newFixedThreadPool(workers + 1)) {
-            try {
-                for (int i = 0;i<workers;i++) futures.add(threads.submit(() -> {
-                    ready.countDown();
-                    start.await();
-                    while (!stopped.get()) {
-                        var result = job.runOnce();
-                        if (!result.failedPhases().isEmpty()) {
-                            if (retries.incrementAndGet() == 1) {
-                                System.out.println("RETRY round=" + repetition + " batch=" + scenario.batch()
-                                        + " workers=" + workers + " phases=" + result.failedPhases());
-                                if (Boolean.getBoolean("retention.lockDiagnostic")) {
-                                    System.out.println(j.<String>queryForObject("SHOW ENGINE INNODB STATUS", (rs, n) -> rs.getString("Status")));
+        try (var profile = System.getProperty("bench.profileDir") == null ? null :
+                new RetentionProfile(ds, scale, scenario.variant(), repetition)) {
+            if (profile != null && workers != 1) throw new IllegalArgumentException("Profile requires a single worker");
+            var workerJdbc = profile == null ? j : new JdbcTemplate(profile.worker);
+            var workerTx = profile == null ? tx : new DataSourceTransactionManager(profile.worker);
+            var job = job(mode, scenario.batch(), workerJdbc, workerTx, jobClock);
+            var storage = new EndReportStorage(j);
+            var intervals = new MysqlStudyIntervalRepository(j, new MysqlStudyIntervalRepository.Limits(1000, 10, 10000000, 10000, 10000000, 50));
+            var stopped = new AtomicBoolean(false);
+            var start = new CountDownLatch(1);
+            var ready = new CountDownLatch(workers + 1);
+            var retries = new AtomicInteger();
+            var chunks = new java.util.concurrent.ConcurrentLinkedQueue<long[]>();
+            var facilityChunks = new java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>();
+            List<Future<?>> futures = new ArrayList<>();
+            List<PublicationTiming> timings = new ArrayList<>();
+            long oldWait = gauge(j, "Innodb_row_lock_time");
+            long oldCount = gauge(j, "Innodb_row_lock_waits");
+            long oldDeadlocks = deadlockCount(j);
+            String passive = System.getProperty("bench.digestDir");
+            if (passive != null) j.execute("TRUNCATE TABLE performance_schema.events_statements_summary_by_digest");
+            long begin;
+            long drainedAt;
+            try (var threads = Executors.newFixedThreadPool(workers + 1)) {
+                try {
+                    for (int i = 0;i<workers;i++) futures.add(threads.submit(() -> {
+                        ready.countDown();
+                        start.await();
+                        while (!stopped.get()) {
+                            long tick = System.nanoTime();
+                            var result = job.runOnce();
+                            long elapsed = System.nanoTime() - tick;
+                            if (profile != null) profile.after(result, elapsed);
+                            int changed = result.updated().values().stream().mapToInt(Integer::intValue).sum();
+                            if (changed > 0) {
+                                chunks.add(new long[] {elapsed, changed});
+                                if (!mode.equals("baseline")) {
+                                    String facility = (String) result.getClass().getMethod("facilityId").invoke(result);
+                                    facilityChunks.computeIfAbsent(facility, k -> new AtomicInteger()).incrementAndGet();
+                                }
+                            }
+                            if (!result.failedPhases().isEmpty()) {
+                                if (retries.incrementAndGet() == 1) {
+                                    System.out.println("RETRY round=" + repetition + " batch=" + scenario.batch()
+                                            + " workers=" + workers + " phases=" + result.failedPhases());
+                                    if (Boolean.getBoolean("retention.lockDiagnostic")) {
+                                        System.out.println(j.<String>queryForObject("SHOW ENGINE INNODB STATUS", (rs, n) -> rs.getString("Status")));
+                                    }
                                 }
                             }
                         }
+                        return null;
+                    }));
+                    var publisher = threads.submit(() -> {
+                        ready.countDown();
+                        start.await();
+                        for (var p:publications) {
+                            long before = System.nanoTime();
+                            p.boundary().executeBounded(p.facility(), TODAY, c -> {
+                                storage.generate(c, intervals, p.config(), p.student(), p.event(), p.sequence(), p.end(), NOW.toEpochMilli(), 120_000, 10_000);
+                                return null;
+                            });
+                            timings.add(new PublicationTiming(before, (System.nanoTime() - before) / 1e6));
+                        }
+                        return null;
+                    });
+                    if (!ready.await(10, TimeUnit.SECONDS)) throw new AssertionError("worker startup");
+                    begin = System.nanoTime();
+                    start.countDown();
+                    while (overdue(j)>0) {
+                        for (var f:futures) if (f.isDone()) f.get();
+                        if (publisher.isDone()) publisher.get();
+                        if (System.nanoTime()-begin>TimeUnit.MINUTES.toNanos(Long.getLong("bench.timeoutMinutes", 2L))) throw new AssertionError("did not drain");
+                        Thread.sleep(10);
                     }
-                    return null;
-                }));
-                var publisher = threads.submit(() -> {
-                    ready.countDown();
-                    start.await();
-                    for (var p:publications) {
-                        long before = System.nanoTime();
-                        p.boundary().executeBounded(p.facility(), TODAY, c -> {
-                            storage.generate(c, intervals, p.config(), p.student(), p.event(), p.sequence(), p.end(), NOW.toEpochMilli(), 120_000, 10_000);
-                            return null;
-                        });
-                        timings.add(new PublicationTiming(before, (System.nanoTime() - before) / 1e6));
-                    }
-                    return null;
-                });
-                if (!ready.await(10, TimeUnit.SECONDS)) throw new AssertionError("worker startup");
-                begin = System.nanoTime();
-                start.countDown();
-                while (overdue(j)>0) {
-                    for (var f:futures) if (f.isDone()) f.get();
-                    if (publisher.isDone()) publisher.get();
-                    if (System.nanoTime()-begin>TimeUnit.MINUTES.toNanos(2)) throw new AssertionError("did not drain");
-                    Thread.sleep(10);
+                    drainedAt = System.nanoTime();
+                    stopped.set(true);
+                    for (var f:futures) f.get(30, TimeUnit.SECONDS);
+                    publisher.get(30, TimeUnit.SECONDS);
+                } finally {
+                    stopped.set(true);
+                    start.countDown();
+                    threads.shutdownNow();
                 }
-                drainedAt = System.nanoTime();
-                stopped.set(true);
-                for (var f:futures) f.get(30, TimeUnit.SECONDS);
-                publisher.get(30, TimeUnit.SECONDS);
-            } finally {
-                stopped.set(true);
-                start.countDown();
-                threads.shutdownNow();
             }
+            if (profile != null) profile.write();
+            if (passive != null) RetentionProfile.writeDigest(j, java.nio.file.Path.of(passive,
+                    scenario.variant() + "-" + scale + "-r" + repetition + "-top10.tsv"));
+            long wait = gauge(j, "Innodb_row_lock_time") - oldWait;
+            long waits = gauge(j, "Innodb_row_lock_waits") - oldCount;
+            int summaries = j.queryForObject("select count(*) from rhv_report_student", Integer.class);
+            int details = j.queryForObject("select count(*) from rhv_report_student_detail", Integer.class);
+            int confirms = j.queryForObject("select count(*) from rhv_report_confirmation", Integer.class);
+            int done = j.queryForObject("select count(*) from rhv_study_event where end_report_due_ms is null", Integer.class);
+            if (summaries != preservedCount + PUBLISH_COUNT || details != summaries || confirms != preservedCount || done != PUBLISH_COUNT)
+                throw new AssertionError("invalid remainder " + List.of(summaries, details, confirms, done));
+            verifyDrained(mode, job, retries);
+            long deadlocks = deadlockCount(j) - oldDeadlocks;
+            if (!expectedRows.equals(preserved(j))) throw new AssertionError("valid report contents changed");
+            int linked = j.queryForObject("""
+                    SELECT COUNT(*) FROM rhv_study_event e JOIN rhv_report_student_data s
+                    ON s.end_event_id=e.event_id AND s.student_id=e.student_id AND s.facility_id=e.facility_id
+                    WHERE s.record_kind='student' AND e.end_report_due_ms IS NULL
+                    """, Integer.class);
+            if (linked != PUBLISH_COUNT) throw new AssertionError("published event linkage: " + linked);
+            var latencies = timings.stream().map(PublicationTiming::durationMs).sorted().toList();
+            if (latencies.size() != PUBLISH_COUNT) throw new AssertionError("publication timings missing");
+            long concurrentPublications = timings.stream().filter(timing -> timing.startedAt() < drainedAt).count();
+            if (chunks.isEmpty()) throw new AssertionError("no productive chunks");
+            long changed = chunks.stream().mapToLong(row -> row[1]).sum();
+            if (!mode.equals("baseline") && changed != 3L * expiredCount) throw new AssertionError("unexpected changed rows: " + changed);
+            System.out.printf(Locale.ROOT,
+                    "BENCH mode=%s round=%d order=%d scale=%d batch=%d workers=%d drainMs=%.2f lockWaitMs=%d lockWaits=%d publishP95Ms=%.2f expired=%d largestFacility=%d preserved=%d published=%d concurrentPublications=%d retries=%d deadlocks=%d variant=%s chunks=%d chunkMs=%.4f rows=%d minRows=%d maxRows=%d f0Chunks=%d%n",
+                    mode, repetition, sequence, scale, scenario.batch(), workers, (drainedAt - begin) / 1e6, wait, waits,
+                    latencies.get((int) Math.ceil(PUBLISH_COUNT * .95) - 1), expiredCount,
+                    Arrays.stream(EXPIRED).max().orElseThrow() * scale, preservedCount, PUBLISH_COUNT,
+                    concurrentPublications, retries.get(), deadlocks, scenario.variant(), chunks.size(),
+                    chunks.stream().mapToLong(row -> row[0]).average().orElseThrow() / 1e6, changed,
+                    chunks.stream().mapToLong(row -> row[1]).min().orElseThrow(),
+                    chunks.stream().mapToLong(row -> row[1]).max().orElseThrow(), facilityChunks.getOrDefault("f0", new AtomicInteger()).get());
+            if (deadlocks > 0 || retries.get() > 0) throw new AssertionError("deadlock or retry");
         }
-        long wait = gauge(j, "Innodb_row_lock_time") - oldWait;
-        long waits = gauge(j, "Innodb_row_lock_waits") - oldCount;
-        int summaries = j.queryForObject("select count(*) from rhv_report_student", Integer.class);
-        int details = j.queryForObject("select count(*) from rhv_report_student_detail", Integer.class);
-        int confirms = j.queryForObject("select count(*) from rhv_report_confirmation", Integer.class);
-        int done = j.queryForObject("select count(*) from rhv_study_event where end_report_due_ms is null", Integer.class);
-        if (summaries != preservedCount + PUBLISH_COUNT || details != summaries || confirms != preservedCount || done != PUBLISH_COUNT)
-            throw new AssertionError("invalid remainder " + List.of(summaries, details, confirms, done));
-        verifyDrained(mode, job, retries);
-        long deadlocks = deadlockCount(j) - oldDeadlocks;
-        if (!expectedRows.equals(preserved(j))) throw new AssertionError("valid report contents changed");
-        int linked = j.queryForObject("""
-                SELECT COUNT(*) FROM rhv_study_event e JOIN rhv_report_student_data s
-                ON s.end_event_id=e.event_id AND s.student_id=e.student_id AND s.facility_id=e.facility_id
-                WHERE s.record_kind='student' AND e.end_report_due_ms IS NULL
-                """, Integer.class);
-        if (linked != PUBLISH_COUNT) throw new AssertionError("published event linkage: " + linked);
-        var latencies = timings.stream().map(PublicationTiming::durationMs).sorted().toList();
-        if (latencies.size() != PUBLISH_COUNT) throw new AssertionError("publication timings missing");
-        long concurrentPublications = timings.stream().filter(timing -> timing.startedAt() < drainedAt).count();
-        System.out.printf(Locale.ROOT,
-                "BENCH mode=%s round=%d order=%d scale=%d batch=%d workers=%d drainMs=%.2f lockWaitMs=%d lockWaits=%d publishP95Ms=%.2f expired=%d largestFacility=%d preserved=%d published=%d concurrentPublications=%d retries=%d deadlocks=%d%n",
-                mode, repetition, sequence, scale, scenario.batch(), workers, (drainedAt - begin) / 1e6, wait, waits,
-                latencies.get((int) Math.ceil(PUBLISH_COUNT * .95) - 1), expiredCount,
-                Arrays.stream(EXPIRED).max().orElseThrow() * scale, preservedCount, PUBLISH_COUNT,
-                concurrentPublications, retries.get(), deadlocks);
+    }
+
+    public static void measureRevision(String mode, int scale, int batch, int workers, String variant, int round,
+            int order, HikariDataSource ds) throws Exception {
+        measure(mode, new Scenario(scale, batch, workers, variant), scale, round, order, ds);
+    }
+
+    private static List<Integer> integers(String values) {
+        return Arrays.stream(values.split(",")).map(String::trim).map(Integer::valueOf).toList();
     }
 
     public static void main(String[] args) throws Exception {
         if (args.length < 2 || args.length > 3 || !List.of("baseline", "facility").contains(args[0])) {
-            throw new IllegalArgumentException("baseline|facility rounds [single worker count]");
+            throw new IllegalArgumentException("baseline|facility rounds [comma-separated worker counts]");
+        }
+        if (System.getProperty("bench.originalClasses") == null
+                && System.getProperty("bench.variants", "current").contains("original")
+                && System.getProperty("bench.variants", "current").contains("candidate")) {
+            throw new IllegalArgumentException("A/B comparison requires the original cleanup classes");
         }
         int rounds = Integer.parseInt(args[1]);
-        int scale = Integer.parseInt(System.getProperty("bench.scale", "1"));
+        var scales = integers(System.getProperty("bench.scale", "1"));
         long shuffleSeed = Long.parseLong(System.getProperty("bench.seed", "20261210"));
         var batches = Arrays.stream(System.getProperty("bench.batches", "64").split(",", -1))
                 .map(String::trim).mapToInt(Integer::parseInt).boxed().toList();
-        if (rounds < 1 || scale < 1 || scale > 20 || batches.stream().anyMatch(size -> size < 1 || size > 500)
+        if (rounds < 0 || scales.stream().anyMatch(scale -> scale < 1 || scale > 20) || batches.stream().anyMatch(size -> size < 1 || size > 500)
                 || batches.stream().distinct().count() != batches.size()) {
-            throw new IllegalArgumentException("rounds >= 1, scale 1..20, and unique batch sizes 1..500 required");
+            throw new IllegalArgumentException("rounds >= 0, scale 1..20, and unique batch sizes 1..500 required");
         }
-        var workerCounts = args.length == 3 ? List.of(Integer.parseInt(args[2])) : WORKER_COUNTS;
+        var workerCounts = args.length == 3 ? integers(args[2]) : WORKER_COUNTS;
         if (!WORKER_COUNTS.containsAll(workerCounts)) {
             throw new IllegalArgumentException("worker count must be 1, 2 or 4");
         }
-        var scenarios = batches.stream().flatMap(batch -> workerCounts.stream().map(workers -> new Scenario(batch, workers))).toList();
+        var scenarios = new ArrayList<Scenario>();
+        for (int scale : scales) for (int batch : batches) for (int workers : workerCounts)
+            for (String variant : System.getProperty("bench.variants", "current").split(",")) {
+                if (!List.of("current", "original", "analyze", "candidate").contains(variant)) throw new IllegalArgumentException("unknown variant " + variant);
+                scenarios.add(new Scenario(scale, batch, workers, variant));
+            }
         var random = new Random(shuffleSeed);
-        try (var mysql = new MySQLContainer(IMAGE).withCommand("--skip-log-bin").withDatabaseName("scratch_retention")) {
+        String[] mysqlArgs = System.getProperty("bench.profileDir") == null
+                ? new String[] {"--skip-log-bin"}
+                : new String[] {"--skip-log-bin", "--performance-schema-max-sql-text-length=8192",
+                        "--performance-schema-events-statements-history-long-size=20000"};
+        try (var mysql = new MySQLContainer(IMAGE).withCommand(mysqlArgs).withDatabaseName("scratch_retention")) {
             mysql.start();
-            try (var ds = new HikariDataSource()) {
+            String previous = System.getProperty("bench.originalClasses");
+            try (var original = previous == null ? null : new RetentionRevision(java.nio.file.Path.of(previous));
+                    var ds = new HikariDataSource()) {
                 ds.setJdbcUrl(mysql.getJdbcUrl());
                 ds.setUsername("root");
                 ds.setPassword(mysql.getPassword());
@@ -318,12 +377,26 @@ public final class FacilityRetentionBenchmark {
                 var j = new JdbcTemplate(ds);
                 j.execute("SET GLOBAL innodb_monitor_enable = 'lock_deadlocks'");
                 System.out.println("ENV mysql=" + j.queryForObject("select version()", String.class)
-                        + " java=" + System.getProperty("java.version") + " pool=12 scale=" + scale + " seed=" + shuffleSeed);
+                        + " java=" + System.getProperty("java.version") + " pool=12 scales=" + scales + " seed=" + shuffleSeed);
                 for (int round = 0; round <= rounds; round++) {
                     var order = new ArrayList<>(scenarios);
                     Collections.shuffle(order, random);
                     for (int i = 0; i < order.size(); i++) {
-                        measure(args[0], order.get(i), scale, round, i + 1, ds);
+                        var scenario = order.get(i);
+                        System.out.printf("START round=%d order=%d scale=%d workers=%d batch=%d variant=%s%n",
+                                round, i + 1, scenario.scale(), scenario.workers(), scenario.batch(), scenario.variant());
+                        try {
+                            if (original != null && List.of("original", "analyze").contains(scenario.variant())) {
+                                original.measure(args[0], scenario.scale(), scenario.batch(), scenario.workers(),
+                                        scenario.variant(), round, i + 1, ds);
+                            } else {
+                                measure(args[0], scenario, scenario.scale(), round, i + 1, ds);
+                            }
+                        } catch (Exception | AssertionError failure) {
+                            System.out.printf("FAILED round=%d order=%d scale=%d workers=%d batch=%d variant=%s message=%s%n",
+                                    round, i + 1, scenario.scale(), scenario.workers(), scenario.batch(), scenario.variant(), failure);
+                            throw failure;
+                        }
                     }
                 }
             }
