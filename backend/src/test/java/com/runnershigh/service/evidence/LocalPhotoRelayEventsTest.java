@@ -57,6 +57,28 @@ class LocalPhotoRelayEventsTest {
         }
     }
 
+    @Test
+    void shutdownCompletesExistingStreamsAndRejectsNewSubscriptions() throws Exception {
+        var events = new LocalPhotoRelayEvents(2);
+        var first = owner("first");
+        var woken = new CountDownLatch(1);
+        var emitter = events.subscribe(first, 60_000, () -> {
+            woken.countDown();
+            return true;
+        });
+
+        events.stop();
+        events.stop();
+        events.photoRequested(first);
+
+        assertThatExceptionOfType(LocalPhotoRelay.Failure.class)
+                .isThrownBy(() -> events.subscribe(first, 60_000, () -> true))
+                .withMessage("temporarily_unavailable");
+        await().untilAsserted(() -> assertThatExceptionOfType(IllegalStateException.class)
+                .isThrownBy(() -> emitter.send("after-shutdown")));
+        assertThat(woken.getCount()).isEqualTo(1);
+    }
+
     private static LocalPhotoRelayTargets.Owner owner(String device) {
         return new LocalPhotoRelayTargets.Owner("facility", "student", device);
     }
