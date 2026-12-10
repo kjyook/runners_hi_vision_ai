@@ -1,5 +1,8 @@
 package com.runnershigh.service.study;
 
+import com.runnershigh.service.shared.StudyAdmissionMetrics;
+import com.runnershigh.service.shared.StudyAdmissionMetrics.Reason;
+
 import com.runnershigh.service.devices.DeviceFailure;
 import com.runnershigh.service.messaging.ObservationMessageBroker;
 import com.runnershigh.service.shared.ServiceTime;
@@ -39,6 +42,7 @@ final class StudyEndQueue {
         try {
             broker.publish(END, encode(envelope).getBytes(UTF_8));
         } catch (ObservationMessageBroker.Unavailable unavailable) {
+            StudyAdmissionMetrics.markCurrent(Reason.publish_failed);
             throw StudyFailure.dependency();
         }
     }

@@ -1,5 +1,8 @@
 package com.runnershigh.service.observations;
 
+import com.runnershigh.service.shared.StudyAdmissionMetrics;
+import com.runnershigh.service.shared.StudyAdmissionMetrics.Reason;
+
 import jakarta.servlet.*;
 import jakarta.servlet.http.*;
 import java.io.ByteArrayOutputStream;
@@ -38,7 +41,7 @@ public final class StudyIntervalBodyFilter implements Filter {
     }
     static long remainingMillis(HttpServletRequest request) {
         long remaining=deadline(request)-System.nanoTime();
-        if(remaining<=0)throw new IllegalStateException("temporarily_unavailable");
+        if(remaining<=0) {StudyAdmissionMetrics.mark(request, Reason.deadline_exceeded);throw new IllegalStateException("temporarily_unavailable");}
         return Math.max(1,TimeUnit.NANOSECONDS.toMillis(remaining));
     }
     @Override public void doFilter(ServletRequest incoming,ServletResponse outgoing,FilterChain chain) throws IOException,ServletException {
@@ -47,7 +50,7 @@ public final class StudyIntervalBodyFilter implements Filter {
             chain.doFilter(request,response);return;
         }
         if(request.getAttribute(BODY)!=null) {
-            if(expired(request))send(response,503,"temporarily_unavailable");
+            if(expired(request)) {StudyAdmissionMetrics.mark(request, Reason.deadline_exceeded);send(response,503,"temporarily_unavailable");}
             else chain.doFilter(request,response);
             return;
         }
@@ -59,7 +62,7 @@ public final class StudyIntervalBodyFilter implements Filter {
         if(request.getContentLengthLong() < -1) {send(response,400,"invalid_payload");return;}
         if(request.getContentLengthLong()>policy.maxJsonBytes()) {send(response,413,"invalid_payload");return;}
         var admission=submissionRoute(request.getRequestURI())?submissionPermits:permits;
-        if(!admission.tryAcquire()) {send(response,503,"temporarily_unavailable");return;}
+        if(!admission.tryAcquire()) {StudyAdmissionMetrics.mark(request, Reason.slots_full);send(response,503,"temporarily_unavailable");return;}
         request.setAttribute(DEADLINE,System.nanoTime()+policy.requestTimeout().toNanos());
         var released=new AtomicBoolean();Runnable release=()->{if(released.compareAndSet(false,true))admission.release();};
         AsyncContext async;
@@ -67,8 +70,11 @@ public final class StudyIntervalBodyFilter implements Filter {
         catch(RuntimeException unsupported) {release.run();send(response,503,"temporarily_unavailable");return;}
         var decided=new AtomicBoolean();var finished=new AtomicBoolean();
         class Completion {
-            void fail(int status,String reason) {
+            void timeout() { fail(503, "temporarily_unavailable", Reason.deadline_exceeded); }
+            void fail(int status,String reason) { fail(status, reason, Reason.other); }
+            void fail(int status,String reason, Reason cause) {
                 if(!finished.compareAndSet(false,true))return;decided.set(true);
+                if(status==503)StudyAdmissionMetrics.mark(request, cause);
                 try {send(response,status,reason);}catch(IOException ignored){}
                 finally {try{async.complete();}catch(IllegalStateException ignored){}finally{release.run();}}
             }
@@ -80,7 +86,7 @@ public final class StudyIntervalBodyFilter implements Filter {
                 private volatile boolean workerDispatch;
                 public void onComplete(AsyncEvent event) {finished.set(true);release.run();}
                 public void onTimeout(AsyncEvent event) {
-                    if(!workerDispatch)completion.fail(503,"temporarily_unavailable");
+                    if(!workerDispatch)completion.timeout();
                 }
                 public void onError(AsyncEvent event) {
                     if(!workerDispatch) {
@@ -99,7 +105,7 @@ public final class StudyIntervalBodyFilter implements Filter {
             var input=request.getInputStream();var bytes=new ByteArrayOutputStream();
             input.setReadListener(new ReadListener() {
                 public void onDataAvailable() throws IOException {
-                    if(expired(request)) {completion.fail(503,"temporarily_unavailable");return;}
+                    if(expired(request)) {completion.timeout();return;}
                     byte[] buffer=new byte[Math.min(4096,policy.maxJsonBytes()+1)];
                     while(!decided.get()&&input.isReady()&&!input.isFinished()) {
                         int count=input.read(buffer);if(count<=0)break;
@@ -109,7 +115,7 @@ public final class StudyIntervalBodyFilter implements Filter {
                 }
                 public void onAllDataRead() {
                     if(decided.get())return;
-                    if(expired(request)) {completion.fail(503,"temporarily_unavailable");return;}
+                    if(expired(request)) {completion.timeout();return;}
                     final Object body;
                     try {
                         String decoded=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
@@ -117,7 +123,7 @@ public final class StudyIntervalBodyFilter implements Filter {
                         if(decoded.startsWith("\uFEFF"))decoded=decoded.substring(1);
                         body=parse(request.getRequestURI(),ObservationValues.json(decoded));
                     }catch(Exception malformed) {completion.fail(400,"invalid_payload");return;}
-                    if(expired(request)) {completion.fail(503,"temporarily_unavailable");return;}
+                    if(expired(request)) {completion.timeout();return;}
                     if(decided.compareAndSet(false,true)) {
                         try {request.setAttribute(BODY,body);async.dispatch();}
                         catch(RuntimeException dispatchFailure){completion.fail(503,"temporarily_unavailable");}

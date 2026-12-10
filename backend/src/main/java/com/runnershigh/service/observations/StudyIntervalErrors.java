@@ -1,5 +1,7 @@
 package com.runnershigh.service.observations;
 
+import com.runnershigh.service.shared.StudyAdmissionMetrics;
+
 import com.runnershigh.service.devices.DeviceFailure;
 import java.util.Map;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -17,8 +19,8 @@ public final class StudyIntervalErrors {
     @ExceptionHandler(DeviceFailure.class) public ResponseEntity<?> device(DeviceFailure failure) {return error(failure.status()==403?403:503,failure.status()==403?"device_denied":"temporarily_unavailable");}
     @ExceptionHandler(AuthenticationException.class) public ResponseEntity<?> authentication(AuthenticationException failure) {return error(401,"unauthenticated");}
     @ExceptionHandler(AccessDeniedException.class) public ResponseEntity<?> access(AccessDeniedException failure) {return error(403,"forbidden");}
-    @ExceptionHandler(DataAccessException.class) public ResponseEntity<?> storage(DataAccessException failure) {return error(503,"temporarily_unavailable");}
-    @ExceptionHandler(Exception.class) public ResponseEntity<?> unexpected(Exception failure) {return error(503,"temporarily_unavailable");}
+    @ExceptionHandler(DataAccessException.class) public ResponseEntity<?> storage(DataAccessException failure) { StudyAdmissionMetrics.markFailure(failure);return error(503,"temporarily_unavailable");}
+    @ExceptionHandler(Exception.class) public ResponseEntity<?> unexpected(Exception failure) { StudyAdmissionMetrics.markFailure(failure);return error(503,"temporarily_unavailable");}
     static ResponseEntity<?> error(int status,String code) {
         return ResponseEntity.status(status).header("Cache-Control","private, no-store").header("X-Content-Type-Options","nosniff").body(Map.of("code",code));
     }

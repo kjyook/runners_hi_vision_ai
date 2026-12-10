@@ -66,6 +66,8 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
     @Container static final GenericContainer<?> RABBIT = new GenericContainer<>(
             "rabbitmq:4.1.4-management@sha256:294b01e1796a8acede4619f32a1c394fae1f8021e57986ea01aad38dc2a4f502")
             .withExposedPorts(5672).withEnv("RABBITMQ_DEFAULT_USER", "ends").withEnv("RABBITMQ_DEFAULT_PASS", "fixture-only");
+    @Autowired com.runnershigh.service.shared.StudyAdmissionMetrics admissionMetrics;
+    @Autowired com.zaxxer.hikari.HikariDataSource pool;
     @Autowired EndReportWork work;
     @Autowired StudyIntervalWorkBudget intervalBudget;
     @Autowired @Qualifier("studyIntervalBodyBoundary")
@@ -88,6 +90,8 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
         if ("1".equals(System.getenv("RHV_END_REPORT_BURST"))) {
             // Setup uses one policy and two capture events per closing student. Enlarge
             // only the fixture's global storage caps so the burst reaches the measured lanes.
+            if (System.getenv("RHV_LIMIT_DB_POOL") != null)
+                properties.add("spring.datasource.hikari.maximum-pool-size", () -> System.getenv("RHV_LIMIT_DB_POOL"));
             properties.add("rhv.capture-plan-policies.max-policies", () -> 512);
             properties.add("rhv.capture-plan-policies.max-requests", () -> 512);
             properties.add("rhv.capture-plan-events.max-records", () -> 1024);
@@ -322,6 +326,8 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
     }
 
     private static final class Rejections {
+        private final java.util.Queue<Long> first202Ms = new java.util.concurrent.ConcurrentLinkedQueue<>();
+        private final java.util.Queue<Long> all202Ms = new java.util.concurrent.ConcurrentLinkedQueue<>();
         private final AtomicInteger total = new AtomicInteger();
         private final AtomicInteger firstAttempt = new AtomicInteger();
         private final Map<String, Integer> reasons = new ConcurrentSkipListMap<>();
@@ -355,22 +361,34 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
         assertTrue(studentCount >= 8 && studentCount <= 256, "use 8 to 256 synthetic students");
         var closing = new ArrayList<Closing>();
         var liveStudents = new ArrayList<LiveFixture>();
-        for (int i = 0; i < studentCount; i++) {
-            String student = "burst-student-" + i;
-            insertAccount(student, "student");
-            var capture = prepareBurstCapture(student);
-            var interval = finishCapture(capture, student + "-plan", student + "-final");
-            var command = new LinkedHashMap<>(http.command(capture.active().device(),
-                    student + "-end", "end", 1, capture.active().session()));
-            command.put("studentId", student);
-            closing.add(new Closing(capture.active(), http.csrf(capture.active().client()), command,
-                    map("schemaVersion", 1, "batch", interval, "recentState", null)));
+        String directory = System.getenv("RHV_LIMIT_FIXTURE_DIR");
+        var fixture = directory == null ? null : new IntervalLimitFixture(Path.of(directory), studentCount);
+        if (fixture != null && fixture.prepared()) {
+            var frozen = fixture.restore(MYSQL);
+            clock.offset = countValue(frozen.get("clockMs")) - System.currentTimeMillis();
+            for (var row : records(frozen.get("closing"))) {
+                closing.add(new Closing(IntervalLimitFixture.device(http,row), (String)row.get("csrf"),
+                        object(row.get("end")), object(row.get("interval"))));
+            }
+            for (var row : records(frozen.get("live"))) {
+                liveStudents.add(new LiveFixture(IntervalLimitFixture.device(http,row), (String)row.get("csrf"),
+                        (String)row.get("student")));
+            }
+        } else {
+            prepareLimitStudents(studentCount, closing, liveStudents);
+            if (fixture != null) {
+                var students = closing.stream().map(c -> map("device", c.device().device(), "session", c.device().session(),
+                        "cookies", IntervalLimitFixture.cookies(c.device().client()), "csrf", c.csrf(), "end", c.end(),
+                        "interval", c.interval())).toList();
+                var live = liveStudents.stream().map(c -> map("device", c.device().device(), "session", c.device().session(),
+                        "cookies", IntervalLimitFixture.cookies(c.device().client()), "csrf", c.csrf(), "student", c.student())).toList();
+                fixture.save(MYSQL, map("clockMs", clock.millis(), "closing", students, "live", live));
+            }
         }
-        for (int i = 0; i < 4; i++) {
-            String student = "burst-live-" + i;
-            insertAccount(student, "student");
-            var device = startStudent(http, student);
-            liveStudents.add(new LiveFixture(device, http.csrf(device.client()), student));
+        if (fixture != null) {
+            // Open the per-student HTTP connections equally after building or restoring the synthetic data.
+            for (var row : closing) http.csrf(row.device().client());
+            for (var row : liveStudents) http.csrf(row.device().client());
         }
         var photos = "1".equals(System.getenv("RHV_END_REPORT_BURST_PHOTOS")) ? preparePhotoBurst() : List.<BurstPhoto>of();
 
@@ -410,7 +428,10 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
         List<Long> completed;
         var reportLatencyByEnd = new LinkedHashMap<String, Long>();
         long elapsed;
-        try (var requests = Executors.newVirtualThreadPerTaskExecutor();
+        boolean comparing = "measure".equals(System.getenv("RHV_LIMIT_COMPARISON"));
+        Map<String, Object> server = Map.of();
+        try (var probe = comparing ? new IntervalLimitProbe(pool, MYSQL, RABBIT, intervalBudget, submissionPermits) : null;
+             var requests = Executors.newVirtualThreadPerTaskExecutor();
              var scheduler = Executors.newScheduledThreadPool(2)) {
             var ready = new CountDownLatch(attempts.size());
             var jobs = attempts.stream().map(task -> requests.submit(() -> {
@@ -425,6 +446,7 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
             try {
                 assertTrue(ready.await(10, TimeUnit.SECONDS), "all clients must reach the start gate");
             } finally {
+                if (probe != null) probe.start();
                 started = System.nanoTime();
                 start.countDown();
             }
@@ -446,6 +468,7 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
             completed = new ArrayList<>(jobs.size());
             for (var job : jobs) completed.add(job.get(Math.max(1, deadline - System.nanoTime()), TimeUnit.NANOSECONDS));
             elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+            if (probe != null) server = probe.finish();
         }
         var endLatency = new ArrayList<Long>();
         var intervalLatency = new ArrayList<Long>();
@@ -454,6 +477,16 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
             intervalLatency.add(completed.get(2 * i + 1));
         }
         var reportLatency = List.copyOf(reportLatencyByEnd.values());
+        var counters = admissionMetrics.getCounts();
+        System.out.println("BURST_503_GATE " + canonical(map("server", counters, "submit", intervalBusy.total.get(),
+                "receipt", intervalReceiptBusy.total.get(), "end", endBusy.total.get())));
+        if (System.getenv("RHV_LIMIT_COMPARISON") != null) {
+            for (var entry : Map.of("submit", intervalBusy, "receipt", intervalReceiptBusy, "end", endBusy).entrySet()) {
+                long serverTotal = counters.entrySet().stream().filter(c -> c.getKey().startsWith(entry.getKey() + "."))
+                        .mapToLong(Map.Entry::getValue).sum();
+                assertEquals(entry.getValue().total.get(), serverTotal, entry.getKey() + " HTTP 503 count mismatch");
+            }
+        }
         long largestIntervalBody = closing.stream().mapToLong(row ->
                 canonical(row.interval()).getBytes(StandardCharsets.UTF_8).length).max().orElseThrow();
         System.out.println("END_BURST_RESULT " + canonical(map("students", studentCount, "liveReports", liveStudents.size(),
@@ -463,6 +496,15 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
                 "intervalHttpLimit", submissionLimit, "intervalHttpPeakSampled", maxActiveIntervalSubmissions.get(),
                 "largestIntervalBodyBytes", largestIntervalBody, "end503", endBusy.summary(), "interval503", intervalBusy.summary(),
                 "intervalReceipt503", intervalReceiptBusy.summary(), "live503", liveBusy.summary())));
+        if (comparing) {
+            var record = map("students", studentCount, "limit", submissionLimit, "slotsPeak2ms", maxActiveIntervalSubmissions.get(),
+                    "maxBodyBytes", largestIntervalBody, "intervalPayloadSha256", sha256(canonical(closing.stream().map(Closing::interval).toList())), "server", server, "reasons503", counters,
+                    "submit503", intervalBusy.summary(), "end503", endBusy.summary(), "receipt503", intervalReceiptBusy.summary(),
+                    "live503", liveBusy.summary(), "intervalFirst202Ms", List.copyOf(intervalBusy.first202Ms),
+                    "intervalAll202Ms", List.copyOf(intervalBusy.all202Ms), "endAcceptedMs", endLatency, "reportMs", reportLatency,
+                    "liveAcceptedMs", completed.subList(2 * studentCount, 2 * studentCount + liveStudents.size()));
+            Files.writeString(Path.of(System.getenv("RHV_LIMIT_OUTPUT")), ObservationValues.encode(record));
+        }
         if (!photos.isEmpty()) {
             var photoLatency = completed.subList(2 * studentCount + liveStudents.size(), completed.size());
             assertEquals(photos.size(), photoLatency.size());
@@ -471,7 +513,7 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
         }
 
         assertEquals(studentCount, reportLatency.size());
-        if (studentCount <= 64) {
+        if (studentCount <= 64 && !comparing) {
             assertEquals(0, endBusy.total.get(), "The reference END burst must be accepted on the first attempt");
             assertEquals(0, intervalBusy.total.get(), "The reference interval burst must be accepted on the first attempt");
             assertEquals(0, intervalReceiptBusy.total.get(), "Interval receipts must be served during the reference burst");
@@ -494,6 +536,26 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
         assertBurstPersistence(closing);
         System.out.println("END_BURST_INTEGRITY " + canonical(map("students", studentCount, "intervalReplays", closing.size(),
                 "missingOrDuplicateIntervals", 0, "missingOrDuplicateEndReports", 0)));
+    }
+
+    private void prepareLimitStudents(int studentCount, List<Closing> closing, List<LiveFixture> liveStudents) throws Exception {
+        for (int i = 0; i < studentCount; i++) {
+            String student = "burst-student-" + i;
+            insertAccount(student, "student");
+            var capture = prepareBurstCapture(student);
+            var interval = finishCapture(capture, student + "-plan", student + "-final");
+            var command = new LinkedHashMap<>(http.command(capture.active().device(),
+                    student + "-end", "end", 1, capture.active().session()));
+            command.put("studentId", student);
+            closing.add(new Closing(capture.active(), http.csrf(capture.active().client()), command,
+                    map("schemaVersion", 1, "batch", interval, "recentState", null)));
+        }
+        for (int i = 0; i < 4; i++) {
+            String student = "burst-live-" + i;
+            insertAccount(student, "student");
+            var device = startStudent(http, student);
+            liveStudents.add(new LiveFixture(device, http.csrf(device.client()), student));
+        }
     }
 
     private void assertBurstPersistence(List<Closing> closing) {
@@ -681,7 +743,12 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
                 var reply = http.send(client, "POST", path, packet, csrf, "application/json");
                 int status = reply.statusCode();
                 if (status == expected || interval && (status == 200 || status == 201)) {
-                    return new TimedReply(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started), reply);
+                    long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+                    if (status == 202) {
+                        busy.all202Ms.add(elapsed);
+                        if (attempt == 0) busy.first202Ms.add(elapsed);
+                    }
+                    return new TimedReply(elapsed, reply);
                 }
                 assertEquals(503, status, reply.body());
                 busy.record(http.body(reply), attempt);

@@ -1,5 +1,8 @@
 package com.runnershigh.service.observations;
 
+import com.runnershigh.service.shared.StudyAdmissionMetrics;
+import com.runnershigh.service.shared.StudyAdmissionMetrics.Reason;
+
 import com.runnershigh.service.access.SessionBoundTransactions;
 import com.runnershigh.service.auth.AccountPrincipal;
 import com.runnershigh.service.devices.DeviceFailure;
@@ -99,6 +102,7 @@ final class StudyIntervalQueue {
             try {
                 broker.publish(INTERVAL, payload);
             } catch (ObservationMessageBroker.Unavailable failure) {
+                StudyAdmissionMetrics.markCurrent(Reason.publish_failed);
                 return outcome(submission, failure("retryable_error", "dependency_failure"), null);
             }
             delivery.confirmed(record, clock.millis());
