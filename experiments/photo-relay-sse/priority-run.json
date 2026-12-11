@@ -1,0 +1,46 @@
+{
+  "phase": "priority",
+  "commit": "0c345395624ebc2c0bf06a5f69934a223a51d117",
+  "seed": 20261210,
+  "started": "2026-12-10T23:58:23.626139+09:00",
+  "plan": [
+    {
+      "n": 256,
+      "mode": "sse",
+      "k": 10,
+      "repeats": 10
+    },
+    {
+      "n": 64,
+      "mode": "baseline",
+      "k": 10,
+      "repeats": 10
+    },
+    {
+      "n": 256,
+      "mode": "baseline",
+      "k": 10,
+      "repeats": 10
+    },
+    {
+      "n": 256,
+      "mode": "oneSecond",
+      "k": 10,
+      "repeats": 10
+    },
+    {
+      "n": 64,
+      "mode": "oneSecond",
+      "k": 10,
+      "repeats": 10
+    },
+    {
+      "n": 64,
+      "mode": "sse",
+      "k": 10,
+      "repeats": 10
+    }
+  ],
+  "stopped": "2026-12-11T00:10:37.327123+09:00",
+  "exit": 0
+}

@@ -1,0 +1,28 @@
+{
+  "phase": "calibration-small",
+  "commit": "0c345395624ebc2c0bf06a5f69934a223a51d117",
+  "seed": 20261210,
+  "started": "2026-12-11T00:35:40.745697+09:00",
+  "plan": [
+    {
+      "n": 1,
+      "mode": "baseline",
+      "k": 1,
+      "repeats": 30
+    },
+    {
+      "n": 1,
+      "mode": "oneSecond",
+      "k": 1,
+      "repeats": 30
+    },
+    {
+      "n": 1,
+      "mode": "sse",
+      "k": 1,
+      "repeats": 30
+    }
+  ],
+  "stopped": "2026-12-11T00:45:37.505230+09:00",
+  "exit": 0
+}

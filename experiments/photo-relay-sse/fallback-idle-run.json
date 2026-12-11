@@ -1,0 +1,40 @@
+{
+  "phase": "fallback",
+  "commit": "0c345395624ebc2c0bf06a5f69934a223a51d117",
+  "seed": 20261210,
+  "started": "2026-12-11T04:58:12.938109+09:00",
+  "plan": [
+    {
+      "n": 256,
+      "round": 1,
+      "variant": "current"
+    },
+    {
+      "n": 256,
+      "round": 1,
+      "variant": "extended"
+    },
+    {
+      "n": 256,
+      "round": 2,
+      "variant": "current"
+    },
+    {
+      "n": 256,
+      "round": 2,
+      "variant": "extended"
+    },
+    {
+      "n": 256,
+      "round": 3,
+      "variant": "current"
+    },
+    {
+      "n": 256,
+      "round": 3,
+      "variant": "extended"
+    }
+  ],
+  "stopped": "2026-12-11T05:35:53.446507+09:00",
+  "exit": 0
+}

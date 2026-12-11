@@ -1,0 +1,124 @@
+diff --git a/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelay.java b/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelay.java
+--- a/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelay.java
++++ b/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelay.java
+@@ -6,6 +6,7 @@
+ import java.time.Duration;
+ import java.time.Instant;
+ import java.util.LinkedHashMap;
++import java.util.LinkedHashSet;
+ import java.util.UUID;
+ import java.util.concurrent.Semaphore;
+ import org.springframework.beans.factory.annotation.Value;
+@@ -28,6 +29,12 @@
+     private final Duration offerLease;
+     private final LinkedHashMap<String, Ticket> tickets = new LinkedHashMap<>();
+     private final Semaphore uploads = new Semaphore(4);
++
++    private final LinkedHashSet<Ticket> waitingForSlot = new LinkedHashSet<>();
++    private LocalPhotoRelayEvents events;
++
++    @org.springframework.beans.factory.annotation.Autowired
++    void attachEvents(LocalPhotoRelayEvents events) { this.events = events; }
+
+     static final class Failure extends RuntimeException {
+         final int status;
+@@ -125,7 +132,11 @@
+         releaseExpiredOffers();
+         if (!waiting(ticket) || ticket.uploading) return false;
+         if (ticket.offeredUntil != null) return true;
+-        if (!uploads.tryAcquire()) return false;
++        if (!uploads.tryAcquire()) {
++            if (events != null) waitingForSlot.add(ticket);
++            return false;
++        }
++        waitingForSlot.remove(ticket);
+         var deadline = clock.instant().plus(offerLease);
+         ticket.offeredUntil = deadline.isBefore(ticket.expiresAt) ? deadline : ticket.expiresAt;
+         return true;
+@@ -144,6 +155,14 @@
+         if (ticket.offeredUntil == null) return;
+         ticket.offeredUntil = null;
+         uploads.release();
++        // Each free slot sends at most one notice. No permit is held for an offline device.
++        var queued = waitingForSlot.iterator();
++        while (queued.hasNext()) {
++            var next = queued.next();
++            queued.remove();
++            if (waiting(next) && !next.uploading && next.offeredUntil == null
++                    && events.wakeIfConnected(next.photo.owner())) break;
++        }
+     }
+
+     synchronized Ticket waiting(String id) {
+@@ -192,6 +211,7 @@
+     }
+
+     private synchronized void close(Ticket ticket) {
++        waitingForSlot.remove(ticket);
+         tickets.remove(ticket.id, ticket);
+         ticket.viewSession = null;
+         // A cancelled socket may still be reading. Keep its slot until that request unwinds.
+diff --git a/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelayEvents.java b/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelayEvents.java
+--- a/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelayEvents.java
++++ b/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelayEvents.java
+@@ -62,10 +62,15 @@
+     }
+
+     void photoRequested(LocalPhotoRelayTargets.Owner owner) {
++        wakeIfConnected(owner);
++    }
++
++    boolean wakeIfConnected(LocalPhotoRelayTargets.Owner owner) {
+         var stream = subscriptions.get(owner);
+-        if (stream == null || stopping) return;
++        if (stream == null || stopping) return false;
+         stream.pending().set(true);
+         dispatch(stream);
++        return true;
+     }
+
+     private void dispatch(Subscription stream) {
+diff --git a/backend/src/test/java/com/runnershigh/service/evidence/LocalPhotoRelayTest.java b/backend/src/test/java/com/runnershigh/service/evidence/LocalPhotoRelayTest.java
+--- a/backend/src/test/java/com/runnershigh/service/evidence/LocalPhotoRelayTest.java
++++ b/backend/src/test/java/com/runnershigh/service/evidence/LocalPhotoRelayTest.java
+@@ -74,6 +74,40 @@
+         relay.endUpload(ticket, false);
+     }
+
++    @Test
++    void releasingASlotWakesOneStillWaitingOwnerInOrder() {
++        var clock = new AdvanceableClock();
++        var relay = new LocalPhotoRelay(clock, Duration.ofSeconds(35), Duration.ofSeconds(8));
++        var events = org.mockito.Mockito.mock(LocalPhotoRelayEvents.class);
++        org.mockito.Mockito.when(events.wakeIfConnected(org.mockito.ArgumentMatchers.any())).thenReturn(true);
++        relay.attachEvents(events);
++        var admin = new AccountPrincipal("admin", "admin", 1, clock.instant());
++        var session = new MockHttpSession();
++        var tickets = new ArrayList<LocalPhotoRelay.Ticket>();
++        for (int i = 0; i < 7; i++) {
++            var owner = new LocalPhotoRelayTargets.Owner("facility", "student-" + i, "device-" + i);
++            var photo = new LocalPhotoRelayTargets.Photo(owner, "capture", null, clock.instant().toString(), null, null);
++            var request = new LocalPhotoRelayTargets.Request("facility", owner.studentId(), "alert", "capture", null, null, null, "alert");
++            var ticket = relay.create(admin, session, request, photo);
++            relay.waitForPhoto(ticket, session);
++            tickets.add(ticket);
++            assertThat(relay.reserveOffer(ticket)).isEqualTo(i < 4);
++        }
++        assertThat(relay.reserveOffer(tickets.get(5))).isFalse();
++        relay.cancel(tickets.get(4));
++
++        for (int i = 0; i < 2; i++) {
++            var offered = tickets.get(i);
++            assertThat(relay.startUpload(offered)).isTrue();
++            relay.cancel(offered);
++            relay.endUpload(offered, false);
++            var next = tickets.get(5 + i);
++            org.mockito.Mockito.verify(events).wakeIfConnected(next.photo.owner());
++            org.mockito.Mockito.verifyNoMoreInteractions(events);
++            assertThat(relay.reserveOffer(next)).isTrue();
++        }
++    }
++
+     private static final class AdvanceableClock extends Clock {
+         private Instant now = Instant.parse("2026-12-03T00:00:00Z");
+         @Override public ZoneId getZone() { return ZoneOffset.UTC; }

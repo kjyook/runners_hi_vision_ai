@@ -1,0 +1,86 @@
+[
+  {
+    "op": "clean",
+    "repeats": 10,
+    "fromFirstAttempt": {
+      "n": 10,
+      "median": 31.697509765625,
+      "p95": 42.23974609375,
+      "max": 42.23974609375
+    },
+    "fromDisconnect": {
+      "n": 10,
+      "median": 75.7969970703125,
+      "p95": 125.58056640625,
+      "max": 125.58056640625
+    },
+    "photoMs": {
+      "n": 10,
+      "median": 140.9425048828125,
+      "p95": 278.843994140625,
+      "max": 278.843994140625
+    },
+    "status429": 0,
+    "pending": 0,
+    "pendingDelivered": 0,
+    "exactInTtl": 10
+  },
+  {
+    "op": "offline",
+    "repeats": 10,
+    "fromFirstAttempt": {
+      "n": 10,
+      "median": 20.4549560546875,
+      "p95": 37.252685546875,
+      "max": 37.252685546875
+    },
+    "fromDisconnect": {
+      "n": 10,
+      "median": 5025.793212890625,
+      "p95": 5043.31884765625,
+      "max": 5043.31884765625
+    },
+    "photoMs": {
+      "n": 10,
+      "median": 4987.845458984375,
+      "p95": 5058.3095703125,
+      "max": 5058.3095703125
+    },
+    "status429": 0,
+    "pending": 10,
+    "pendingDelivered": 10,
+    "exactInTtl": 10
+  },
+  {
+    "op": "restart",
+    "repeats": 5,
+    "fromFirstAttempt": {
+      "n": 5,
+      "median": 17.346435546875,
+      "p95": 7364.571533203125,
+      "max": 7364.571533203125
+    },
+    "fromDisconnect": {
+      "n": 5,
+      "median": 1052.343505859375,
+      "p95": 8435.442626953125,
+      "max": 8435.442626953125
+    },
+    "photoMs": {
+      "n": 5,
+      "median": 165.529541015625,
+      "p95": 5017.02978515625,
+      "max": 5017.02978515625
+    },
+    "status429": 0,
+    "pending": 5,
+    "pendingDelivered": 5,
+    "exactInTtl": 5,
+    "serverRestartMs": {
+      "n": 5,
+      "median": 840.475834,
+      "p95": 2091.986333,
+      "max": 2091.986333
+    }
+  }
+]
