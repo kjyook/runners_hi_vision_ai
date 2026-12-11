@@ -1,0 +1,52 @@
+diff --git a/frontend/src/capture/photo-relay.ts b/frontend/src/capture/photo-relay.ts
+--- a/frontend/src/capture/photo-relay.ts
++++ b/frontend/src/capture/photo-relay.ts
+@@ -29,11 +29,13 @@
+     }
+
+     let timer: number;
++    let nextPollAt = 0;
+     let running = false;
+     let pendingWake = false;
+
+     function schedule(delay: number) {
+       window.clearTimeout(timer);
++      nextPollAt = performance.now() + delay;
+       timer = window.setTimeout(wake, delay);
+     }
+
+@@ -48,13 +50,14 @@
+       void pass().catch(() => false).then(handled => {
+         running = false;
+         if (lifetime.signal.aborted) return;
+-        const delay = pendingWake ? 0 : handled ? 150 : 7_000 + Math.random() * 2_000;
++        const idleDelay = subscription?.isOpen() ? 30_000 : 7_000 + Math.random() * 2_000;
++        const delay = pendingWake ? 0 : handled ? 150 : idleDelay;
+         pendingWake = false;
+         schedule(delay);
+       });
+     }
+
+-    let subscription: { signal: AbortSignal; close: () => void } | undefined;
++    let subscription: { signal: AbortSignal; close: () => void; isOpen: () => boolean } | undefined;
+     function syncWakeChannel() {
+       if (lifetime.signal.aborted || typeof EventSource === "undefined") return;
+       const scope = workspace.captureDeliveryScope();
+@@ -73,6 +76,8 @@
+       };
+       let retryTimer: number;
+       function retryClosedChannel() {
++        if (lifetime.signal.aborted || signal.aborted) return;
++        if (!running && nextPollAt - performance.now() > 9_000) schedule(7_000 + Math.random() * 2_000);
+         // EventSource handles network reconnects. An HTTP rejection permanently closes that instance.
+         if (events.readyState !== EventSource.CLOSED) return;
+         window.clearTimeout(retryTimer);
+@@ -93,7 +98,7 @@
+       events.addEventListener("photo-request", onWake);
+       events.addEventListener("error", retryClosedChannel);
+       signal.addEventListener("abort", close, { once: true });
+-      subscription = { signal, close };
++      subscription = { signal, close, isOpen: () => events.readyState === EventSource.OPEN };
+     }
+
+     const unsubscribe = workspace.subscribe(syncWakeChannel);

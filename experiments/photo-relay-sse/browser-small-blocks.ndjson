@@ -1,0 +1,9 @@
+{"block":0,"mode":"sse","elapsedMs":39049,"counts":{"studentApi":43,"adminApi":26,"poll":22,"events":1}}
+{"block":0,"mode":"baseline","elapsedMs":82894,"counts":{"studentApi":40,"adminApi":34,"poll":20,"events":0}}
+{"block":0,"mode":"oneSecond","elapsedMs":45997,"counts":{"studentApi":73,"adminApi":27,"poll":53,"events":0}}
+{"block":1,"mode":"sse","elapsedMs":49262,"counts":{"studentApi":42,"adminApi":27,"poll":21,"events":1}}
+{"block":1,"mode":"oneSecond","elapsedMs":56875,"counts":{"studentApi":84,"adminApi":27,"poll":64,"events":0}}
+{"block":1,"mode":"baseline","elapsedMs":92722,"counts":{"studentApi":41,"adminApi":33,"poll":21,"events":0}}
+{"block":2,"mode":"baseline","elapsedMs":87736,"counts":{"studentApi":41,"adminApi":31,"poll":21,"events":0}}
+{"block":2,"mode":"oneSecond","elapsedMs":62575,"counts":{"studentApi":89,"adminApi":29,"poll":69,"events":0}}
+{"block":2,"mode":"sse","elapsedMs":54050,"counts":{"studentApi":42,"adminApi":29,"poll":21,"events":1}}
