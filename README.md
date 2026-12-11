@@ -1,7 +1,7 @@
 # 러너스 하이
 
 학생 태블릿에서 사진을 분석해 자리 비움이나 엎드림이 관찰된 시점을 기록합니다.
-교사는 학습 종료 후 보고서에서 먼저 살펴볼 학생과 그 이유를 확인하고, 필요할 때 촬영 기기에 원본 사진을 요청할 수 있습니다.
+교사는 학습 종료 보고서에서 먼저 살펴볼 학생과 그 이유를 확인하고, 같은 학습관의 관리자는 촬영 기기에 원본 사진을 요청할 수 있습니다.
 
 **현재 상태** · 서비스 개발을 마쳤고 운영 전입니다. 아직 사용자는 없으며 아래 수치는 모두 로컬에서 합성 데이터로 시험한 결과입니다.
 
@@ -30,7 +30,7 @@ flowchart LR
 
 ## 로컬 실행과 테스트
 
-Node.js 24, pnpm 11.19.0, Java 21, Docker Compose를 준비합니다. 저장소 루트에서 `backend/service/.env.example`을 `.local/service.env`로 복사하고 [실행 안내](docs/setup/service-auth.md)에 따라 DB 비밀번호와 RabbitMQ 연결 정보를 설정합니다. 초기 관리자 생성은 빈 DB에서 한 번만 켭니다.
+Node.js 24.19.0, pnpm 11.19.0, Java 21, Docker Compose를 준비합니다. 저장소 루트에서 `backend/service/.env.example`을 `.local/service.env`로 복사하고 [실행 안내](docs/setup/service-auth.md)에 따라 DB 비밀번호와 RabbitMQ 연결 정보를 설정합니다. 초기 관리자 생성은 빈 DB에서 한 번만 켭니다.
 
 ```sh
 pnpm install --frozen-lockfile
