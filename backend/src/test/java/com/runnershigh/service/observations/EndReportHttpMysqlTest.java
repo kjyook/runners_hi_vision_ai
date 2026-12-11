@@ -313,6 +313,207 @@ class EndReportHttpMysqlTest extends StudyIntervalHttpFixture {
         }
     }
 
+    @Test
+    void drainReadsANewClockForTheNextBatch() throws Exception {
+        queueReadyEnds(33);
+        long later = clock.millis() + 60_000;
+        assertEquals(1, jdbc.update("UPDATE rhv_study_event SET end_report_due_ms=? WHERE command_id='drain-end-32'", later));
+        drainWhileFacilityLocked(List.of(work), () -> clock.advanceTo(later + 1));
+        assertDrained(33);
+    }
+
+    @Test
+    void drainKeepsPollingWhenSixOneStudentBatchesBecomeReadyInSequence() throws Exception {
+        queueReadyEnds(6);
+        assertEquals(5, jdbc.update("""
+                UPDATE rhv_study_event SET end_report_due_ms=?
+                WHERE end_report_date IS NOT NULL AND command_id<>'drain-end-0'
+                """, clock.millis() + TimeUnit.HOURS.toMillis(1)));
+        // Each committed report makes exactly one new END visible to the next due query.
+        jdbc.execute("""
+                CREATE TRIGGER drain_wake_next AFTER INSERT ON rhv_report_student_data FOR EACH ROW
+                BEGIN
+                  IF NEW.end_event_id IS NOT NULL THEN
+                    UPDATE rhv_study_event SET end_report_due_ms=occurred_at_ms
+                    WHERE command_id=CONCAT('drain-end-', CAST(SUBSTRING(NEW.student_id, 7) AS UNSIGNED) + 1);
+                  END IF;
+                END
+                """);
+        try {
+            work.runDue();
+            assertEquals(List.of("drain-0", "drain-1", "drain-2", "drain-3", "drain-4", "drain-5"),
+                    jdbc.queryForList("""
+                            SELECT student_id FROM rhv_report_student_data
+                            WHERE end_event_id IS NOT NULL ORDER BY row_id
+                            """, String.class));
+            assertDrained(6);
+        } finally {
+            jdbc.execute("DROP TRIGGER drain_wake_next");
+        }
+    }
+
+    @Test
+    void drainReturnsAfter128AttemptsAndLeavesTheRemainderReady() throws Exception {
+        queueReadyEnds(129);
+        work.runDue();
+        assertEquals(128, published());
+        assertEquals(List.of("drain-end-128"), jdbc.queryForList(
+                "SELECT command_id FROM rhv_study_event WHERE end_report_due_ms<=?", String.class, clock.millis()));
+        work.runDue();
+        assertDrained(129);
+    }
+
+    @Test
+    void drainDefersPersistentFailureOncePerInvocationAndMakesProgress() throws Exception {
+        queueReadyEnds(2);
+        // A failed INSERT rolls the InnoDB transaction back. This disposable counter must survive it.
+        jdbc.execute("CREATE TABLE drain_failures (attempts INT NOT NULL) ENGINE=MyISAM");
+        try {
+            jdbc.update("INSERT INTO drain_failures VALUES (0)");
+            jdbc.execute("""
+                    CREATE TRIGGER drain_reject_one BEFORE INSERT ON rhv_report_student_data FOR EACH ROW
+                    BEGIN
+                      IF NEW.student_id='drain-0' THEN
+                        UPDATE drain_failures SET attempts=attempts+1;
+                        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='drain fixture rejection';
+                      END IF;
+                    END
+                    """);
+            try {
+                // The retry becomes eligible before the first batch returns.
+                drainWhileFacilityLocked(List.of(work), () -> clock.advanceTo(clock.millis() + 11_000));
+                assertEquals(1, jdbc.queryForObject("SELECT attempts FROM drain_failures", Integer.class));
+                assertEquals(1, rows("rhv_report_student_data WHERE student_id='drain-1' AND end_event_id IS NOT NULL"));
+                assertEquals(1, rows("rhv_study_event WHERE command_id='drain-end-0' AND end_report_due_ms IS NOT NULL"));
+                for (int expected = 2; expected <= 3; expected++) {
+                    clock.advanceTo(clock.millis() + 10_100);
+                    work.runDue();
+                    assertEquals(expected, jdbc.queryForObject("SELECT attempts FROM drain_failures", Integer.class));
+                    assertEquals(1, published());
+                }
+                work.runDue();
+                assertEquals(3, jdbc.queryForObject("SELECT attempts FROM drain_failures", Integer.class));
+            } finally {
+                jdbc.execute("DROP TRIGGER drain_reject_one");
+            }
+        } finally {
+            jdbc.execute("DROP TABLE drain_failures");
+        }
+        clock.advanceTo(clock.millis() + 10_100);
+        work.runDue();
+        assertDrained(2);
+    }
+
+    @Test
+    void drainWaitsForFinalIntervalWithoutConsumingItTwice() throws Exception {
+        queueReadyEnds(1);
+        var active = run();
+        var config = prepare(active, MODEL);
+        var last = finishCapture(active, "http-plan", "drain-last");
+        endSession(active, "drain-waiting", 1);
+        // The final-interval timeout passes after the due rows were selected.
+        drainWhileFacilityLocked(List.of(work), () -> clock.advanceTo(clock.millis() + 121_000));
+        assertEquals(1, published());
+        assertEquals(1, rows("rhv_study_event WHERE command_id='drain-waiting' AND end_report_due_ms IS NOT NULL"));
+        sendEventually(http, active.active().client(), envelope(active, last, List.of(last), config, "late-delivery"));
+        work.runDue();
+        assertDrained(2);
+        assertEquals(1, rows("rhv_report_student_data WHERE student_id='student' AND source_kind='interval-v1'"));
+    }
+
+    @Test
+    void drainPublishesTwoPendingEndsForOneStudentInOrder() throws Exception {
+        var first = run();
+        var firstConfig = prepare(first, MODEL);
+        var firstWindow = finishCapture(first, "http-plan", "first-window");
+        sendEventually(http, first.active().client(), envelope(first, firstWindow, List.of(firstWindow), firstConfig, "first-delivery"));
+        endSession(first, "first-end", 1);
+        var second = nextPlan(first.active());
+        var secondConfig = prepare(second, MODEL);
+        var secondWindow = finishCapture(second, "second-plan", "second-window");
+        sendEventually(http, second.active().client(), envelope(second, secondWindow, List.of(secondWindow), secondConfig, "second-delivery"));
+        endSession(second, "second-end", 3);
+        assertEquals(0, published());
+        work.runDue();
+        assertEquals(List.of("first-end", "second-end"), jdbc.queryForList("""
+                SELECT e.command_id FROM rhv_report_student_data r JOIN rhv_study_event e
+                ON r.end_event_id=e.event_id ORDER BY r.revision
+                """, String.class));
+        assertDrained(2);
+    }
+
+    @Test
+    void drainOnTwoServersPublishesTheSameDueEventOnlyOnce() throws Exception {
+        try (var second = new SpringApplicationBuilder(ServiceApplication.class, Clocks.class).run(restartArgs())) {
+            assertNotEquals(http.port, Integer.parseInt(second.getEnvironment().getRequiredProperty("local.server.port")));
+            queueReadyEnds(1);
+            // Both independent workers must have selected the sole due END before either can publish.
+            drainWhileFacilityLocked(List.of(work, second.getBean(EndReportWork.class)), () -> {});
+            assertDrained(1);
+        }
+    }
+
+    @Test
+    void drainRecoversAnUncommittedDetailAfterTheServerJvmIsKilled() throws Exception {
+        queueReadyEnds(1);
+        EndReportCrashProcess.killAtDetailInsertAndRestart(jdbc, restartArgs(), clock.offset);
+        assertDrained(1);
+        work.runDue();
+        assertDrained(1);
+    }
+
+    private void queueReadyEnds(int count) throws Exception {
+        for (int i = 0; i < count; i++) {
+            String student = "drain-" + i;
+            insertAccount(student, "student");
+            var active = startStudent(http, student);
+            var command = new LinkedHashMap<>(http.command(active.device(), "drain-end-" + i, "end", 1, active.session()));
+            command.put("studentId", student);
+            var closed = http.post(active.client(), COMMANDS, command);
+            assertEquals(200, closed.statusCode(), closed.body());
+        }
+        // These sessions have no observations. They become publishable after the normal wait expires.
+        clock.advanceTo(clock.millis() + 121_000);
+        assertEquals(count, rows("rhv_study_event WHERE end_report_date IS NOT NULL AND end_report_due_ms IS NOT NULL"));
+    }
+
+    private void endSession(Run session, String commandId, int revision) throws Exception {
+        var active = session.active();
+        var closed = http.post(active.client(), COMMANDS, http.command(active.device(), commandId, "end", revision, active.session()));
+        assertEquals(200, closed.statusCode(), closed.body());
+    }
+
+    private void assertDrained(int expected) {
+        assertEquals(expected, published());
+        assertEquals(expected, rows("rhv_report_student_detail"));
+        assertEquals(expected, rows("rhv_study_event WHERE end_report_date IS NOT NULL AND end_report_due_ms IS NULL"));
+        assertEquals(expected, jdbc.queryForObject("SELECT COUNT(DISTINCT end_event_id) FROM rhv_report_student_data", Integer.class));
+        assertEquals(0, rows("rhv_study_event WHERE end_report_due_ms IS NOT NULL"));
+    }
+
+    private void drainWhileFacilityLocked(List<EndReportWork> workers, Runnable whenSelected) throws Exception {
+        try (var exec = Executors.newFixedThreadPool(workers.size());
+             var connection = Objects.requireNonNull(jdbc.getDataSource()).getConnection()) {
+            connection.setAutoCommit(false);
+            var calls = new ArrayList<Future<?>>();
+            try (var stmt = connection.prepareStatement("SELECT facility_id FROM rhv_facility WHERE facility_id='facility' FOR UPDATE");
+                 var locked = stmt.executeQuery()) {
+                assertTrue(locked.next());
+                for (var worker : workers) calls.add(exec.submit(worker::runDue));
+                org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(15)).until(() ->
+                        workers.size() == jdbc.queryForObject("""
+                                SELECT COUNT(*) FROM information_schema.PROCESSLIST
+                                WHERE DB=DATABASE() AND ID<>CONNECTION_ID()
+                                  AND INFO LIKE 'SELECT facility_id,status FROM rhv_facility WHERE facility_id=%FOR SHARE'
+                                """, Integer.class));
+                whenSelected.run();
+            } finally {
+                connection.rollback();
+            }
+            for (var call : calls) call.get(30, TimeUnit.SECONDS);
+        }
+    }
+
     private record Closing(CaptureClockHttpIntegrationTest.Active device, String csrf,
             Map<String,Object> end, Map<String,Object> interval) {}
     private record LiveFixture(CaptureClockHttpIntegrationTest.Active device, String csrf, String student) {}
