@@ -1,0 +1,24 @@
+{
+  "phase": "slow",
+  "commit": "0c345395624ebc2c0bf06a5f69934a223a51d117",
+  "seed": 20261210,
+  "started": "2026-12-11T01:35:36.838062+09:00",
+  "plan": [
+    {
+      "n": 64,
+      "mode": "sse",
+      "k": 10,
+      "repeats": 10,
+      "slow": true
+    },
+    {
+      "n": 256,
+      "mode": "sse",
+      "k": 10,
+      "repeats": 10,
+      "slow": true
+    }
+  ],
+  "stopped": "2026-12-11T01:41:32.612180+09:00",
+  "exit": 0
+}

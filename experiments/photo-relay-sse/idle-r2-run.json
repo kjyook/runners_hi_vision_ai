@@ -1,0 +1,55 @@
+{
+  "phase": "idle-r2",
+  "commit": "0c345395624ebc2c0bf06a5f69934a223a51d117",
+  "seed": 20261210,
+  "started": "2026-12-11T02:51:43.133304+09:00",
+  "plan": [
+    {
+      "n": 64,
+      "mode": "baseline",
+      "round": 2
+    },
+    {
+      "n": 1,
+      "mode": "baseline",
+      "round": 2
+    },
+    {
+      "n": 64,
+      "mode": "sse",
+      "round": 2
+    },
+    {
+      "n": 256,
+      "mode": "oneSecond",
+      "round": 2
+    },
+    {
+      "n": 256,
+      "mode": "sse",
+      "round": 2
+    },
+    {
+      "n": 1,
+      "mode": "sse",
+      "round": 2
+    },
+    {
+      "n": 256,
+      "mode": "baseline",
+      "round": 2
+    },
+    {
+      "n": 1,
+      "mode": "oneSecond",
+      "round": 2
+    },
+    {
+      "n": 64,
+      "mode": "oneSecond",
+      "round": 2
+    }
+  ],
+  "stopped": "2026-12-11T03:51:37.889027+09:00",
+  "exit": 0
+}

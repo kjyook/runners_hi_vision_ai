@@ -1,0 +1,97 @@
+{
+  "source": "Original local Chrome timing output, rounded to milliseconds",
+  "dateKST": "2026-12-10 20시경",
+  "environment": "localhost, one capture device, separate headless Chrome admin, 640 x 480 JPEG",
+  "fields": [
+    "clickThroughDecodeMs",
+    "requestPostMs",
+    "viewTtfbMs",
+    "jpegBytes",
+    "roundedViewBodyMs"
+  ],
+  "daily": {
+    "rows": [
+      [
+        1613,
+        52,
+        1483,
+        22549,
+        0
+      ],
+      [
+        8282,
+        70,
+        8177,
+        22641,
+        0
+      ],
+      [
+        6427,
+        55,
+        6329,
+        20542,
+        0
+      ],
+      [
+        4462,
+        75,
+        4356,
+        21249,
+        0
+      ],
+      [
+        8344,
+        60,
+        8249,
+        24212,
+        0
+      ],
+      [
+        6631,
+        57,
+        6535,
+        24048,
+        0
+      ],
+      [
+        3652,
+        84,
+        3534,
+        23411,
+        0
+      ],
+      [
+        6800,
+        63,
+        6695,
+        22936,
+        0
+      ]
+    ]
+  },
+  "alert": {
+    "rows": [
+      [
+        6778,
+        40,
+        6674,
+        22319,
+        0
+      ],
+      [
+        7463,
+        27,
+        7418,
+        22319,
+        0
+      ],
+      [
+        4823,
+        29,
+        4773,
+        22319,
+        0
+      ]
+    ]
+  }
+}
