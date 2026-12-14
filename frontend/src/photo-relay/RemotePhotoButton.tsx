@@ -14,7 +14,7 @@ const issueText: Readonly<Record<string, string>> = {
   busy: "다른 사진 요청이 진행 중입니다. 잠시 후 다시 시도해 주세요.",
 };
 
-export function photoIssue(error: unknown): string {
+function photoIssue(error: unknown): string {
   const code = error instanceof ApiRequestError ? error.code : "";
   return issueText[code] ?? "사진을 열 수 없습니다. 잠시 후 다시 시도해 주세요.";
 }
@@ -28,13 +28,18 @@ function release(active: PhotoOpen | null) {
 }
 interface PhotoOpen {
   controller: AbortController;
+  selectionKey: string;
   requestId?: string;
   objectUrl?: string;
   timer?: number;
 }
 
-function PhotoView({ selection }: { selection: LocalPhotoRelayRequest }) {
-  const [state, setState] = useState<{ pending?: true; url?: string; at?: string | null; error?: string }>({});
+type AlertPhotoSource = Extract<LocalPhotoRelaySource, { kind: "alert" }>;
+
+type PhotoState = { pending?: true; url?: string; capturedAt?: string | null; error?: string };
+
+export function useRemotePhoto() {
+  const [state, setState] = useState<PhotoState>({});
   const active = useRef<PhotoOpen | null>(null);
   useEffect(() => () => { release(active.current); active.current = null; }, []);
 
@@ -43,8 +48,10 @@ function PhotoView({ selection }: { selection: LocalPhotoRelayRequest }) {
     active.current = null;
     setState({});
   }
-  async function open() {
-    const current: PhotoOpen = { controller: new AbortController() };
+  async function open(selection: LocalPhotoRelayRequest) {
+    const selectionKey = JSON.stringify(selection);
+    if (active.current?.selectionKey === selectionKey) return;
+    const current: PhotoOpen = { controller: new AbortController(), selectionKey };
     release(active.current);
     active.current = current;
     setState({ pending: true });
@@ -57,7 +64,7 @@ function PhotoView({ selection }: { selection: LocalPhotoRelayRequest }) {
       current.requestId = undefined;
       current.objectUrl = URL.createObjectURL(photo.blob);
       current.timer = window.setTimeout(close, 35_000);
-      setState({ url: current.objectUrl, at: photo.capturedAt });
+      setState({ url: current.objectUrl, capturedAt: photo.capturedAt });
     } catch (e) {
       if (current.controller.signal.aborted) return;
       release(current);
@@ -65,27 +72,35 @@ function PhotoView({ selection }: { selection: LocalPhotoRelayRequest }) {
       setState({ error: photoIssue(e) });
     }
   }
+  return { state, open, close };
+}
+
+export function RemotePhotoPreview({ state, close, open, label = "사진 열기" }: {
+  state: PhotoState; close: () => void; open: () => void; label?: string;
+}) {
   return <div>
     {state.url ? <>
       <button type="button" className="text-button" onClick={close}>사진 닫기</button>
-      {selection.kind === "timeline" && state.at && <p>촬영 시각 <time dateTime={state.at}>
-        {new Date(state.at).toLocaleTimeString("ko-KR", {timeZone: "Asia/Seoul", hour12: false})}
-      </time></p>}
       <div><img src={state.url} alt="학생 촬영 단말의 선택한 근거 사진" style={{ maxWidth: "100%", maxHeight: "60vh" }} /></div>
+      {state.capturedAt && <p>촬영 시각 <time dateTime={state.capturedAt}>
+        {new Date(state.capturedAt).toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour12: false })}
+      </time></p>}
     </> : state.pending ? <>
       <span role="status">사진 요청을 처리하고 있습니다.</span>{" "}
       <button type="button" className="text-button" onClick={close}>요청 취소</button>
     </> : <>
-      <button type="button" className="text-button" onClick={() => void open()}>{selection.kind === "timeline" ? "이 시각 사진 요청" : "사진 열기"}</button>
+      <button type="button" className="text-button" onClick={open}>{state.error ? "사진 다시 요청" : label}</button>
       {state.error && <p role="status">{state.error}</p>}
     </>}
   </div>;
 }
 
-export function RemotePhotoButton(props: { source: LocalPhotoRelaySource; evidenceId: string }) {
-  return <RemotePhotoView selection={{...props.source, evidenceId: props.evidenceId}}/>;
+function PhotoView({ selection }: { selection: AlertPhotoSource & { evidenceId: string } }) {
+  const { state, open, close } = useRemotePhoto();
+  return <RemotePhotoPreview state={state} close={close} open={() => void open(selection)}/>;
 }
 
-export function RemotePhotoView({ selection }: { selection: LocalPhotoRelayRequest }) {
+export function RemotePhotoButton({ source, evidenceId }: { source: AlertPhotoSource; evidenceId: string }) {
+  const selection = { ...source, evidenceId };
   return <PhotoView key={JSON.stringify(selection)} selection={selection}/>;
 }

@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -22,10 +23,14 @@ import static com.runnershigh.service.observations.ObservationValues.*;
 final class DayReportTimeline {
     private static final String UNKNOWN = "unknown";
     record Source(String deviceId, String sessionId) {}
-    record Segment(long start, long end, String status, String reason, Source photo) {
+    record Segment(long start, long end, String status, String reason, Source photo, List<String> observations) {
         Map<String,Object> wire(int index) {
-            return map("index", index, "start", iso(start), "end", iso(end),
+            var result = map("index", index, "start", iso(start), "end", iso(end),
                     "status", status, "reason", reason, "photo", photo != null);
+            if (observations.isEmpty()) return result;
+            var withObservations = new LinkedHashMap<>(result);
+            withObservations.put("observations", observations);
+            return withObservations;
         }
     }
     private record Finding(long start, long last, String reason) {}
@@ -40,6 +45,11 @@ final class DayReportTimeline {
     }
 
     Optional<List<Segment>> read(SessionBoundTransactions.Context context, Map<String,Object> report, String student) {
+        return read(context, report, student, false);
+    }
+
+    Optional<List<Segment>> read(SessionBoundTransactions.Context context, Map<String,Object> report, String student,
+            boolean showObservations) {
         var document = object(report.get("document"));
         var period = object(object(report.get("header")).get("period"));
         var manifest = object(document.get("sourceManifest"));
@@ -63,7 +73,7 @@ final class DayReportTimeline {
         var lifecycle = "student_end".equals(object(report.get("header")).get("publicationKind"))
                 ? lifecycle(period, student, ms(manifest.get("dataCutoff")), target) : List.<Lifecycle>of();
         return Optional.of(project(period, object(document.get("facts")),
-                batches.stream().map(MysqlStudyIntervalRepository.Stored::body).toList(), lifecycle));
+                batches.stream().map(MysqlStudyIntervalRepository.Stored::body).toList(), lifecycle, showObservations));
     }
 
     private List<Lifecycle> lifecycle(Map<String,Object> period, String student, long cutoff, Map<String,Object> target) {
@@ -87,6 +97,11 @@ final class DayReportTimeline {
 
     static List<Segment> project(Map<String,Object> period, Map<String,Object> facts,
             List<Map<String,Object>> batches, List<Lifecycle> lifecycle) {
+        return project(period, facts, batches, lifecycle, false);
+    }
+
+    static List<Segment> project(Map<String,Object> period, Map<String,Object> facts,
+            List<Map<String,Object>> batches, List<Lifecycle> lifecycle, boolean showObservations) {
         var results = new ArrayList<Segment>();
         var findings = findings(facts);
         long start = ms(period.get("start")), end = ms(period.get("end")), cursor = start;
@@ -113,6 +128,8 @@ final class DayReportTimeline {
                 add(results, cursor, first, UNKNOWN, null, null);
                 var factors = "eligible".equals(run.get("status")) && run.get("code") != null
                             ? StudyIntervalWire.factors(countValue(run.get("code"))) : Map.<String,Object>of();
+                boolean captured = Boolean.TRUE.equals(run.get("captured"));
+                var observed = showObservations && captured ? observations(factors) : List.<String>of();
                 for (long j = 0; j < count; j++) {
                     long at = first + step * j;
                     long through = Math.min(at + cadence, j + 1 == count ? limit : at + step);
@@ -122,7 +139,7 @@ final class DayReportTimeline {
                             && ("no".equals(factors.get("phone_interaction"))
                                 || Boolean.TRUE.equals(run.get("authorizedPhoneStudy")));
                     add(results, at, through, reason != null ? "attention" : normal ? "normal" : UNKNOWN, reason,
-                            Boolean.TRUE.equals(run.get("captured")) ? source : null);
+                            captured ? source : null, observed);
                     cursor = through;
                     if (j + 1 < count) add(results, through, at + step, UNKNOWN, null, null);
                 }
@@ -135,6 +152,15 @@ final class DayReportTimeline {
     }
 
     private static boolean yes(Map<String,Object> factors, String key) { return "yes".equals(factors.get(key)); }
+
+    private static List<String> observations(Map<String,Object> factors) {
+        if ("no".equals(factors.get("person_visible"))) return List.of("absence_observed");
+        if (!yes(factors, "person_visible")) return List.of();
+        var observed = new ArrayList<String>(2);
+        if (yes(factors, "phone_interaction")) observed.add("phone_interaction_observed");
+        if (yes(factors, "desk_resting")) observed.add("desk_resting_observed");
+        return List.copyOf(observed);
+    }
 
     private static String reason(Map<String,Object> factors, Map<String,Object> run, List<Finding> findings, long at) {
         for (var finding : findings) {
@@ -199,15 +225,20 @@ final class DayReportTimeline {
     }
 
     private static void add(List<Segment> result, long start, long end, String status, String reason, Source source) {
+        add(result, start, end, status, reason, source, List.of());
+    }
+
+    private static void add(List<Segment> result, long start, long end, String status, String reason,
+            Source source, List<String> observations) {
         if (start >= end) return;
         if (!result.isEmpty()) {
             var last = result.getLast();
             if (last.end() == start && last.status().equals(status) && Objects.equals(last.reason(), reason)
-                    && Objects.equals(last.photo(), source)) {
-                result.set(result.size() - 1, new Segment(last.start(), end, status, reason, source));
+                    && Objects.equals(last.photo(), source) && last.observations().equals(observations)) {
+                result.set(result.size() - 1, new Segment(last.start(), end, status, reason, source, observations));
                 return;
             }
         }
-        result.add(new Segment(start, end, status, reason, source));
+        result.add(new Segment(start, end, status, reason, source, observations));
     }
 }

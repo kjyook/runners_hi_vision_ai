@@ -25,7 +25,9 @@ test("both report detail readers opt in to the timeline and accept the previous 
     [createEndReportSource, ended],
   ]) {
     const client = read(async (_url, options) => {
-      assert.equal(new Headers(options.headers).get("X-RHV-Report-View"), "day-timeline-v1");
+      const headers = new Headers(options.headers);
+      assert.equal(headers.get("X-RHV-Report-View"), "day-timeline-v1");
+      assert.equal(headers.get("X-RHV-Report-Observations"), "1");
       return json(report);
     });
     const result = await (client.readDetail ?? client.detail)(archived.target, signal());
