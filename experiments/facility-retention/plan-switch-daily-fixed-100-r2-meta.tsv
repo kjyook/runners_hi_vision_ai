@@ -1,0 +1,15 @@
+key	value
+imageDigest	mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+mysql	8.4.13
+java	21.0.11
+variant	fixed
+repeat	2
+confirmationPercent	100
+traced	true
+runStartUtc	2026-12-10T16:53:11.400211Z
+batch	128
+innodb_stats_auto_recalc	1
+innodb_stats_persistent	1
+innodb_stats_persistent_sample_pages	20
+transaction_isolation	REPEATABLE-READ
+seedSettleSeconds	60
