@@ -1,0 +1,3144 @@
+{
+  "schemaVersion": 1,
+  "provenance": {
+    "oracle": "preserved TypeScript StudySessionService and shared validators",
+    "authority": "fictional access/device ports; not actual MySQL, cookie, or registered-device validation",
+    "identifiers": "process-local deterministic crypto.randomUUID replacement; production sources unchanged",
+    "sources": {
+      "backend/src/study/service.ts": "007a5e5d30347b6a6fa5bc7b240e1d439e668056a4c86d63d2f4a1ed7c3506f4",
+      "backend/src/study/repository.ts": "19d13aab74ea3564153fc1bcd59901c7743e7fdb6814c992848fc3d6268f7283",
+      "packages/contracts/src/service/study-commands.ts": "c7bd9176aaa4a712677b5d20aed497658511eb7531d01545afdd13849c7ca95e",
+      "packages/contracts/src/service/study-session.ts": "55b69a6b11fdbb23188a21f67651fc317680952698e4153ca9200fbdf950be2c",
+      "packages/contracts/src/service/identity.ts": "1e0f2235fc39937dfbb177fb7a4c23025cb7fda961631c4c2f170291aa288640",
+      "packages/contracts/src/service/access.ts": "f3b3f4a0153baf29269b140376a604500865066080982497b939106955b75cef",
+      "packages/contracts/src/service/fixtures.ts": "5216326c41908bd1cc062baa1a899660c59ffd66aa0a9961db4d50c580a19ce5"
+    },
+    "generatorSha256": "bf713e592d7c1b85bdb193317c3f883e959778e18d0de8ed6f076a2c01753e58"
+  },
+  "cases": [
+    {
+      "name": "first-start",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 0,
+        "session": null
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "start",
+        "expectedRevision": 0,
+        "sessionId": null
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "00000000-0000-4000-8000-000000000001",
+      "eventId": "00000000-0000-4000-8000-000000000002",
+      "expected": {
+        "status": "applied",
+        "commandId": "new-command",
+        "appliedRevision": 1,
+        "sessionId": "00000000-0000-4000-8000-000000000001",
+        "eventId": "00000000-0000-4000-8000-000000000002",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 1,
+          "session": {
+            "sessionId": "00000000-0000-4000-8000-000000000001",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "active",
+            "lastSequence": 1,
+            "startedAt": "2026-11-03T03:02:00.000Z",
+            "updatedAt": "2026-11-03T03:02:00.000Z",
+            "endedAt": null
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 1,
+        "session": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:02:00.000Z",
+          "updatedAt": "2026-11-03T03:02:00.000Z",
+          "endedAt": null
+        }
+      },
+      "expectedEvents": [
+        {
+          "schemaVersion": 1,
+          "eventId": "00000000-0000-4000-8000-000000000002",
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "deviceId": "device-a",
+          "sequence": 1,
+          "eventRevision": 1,
+          "kind": "start",
+          "occurredAt": "2026-11-03T03:02:00.000Z",
+          "reason": {
+            "origin": "manual",
+            "code": "student_command"
+          },
+          "clockSyncId": "server-study-command",
+          "clockUncertaintyMs": 0,
+          "receivedAt": "2026-11-03T03:02:00.000Z",
+          "timeTrust": "verified"
+        }
+      ]
+    },
+    {
+      "name": "long-identifiers",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 0,
+        "session": null
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+        "schemaVersion": 1,
+        "commandId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "kind": "start",
+        "expectedRevision": 0,
+        "sessionId": null
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "00000000-0000-4000-8000-000000000003",
+      "eventId": "00000000-0000-4000-8000-000000000004",
+      "expected": {
+        "status": "applied",
+        "commandId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "appliedRevision": 1,
+        "sessionId": "00000000-0000-4000-8000-000000000003",
+        "eventId": "00000000-0000-4000-8000-000000000004",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 1,
+          "session": {
+            "sessionId": "00000000-0000-4000-8000-000000000003",
+            "deviceId": "device-a",
+            "writerInstanceId": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "state": "active",
+            "lastSequence": 1,
+            "startedAt": "2026-11-03T03:02:00.000Z",
+            "updatedAt": "2026-11-03T03:02:00.000Z",
+            "endedAt": null
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 1,
+        "session": {
+          "sessionId": "00000000-0000-4000-8000-000000000003",
+          "deviceId": "device-a",
+          "writerInstanceId": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:02:00.000Z",
+          "updatedAt": "2026-11-03T03:02:00.000Z",
+          "endedAt": null
+        }
+      },
+      "expectedEvents": [
+        {
+          "schemaVersion": 1,
+          "eventId": "00000000-0000-4000-8000-000000000004",
+          "sessionId": "00000000-0000-4000-8000-000000000003",
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "deviceId": "device-a",
+          "sequence": 1,
+          "eventRevision": 1,
+          "kind": "start",
+          "occurredAt": "2026-11-03T03:02:00.000Z",
+          "reason": {
+            "origin": "manual",
+            "code": "student_command"
+          },
+          "clockSyncId": "server-study-command",
+          "clockUncertaintyMs": 0,
+          "receivedAt": "2026-11-03T03:02:00.000Z",
+          "timeTrust": "verified"
+        }
+      ]
+    },
+    {
+      "name": "active-start",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 1,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:00:00.000Z",
+          "endedAt": null
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "start",
+        "expectedRevision": 1,
+        "sessionId": null
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": null,
+      "expected": {
+        "status": "conflict",
+        "reason": "invalid_transition",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 1,
+          "session": {
+            "sessionId": "existing-session",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "active",
+            "lastSequence": 1,
+            "startedAt": "2026-11-03T03:00:00.000Z",
+            "updatedAt": "2026-11-03T03:00:00.000Z",
+            "endedAt": null
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 1,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:00:00.000Z",
+          "endedAt": null
+        }
+      },
+      "expectedEvents": []
+    },
+    {
+      "name": "active-pause",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 1,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:00:00.000Z",
+          "endedAt": null
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "pause",
+        "expectedRevision": 1,
+        "sessionId": "existing-session"
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": "00000000-0000-4000-8000-000000000005",
+      "expected": {
+        "status": "applied",
+        "commandId": "new-command",
+        "appliedRevision": 2,
+        "sessionId": "existing-session",
+        "eventId": "00000000-0000-4000-8000-000000000005",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 2,
+          "session": {
+            "sessionId": "existing-session",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "paused",
+            "lastSequence": 2,
+            "startedAt": "2026-11-03T03:00:00.000Z",
+            "updatedAt": "2026-11-03T03:02:00.000Z",
+            "endedAt": null
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 2,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "paused",
+          "lastSequence": 2,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:02:00.000Z",
+          "endedAt": null
+        }
+      },
+      "expectedEvents": [
+        {
+          "schemaVersion": 1,
+          "eventId": "00000000-0000-4000-8000-000000000005",
+          "sessionId": "existing-session",
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "deviceId": "device-a",
+          "sequence": 2,
+          "eventRevision": 1,
+          "kind": "pause",
+          "occurredAt": "2026-11-03T03:02:00.000Z",
+          "reason": {
+            "origin": "manual",
+            "code": "student_command"
+          },
+          "clockSyncId": "server-study-command",
+          "clockUncertaintyMs": 0,
+          "receivedAt": "2026-11-03T03:02:00.000Z",
+          "timeTrust": "verified"
+        }
+      ]
+    },
+    {
+      "name": "active-resume",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 1,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:00:00.000Z",
+          "endedAt": null
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "resume",
+        "expectedRevision": 1,
+        "sessionId": "existing-session"
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": null,
+      "expected": {
+        "status": "conflict",
+        "reason": "invalid_transition",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 1,
+          "session": {
+            "sessionId": "existing-session",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "active",
+            "lastSequence": 1,
+            "startedAt": "2026-11-03T03:00:00.000Z",
+            "updatedAt": "2026-11-03T03:00:00.000Z",
+            "endedAt": null
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 1,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:00:00.000Z",
+          "endedAt": null
+        }
+      },
+      "expectedEvents": []
+    },
+    {
+      "name": "active-end",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 1,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:00:00.000Z",
+          "endedAt": null
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "end",
+        "expectedRevision": 1,
+        "sessionId": "existing-session"
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": "00000000-0000-4000-8000-000000000006",
+      "expected": {
+        "status": "applied",
+        "commandId": "new-command",
+        "appliedRevision": 2,
+        "sessionId": "existing-session",
+        "eventId": "00000000-0000-4000-8000-000000000006",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 2,
+          "session": {
+            "sessionId": "existing-session",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "ended",
+            "lastSequence": 2,
+            "startedAt": "2026-11-03T03:00:00.000Z",
+            "updatedAt": "2026-11-03T03:02:00.000Z",
+            "endedAt": "2026-11-03T03:02:00.000Z"
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 2,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "ended",
+          "lastSequence": 2,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:02:00.000Z",
+          "endedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedEvents": [
+        {
+          "schemaVersion": 1,
+          "eventId": "00000000-0000-4000-8000-000000000006",
+          "sessionId": "existing-session",
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "deviceId": "device-a",
+          "sequence": 2,
+          "eventRevision": 1,
+          "kind": "end",
+          "occurredAt": "2026-11-03T03:02:00.000Z",
+          "reason": {
+            "origin": "manual",
+            "code": "student_command"
+          },
+          "clockSyncId": "server-study-command",
+          "clockUncertaintyMs": 0,
+          "receivedAt": "2026-11-03T03:02:00.000Z",
+          "timeTrust": "verified"
+        }
+      ]
+    },
+    {
+      "name": "paused-start",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 2,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "paused",
+          "lastSequence": 2,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": null
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "start",
+        "expectedRevision": 2,
+        "sessionId": null
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": null,
+      "expected": {
+        "status": "conflict",
+        "reason": "invalid_transition",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 2,
+          "session": {
+            "sessionId": "existing-session",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "paused",
+            "lastSequence": 2,
+            "startedAt": "2026-11-03T03:00:00.000Z",
+            "updatedAt": "2026-11-03T03:01:00.000Z",
+            "endedAt": null
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 2,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "paused",
+          "lastSequence": 2,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": null
+        }
+      },
+      "expectedEvents": []
+    },
+    {
+      "name": "paused-pause",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 2,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "paused",
+          "lastSequence": 2,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": null
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "pause",
+        "expectedRevision": 2,
+        "sessionId": "existing-session"
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": null,
+      "expected": {
+        "status": "conflict",
+        "reason": "invalid_transition",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 2,
+          "session": {
+            "sessionId": "existing-session",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "paused",
+            "lastSequence": 2,
+            "startedAt": "2026-11-03T03:00:00.000Z",
+            "updatedAt": "2026-11-03T03:01:00.000Z",
+            "endedAt": null
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 2,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "paused",
+          "lastSequence": 2,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": null
+        }
+      },
+      "expectedEvents": []
+    },
+    {
+      "name": "paused-resume",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 2,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "paused",
+          "lastSequence": 2,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": null
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "resume",
+        "expectedRevision": 2,
+        "sessionId": "existing-session"
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": "00000000-0000-4000-8000-000000000007",
+      "expected": {
+        "status": "applied",
+        "commandId": "new-command",
+        "appliedRevision": 3,
+        "sessionId": "existing-session",
+        "eventId": "00000000-0000-4000-8000-000000000007",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 3,
+          "session": {
+            "sessionId": "existing-session",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "active",
+            "lastSequence": 3,
+            "startedAt": "2026-11-03T03:00:00.000Z",
+            "updatedAt": "2026-11-03T03:02:00.000Z",
+            "endedAt": null
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 3,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 3,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:02:00.000Z",
+          "endedAt": null
+        }
+      },
+      "expectedEvents": [
+        {
+          "schemaVersion": 1,
+          "eventId": "00000000-0000-4000-8000-000000000007",
+          "sessionId": "existing-session",
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "deviceId": "device-a",
+          "sequence": 3,
+          "eventRevision": 1,
+          "kind": "resume",
+          "occurredAt": "2026-11-03T03:02:00.000Z",
+          "reason": {
+            "origin": "manual",
+            "code": "student_command"
+          },
+          "clockSyncId": "server-study-command",
+          "clockUncertaintyMs": 0,
+          "receivedAt": "2026-11-03T03:02:00.000Z",
+          "timeTrust": "verified"
+        }
+      ]
+    },
+    {
+      "name": "paused-end",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 2,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "paused",
+          "lastSequence": 2,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": null
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "end",
+        "expectedRevision": 2,
+        "sessionId": "existing-session"
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": "00000000-0000-4000-8000-000000000008",
+      "expected": {
+        "status": "applied",
+        "commandId": "new-command",
+        "appliedRevision": 3,
+        "sessionId": "existing-session",
+        "eventId": "00000000-0000-4000-8000-000000000008",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 3,
+          "session": {
+            "sessionId": "existing-session",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "ended",
+            "lastSequence": 3,
+            "startedAt": "2026-11-03T03:00:00.000Z",
+            "updatedAt": "2026-11-03T03:02:00.000Z",
+            "endedAt": "2026-11-03T03:02:00.000Z"
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 3,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "ended",
+          "lastSequence": 3,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:02:00.000Z",
+          "endedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedEvents": [
+        {
+          "schemaVersion": 1,
+          "eventId": "00000000-0000-4000-8000-000000000008",
+          "sessionId": "existing-session",
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "deviceId": "device-a",
+          "sequence": 3,
+          "eventRevision": 1,
+          "kind": "end",
+          "occurredAt": "2026-11-03T03:02:00.000Z",
+          "reason": {
+            "origin": "manual",
+            "code": "student_command"
+          },
+          "clockSyncId": "server-study-command",
+          "clockUncertaintyMs": 0,
+          "receivedAt": "2026-11-03T03:02:00.000Z",
+          "timeTrust": "verified"
+        }
+      ]
+    },
+    {
+      "name": "ended-start",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 3,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "ended",
+          "lastSequence": 3,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": "2026-11-03T03:01:00.000Z"
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "start",
+        "expectedRevision": 3,
+        "sessionId": null
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "00000000-0000-4000-8000-000000000009",
+      "eventId": "00000000-0000-4000-8000-00000000000a",
+      "expected": {
+        "status": "applied",
+        "commandId": "new-command",
+        "appliedRevision": 4,
+        "sessionId": "00000000-0000-4000-8000-000000000009",
+        "eventId": "00000000-0000-4000-8000-00000000000a",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 4,
+          "session": {
+            "sessionId": "00000000-0000-4000-8000-000000000009",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "active",
+            "lastSequence": 1,
+            "startedAt": "2026-11-03T03:02:00.000Z",
+            "updatedAt": "2026-11-03T03:02:00.000Z",
+            "endedAt": null
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 4,
+        "session": {
+          "sessionId": "00000000-0000-4000-8000-000000000009",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:02:00.000Z",
+          "updatedAt": "2026-11-03T03:02:00.000Z",
+          "endedAt": null
+        }
+      },
+      "expectedEvents": [
+        {
+          "schemaVersion": 1,
+          "eventId": "00000000-0000-4000-8000-00000000000a",
+          "sessionId": "00000000-0000-4000-8000-000000000009",
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "deviceId": "device-a",
+          "sequence": 1,
+          "eventRevision": 1,
+          "kind": "start",
+          "occurredAt": "2026-11-03T03:02:00.000Z",
+          "reason": {
+            "origin": "manual",
+            "code": "student_command"
+          },
+          "clockSyncId": "server-study-command",
+          "clockUncertaintyMs": 0,
+          "receivedAt": "2026-11-03T03:02:00.000Z",
+          "timeTrust": "verified"
+        }
+      ]
+    },
+    {
+      "name": "ended-pause",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 3,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "ended",
+          "lastSequence": 3,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": "2026-11-03T03:01:00.000Z"
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "pause",
+        "expectedRevision": 3,
+        "sessionId": "existing-session"
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": null,
+      "expected": {
+        "status": "conflict",
+        "reason": "invalid_transition",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 3,
+          "session": {
+            "sessionId": "existing-session",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "ended",
+            "lastSequence": 3,
+            "startedAt": "2026-11-03T03:00:00.000Z",
+            "updatedAt": "2026-11-03T03:01:00.000Z",
+            "endedAt": "2026-11-03T03:01:00.000Z"
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 3,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "ended",
+          "lastSequence": 3,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": "2026-11-03T03:01:00.000Z"
+        }
+      },
+      "expectedEvents": []
+    },
+    {
+      "name": "ended-resume",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 3,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "ended",
+          "lastSequence": 3,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": "2026-11-03T03:01:00.000Z"
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "resume",
+        "expectedRevision": 3,
+        "sessionId": "existing-session"
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": null,
+      "expected": {
+        "status": "conflict",
+        "reason": "invalid_transition",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 3,
+          "session": {
+            "sessionId": "existing-session",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "ended",
+            "lastSequence": 3,
+            "startedAt": "2026-11-03T03:00:00.000Z",
+            "updatedAt": "2026-11-03T03:01:00.000Z",
+            "endedAt": "2026-11-03T03:01:00.000Z"
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 3,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "ended",
+          "lastSequence": 3,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": "2026-11-03T03:01:00.000Z"
+        }
+      },
+      "expectedEvents": []
+    },
+    {
+      "name": "ended-end",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 3,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "ended",
+          "lastSequence": 3,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": "2026-11-03T03:01:00.000Z"
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "end",
+        "expectedRevision": 3,
+        "sessionId": "existing-session"
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": null,
+      "expected": {
+        "status": "conflict",
+        "reason": "invalid_transition",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 3,
+          "session": {
+            "sessionId": "existing-session",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "ended",
+            "lastSequence": 3,
+            "startedAt": "2026-11-03T03:00:00.000Z",
+            "updatedAt": "2026-11-03T03:01:00.000Z",
+            "endedAt": "2026-11-03T03:01:00.000Z"
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 3,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "ended",
+          "lastSequence": 3,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": "2026-11-03T03:01:00.000Z"
+        }
+      },
+      "expectedEvents": []
+    },
+    {
+      "name": "no-session-pause",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 0,
+        "session": null
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "pause",
+        "expectedRevision": 0,
+        "sessionId": "missing-session"
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": null,
+      "eventId": null,
+      "expected": {
+        "status": "conflict",
+        "reason": "session_conflict",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 0,
+          "session": null,
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 0,
+        "session": null
+      },
+      "expectedEvents": []
+    },
+    {
+      "name": "no-session-resume",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 0,
+        "session": null
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "resume",
+        "expectedRevision": 0,
+        "sessionId": "missing-session"
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": null,
+      "eventId": null,
+      "expected": {
+        "status": "conflict",
+        "reason": "session_conflict",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 0,
+          "session": null,
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 0,
+        "session": null
+      },
+      "expectedEvents": []
+    },
+    {
+      "name": "no-session-end",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 0,
+        "session": null
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "end",
+        "expectedRevision": 0,
+        "sessionId": "missing-session"
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": null,
+      "eventId": null,
+      "expected": {
+        "status": "conflict",
+        "reason": "session_conflict",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 0,
+          "session": null,
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 0,
+        "session": null
+      },
+      "expectedEvents": []
+    },
+    {
+      "name": "revision-precedes-session",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 1,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:00:00.000Z",
+          "endedAt": null
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "pause",
+        "expectedRevision": 0,
+        "sessionId": "foreign-session"
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": null,
+      "expected": {
+        "status": "conflict",
+        "reason": "revision_conflict",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 1,
+          "session": {
+            "sessionId": "existing-session",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "active",
+            "lastSequence": 1,
+            "startedAt": "2026-11-03T03:00:00.000Z",
+            "updatedAt": "2026-11-03T03:00:00.000Z",
+            "endedAt": null
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 1,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:00:00.000Z",
+          "endedAt": null
+        }
+      },
+      "expectedEvents": []
+    },
+    {
+      "name": "session-precedes-writer",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 1,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:00:00.000Z",
+          "endedAt": null
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-b",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "pause",
+        "expectedRevision": 1,
+        "sessionId": "foreign-session"
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": null,
+      "expected": {
+        "status": "conflict",
+        "reason": "session_conflict",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 1,
+          "session": {
+            "sessionId": "existing-session",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "active",
+            "lastSequence": 1,
+            "startedAt": "2026-11-03T03:00:00.000Z",
+            "updatedAt": "2026-11-03T03:00:00.000Z",
+            "endedAt": null
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 1,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:00:00.000Z",
+          "endedAt": null
+        }
+      },
+      "expectedEvents": []
+    },
+    {
+      "name": "foreign-writer-pause",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 1,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:00:00.000Z",
+          "endedAt": null
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-b",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "pause",
+        "expectedRevision": 1,
+        "sessionId": "existing-session"
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": null,
+      "expected": {
+        "status": "conflict",
+        "reason": "writer_conflict",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 1,
+          "session": {
+            "sessionId": "existing-session",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "active",
+            "lastSequence": 1,
+            "startedAt": "2026-11-03T03:00:00.000Z",
+            "updatedAt": "2026-11-03T03:00:00.000Z",
+            "endedAt": null
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 1,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:00:00.000Z",
+          "endedAt": null
+        }
+      },
+      "expectedEvents": []
+    },
+    {
+      "name": "foreign-device-pause",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 1,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:00:00.000Z",
+          "endedAt": null
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-b",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "pause",
+        "expectedRevision": 1,
+        "sessionId": "existing-session"
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": null,
+      "expected": {
+        "status": "conflict",
+        "reason": "writer_conflict",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 1,
+          "session": {
+            "sessionId": "existing-session",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "active",
+            "lastSequence": 1,
+            "startedAt": "2026-11-03T03:00:00.000Z",
+            "updatedAt": "2026-11-03T03:00:00.000Z",
+            "endedAt": null
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 1,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:00:00.000Z",
+          "endedAt": null
+        }
+      },
+      "expectedEvents": []
+    },
+    {
+      "name": "foreign-device-end-keeps-original-owner",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 1,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:00:00.000Z",
+          "endedAt": null
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-b",
+        "clientInstanceId": "tab-b",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "end",
+        "expectedRevision": 1,
+        "sessionId": "existing-session"
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": "00000000-0000-4000-8000-00000000000b",
+      "expected": {
+        "status": "applied",
+        "commandId": "new-command",
+        "appliedRevision": 2,
+        "sessionId": "existing-session",
+        "eventId": "00000000-0000-4000-8000-00000000000b",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 2,
+          "session": {
+            "sessionId": "existing-session",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "ended",
+            "lastSequence": 2,
+            "startedAt": "2026-11-03T03:00:00.000Z",
+            "updatedAt": "2026-11-03T03:02:00.000Z",
+            "endedAt": "2026-11-03T03:02:00.000Z"
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 2,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "ended",
+          "lastSequence": 2,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:02:00.000Z",
+          "endedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedEvents": [
+        {
+          "schemaVersion": 1,
+          "eventId": "00000000-0000-4000-8000-00000000000b",
+          "sessionId": "existing-session",
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "deviceId": "device-a",
+          "sequence": 2,
+          "eventRevision": 1,
+          "kind": "end",
+          "occurredAt": "2026-11-03T03:02:00.000Z",
+          "reason": {
+            "origin": "manual",
+            "code": "student_command"
+          },
+          "clockSyncId": "server-study-command",
+          "clockUncertaintyMs": 0,
+          "receivedAt": "2026-11-03T03:02:00.000Z",
+          "timeTrust": "verified"
+        }
+      ]
+    },
+    {
+      "name": "foreign-writer-resume",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 2,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "paused",
+          "lastSequence": 2,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": null
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-b",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "resume",
+        "expectedRevision": 2,
+        "sessionId": "existing-session"
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": null,
+      "expected": {
+        "status": "conflict",
+        "reason": "writer_conflict",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 2,
+          "session": {
+            "sessionId": "existing-session",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "paused",
+            "lastSequence": 2,
+            "startedAt": "2026-11-03T03:00:00.000Z",
+            "updatedAt": "2026-11-03T03:01:00.000Z",
+            "endedAt": null
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 2,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "paused",
+          "lastSequence": 2,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": null
+        }
+      },
+      "expectedEvents": []
+    },
+    {
+      "name": "invalid-transition-precedes-writer",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 2,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "paused",
+          "lastSequence": 2,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": null
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-b",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "pause",
+        "expectedRevision": 2,
+        "sessionId": "existing-session"
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": null,
+      "expected": {
+        "status": "conflict",
+        "reason": "invalid_transition",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 2,
+          "session": {
+            "sessionId": "existing-session",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "paused",
+            "lastSequence": 2,
+            "startedAt": "2026-11-03T03:00:00.000Z",
+            "updatedAt": "2026-11-03T03:01:00.000Z",
+            "endedAt": null
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 2,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "paused",
+          "lastSequence": 2,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": null
+        }
+      },
+      "expectedEvents": []
+    },
+    {
+      "name": "same-millisecond-pause",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 1,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:00:00.000Z",
+          "endedAt": null
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "pause",
+        "expectedRevision": 1,
+        "sessionId": "existing-session"
+      },
+      "now": "2026-11-03T03:00:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": "00000000-0000-4000-8000-00000000000c",
+      "expected": {
+        "status": "applied",
+        "commandId": "new-command",
+        "appliedRevision": 2,
+        "sessionId": "existing-session",
+        "eventId": "00000000-0000-4000-8000-00000000000c",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 2,
+          "session": {
+            "sessionId": "existing-session",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "paused",
+            "lastSequence": 2,
+            "startedAt": "2026-11-03T03:00:00.000Z",
+            "updatedAt": "2026-11-03T03:00:00.000Z",
+            "endedAt": null
+          },
+          "observedAt": "2026-11-03T03:00:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 2,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "paused",
+          "lastSequence": 2,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:00:00.000Z",
+          "endedAt": null
+        }
+      },
+      "expectedEvents": [
+        {
+          "schemaVersion": 1,
+          "eventId": "00000000-0000-4000-8000-00000000000c",
+          "sessionId": "existing-session",
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "deviceId": "device-a",
+          "sequence": 2,
+          "eventRevision": 1,
+          "kind": "pause",
+          "occurredAt": "2026-11-03T03:00:00.000Z",
+          "reason": {
+            "origin": "manual",
+            "code": "student_command"
+          },
+          "clockSyncId": "server-study-command",
+          "clockUncertaintyMs": 0,
+          "receivedAt": "2026-11-03T03:00:00.000Z",
+          "timeTrust": "verified"
+        }
+      ]
+    },
+    {
+      "name": "clock-before-persisted-state",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 2,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "paused",
+          "lastSequence": 2,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": null
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "resume",
+        "expectedRevision": 2,
+        "sessionId": "existing-session"
+      },
+      "now": "2026-11-03T03:00:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": null,
+      "expected": {
+        "status": "retryable_error",
+        "reason": "dependency_failure"
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 2,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "paused",
+          "lastSequence": 2,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": null
+        }
+      },
+      "expectedEvents": []
+    },
+    {
+      "name": "student-revision-overflow",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 9007199254740991,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "ended",
+          "lastSequence": 3,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": "2026-11-03T03:01:00.000Z"
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "start",
+        "expectedRevision": 9007199254740991,
+        "sessionId": null
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": null,
+      "expected": {
+        "status": "retryable_error",
+        "reason": "dependency_failure"
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 9007199254740991,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "ended",
+          "lastSequence": 3,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": "2026-11-03T03:01:00.000Z"
+        }
+      },
+      "expectedEvents": []
+    },
+    {
+      "name": "sequence-overflow",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 9007199254740991,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 9007199254740991,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": null
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "end",
+        "expectedRevision": 9007199254740991,
+        "sessionId": "existing-session"
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": null,
+      "expected": {
+        "status": "retryable_error",
+        "reason": "dependency_failure"
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 9007199254740991,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 9007199254740991,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": null
+        }
+      },
+      "expectedEvents": []
+    },
+    {
+      "name": "new-session-resets-sequence-only",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 20,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "ended",
+          "lastSequence": 3,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": "2026-11-03T03:01:00.000Z"
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "new-command",
+        "kind": "start",
+        "expectedRevision": 20,
+        "sessionId": null
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "00000000-0000-4000-8000-00000000000d",
+      "eventId": "00000000-0000-4000-8000-00000000000e",
+      "expected": {
+        "status": "applied",
+        "commandId": "new-command",
+        "appliedRevision": 21,
+        "sessionId": "00000000-0000-4000-8000-00000000000d",
+        "eventId": "00000000-0000-4000-8000-00000000000e",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 21,
+          "session": {
+            "sessionId": "00000000-0000-4000-8000-00000000000d",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "active",
+            "lastSequence": 1,
+            "startedAt": "2026-11-03T03:02:00.000Z",
+            "updatedAt": "2026-11-03T03:02:00.000Z",
+            "endedAt": null
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 21,
+        "session": {
+          "sessionId": "00000000-0000-4000-8000-00000000000d",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:02:00.000Z",
+          "updatedAt": "2026-11-03T03:02:00.000Z",
+          "endedAt": null
+        }
+      },
+      "expectedEvents": [
+        {
+          "schemaVersion": 1,
+          "eventId": "00000000-0000-4000-8000-00000000000e",
+          "sessionId": "00000000-0000-4000-8000-00000000000d",
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "deviceId": "device-a",
+          "sequence": 1,
+          "eventRevision": 1,
+          "kind": "start",
+          "occurredAt": "2026-11-03T03:02:00.000Z",
+          "reason": {
+            "origin": "manual",
+            "code": "student_command"
+          },
+          "clockSyncId": "server-study-command",
+          "clockUncertaintyMs": 0,
+          "receivedAt": "2026-11-03T03:02:00.000Z",
+          "timeTrust": "verified"
+        }
+      ]
+    }
+  ],
+  "serviceCases": [
+    {
+      "name": "duplicate-returns-current-ended-snapshot",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 2,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "ended",
+          "lastSequence": 2,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": "2026-11-03T03:01:00.000Z"
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "original-start",
+        "kind": "start",
+        "expectedRevision": 0,
+        "sessionId": null
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": "original-event",
+      "expected": {
+        "status": "duplicate",
+        "commandId": "original-start",
+        "appliedRevision": 1,
+        "sessionId": "existing-session",
+        "eventId": "original-event",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 2,
+          "session": {
+            "sessionId": "existing-session",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "ended",
+            "lastSequence": 2,
+            "startedAt": "2026-11-03T03:00:00.000Z",
+            "updatedAt": "2026-11-03T03:01:00.000Z",
+            "endedAt": "2026-11-03T03:01:00.000Z"
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 2,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "ended",
+          "lastSequence": 2,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:01:00.000Z",
+          "endedAt": "2026-11-03T03:01:00.000Z"
+        }
+      },
+      "expectedEvents": [],
+      "prior": {
+        "accountId": "student-account-a",
+        "command": {
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "deviceId": "device-a",
+          "clientInstanceId": "tab-a",
+          "schemaVersion": 1,
+          "commandId": "original-start",
+          "kind": "start",
+          "expectedRevision": 0,
+          "sessionId": null
+        },
+        "receipt": {
+          "commandId": "original-start",
+          "appliedRevision": 1,
+          "sessionId": "existing-session",
+          "eventId": "original-event"
+        }
+      }
+    },
+    {
+      "name": "duplicate-before-revision-check",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 1,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:00:00.000Z",
+          "endedAt": null
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "original-start",
+        "kind": "start",
+        "expectedRevision": 0,
+        "sessionId": null
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": "original-event",
+      "expected": {
+        "status": "duplicate",
+        "commandId": "original-start",
+        "appliedRevision": 1,
+        "sessionId": "existing-session",
+        "eventId": "original-event",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 1,
+          "session": {
+            "sessionId": "existing-session",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "active",
+            "lastSequence": 1,
+            "startedAt": "2026-11-03T03:00:00.000Z",
+            "updatedAt": "2026-11-03T03:00:00.000Z",
+            "endedAt": null
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 1,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:00:00.000Z",
+          "endedAt": null
+        }
+      },
+      "expectedEvents": [],
+      "prior": {
+        "accountId": "student-account-a",
+        "command": {
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "deviceId": "device-a",
+          "clientInstanceId": "tab-a",
+          "schemaVersion": 1,
+          "commandId": "original-start",
+          "kind": "start",
+          "expectedRevision": 0,
+          "sessionId": null
+        },
+        "receipt": {
+          "commandId": "original-start",
+          "appliedRevision": 1,
+          "sessionId": "existing-session",
+          "eventId": "original-event"
+        }
+      }
+    },
+    {
+      "name": "same-id-different-body",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 1,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:00:00.000Z",
+          "endedAt": null
+        }
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-b",
+        "schemaVersion": 1,
+        "commandId": "original-start",
+        "kind": "start",
+        "expectedRevision": 0,
+        "sessionId": null
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": "existing-session",
+      "eventId": null,
+      "expected": {
+        "status": "conflict",
+        "reason": "idempotency_conflict",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 1,
+          "session": {
+            "sessionId": "existing-session",
+            "deviceId": "device-a",
+            "writerInstanceId": "tab-a",
+            "state": "active",
+            "lastSequence": 1,
+            "startedAt": "2026-11-03T03:00:00.000Z",
+            "updatedAt": "2026-11-03T03:00:00.000Z",
+            "endedAt": null
+          },
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 1,
+        "session": {
+          "sessionId": "existing-session",
+          "deviceId": "device-a",
+          "writerInstanceId": "tab-a",
+          "state": "active",
+          "lastSequence": 1,
+          "startedAt": "2026-11-03T03:00:00.000Z",
+          "updatedAt": "2026-11-03T03:00:00.000Z",
+          "endedAt": null
+        }
+      },
+      "expectedEvents": [],
+      "prior": {
+        "accountId": "student-account-a",
+        "command": {
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "deviceId": "device-a",
+          "clientInstanceId": "tab-a",
+          "schemaVersion": 1,
+          "commandId": "original-start",
+          "kind": "start",
+          "expectedRevision": 0,
+          "sessionId": null
+        },
+        "receipt": {
+          "commandId": "original-start",
+          "appliedRevision": 1,
+          "sessionId": "existing-session",
+          "eventId": "original-event"
+        }
+      }
+    },
+    {
+      "name": "global-id-foreign-account",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 0,
+        "session": null
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "original-start",
+        "kind": "start",
+        "expectedRevision": 0,
+        "sessionId": null
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": null,
+      "eventId": null,
+      "expected": {
+        "status": "conflict",
+        "reason": "idempotency_conflict",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 0,
+          "session": null,
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 0,
+        "session": null
+      },
+      "expectedEvents": [],
+      "prior": {
+        "accountId": "student-account-b",
+        "command": {
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "deviceId": "device-a",
+          "clientInstanceId": "tab-a",
+          "schemaVersion": 1,
+          "commandId": "original-start",
+          "kind": "start",
+          "expectedRevision": 0,
+          "sessionId": null
+        },
+        "receipt": {
+          "commandId": "original-start",
+          "appliedRevision": 1,
+          "sessionId": "existing-session",
+          "eventId": "original-event"
+        }
+      }
+    },
+    {
+      "name": "global-id-foreign-student",
+      "initialState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 0,
+        "session": null
+      },
+      "command": {
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "deviceId": "device-a",
+        "clientInstanceId": "tab-a",
+        "schemaVersion": 1,
+        "commandId": "original-start",
+        "kind": "start",
+        "expectedRevision": 0,
+        "sessionId": null
+      },
+      "now": "2026-11-03T03:02:00.000Z",
+      "sessionId": null,
+      "eventId": null,
+      "expected": {
+        "status": "conflict",
+        "reason": "idempotency_conflict",
+        "snapshot": {
+          "schemaVersion": 1,
+          "facilityId": "facility-a",
+          "studentId": "student-a",
+          "revision": 0,
+          "session": null,
+          "observedAt": "2026-11-03T03:02:00.000Z"
+        }
+      },
+      "expectedState": {
+        "schemaVersion": 1,
+        "facilityId": "facility-a",
+        "studentId": "student-a",
+        "revision": 0,
+        "session": null
+      },
+      "expectedEvents": [],
+      "prior": {
+        "accountId": "student-account-a",
+        "command": {
+          "facilityId": "facility-a",
+          "studentId": "student-b",
+          "deviceId": "device-a",
+          "clientInstanceId": "tab-a",
+          "schemaVersion": 1,
+          "commandId": "original-start",
+          "kind": "start",
+          "expectedRevision": 0,
+          "sessionId": null
+        },
+        "receipt": {
+          "commandId": "original-start",
+          "appliedRevision": 1,
+          "sessionId": "existing-session",
+          "eventId": "original-event"
+        }
+      }
+    }
+  ],
+  "wireCases": [
+    {
+      "name": "query-valid",
+      "kind": "query",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\"}",
+      "expectedOk": true
+    },
+    {
+      "name": "query-extra",
+      "kind": "query",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"extra\":true}",
+      "expectedOk": false
+    },
+    {
+      "name": "query-array",
+      "kind": "query",
+      "rawJson": "[]",
+      "expectedOk": false
+    },
+    {
+      "name": "query-null",
+      "kind": "query",
+      "rawJson": "null",
+      "expectedOk": false
+    },
+    {
+      "name": "query-missing-facilityId",
+      "kind": "query",
+      "rawJson": "{\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "query-missing-studentId",
+      "kind": "query",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "query-missing-deviceId",
+      "kind": "query",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"clientInstanceId\":\"tab-a\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "query-missing-clientInstanceId",
+      "kind": "query",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "command-valid",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":\"start\",\"expectedRevision\":0,\"sessionId\":null}",
+      "expectedOk": true
+    },
+    {
+      "name": "command-extra",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":\"start\",\"expectedRevision\":0,\"sessionId\":null,\"extra\":true}",
+      "expectedOk": false
+    },
+    {
+      "name": "command-array",
+      "kind": "command",
+      "rawJson": "[]",
+      "expectedOk": false
+    },
+    {
+      "name": "command-null",
+      "kind": "command",
+      "rawJson": "null",
+      "expectedOk": false
+    },
+    {
+      "name": "command-missing-facilityId",
+      "kind": "command",
+      "rawJson": "{\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":\"start\",\"expectedRevision\":0,\"sessionId\":null}",
+      "expectedOk": false
+    },
+    {
+      "name": "command-missing-studentId",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":\"start\",\"expectedRevision\":0,\"sessionId\":null}",
+      "expectedOk": false
+    },
+    {
+      "name": "command-missing-deviceId",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":\"start\",\"expectedRevision\":0,\"sessionId\":null}",
+      "expectedOk": false
+    },
+    {
+      "name": "command-missing-clientInstanceId",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":\"start\",\"expectedRevision\":0,\"sessionId\":null}",
+      "expectedOk": false
+    },
+    {
+      "name": "command-missing-schemaVersion",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"commandId\":\"new-command\",\"kind\":\"start\",\"expectedRevision\":0,\"sessionId\":null}",
+      "expectedOk": false
+    },
+    {
+      "name": "command-missing-commandId",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"kind\":\"start\",\"expectedRevision\":0,\"sessionId\":null}",
+      "expectedOk": false
+    },
+    {
+      "name": "command-missing-kind",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"expectedRevision\":0,\"sessionId\":null}",
+      "expectedOk": false
+    },
+    {
+      "name": "command-missing-expectedRevision",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":\"start\",\"sessionId\":null}",
+      "expectedOk": false
+    },
+    {
+      "name": "command-missing-sessionId",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":\"start\",\"expectedRevision\":0}",
+      "expectedOk": false
+    },
+    {
+      "name": "state-valid",
+      "kind": "state",
+      "rawJson": "{\"schemaVersion\":1,\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"revision\":1,\"session\":{\"sessionId\":\"existing-session\",\"deviceId\":\"device-a\",\"writerInstanceId\":\"tab-a\",\"state\":\"active\",\"lastSequence\":1,\"startedAt\":\"2026-11-03T03:00:00.000Z\",\"updatedAt\":\"2026-11-03T03:00:00.000Z\",\"endedAt\":null}}",
+      "expectedOk": true
+    },
+    {
+      "name": "state-extra",
+      "kind": "state",
+      "rawJson": "{\"schemaVersion\":1,\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"revision\":1,\"session\":{\"sessionId\":\"existing-session\",\"deviceId\":\"device-a\",\"writerInstanceId\":\"tab-a\",\"state\":\"active\",\"lastSequence\":1,\"startedAt\":\"2026-11-03T03:00:00.000Z\",\"updatedAt\":\"2026-11-03T03:00:00.000Z\",\"endedAt\":null},\"extra\":true}",
+      "expectedOk": false
+    },
+    {
+      "name": "state-array",
+      "kind": "state",
+      "rawJson": "[]",
+      "expectedOk": false
+    },
+    {
+      "name": "state-null",
+      "kind": "state",
+      "rawJson": "null",
+      "expectedOk": false
+    },
+    {
+      "name": "state-missing-schemaVersion",
+      "kind": "state",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"revision\":1,\"session\":{\"sessionId\":\"existing-session\",\"deviceId\":\"device-a\",\"writerInstanceId\":\"tab-a\",\"state\":\"active\",\"lastSequence\":1,\"startedAt\":\"2026-11-03T03:00:00.000Z\",\"updatedAt\":\"2026-11-03T03:00:00.000Z\",\"endedAt\":null}}",
+      "expectedOk": false
+    },
+    {
+      "name": "state-missing-facilityId",
+      "kind": "state",
+      "rawJson": "{\"schemaVersion\":1,\"studentId\":\"student-a\",\"revision\":1,\"session\":{\"sessionId\":\"existing-session\",\"deviceId\":\"device-a\",\"writerInstanceId\":\"tab-a\",\"state\":\"active\",\"lastSequence\":1,\"startedAt\":\"2026-11-03T03:00:00.000Z\",\"updatedAt\":\"2026-11-03T03:00:00.000Z\",\"endedAt\":null}}",
+      "expectedOk": false
+    },
+    {
+      "name": "state-missing-studentId",
+      "kind": "state",
+      "rawJson": "{\"schemaVersion\":1,\"facilityId\":\"facility-a\",\"revision\":1,\"session\":{\"sessionId\":\"existing-session\",\"deviceId\":\"device-a\",\"writerInstanceId\":\"tab-a\",\"state\":\"active\",\"lastSequence\":1,\"startedAt\":\"2026-11-03T03:00:00.000Z\",\"updatedAt\":\"2026-11-03T03:00:00.000Z\",\"endedAt\":null}}",
+      "expectedOk": false
+    },
+    {
+      "name": "state-missing-revision",
+      "kind": "state",
+      "rawJson": "{\"schemaVersion\":1,\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"session\":{\"sessionId\":\"existing-session\",\"deviceId\":\"device-a\",\"writerInstanceId\":\"tab-a\",\"state\":\"active\",\"lastSequence\":1,\"startedAt\":\"2026-11-03T03:00:00.000Z\",\"updatedAt\":\"2026-11-03T03:00:00.000Z\",\"endedAt\":null}}",
+      "expectedOk": false
+    },
+    {
+      "name": "state-missing-session",
+      "kind": "state",
+      "rawJson": "{\"schemaVersion\":1,\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"revision\":1}",
+      "expectedOk": false
+    },
+    {
+      "name": "snapshot-valid",
+      "kind": "snapshot",
+      "rawJson": "{\"schemaVersion\":1,\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"revision\":1,\"session\":{\"sessionId\":\"existing-session\",\"deviceId\":\"device-a\",\"writerInstanceId\":\"tab-a\",\"state\":\"active\",\"lastSequence\":1,\"startedAt\":\"2026-11-03T03:00:00.000Z\",\"updatedAt\":\"2026-11-03T03:00:00.000Z\",\"endedAt\":null},\"observedAt\":\"2026-11-03T03:02:00.000Z\"}",
+      "expectedOk": true
+    },
+    {
+      "name": "snapshot-extra",
+      "kind": "snapshot",
+      "rawJson": "{\"schemaVersion\":1,\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"revision\":1,\"session\":{\"sessionId\":\"existing-session\",\"deviceId\":\"device-a\",\"writerInstanceId\":\"tab-a\",\"state\":\"active\",\"lastSequence\":1,\"startedAt\":\"2026-11-03T03:00:00.000Z\",\"updatedAt\":\"2026-11-03T03:00:00.000Z\",\"endedAt\":null},\"observedAt\":\"2026-11-03T03:02:00.000Z\",\"extra\":true}",
+      "expectedOk": false
+    },
+    {
+      "name": "snapshot-array",
+      "kind": "snapshot",
+      "rawJson": "[]",
+      "expectedOk": false
+    },
+    {
+      "name": "snapshot-null",
+      "kind": "snapshot",
+      "rawJson": "null",
+      "expectedOk": false
+    },
+    {
+      "name": "snapshot-missing-schemaVersion",
+      "kind": "snapshot",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"revision\":1,\"session\":{\"sessionId\":\"existing-session\",\"deviceId\":\"device-a\",\"writerInstanceId\":\"tab-a\",\"state\":\"active\",\"lastSequence\":1,\"startedAt\":\"2026-11-03T03:00:00.000Z\",\"updatedAt\":\"2026-11-03T03:00:00.000Z\",\"endedAt\":null},\"observedAt\":\"2026-11-03T03:02:00.000Z\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "snapshot-missing-facilityId",
+      "kind": "snapshot",
+      "rawJson": "{\"schemaVersion\":1,\"studentId\":\"student-a\",\"revision\":1,\"session\":{\"sessionId\":\"existing-session\",\"deviceId\":\"device-a\",\"writerInstanceId\":\"tab-a\",\"state\":\"active\",\"lastSequence\":1,\"startedAt\":\"2026-11-03T03:00:00.000Z\",\"updatedAt\":\"2026-11-03T03:00:00.000Z\",\"endedAt\":null},\"observedAt\":\"2026-11-03T03:02:00.000Z\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "snapshot-missing-studentId",
+      "kind": "snapshot",
+      "rawJson": "{\"schemaVersion\":1,\"facilityId\":\"facility-a\",\"revision\":1,\"session\":{\"sessionId\":\"existing-session\",\"deviceId\":\"device-a\",\"writerInstanceId\":\"tab-a\",\"state\":\"active\",\"lastSequence\":1,\"startedAt\":\"2026-11-03T03:00:00.000Z\",\"updatedAt\":\"2026-11-03T03:00:00.000Z\",\"endedAt\":null},\"observedAt\":\"2026-11-03T03:02:00.000Z\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "snapshot-missing-revision",
+      "kind": "snapshot",
+      "rawJson": "{\"schemaVersion\":1,\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"session\":{\"sessionId\":\"existing-session\",\"deviceId\":\"device-a\",\"writerInstanceId\":\"tab-a\",\"state\":\"active\",\"lastSequence\":1,\"startedAt\":\"2026-11-03T03:00:00.000Z\",\"updatedAt\":\"2026-11-03T03:00:00.000Z\",\"endedAt\":null},\"observedAt\":\"2026-11-03T03:02:00.000Z\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "snapshot-missing-session",
+      "kind": "snapshot",
+      "rawJson": "{\"schemaVersion\":1,\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"revision\":1,\"observedAt\":\"2026-11-03T03:02:00.000Z\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "snapshot-missing-observedAt",
+      "kind": "snapshot",
+      "rawJson": "{\"schemaVersion\":1,\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"revision\":1,\"session\":{\"sessionId\":\"existing-session\",\"deviceId\":\"device-a\",\"writerInstanceId\":\"tab-a\",\"state\":\"active\",\"lastSequence\":1,\"startedAt\":\"2026-11-03T03:00:00.000Z\",\"updatedAt\":\"2026-11-03T03:00:00.000Z\",\"endedAt\":null}}",
+      "expectedOk": false
+    },
+    {
+      "name": "event-valid",
+      "kind": "event",
+      "rawJson": "{\"schemaVersion\":1,\"eventId\":\"00000000-0000-4000-8000-000000000002\",\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"sequence\":1,\"eventRevision\":1,\"kind\":\"start\",\"occurredAt\":\"2026-11-03T03:02:00.000Z\",\"reason\":{\"origin\":\"manual\",\"code\":\"student_command\"},\"clockSyncId\":\"server-study-command\",\"clockUncertaintyMs\":0,\"receivedAt\":\"2026-11-03T03:02:00.000Z\",\"timeTrust\":\"verified\"}",
+      "expectedOk": true
+    },
+    {
+      "name": "event-extra",
+      "kind": "event",
+      "rawJson": "{\"schemaVersion\":1,\"eventId\":\"00000000-0000-4000-8000-000000000002\",\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"sequence\":1,\"eventRevision\":1,\"kind\":\"start\",\"occurredAt\":\"2026-11-03T03:02:00.000Z\",\"reason\":{\"origin\":\"manual\",\"code\":\"student_command\"},\"clockSyncId\":\"server-study-command\",\"clockUncertaintyMs\":0,\"receivedAt\":\"2026-11-03T03:02:00.000Z\",\"timeTrust\":\"verified\",\"extra\":true}",
+      "expectedOk": false
+    },
+    {
+      "name": "event-array",
+      "kind": "event",
+      "rawJson": "[]",
+      "expectedOk": false
+    },
+    {
+      "name": "event-null",
+      "kind": "event",
+      "rawJson": "null",
+      "expectedOk": false
+    },
+    {
+      "name": "event-missing-schemaVersion",
+      "kind": "event",
+      "rawJson": "{\"eventId\":\"00000000-0000-4000-8000-000000000002\",\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"sequence\":1,\"eventRevision\":1,\"kind\":\"start\",\"occurredAt\":\"2026-11-03T03:02:00.000Z\",\"reason\":{\"origin\":\"manual\",\"code\":\"student_command\"},\"clockSyncId\":\"server-study-command\",\"clockUncertaintyMs\":0,\"receivedAt\":\"2026-11-03T03:02:00.000Z\",\"timeTrust\":\"verified\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "event-missing-eventId",
+      "kind": "event",
+      "rawJson": "{\"schemaVersion\":1,\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"sequence\":1,\"eventRevision\":1,\"kind\":\"start\",\"occurredAt\":\"2026-11-03T03:02:00.000Z\",\"reason\":{\"origin\":\"manual\",\"code\":\"student_command\"},\"clockSyncId\":\"server-study-command\",\"clockUncertaintyMs\":0,\"receivedAt\":\"2026-11-03T03:02:00.000Z\",\"timeTrust\":\"verified\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "event-missing-sessionId",
+      "kind": "event",
+      "rawJson": "{\"schemaVersion\":1,\"eventId\":\"00000000-0000-4000-8000-000000000002\",\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"sequence\":1,\"eventRevision\":1,\"kind\":\"start\",\"occurredAt\":\"2026-11-03T03:02:00.000Z\",\"reason\":{\"origin\":\"manual\",\"code\":\"student_command\"},\"clockSyncId\":\"server-study-command\",\"clockUncertaintyMs\":0,\"receivedAt\":\"2026-11-03T03:02:00.000Z\",\"timeTrust\":\"verified\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "event-missing-facilityId",
+      "kind": "event",
+      "rawJson": "{\"schemaVersion\":1,\"eventId\":\"00000000-0000-4000-8000-000000000002\",\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"sequence\":1,\"eventRevision\":1,\"kind\":\"start\",\"occurredAt\":\"2026-11-03T03:02:00.000Z\",\"reason\":{\"origin\":\"manual\",\"code\":\"student_command\"},\"clockSyncId\":\"server-study-command\",\"clockUncertaintyMs\":0,\"receivedAt\":\"2026-11-03T03:02:00.000Z\",\"timeTrust\":\"verified\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "event-missing-studentId",
+      "kind": "event",
+      "rawJson": "{\"schemaVersion\":1,\"eventId\":\"00000000-0000-4000-8000-000000000002\",\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"facilityId\":\"facility-a\",\"deviceId\":\"device-a\",\"sequence\":1,\"eventRevision\":1,\"kind\":\"start\",\"occurredAt\":\"2026-11-03T03:02:00.000Z\",\"reason\":{\"origin\":\"manual\",\"code\":\"student_command\"},\"clockSyncId\":\"server-study-command\",\"clockUncertaintyMs\":0,\"receivedAt\":\"2026-11-03T03:02:00.000Z\",\"timeTrust\":\"verified\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "event-missing-deviceId",
+      "kind": "event",
+      "rawJson": "{\"schemaVersion\":1,\"eventId\":\"00000000-0000-4000-8000-000000000002\",\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"sequence\":1,\"eventRevision\":1,\"kind\":\"start\",\"occurredAt\":\"2026-11-03T03:02:00.000Z\",\"reason\":{\"origin\":\"manual\",\"code\":\"student_command\"},\"clockSyncId\":\"server-study-command\",\"clockUncertaintyMs\":0,\"receivedAt\":\"2026-11-03T03:02:00.000Z\",\"timeTrust\":\"verified\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "event-missing-sequence",
+      "kind": "event",
+      "rawJson": "{\"schemaVersion\":1,\"eventId\":\"00000000-0000-4000-8000-000000000002\",\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"eventRevision\":1,\"kind\":\"start\",\"occurredAt\":\"2026-11-03T03:02:00.000Z\",\"reason\":{\"origin\":\"manual\",\"code\":\"student_command\"},\"clockSyncId\":\"server-study-command\",\"clockUncertaintyMs\":0,\"receivedAt\":\"2026-11-03T03:02:00.000Z\",\"timeTrust\":\"verified\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "event-missing-eventRevision",
+      "kind": "event",
+      "rawJson": "{\"schemaVersion\":1,\"eventId\":\"00000000-0000-4000-8000-000000000002\",\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"sequence\":1,\"kind\":\"start\",\"occurredAt\":\"2026-11-03T03:02:00.000Z\",\"reason\":{\"origin\":\"manual\",\"code\":\"student_command\"},\"clockSyncId\":\"server-study-command\",\"clockUncertaintyMs\":0,\"receivedAt\":\"2026-11-03T03:02:00.000Z\",\"timeTrust\":\"verified\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "event-missing-kind",
+      "kind": "event",
+      "rawJson": "{\"schemaVersion\":1,\"eventId\":\"00000000-0000-4000-8000-000000000002\",\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"sequence\":1,\"eventRevision\":1,\"occurredAt\":\"2026-11-03T03:02:00.000Z\",\"reason\":{\"origin\":\"manual\",\"code\":\"student_command\"},\"clockSyncId\":\"server-study-command\",\"clockUncertaintyMs\":0,\"receivedAt\":\"2026-11-03T03:02:00.000Z\",\"timeTrust\":\"verified\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "event-missing-occurredAt",
+      "kind": "event",
+      "rawJson": "{\"schemaVersion\":1,\"eventId\":\"00000000-0000-4000-8000-000000000002\",\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"sequence\":1,\"eventRevision\":1,\"kind\":\"start\",\"reason\":{\"origin\":\"manual\",\"code\":\"student_command\"},\"clockSyncId\":\"server-study-command\",\"clockUncertaintyMs\":0,\"receivedAt\":\"2026-11-03T03:02:00.000Z\",\"timeTrust\":\"verified\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "event-missing-reason",
+      "kind": "event",
+      "rawJson": "{\"schemaVersion\":1,\"eventId\":\"00000000-0000-4000-8000-000000000002\",\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"sequence\":1,\"eventRevision\":1,\"kind\":\"start\",\"occurredAt\":\"2026-11-03T03:02:00.000Z\",\"clockSyncId\":\"server-study-command\",\"clockUncertaintyMs\":0,\"receivedAt\":\"2026-11-03T03:02:00.000Z\",\"timeTrust\":\"verified\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "event-missing-clockSyncId",
+      "kind": "event",
+      "rawJson": "{\"schemaVersion\":1,\"eventId\":\"00000000-0000-4000-8000-000000000002\",\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"sequence\":1,\"eventRevision\":1,\"kind\":\"start\",\"occurredAt\":\"2026-11-03T03:02:00.000Z\",\"reason\":{\"origin\":\"manual\",\"code\":\"student_command\"},\"clockUncertaintyMs\":0,\"receivedAt\":\"2026-11-03T03:02:00.000Z\",\"timeTrust\":\"verified\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "event-missing-clockUncertaintyMs",
+      "kind": "event",
+      "rawJson": "{\"schemaVersion\":1,\"eventId\":\"00000000-0000-4000-8000-000000000002\",\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"sequence\":1,\"eventRevision\":1,\"kind\":\"start\",\"occurredAt\":\"2026-11-03T03:02:00.000Z\",\"reason\":{\"origin\":\"manual\",\"code\":\"student_command\"},\"clockSyncId\":\"server-study-command\",\"receivedAt\":\"2026-11-03T03:02:00.000Z\",\"timeTrust\":\"verified\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "event-missing-receivedAt",
+      "kind": "event",
+      "rawJson": "{\"schemaVersion\":1,\"eventId\":\"00000000-0000-4000-8000-000000000002\",\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"sequence\":1,\"eventRevision\":1,\"kind\":\"start\",\"occurredAt\":\"2026-11-03T03:02:00.000Z\",\"reason\":{\"origin\":\"manual\",\"code\":\"student_command\"},\"clockSyncId\":\"server-study-command\",\"clockUncertaintyMs\":0,\"timeTrust\":\"verified\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "event-missing-timeTrust",
+      "kind": "event",
+      "rawJson": "{\"schemaVersion\":1,\"eventId\":\"00000000-0000-4000-8000-000000000002\",\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"sequence\":1,\"eventRevision\":1,\"kind\":\"start\",\"occurredAt\":\"2026-11-03T03:02:00.000Z\",\"reason\":{\"origin\":\"manual\",\"code\":\"student_command\"},\"clockSyncId\":\"server-study-command\",\"clockUncertaintyMs\":0,\"receivedAt\":\"2026-11-03T03:02:00.000Z\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "query-id-59",
+      "kind": "query",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"x\",\"clientInstanceId\":\"tab-a\"}",
+      "expectedOk": true
+    },
+    {
+      "name": "query-id-60",
+      "kind": "query",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"clientInstanceId\":\"tab-a\"}",
+      "expectedOk": true
+    },
+    {
+      "name": "query-id-61",
+      "kind": "query",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"clientInstanceId\":\"tab-a\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "query-id-62",
+      "kind": "query",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"_lead\",\"clientInstanceId\":\"tab-a\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "query-id-63",
+      "kind": "query",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"-lead\",\"clientInstanceId\":\"tab-a\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "query-id-64",
+      "kind": "query",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"bad:colon\",\"clientInstanceId\":\"tab-a\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "query-id-65",
+      "kind": "query",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"한글\",\"clientInstanceId\":\"tab-a\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "query-id-66",
+      "kind": "query",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":null,\"clientInstanceId\":\"tab-a\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "query-id-67",
+      "kind": "query",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":[],\"clientInstanceId\":\"tab-a\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "snapshot-time-68",
+      "kind": "snapshot",
+      "rawJson": "{\"schemaVersion\":1,\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"revision\":0,\"session\":null,\"observedAt\":\"0000-01-01T00:00:00.000Z\"}",
+      "expectedOk": true
+    },
+    {
+      "name": "snapshot-time-69",
+      "kind": "snapshot",
+      "rawJson": "{\"schemaVersion\":1,\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"revision\":0,\"session\":null,\"observedAt\":\"9999-12-31T23:59:59.999Z\"}",
+      "expectedOk": true
+    },
+    {
+      "name": "snapshot-time-70",
+      "kind": "snapshot",
+      "rawJson": "{\"schemaVersion\":1,\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"revision\":0,\"session\":null,\"observedAt\":\"2024-02-29T00:00:00.000Z\"}",
+      "expectedOk": true
+    },
+    {
+      "name": "snapshot-time-71",
+      "kind": "snapshot",
+      "rawJson": "{\"schemaVersion\":1,\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"revision\":0,\"session\":null,\"observedAt\":\"2026-02-29T00:00:00.000Z\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "snapshot-time-72",
+      "kind": "snapshot",
+      "rawJson": "{\"schemaVersion\":1,\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"revision\":0,\"session\":null,\"observedAt\":\"2026-11-03T03:00:00Z\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "snapshot-time-73",
+      "kind": "snapshot",
+      "rawJson": "{\"schemaVersion\":1,\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"revision\":0,\"session\":null,\"observedAt\":\"2026-11-03T12:00:00.000+09:00\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "snapshot-time-74",
+      "kind": "snapshot",
+      "rawJson": "{\"schemaVersion\":1,\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"revision\":0,\"session\":null,\"observedAt\":\"2026-11-03T03:00:00.0001Z\"}",
+      "expectedOk": false
+    },
+    {
+      "name": "command-kind-75",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":[],\"expectedRevision\":0,\"sessionId\":null}",
+      "expectedOk": false
+    },
+    {
+      "name": "command-kind-76",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":[\"start\"],\"expectedRevision\":0,\"sessionId\":null}",
+      "expectedOk": false
+    },
+    {
+      "name": "command-kind-77",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":{},\"expectedRevision\":0,\"sessionId\":null}",
+      "expectedOk": false
+    },
+    {
+      "name": "command-kind-78",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":true,\"expectedRevision\":0,\"sessionId\":null}",
+      "expectedOk": false
+    },
+    {
+      "name": "command-kind-79",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":null,\"expectedRevision\":0,\"sessionId\":null}",
+      "expectedOk": false
+    },
+    {
+      "name": "command-kind-80",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":\"START\",\"expectedRevision\":0,\"sessionId\":null}",
+      "expectedOk": false
+    },
+    {
+      "name": "command-kind-81",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":\"unknown\",\"expectedRevision\":0,\"sessionId\":null}",
+      "expectedOk": false
+    },
+    {
+      "name": "command-number-0",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":\"start\",\"expectedRevision\":0,\"sessionId\":null}",
+      "expectedOk": true
+    },
+    {
+      "name": "command-number--0",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":\"start\",\"expectedRevision\":-0,\"sessionId\":null}",
+      "expectedOk": true
+    },
+    {
+      "name": "command-number-0.0",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":\"start\",\"expectedRevision\":0.0,\"sessionId\":null}",
+      "expectedOk": true
+    },
+    {
+      "name": "command-number-1e0",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":\"start\",\"expectedRevision\":1e0,\"sessionId\":null}",
+      "expectedOk": true
+    },
+    {
+      "name": "command-number-1.5",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":\"start\",\"expectedRevision\":1.5,\"sessionId\":null}",
+      "expectedOk": false
+    },
+    {
+      "name": "command-number-9007199254740991",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":\"start\",\"expectedRevision\":9007199254740991,\"sessionId\":null}",
+      "expectedOk": true
+    },
+    {
+      "name": "command-number-9007199254740991.0",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":\"start\",\"expectedRevision\":9007199254740991.0,\"sessionId\":null}",
+      "expectedOk": true
+    },
+    {
+      "name": "command-number-9007199254740992",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":\"start\",\"expectedRevision\":9007199254740992,\"sessionId\":null}",
+      "expectedOk": false
+    },
+    {
+      "name": "command-number-1e309",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":\"start\",\"expectedRevision\":1e309,\"sessionId\":null}",
+      "expectedOk": false
+    },
+    {
+      "name": "command-number-\"1\"",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":\"start\",\"expectedRevision\":\"1\",\"sessionId\":null}",
+      "expectedOk": false
+    },
+    {
+      "name": "command-number-true",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":\"start\",\"expectedRevision\":true,\"sessionId\":null}",
+      "expectedOk": false
+    },
+    {
+      "name": "command-number-null",
+      "kind": "command",
+      "rawJson": "{\"facilityId\":\"facility-a\",\"studentId\":\"student-a\",\"deviceId\":\"device-a\",\"clientInstanceId\":\"tab-a\",\"schemaVersion\":1,\"commandId\":\"new-command\",\"kind\":\"start\",\"expectedRevision\":null,\"sessionId\":null}",
+      "expectedOk": false
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><title>Native study IndexedDB probe</title><body>Running synthetic local storage probe…</body>
+<script type="module">
+import { openStudyDetailStore } from "../study-detail-store.ts";
+import { createStudyDetailPersistence } from "../study-detail-adapter.ts";
+import { StudentAnalysisPipeline } from "../analysis-pipeline.ts";
+import { StudyIntervalOutbox } from "../study-interval-outbox.ts";
+import { studyIntervalParts, buildStudyIntervalPart } from "../study-interval-builder.ts";
+import { buildStudyRecentStateSnapshot } from "@runners-high/contracts";
+import { inspectStudyStorage } from "../study-storage-status.ts";
+import { studyBase as base, studyOwner as owner, studyBinding as binding, studyModel as model, studyProduced, studyPlan, studyReady, studyBehavior, studyHash, studyDeliveryPolicy as policy } from "./study-interval-fixture.mjs";
+const phase = new URL(location.href).searchParams.get("phase") ?? "read";
+const checks = [];
+const check = (condition, label) => { if (!condition) throw Error(label); checks.push(label); };
+let store;
+try {
+  const now = phase === "expiry" ? base + 604800000 : phase === "read" ? base + 1001 : base;
+  if (phase === "write") await new Promise((resolve, reject) => {
+    const request = indexedDB.deleteDatabase("rhv-wi02-native-idb-probe-v1");
+    request.onsuccess = resolve; request.onerror = () => reject(Error("probe_reset_failed")); request.onblocked = () => reject(Error("probe_reset_blocked"));
+  });
+  store = await openStudyDetailStore({ name: "rhv-wi02-native-idb-probe-v1", clock: { now: () => now } });
+  const outbox = new StudyIntervalOutbox(store, { now: () => now }, policy);
+  if (phase === "write") {
+    const pipeline = new StudentAnalysisPipeline({ behavior: studyBehavior(), focus: null, store: createStudyDetailPersistence(store),
+      currentAuthority: () => ({ owner, binding, epoch: "native-original" }), nextId: () => "native-observation", analysisTimeoutMs: 10000,
+      timer: { now: () => now, set: (callback, ms) => setTimeout(callback, ms), clear: handle => clearTimeout(handle) } });
+    try { await pipeline.consume(await studyProduced(0), new AbortController().signal); } finally { pipeline.destroy(); }
+    await store.savePlan(owner, studyPlan(), undefined, "assigned_study_place");
+    const details = await store.range(owner, new Date(base).toISOString(), new Date(base + 20000).toISOString());
+    check(details.length === 1 && details[0].analysis.submission.observationId === "native-observation", "native_detail_analysis_committed");
+    const plan = (await store.plans(owner, new Date(base).toISOString(), new Date(base + 20000).toISOString()))[0], ready = await studyReady();
+    const part = studyIntervalParts(plan, details, ready.policy, new Date(base + 20000).toISOString(), true)[0];
+    const batch = buildStudyIntervalPart(plan, ready.policy, part, { intervalId: "native-interval", batchId: "native-batch", revision: 1, previousRevisionHash: null });
+    const recentState = buildStudyRecentStateSnapshot({ snapshotId: "native-recent", scope: ready.policy.scope, policyHash: ready.policyHash }, [{ batch, contentHash: await studyHash(batch) }], ready.policy.recentAnalysisPolicy);
+    await outbox.enqueue(owner, { schemaVersion: 1, batch, recentState }, now);
+    const row = await outbox.claim(owner, "native-tab-one"); check(!!row, "native_frozen_batch_claimed");
+    await outbox.settle(row, { schemaVersion: 1, batch: { status: "accepted", receipt: { schemaVersion: 1, batchId: batch.batchId, intervalId: batch.intervalId, revision: 1, contentHash: await studyHash(batch), receivedAt: new Date(now).toISOString() } }, recentState: { status: "deferred", reason: "dependency_failure" } });
+    const saved = (await outbox.list(owner))[0];
+    check(saved.entry.batchReceipt !== null && saved.entry.recentReceipt === null && saved.entry.state === "queued", "native_original_ack_separate_recent_retry");
+    check(saved.document.value.batchReceipt === null, "native_ack_separate_namespace");
+  } else if (phase === "read") {
+    const detail = await store.get(owner, "capture-0");
+    check(detail?.analysis?.submission.observationId === "native-observation", "detail_survived_browser_process_restart");
+    check(await store.get({ ...owner, accountId: "another-account" }, "capture-0") === null, "original_owner_isolation");
+    const before = (await outbox.list(owner))[0], claimed = await outbox.claim(owner, "native-tab-two");
+    check(claimed?.entry.bodyHash === before.entry.bodyHash, "same_frozen_hash_after_browser_restart");
+    const recent = claimed.entry.submission.recentState;
+    await outbox.settle(claimed, { schemaVersion: 1, batch: { status: "duplicate", receipt: before.entry.batchReceipt },
+      recentState: { status: "accepted", receipt: { schemaVersion: 1, snapshotId: recent.snapshotId, contentHash: await studyHash(recent), receivedAt: new Date(now).toISOString() } } });
+    const after = (await outbox.list(owner))[0];
+    check(after.entry.state === "acknowledged" && after.entry.batchReceipt.receivedAt === new Date(base).toISOString(), "original_server_ack_preserved_after_recent_success");
+  } else if (phase === "expiry") {
+    await store.cleanup(owner);
+    check(await store.get(owner, "capture-0") === null, "native_seven_day_detail_expiry");
+    const rows = await outbox.list(owner);
+    check(rows.length === 1 && rows[0].entry.batchReceipt !== null, "detail_expiry_does_not_delete_frozen_outbox_or_ack");
+  } else throw Error("invalid_phase");
+  const storage = await inspectStudyStorage();
+  document.body.dataset.result = "pass";
+  document.body.textContent = JSON.stringify({ status: "pass", phase, checks, storage, scope: "synthetic browser IndexedDB only; no real server, images, camera or folder access" });
+} catch (error) {
+  document.body.dataset.result = "fail";
+  document.body.textContent = JSON.stringify({ status: "fail", phase, checks, error: error.message });
+} finally { store?.close(); }
+</script></html>

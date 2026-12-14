@@ -1,0 +1,702 @@
+{
+  "origin": "Python calibration.py and train.predictions; fixed synthetic numeric fixtures",
+  "sourceSha256": {
+    "experiments/focus-observation/calibration.py": "ff2bac549db0b4bfd4f9bdeda743ffeac28dbf0be098aa5d7c65393c562fd6ac",
+    "experiments/focus-observation/train.py": "341a7cb9cad13b093941d35f11f5469dceb85f333a05f05b7d3e17e1b166599c"
+  },
+  "cases": [
+    {
+      "name": "0-identity",
+      "logits": [
+        0,
+        0,
+        1000
+      ],
+      "config": {
+        "classOrder": [
+          "no",
+          "yes",
+          "unknown"
+        ],
+        "calibrationMode": "identity",
+        "calibration": {},
+        "threshold": 0.8,
+        "appliedInsideOnnx": false
+      },
+      "expected": {
+        "probabilities": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "label": "unknown",
+        "q": null
+      }
+    },
+    {
+      "name": "1-joint-temperature",
+      "logits": [
+        0,
+        0,
+        1000
+      ],
+      "config": {
+        "classOrder": [
+          "no",
+          "yes",
+          "unknown"
+        ],
+        "calibrationMode": "joint-temperature",
+        "calibration": {
+          "temperature": 1.7
+        },
+        "threshold": 0.8,
+        "appliedInsideOnnx": false
+      },
+      "expected": {
+        "probabilities": [
+          3.409241010067853e-256,
+          3.409241010067853e-256,
+          1.0
+        ],
+        "label": "unknown",
+        "q": null
+      }
+    },
+    {
+      "name": "2-factorized",
+      "logits": [
+        0,
+        0,
+        1000
+      ],
+      "config": {
+        "classOrder": [
+          "no",
+          "yes",
+          "unknown"
+        ],
+        "calibrationMode": "factorized",
+        "calibration": {
+          "method": "factorized-temperature-v1",
+          "classOrder": [
+            "no",
+            "yes",
+            "unknown"
+          ],
+          "known": {
+            "temperature": 2.0
+          },
+          "studyGivenKnown": {
+            "temperature": 0.5
+          }
+        },
+        "threshold": 0.8,
+        "appliedInsideOnnx": false
+      },
+      "expected": {
+        "probabilities": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "label": "unknown",
+        "q": null
+      }
+    },
+    {
+      "name": "3-identity",
+      "logits": [
+        0,
+        1000,
+        0
+      ],
+      "config": {
+        "classOrder": [
+          "no",
+          "yes",
+          "unknown"
+        ],
+        "calibrationMode": "identity",
+        "calibration": {},
+        "threshold": 0.8,
+        "appliedInsideOnnx": false
+      },
+      "expected": {
+        "probabilities": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "label": "yes",
+        "q": 1.0
+      }
+    },
+    {
+      "name": "4-joint-temperature",
+      "logits": [
+        0,
+        1000,
+        0
+      ],
+      "config": {
+        "classOrder": [
+          "no",
+          "yes",
+          "unknown"
+        ],
+        "calibrationMode": "joint-temperature",
+        "calibration": {
+          "temperature": 1.7
+        },
+        "threshold": 0.8,
+        "appliedInsideOnnx": false
+      },
+      "expected": {
+        "probabilities": [
+          3.409241010067853e-256,
+          1.0,
+          3.409241010067853e-256
+        ],
+        "label": "yes",
+        "q": 1.0
+      }
+    },
+    {
+      "name": "5-factorized",
+      "logits": [
+        0,
+        1000,
+        0
+      ],
+      "config": {
+        "classOrder": [
+          "no",
+          "yes",
+          "unknown"
+        ],
+        "calibrationMode": "factorized",
+        "calibration": {
+          "method": "factorized-temperature-v1",
+          "classOrder": [
+            "no",
+            "yes",
+            "unknown"
+          ],
+          "known": {
+            "temperature": 2.0
+          },
+          "studyGivenKnown": {
+            "temperature": 0.5
+          }
+        },
+        "threshold": 0.8,
+        "appliedInsideOnnx": false
+      },
+      "expected": {
+        "probabilities": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "label": "yes",
+        "q": 1.0
+      }
+    },
+    {
+      "name": "6-identity",
+      "logits": [
+        0,
+        0,
+        0
+      ],
+      "config": {
+        "classOrder": [
+          "no",
+          "yes",
+          "unknown"
+        ],
+        "calibrationMode": "identity",
+        "calibration": {},
+        "threshold": 0.8,
+        "appliedInsideOnnx": false
+      },
+      "expected": {
+        "probabilities": [
+          0.3333333333333333,
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        "label": "unknown",
+        "q": null
+      }
+    },
+    {
+      "name": "7-joint-temperature",
+      "logits": [
+        0,
+        0,
+        0
+      ],
+      "config": {
+        "classOrder": [
+          "no",
+          "yes",
+          "unknown"
+        ],
+        "calibrationMode": "joint-temperature",
+        "calibration": {
+          "temperature": 1.7
+        },
+        "threshold": 0.8,
+        "appliedInsideOnnx": false
+      },
+      "expected": {
+        "probabilities": [
+          0.3333333333333333,
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        "label": "unknown",
+        "q": null
+      }
+    },
+    {
+      "name": "8-factorized",
+      "logits": [
+        0,
+        0,
+        0
+      ],
+      "config": {
+        "classOrder": [
+          "no",
+          "yes",
+          "unknown"
+        ],
+        "calibrationMode": "factorized",
+        "calibration": {
+          "method": "factorized-temperature-v1",
+          "classOrder": [
+            "no",
+            "yes",
+            "unknown"
+          ],
+          "known": {
+            "temperature": 2.0
+          },
+          "studyGivenKnown": {
+            "temperature": 0.5
+          }
+        },
+        "threshold": 0.8,
+        "appliedInsideOnnx": false
+      },
+      "expected": {
+        "probabilities": [
+          0.2928932188134525,
+          0.2928932188134525,
+          0.41421356237309503
+        ],
+        "label": "unknown",
+        "q": null
+      }
+    },
+    {
+      "name": "9-identity",
+      "logits": [
+        1,
+        1,
+        0
+      ],
+      "config": {
+        "classOrder": [
+          "no",
+          "yes",
+          "unknown"
+        ],
+        "calibrationMode": "identity",
+        "calibration": {},
+        "threshold": 0.8,
+        "appliedInsideOnnx": false
+      },
+      "expected": {
+        "probabilities": [
+          0.4223187982515182,
+          0.4223187982515182,
+          0.15536240349696362
+        ],
+        "label": "unknown",
+        "q": null
+      }
+    },
+    {
+      "name": "10-joint-temperature",
+      "logits": [
+        1,
+        1,
+        0
+      ],
+      "config": {
+        "classOrder": [
+          "no",
+          "yes",
+          "unknown"
+        ],
+        "calibrationMode": "joint-temperature",
+        "calibration": {
+          "temperature": 1.7
+        },
+        "threshold": 0.8,
+        "appliedInsideOnnx": false
+      },
+      "expected": {
+        "probabilities": [
+          0.3913425061532677,
+          0.3913425061532677,
+          0.21731498769346458
+        ],
+        "label": "unknown",
+        "q": null
+      }
+    },
+    {
+      "name": "11-factorized",
+      "logits": [
+        1,
+        1,
+        0
+      ],
+      "config": {
+        "classOrder": [
+          "no",
+          "yes",
+          "unknown"
+        ],
+        "calibrationMode": "factorized",
+        "calibration": {
+          "method": "factorized-temperature-v1",
+          "classOrder": [
+            "no",
+            "yes",
+            "unknown"
+          ],
+          "known": {
+            "temperature": 2.0
+          },
+          "studyGivenKnown": {
+            "temperature": 0.5
+          }
+        },
+        "threshold": 0.8,
+        "appliedInsideOnnx": false
+      },
+      "expected": {
+        "probabilities": [
+          0.34992394062455917,
+          0.34992394062455917,
+          0.30015211875088166
+        ],
+        "label": "unknown",
+        "q": null
+      }
+    },
+    {
+      "name": "12-identity",
+      "logits": [
+        -5,
+        3,
+        0.5
+      ],
+      "config": {
+        "classOrder": [
+          "no",
+          "yes",
+          "unknown"
+        ],
+        "calibrationMode": "identity",
+        "calibration": {},
+        "threshold": 0.8,
+        "appliedInsideOnnx": false
+      },
+      "expected": {
+        "probabilities": [
+          0.0003099189639436,
+          0.9238554109033719,
+          0.07583467013268473
+        ],
+        "label": "yes",
+        "q": 0.9996646498695335
+      }
+    },
+    {
+      "name": "13-joint-temperature",
+      "logits": [
+        -5,
+        3,
+        0.5
+      ],
+      "config": {
+        "classOrder": [
+          "no",
+          "yes",
+          "unknown"
+        ],
+        "calibrationMode": "joint-temperature",
+        "calibration": {
+          "temperature": 1.7
+        },
+        "threshold": 0.8,
+        "appliedInsideOnnx": false
+      },
+      "expected": {
+        "probabilities": [
+          0.007298754802159664,
+          0.8072118194801834,
+          0.18548942571765703
+        ],
+        "label": "yes",
+        "q": 0.9910390914094755
+      }
+    },
+    {
+      "name": "14-factorized",
+      "logits": [
+        -5,
+        3,
+        0.5
+      ],
+      "config": {
+        "classOrder": [
+          "no",
+          "yes",
+          "unknown"
+        ],
+        "calibrationMode": "factorized",
+        "calibration": {
+          "method": "factorized-temperature-v1",
+          "classOrder": [
+            "no",
+            "yes",
+            "unknown"
+          ],
+          "known": {
+            "temperature": 2.0
+          },
+          "studyGivenKnown": {
+            "temperature": 0.5
+          }
+        },
+        "threshold": 0.8,
+        "appliedInsideOnnx": false
+      },
+      "expected": {
+        "probabilities": [
+          8.747683262948295e-08,
+          0.7773288025721976,
+          0.22267110995096973
+        ],
+        "label": "unknown",
+        "q": null
+      }
+    },
+    {
+      "name": "15-identity",
+      "logits": [
+        7,
+        -3,
+        2
+      ],
+      "config": {
+        "classOrder": [
+          "no",
+          "yes",
+          "unknown"
+        ],
+        "calibrationMode": "identity",
+        "calibration": {},
+        "threshold": 0.8,
+        "appliedInsideOnnx": false
+      },
+      "expected": {
+        "probabilities": [
+          0.9932623568421745,
+          4.5094041236354885e-05,
+          0.006692549116589288
+        ],
+        "label": "no",
+        "q": 4.5397868702434395e-05
+      }
+    },
+    {
+      "name": "16-joint-temperature",
+      "logits": [
+        7,
+        -3,
+        2
+      ],
+      "config": {
+        "classOrder": [
+          "no",
+          "yes",
+          "unknown"
+        ],
+        "calibrationMode": "joint-temperature",
+        "calibration": {
+          "temperature": 1.7
+        },
+        "threshold": 0.8,
+        "appliedInsideOnnx": false
+      },
+      "expected": {
+        "probabilities": [
+          0.9473359038604994,
+          0.0026413781097944645,
+          0.05002271802970602
+        ],
+        "label": "no",
+        "q": 0.0027804645015469553
+      }
+    },
+    {
+      "name": "17-factorized",
+      "logits": [
+        7,
+        -3,
+        2
+      ],
+      "config": {
+        "classOrder": [
+          "no",
+          "yes",
+          "unknown"
+        ],
+        "calibrationMode": "factorized",
+        "calibration": {
+          "method": "factorized-temperature-v1",
+          "classOrder": [
+            "no",
+            "yes",
+            "unknown"
+          ],
+          "known": {
+            "temperature": 2.0
+          },
+          "studyGivenKnown": {
+            "temperature": 0.5
+          }
+        },
+        "threshold": 0.8,
+        "appliedInsideOnnx": false
+      },
+      "expected": {
+        "probabilities": [
+          0.9241434093744155,
+          1.904801535884797e-09,
+          0.07585658872078294
+        ],
+        "label": "no",
+        "q": 2.061153618190205e-09
+      }
+    },
+    {
+      "name": "18-identity",
+      "logits": [
+        1e-07,
+        -1e-07,
+        0
+      ],
+      "config": {
+        "classOrder": [
+          "no",
+          "yes",
+          "unknown"
+        ],
+        "calibrationMode": "identity",
+        "calibration": {},
+        "threshold": 0.8,
+        "appliedInsideOnnx": false
+      },
+      "expected": {
+        "probabilities": [
+          0.33333336666666724,
+          0.33333330000000055,
+          0.33333333333333226
+        ],
+        "label": "unknown",
+        "q": null
+      }
+    },
+    {
+      "name": "19-joint-temperature",
+      "logits": [
+        1e-07,
+        -1e-07,
+        0
+      ],
+      "config": {
+        "classOrder": [
+          "no",
+          "yes",
+          "unknown"
+        ],
+        "calibrationMode": "joint-temperature",
+        "calibration": {
+          "temperature": 1.7
+        },
+        "threshold": 0.8,
+        "appliedInsideOnnx": false
+      },
+      "expected": {
+        "probabilities": [
+          0.33333335294117666,
+          0.3333333137254904,
+          0.3333333333333329
+        ],
+        "label": "unknown",
+        "q": null
+      }
+    },
+    {
+      "name": "20-factorized",
+      "logits": [
+        1e-07,
+        -1e-07,
+        0
+      ],
+      "config": {
+        "classOrder": [
+          "no",
+          "yes",
+          "unknown"
+        ],
+        "calibrationMode": "factorized",
+        "calibration": {
+          "method": "factorized-temperature-v1",
+          "classOrder": [
+            "no",
+            "yes",
+            "unknown"
+          ],
+          "known": {
+            "temperature": 2.0
+          },
+          "studyGivenKnown": {
+            "temperature": 0.5
+          }
+        },
+        "threshold": 0.8,
+        "appliedInsideOnnx": false
+      },
+      "expected": {
+        "probabilities": [
+          0.29289327739209664,
+          0.292893160234809,
+          0.41421356237309437
+        ],
+        "label": "unknown",
+        "q": null
+      }
+    }
+  ]
+}

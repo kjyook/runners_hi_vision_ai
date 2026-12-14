@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "id": "synthetic-a-only-eight-hour-v1",
+  "students": 10000,
+  "hours": 8,
+  "cadencesSeconds": [
+    20,
+    60
+  ],
+  "serviceDate": "2026-11-18",
+  "timezone": "Asia/Seoul",
+  "periodStart": "2026-11-17T15:00:00.000Z",
+  "periodEnd": "2026-11-18T13:00:00.000Z",
+  "serializerAnchor": "2026-11-18T05:00:00.000Z",
+  "qualityPeriodMinutes": 30,
+  "labelBlockSeconds": 120,
+  "factorCodes": [
+    84,
+    117,
+    121,
+    242
+  ],
+  "model": {
+    "modelId": "http-behavior-a",
+    "modelArtifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "preprocessVersion": "http-preprocess-v1",
+    "decisionPolicyHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "provenance": "Synthetic labels and compatible fixture model only; no actual inference or quality approval. Every raw/compact pair shares times, labels, cadence, START/STOP and scope within its experiment.",
+  "vectorSeconds": [
+    0,
+    119,
+    120,
+    239,
+    240,
+    359,
+    360,
+    479,
+    480,
+    28799
+  ],
+  "vectorCodes": [
+    84,
+    84,
+    117,
+    117,
+    121,
+    121,
+    242,
+    242,
+    84,
+    242
+  ]
+}

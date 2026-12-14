@@ -1,0 +1,192 @@
+diff --git a/backend/src/test/browser/local-photo-relay-rehearsal.mjs b/backend/src/test/browser/local-photo-relay-rehearsal.mjs
+--- a/backend/src/test/browser/local-photo-relay-rehearsal.mjs
++++ b/backend/src/test/browser/local-photo-relay-rehearsal.mjs
+@@ -5,6 +5,7 @@
+ import { setTimeout as delay } from "node:timers/promises";
+ import { pathToFileURL } from "node:url";
+
++import { compareFallbackBrowser } from "./photo-relay-fallback-study.mjs";
+ import { comparisonPlugin, compareBrowser, observePage } from "./photo-relay-comparison.mjs";
+ const protocol = process.env.RHV_PHOTO_BROWSER_STUDY === "1";
+ const large = process.env.RHV_PHOTO_LARGE === "1";
+@@ -242,7 +243,8 @@
+   if (protocol) {
+     await admin.goto(origin+"/supervisor/alerts");
+     await admin.getByRole("button",{name:/Student.*근거 사진 1장/}).last().click();
+-    latencyComparison=await compareBrowser({student,admin,row,image,photo,output,uploads,large});
++    const compare=process.env.RHV_PHOTO_FALLBACK_BROWSER==='1'?compareFallbackBrowser:compareBrowser;
++    latencyComparison=await compare({student,admin,row,image,photo,output,uploads,large});
+   } else if (compareSse) {
+     await admin.goto(origin + "/supervisor/alerts");
+     await admin.getByRole("button", { name: /Student.*근거 사진 1장/ }).last().click();
+diff --git a/backend/src/test/browser/photo-relay-comparison.mjs b/backend/src/test/browser/photo-relay-comparison.mjs
+--- a/backend/src/test/browser/photo-relay-comparison.mjs
++++ b/backend/src/test/browser/photo-relay-comparison.mjs
+@@ -18,6 +18,11 @@
+ export function comparisonPlugin() {
+   return { name: "photo-rehearsal-interval", enforce: "pre", transform(source,id) {
+     if (!id.split("?")[0].endsWith("/src/capture/photo-relay.ts")) return;
++    if(process.env.RHV_PHOTO_FALLBACK_BROWSER==='1'){
++      const open='subscription?.isOpen() ? 30_000';
++      assert(source.includes(open));
++      return source.replace(open,'sessionStorage.getItem("rhv-study-fallback") !== "current" && subscription?.isOpen() ? 30_000');
++    }
+     const check='if (lifetime.signal.aborted || typeof EventSource === "undefined") return;';
+     const idle='handled ? 150 : 7_000 + Math.random() * 2_000';
+     assert(source.includes(check) && source.includes(idle));
+@@ -38,13 +43,21 @@
+   window.__relayTiming=[];
+   window.__relayPolls=0;
+   const Native=window.EventSource;
+-  window.EventSource=class extends Native {constructor(...args){super(...args);if(String(args[0]).includes('/local-photos/device/events'))window.__relayStream=this;}};
++  window.EventSource=class extends Native {constructor(...args){super(...args);if(String(args[0]).includes('/local-photos/device/events')){
++      window.__relayStream=this;
++      this.addEventListener('open',()=>{window.__openAt=performance.timeOrigin+performance.now();});
++      this.addEventListener('photo-request',event=>{
++        if(window.__omitOneStudyNotice && event.data==='ready'){
++          window.__omitOneStudyNotice=false;window.__omittedAt=performance.timeOrigin+performance.now();event.stopImmediatePropagation();
++        }
++      });
++    }}};
+
+   const original=window.fetch.bind(window);
+   window.fetch=async function(input,init) {
+     const response=await original(input,init);
+     const path=new URL(response.url).pathname;
+-    if(path==='/api/local-photos/device/poll'&&response.status===204)window.__relayPolls++;
++    if(path==='/api/local-photos/device/poll'&&response.status===204){window.__relayPolls++;window.__lastIdleAt=stamp();}
+     if(path==='/api/local-photos/requests' && response.status===201)
+       window.__relayTiming.push({type:'accepted',time:stamp()});
+     if(path==='/api/local-photos/device/poll' && response.status===200)
+diff --git a/backend/src/test/browser/photo-relay-fallback-study.mjs b/backend/src/test/browser/photo-relay-fallback-study.mjs
+new file mode 100644
+--- /dev/null
++++ b/backend/src/test/browser/photo-relay-fallback-study.mjs
+@@ -0,0 +1,66 @@
++import assert from 'node:assert/strict';
++import {appendFile} from 'node:fs/promises';
++import {resolve} from 'node:path';
++import {setTimeout as sleep} from 'node:timers/promises';
++
++export async function compareFallbackBrowser({student,admin,row,image,photo,output,uploads}) {
++  const results=[];
++  async function sample(variant,round,skip,offset){
++    await Promise.all([student,admin].map(p=>p.evaluate(()=>{window.__relayTiming.length=0;})));
++    const previous=uploads.length;
++    const idleAt=await student.evaluate(omit=>{
++      window.__omitOneStudyNotice=omit;window.__omittedAt=null;
++      return window.__lastIdleAt;
++    },skip);
++    const button=row.getByRole('button',{name:'사진 열기',exact:true});
++    await button.evaluate(element=>element.addEventListener('click',()=>{
++      window.__studyClick=performance.timeOrigin+performance.now();
++      window.__studyDisplay=new Promise((done,fail)=>{
++        const observer=new MutationObserver(()=>{
++          const selector='img[alt="학생 촬영 단말의 선택한 근거 사진"]';
++          const img=Array.from(document.querySelectorAll(selector)).find(node=>node.closest('li')?.textContent.includes('browser-capture'));
++          if(!img)return;
++          observer.disconnect();clearTimeout(timeout);
++          img.decode().then(()=>requestAnimationFrame(()=>{
++            if(!img.isConnected||!img.getClientRects().length){fail(new Error('detached photo'));return;}
++            done(performance.timeOrigin+performance.now());
++          }),fail);
++        });
++        const timeout=setTimeout(()=>{observer.disconnect();fail(new Error('image output timeout'));},39000);
++        observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});
++      });
++    },{once:true}));
++    await button.click();await image.waitFor({timeout:40000});
++    const f=await admin.evaluate(async()=>({clicked:window.__studyClick,display:await window.__studyDisplay}));
++    const hash=await image.evaluate(async x=>{
++      const bytes=await (await fetch(x.src)).arrayBuffer();
++      return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(v=>v.toString(16).padStart(2,'0')).join('');
++    });
++    const omittedAt=await student.evaluate(()=>window.__omittedAt);
++    assert.equal(Boolean(omittedAt),skip);
++    assert.equal(hash,photo.contentHash);
++    assert.equal(uploads.length-previous,1);
++    const item={variant,round,skip,offsetMs:offset,msFromLastIdleToClick:f.clicked-idleAt,
++      clickToDisplayMs:f.display-f.clicked,omittedAt,hash,uploads:uploads.length-previous};
++    await appendFile(resolve(output,'fallback-browser.ndjson'),JSON.stringify(item)+'\n');
++    await row.getByRole('button',{name:'사진 닫기',exact:true}).click();
++    results.push(item);
++  }
++  // Each omission follows the first empty lookup of a normally renewed, healthy stream.
++  // Timings are deliberately aligned to the same connection age to compare fallback delay.
++  const rounds=[['current','extended'],['extended','current'],['current','extended']];
++  const offsets=[700,2300,4100];
++  for(const [r,order] of rounds.entries()){
++    for(const variant of order){
++      const previous=await student.evaluate(v=>{
++        sessionStorage.setItem('rhv-study-fallback',v);return window.__openAt??0;
++      },variant);
++      await student.waitForFunction(prior=>window.__openAt>prior&&window.__lastIdleAt>=window.__openAt,previous,{timeout:78000});
++      await sleep(offsets[r]);
++      await sample(variant,r+1,true,offsets[r]);
++      await sleep(400);
++      await sample(variant,r+1,false,400);
++    }
++  }
++  return {results};
++}
+diff --git a/experiments/photo-relay-sse/fleet.mjs b/experiments/photo-relay-sse/fleet.mjs
+--- a/experiments/photo-relay-sse/fleet.mjs
++++ b/experiments/photo-relay-sse/fleet.mjs
+@@ -63,9 +63,12 @@
+     const conn=await this.post('/api/student-devices/'+this.device+'/connect',{...owner,requestId:'connect-'+this.name,expectedRegistrationRevision:1});
+     assert.equal(conn.status,200);await conn.arrayBuffer();this.owner={...owner,deviceId:this.device};
+   }
++  schedule(ms){
++    clearTimeout(this.timer);this.dueAt=now()+ms;this.timer=setTimeout(()=>this.wake(),ms);
++  }
+   start(mode){
+     assert(!this.active);this.active=true;this.mode=mode;this.generation++;this.opened=0;this.polled=0;this.pending=false;
+-    this.timer=setTimeout(()=>this.wake(),this.rng()*7000);
++    this.schedule(this.rng()*7000);
+     if(mode==='sse')this.streamJob=this.events(this.generation).catch(e=>{asyncError=e;});
+   }
+   async stop(){this.active=false;this.generation++;clearTimeout(this.timer);this.aborter?.abort();await this.streamJob;
+@@ -83,12 +86,14 @@
+         const res=await this.fetch(api+'/device/events?'+new URLSearchParams(this.owner),{signal:this.aborter.signal});
+         if(!res.ok){if(recoveryCycle)recoveryCycle.status.push(res.status);status(res.status);if(recording)stats.openErrors++;gap=7000+this.rng()*2000;await res.arrayBuffer();}
+         else{
+-          this.opened++;this.lastOpen=now();if(recoveryCycle&&!recoveryCycle.open)recoveryCycle.open=this.lastOpen;const decoder=new TextDecoder();let buf='';
++          this.connectedSse=true;this.opened++;this.lastOpen=now();if(recoveryCycle&&!recoveryCycle.open)recoveryCycle.open=this.lastOpen;const decoder=new TextDecoder();let buf='';
+           for await(const part of res.body){buf+=decoder.decode(part,{stream:true}).replaceAll('\r','');
+             let i;while((i=buf.indexOf('\n\n'))>=0){const msg=buf.slice(0,i);buf=buf.slice(i+2);if(msg.includes('event:photo-request')&&msg.includes('data:ready'))this.wake();}
+           }
+         }
+       }catch(e){if(!this.active||this.generation!==generation)return;if(e.name!=='AbortError'&&recording)stats.openErrors++;gap=e.name==='AbortError'&&recoveryCycle?.op==='clean'?0:7000+this.rng()*2000;}
++      this.connectedSse=false;
++      if(this.extended && !this.busy && this.dueAt-now()>9000)this.schedule(7000+this.rng()*2000);
+       const next=Date.now()+gap;
+       while(this.active&&this.generation===generation&&Date.now()<next)await sleep(Math.min(200,next-Date.now()));
+     }
+@@ -103,8 +108,8 @@
+       asyncError=e;return false;
+     }).then(sent=>{
+       this.busy=false;if(!this.active)return;
+-      const ms=this.pending?0:sent?150:this.mode==='oneSecond'?1000:7000+this.rng()*2000;this.pending=false;
+-      this.timer=setTimeout(()=>this.wake(),ms);
++      const ms=this.pending?0:sent?150:this.mode==='oneSecond'?1000:this.extended&&this.connectedSse?30000:7000+this.rng()*2000;this.pending=false;
++      this.schedule(ms);
+     });
+   }
+   async pass(){
+@@ -213,6 +218,16 @@
+        await photoRound(n,mode,k,r+1,smallCalibration?'calibration-small':process.env.RHV_PHOTO_EXTRA_LABEL||phase,slow);
+      }
+    }
++ }else if(phase==='fallback'){
++   await switchGroup(256,'sse');
++   const plan=JSON.parse(process.env.RHV_PHOTO_PLAN);
++   for(const {round,variant} of plan){
++     for(const t of current)t.extended=variant==='extended';
++     await sleep(60000);
++     const start=await windowStart();await sleep(300000);
++     if(asyncError)throw asyncError;
++     await write({phase,n:256,mode:'sse',round,variant,...await windowEnd(start)});
++   }
+  }else if(phase==='recovery'){
+    await switchGroup(1,'sse');
+    const kinds=process.env.RHV_PHOTO_PREFLIGHT==='1'?['restart','offline']:shuffle([...Array(10).fill('clean'),...Array(10).fill('offline'),...Array(5).fill('restart')]);

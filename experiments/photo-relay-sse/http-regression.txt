@@ -1,0 +1,7 @@
+LocalPhotoRelayEventsTest > newRequestsOnlyRevalidateTheOriginalOwnerAndDiscardRevokedStreams() PASSED
+LocalPhotoRelayEventsTest > oneStreamPerOwnerAndTotalCapacityAreEnforcedWithLeaseBoundTimeout() PASSED
+LocalPhotoRelayEventsTest > shutdownCompletesExistingStreamsAndRejectsNewSubscriptions() PASSED
+LocalPhotoRelayHttpTest > onlyTheRequestingAdminAndOriginalConnectedDeviceCanRelayASelectedImage() PASSED
+LocalPhotoRelayTest > anUnclaimedOfferReturnsToTheQueueWithoutReleasingAnUploadInProgress() PASSED
+LocalPhotoRelayTest > aTimelineImageThatExpiresDuringUploadReturnsExpiredToTheViewer() PASSED
+BUILD SUCCESSFUL in 33s

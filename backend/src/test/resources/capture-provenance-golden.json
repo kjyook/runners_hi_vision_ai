@@ -1,0 +1,7708 @@
+[
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "schemaVersion": 1,
+        "requestId": "request",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab"
+      }
+    }
+  },
+  {
+    "kind": "request",
+    "input": null,
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": [],
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": [
+      {
+        "schemaVersion": 1,
+        "requestId": "request",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab"
+      }
+    ],
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": "wire",
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": 1,
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": false,
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": null,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": [],
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": [
+        1
+      ],
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": {},
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": "",
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": -1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 0.5,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": null,
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": [],
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": [
+        "request"
+      ],
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": {},
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": -1,
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": 0.5,
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": null,
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": [],
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": [
+        "facility"
+      ],
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": {},
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": -1,
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": 0.5,
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": null,
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": [],
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": [
+        "student"
+      ],
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": {},
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": -1,
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": 0.5,
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": null,
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": [],
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": [
+        "device"
+      ],
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": {},
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": -1,
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": 0.5,
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": null,
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": [],
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": [
+        "session"
+      ],
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": {},
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": -1,
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": 0.5,
+      "sessionRevision": 1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": null,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": [],
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": [
+        1
+      ],
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": {},
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": "",
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": -1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 0.5,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": null
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": []
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": [
+        "tab"
+      ]
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": {}
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": ""
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": -1
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": 0.5
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "accountId": "not-public"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "role": "not-public"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "proof": "not-public"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "nonce": "not-public"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "authSessionKeyHash": "not-public"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "receivedAt": "not-public"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      }
+    }
+  },
+  {
+    "kind": "binding",
+    "input": null,
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": [],
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": [
+      {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      }
+    ],
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": "wire",
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": 1,
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": false,
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": null,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": [],
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": [
+        1
+      ],
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": {},
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": "",
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": -1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 0.5,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": null,
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": [],
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": [
+        "stream"
+      ],
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": {},
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": -1,
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": 0.5,
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": null,
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": [],
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": [
+        "binding-v1:1"
+      ],
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": {},
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": -1,
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": 0.5,
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": null,
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": [],
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": [
+        "facility"
+      ],
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": {},
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": -1,
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": 0.5,
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": null,
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": [],
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": [
+        "student"
+      ],
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": {},
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": -1,
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": 0.5,
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": null,
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": [],
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": [
+        "device"
+      ],
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": {},
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": -1,
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": 0.5,
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": null,
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": [],
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": [
+        "session"
+      ],
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": {},
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": -1,
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": 0.5,
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": null,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": [],
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": [
+        1
+      ],
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": {},
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": "",
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": -1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 0.5,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": null,
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": [],
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": [
+        "tab"
+      ],
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": {},
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": -1,
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": 0.5,
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": null,
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": [],
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": [
+        "2026-11-04T00:00:00.000Z"
+      ],
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": {},
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": -1,
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": 0.5,
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": null
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": []
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": [
+        "2026-11-04T00:10:00.000Z"
+      ]
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": {}
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": ""
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": -1
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": 0.5
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z",
+      "accountId": "not-public"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z",
+      "role": "not-public"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z",
+      "proof": "not-public"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z",
+      "nonce": "not-public"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z",
+      "authSessionKeyHash": "not-public"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z",
+      "receivedAt": "not-public"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "status": "issued",
+        "requestId": "request",
+        "binding": {
+          "schemaVersion": 1,
+          "captureStreamId": "stream",
+          "bindingRevision": "binding-v1:1",
+          "facilityId": "facility",
+          "studentId": "student",
+          "deviceId": "device",
+          "sessionId": "session",
+          "sessionRevision": 1,
+          "clientInstanceId": "tab",
+          "issuedAt": "2026-11-04T00:00:00.000Z",
+          "validUntil": "2026-11-04T00:10:00.000Z"
+        },
+        "observedAt": "2026-11-04T00:00:00.000Z",
+        "usable": true
+      }
+    }
+  },
+  {
+    "kind": "result",
+    "input": null,
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": [],
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": [
+      {
+        "status": "issued",
+        "requestId": "request",
+        "binding": {
+          "schemaVersion": 1,
+          "captureStreamId": "stream",
+          "bindingRevision": "binding-v1:1",
+          "facilityId": "facility",
+          "studentId": "student",
+          "deviceId": "device",
+          "sessionId": "session",
+          "sessionRevision": 1,
+          "clientInstanceId": "tab",
+          "issuedAt": "2026-11-04T00:00:00.000Z",
+          "validUntil": "2026-11-04T00:10:00.000Z"
+        },
+        "observedAt": "2026-11-04T00:00:00.000Z",
+        "usable": true
+      }
+    ],
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": "wire",
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": 1,
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": false,
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": null,
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": [],
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": [
+        "issued"
+      ],
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": {},
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": -1,
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": 0.5,
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": null,
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": [],
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": [
+        "request"
+      ],
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": {},
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": -1,
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": 0.5,
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": null,
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": [],
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": [
+        {
+          "schemaVersion": 1,
+          "captureStreamId": "stream",
+          "bindingRevision": "binding-v1:1",
+          "facilityId": "facility",
+          "studentId": "student",
+          "deviceId": "device",
+          "sessionId": "session",
+          "sessionRevision": 1,
+          "clientInstanceId": "tab",
+          "issuedAt": "2026-11-04T00:00:00.000Z",
+          "validUntil": "2026-11-04T00:10:00.000Z"
+        }
+      ],
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {},
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": "",
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": -1,
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": 0.5,
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": null,
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": [],
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": [
+        "2026-11-04T00:00:00.000Z"
+      ],
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": {},
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": -1,
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": 0.5,
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": null
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": []
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": [
+        true
+      ]
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": {}
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": ""
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": -1
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": 0.5
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true,
+      "accountId": "not-public"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true,
+      "role": "not-public"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true,
+      "proof": "not-public"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true,
+      "nonce": "not-public"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true,
+      "authSessionKeyHash": "not-public"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true,
+      "receivedAt": "not-public"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 9007199254740991,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "schemaVersion": 1,
+        "requestId": "request",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 9007199254740991,
+        "clientInstanceId": "tab"
+      }
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 9007199254740991,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 9007199254740991,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      }
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 9007199254740992,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 9007199254740992,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 0,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 0,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": -1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": -1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 0.1,
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 0.1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": "1",
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": "1",
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "request",
+    "input": {
+      "schemaVersion": 1,
+      "requestId": "request",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": [
+        1
+      ],
+      "clientInstanceId": "tab"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": [
+        1
+      ],
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "schemaVersion": 1,
+        "captureStreamId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      }
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "a:b",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "a_b-2",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "schemaVersion": 1,
+        "captureStreamId": "a_b-2",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      }
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "A.v1:cal-2_3",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "A.v1:cal-2_3",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      }
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      }
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "../bad",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": [
+        "valid"
+      ],
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "0000-01-01T00:00:00.000Z",
+      "validUntil": "9999-12-31T23:59:59.999Z"
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "0000-01-01T00:00:00.000Z",
+        "validUntil": "9999-12-31T23:59:59.999Z"
+      }
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:00:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-03T23:59:59.999Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-11-04T00:00:00.000Z",
+      "validUntil": "2026-11-04T09:10:00.000+09:00"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "binding",
+    "input": {
+      "schemaVersion": 1,
+      "captureStreamId": "stream",
+      "bindingRevision": "binding-v1:1",
+      "facilityId": "facility",
+      "studentId": "student",
+      "deviceId": "device",
+      "sessionId": "session",
+      "sessionRevision": 1,
+      "clientInstanceId": "tab",
+      "issuedAt": "2026-02-30T00:00:00.000Z",
+      "validUntil": "2026-11-04T00:10:00.000Z"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-03T23:59:59.999Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "status": "issued",
+        "requestId": "request",
+        "binding": {
+          "schemaVersion": 1,
+          "captureStreamId": "stream",
+          "bindingRevision": "binding-v1:1",
+          "facilityId": "facility",
+          "studentId": "student",
+          "deviceId": "device",
+          "sessionId": "session",
+          "sessionRevision": 1,
+          "clientInstanceId": "tab",
+          "issuedAt": "2026-11-04T00:00:00.000Z",
+          "validUntil": "2026-11-04T00:10:00.000Z"
+        },
+        "observedAt": "2026-11-04T00:00:00.000Z",
+        "usable": true
+      }
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:10:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:10:00.001Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-03T23:59:59.999Z",
+      "usable": false
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": false
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:10:00.000Z",
+      "usable": false
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "issued",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:10:00.001Z",
+      "usable": false
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "duplicate",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-03T23:59:59.999Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "duplicate",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "status": "duplicate",
+        "requestId": "request",
+        "binding": {
+          "schemaVersion": 1,
+          "captureStreamId": "stream",
+          "bindingRevision": "binding-v1:1",
+          "facilityId": "facility",
+          "studentId": "student",
+          "deviceId": "device",
+          "sessionId": "session",
+          "sessionRevision": 1,
+          "clientInstanceId": "tab",
+          "issuedAt": "2026-11-04T00:00:00.000Z",
+          "validUntil": "2026-11-04T00:10:00.000Z"
+        },
+        "observedAt": "2026-11-04T00:00:00.000Z",
+        "usable": true
+      }
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "duplicate",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:10:00.000Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "duplicate",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:10:00.001Z",
+      "usable": true
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "duplicate",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-03T23:59:59.999Z",
+      "usable": false
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "duplicate",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:00:00.000Z",
+      "usable": false
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "status": "duplicate",
+        "requestId": "request",
+        "binding": {
+          "schemaVersion": 1,
+          "captureStreamId": "stream",
+          "bindingRevision": "binding-v1:1",
+          "facilityId": "facility",
+          "studentId": "student",
+          "deviceId": "device",
+          "sessionId": "session",
+          "sessionRevision": 1,
+          "clientInstanceId": "tab",
+          "issuedAt": "2026-11-04T00:00:00.000Z",
+          "validUntil": "2026-11-04T00:10:00.000Z"
+        },
+        "observedAt": "2026-11-04T00:00:00.000Z",
+        "usable": false
+      }
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "duplicate",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:10:00.000Z",
+      "usable": false
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "status": "duplicate",
+        "requestId": "request",
+        "binding": {
+          "schemaVersion": 1,
+          "captureStreamId": "stream",
+          "bindingRevision": "binding-v1:1",
+          "facilityId": "facility",
+          "studentId": "student",
+          "deviceId": "device",
+          "sessionId": "session",
+          "sessionRevision": 1,
+          "clientInstanceId": "tab",
+          "issuedAt": "2026-11-04T00:00:00.000Z",
+          "validUntil": "2026-11-04T00:10:00.000Z"
+        },
+        "observedAt": "2026-11-04T00:10:00.000Z",
+        "usable": false
+      }
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "duplicate",
+      "requestId": "request",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      },
+      "observedAt": "2026-11-04T00:10:00.001Z",
+      "usable": false
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "status": "duplicate",
+        "requestId": "request",
+        "binding": {
+          "schemaVersion": 1,
+          "captureStreamId": "stream",
+          "bindingRevision": "binding-v1:1",
+          "facilityId": "facility",
+          "studentId": "student",
+          "deviceId": "device",
+          "sessionId": "session",
+          "sessionRevision": 1,
+          "clientInstanceId": "tab",
+          "issuedAt": "2026-11-04T00:00:00.000Z",
+          "validUntil": "2026-11-04T00:10:00.000Z"
+        },
+        "observedAt": "2026-11-04T00:10:00.001Z",
+        "usable": false
+      }
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "rejected",
+      "reason": "invalid_payload"
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "status": "rejected",
+        "reason": "invalid_payload"
+      }
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "rejected",
+      "reason": [
+        "invalid_payload"
+      ]
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": [
+        "rejected"
+      ],
+      "reason": "invalid_payload"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "rejected",
+      "reason": "invalid_payload",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      }
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "rejected",
+      "reason": "unauthorized"
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "status": "rejected",
+        "reason": "unauthorized"
+      }
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "rejected",
+      "reason": [
+        "unauthorized"
+      ]
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": [
+        "rejected"
+      ],
+      "reason": "unauthorized"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "rejected",
+      "reason": "unauthorized",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      }
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "rejected",
+      "reason": "device_denied"
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "status": "rejected",
+        "reason": "device_denied"
+      }
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "rejected",
+      "reason": [
+        "device_denied"
+      ]
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": [
+        "rejected"
+      ],
+      "reason": "device_denied"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "rejected",
+      "reason": "device_denied",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      }
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "conflict",
+      "reason": "idempotency_conflict"
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "status": "conflict",
+        "reason": "idempotency_conflict"
+      }
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "conflict",
+      "reason": [
+        "idempotency_conflict"
+      ]
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": [
+        "conflict"
+      ],
+      "reason": "idempotency_conflict"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "conflict",
+      "reason": "idempotency_conflict",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      }
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "conflict",
+      "reason": "session_conflict"
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "status": "conflict",
+        "reason": "session_conflict"
+      }
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "conflict",
+      "reason": [
+        "session_conflict"
+      ]
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": [
+        "conflict"
+      ],
+      "reason": "session_conflict"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "conflict",
+      "reason": "session_conflict",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      }
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "conflict",
+      "reason": "revision_conflict"
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "status": "conflict",
+        "reason": "revision_conflict"
+      }
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "conflict",
+      "reason": [
+        "revision_conflict"
+      ]
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": [
+        "conflict"
+      ],
+      "reason": "revision_conflict"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "conflict",
+      "reason": "revision_conflict",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      }
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "conflict",
+      "reason": "writer_conflict"
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "status": "conflict",
+        "reason": "writer_conflict"
+      }
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "conflict",
+      "reason": [
+        "writer_conflict"
+      ]
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": [
+        "conflict"
+      ],
+      "reason": "writer_conflict"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "conflict",
+      "reason": "writer_conflict",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      }
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "conflict",
+      "reason": "session_inactive"
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "status": "conflict",
+        "reason": "session_inactive"
+      }
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "conflict",
+      "reason": [
+        "session_inactive"
+      ]
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": [
+        "conflict"
+      ],
+      "reason": "session_inactive"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "conflict",
+      "reason": "session_inactive",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      }
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "retryable_error",
+      "reason": "dependency_failure"
+    },
+    "expected": {
+      "ok": true,
+      "value": {
+        "status": "retryable_error",
+        "reason": "dependency_failure"
+      }
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "retryable_error",
+      "reason": [
+        "dependency_failure"
+      ]
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": [
+        "retryable_error"
+      ],
+      "reason": "dependency_failure"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "retryable_error",
+      "reason": "dependency_failure",
+      "binding": {
+        "schemaVersion": 1,
+        "captureStreamId": "stream",
+        "bindingRevision": "binding-v1:1",
+        "facilityId": "facility",
+        "studentId": "student",
+        "deviceId": "device",
+        "sessionId": "session",
+        "sessionRevision": 1,
+        "clientInstanceId": "tab",
+        "issuedAt": "2026-11-04T00:00:00.000Z",
+        "validUntil": "2026-11-04T00:10:00.000Z"
+      }
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "rejected",
+      "reason": "dependency_failure"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "conflict",
+      "reason": "device_denied"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "result",
+    "input": {
+      "status": "retryable_error",
+      "reason": "unauthorized"
+    },
+    "expected": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "invalid_shape",
+          "path": "captureStream"
+        }
+      ]
+    }
+  }
+]

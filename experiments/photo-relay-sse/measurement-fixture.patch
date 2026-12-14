@@ -1,0 +1,616 @@
+diff --git a/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelay.java b/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelay.java
+--- a/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelay.java
++++ b/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelay.java
+@@ -125,7 +125,11 @@
+         releaseExpiredOffers();
+         if (!waiting(ticket) || ticket.uploading) return false;
+         if (ticket.offeredUntil != null) return true;
+-        if (!uploads.tryAcquire()) return false;
++        if (!uploads.tryAcquire()) {
++            PhotoRelayBenchMeters.mark("full", ticket);
++            return false;
++        }
++        PhotoRelayBenchMeters.mark("offered", ticket);
+         var deadline = clock.instant().plus(offerLease);
+         ticket.offeredUntil = deadline.isBefore(ticket.expiresAt) ? deadline : ticket.expiresAt;
+         return true;
+@@ -144,6 +148,7 @@
+         if (ticket.offeredUntil == null) return;
+         ticket.offeredUntil = null;
+         uploads.release();
++        PhotoRelayBenchMeters.mark("released", ticket);
+     }
+
+     synchronized Ticket waiting(String id) {
+diff --git a/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelayEvents.java b/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelayEvents.java
+--- a/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelayEvents.java
++++ b/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelayEvents.java
+@@ -59,11 +59,15 @@
+             slots.release();
+             throw new LocalPhotoRelay.Failure(429, "busy");
+         }
++        PhotoRelayBenchMeters.streams.incrementAndGet();
+     }
+
+     void photoRequested(LocalPhotoRelayTargets.Owner owner) {
+         var stream = subscriptions.get(owner);
+-        if (stream == null || stopping) return;
++        if (stream == null || stopping) {
++            PhotoRelayBenchMeters.noSubscriber.increment();
++            return;
++        }
+         stream.pending().set(true);
+         dispatch(stream);
+     }
+@@ -71,8 +75,13 @@
+     private void dispatch(Subscription stream) {
+         if (!stream.scheduled().compareAndSet(false, true)) return;
+         try {
+-            writers.execute(() -> notifyStudent(stream));
++            long submitted=System.nanoTime();
++            writers.execute(() -> {
++                PhotoRelayBenchMeters.queued(submitted);
++                notifyStudent(stream);
++            });
+         } catch (RejectedExecutionException saturated) {
++            PhotoRelayBenchMeters.missed.increment();
+             stream.scheduled().set(false);
+             // Existing client polling still claims requests when notification capacity is exhausted.
+         }
+@@ -82,14 +91,17 @@
+         try {
+             if (!current(stream) || !stream.pending().getAndSet(false)) return;
+             if (!stream.authorized().getAsBoolean()) {
++                PhotoRelayBenchMeters.invalidGrant.increment();
+                 close(stream);
+                 return;
+             }
+             if (current(stream)) stream.emitter().send(ready());
+         } catch (IOException disconnected) {
++            PhotoRelayBenchMeters.missed.increment();
+             // Spring completes the async request after an I/O error.
+             remove(stream);
+         } catch (RuntimeException invalidated) {
++            PhotoRelayBenchMeters.missed.increment();
+             close(stream);
+         } finally {
+             stream.scheduled().set(false);
+@@ -108,12 +120,16 @@
+     private boolean remove(Subscription stream) {
+         if (!subscriptions.remove(stream.owner(), stream)) return false;
+         slots.release();
++        PhotoRelayBenchMeters.streams.decrementAndGet();
+         return true;
+     }
+
+     private void close(Subscription stream) {
+         if (remove(stream)) stream.emitter().complete();
+     }
++
++    // Isolated test application only, equivalent to orderly stream completion at expiry.
++    void completeForStudy() { List.copyOf(subscriptions.values()).forEach(this::close); }
+
+     @EventListener(ContextClosedEvent.class)
+     @PreDestroy
+diff --git a/backend/src/main/java/com/runnershigh/service/evidence/PhotoRelayBenchMeters.java b/backend/src/main/java/com/runnershigh/service/evidence/PhotoRelayBenchMeters.java
+new file mode 100644
+--- /dev/null
++++ b/backend/src/main/java/com/runnershigh/service/evidence/PhotoRelayBenchMeters.java
+@@ -0,0 +1,30 @@
++package com.runnershigh.service.evidence;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++import java.util.concurrent.atomic.AtomicInteger;
++import java.util.concurrent.atomic.LongAdder;
++
++/** Temporary, process-local observer for the disposable photo fixture. */
++final class PhotoRelayBenchMeters {
++    static final AtomicInteger streams = new AtomicInteger();
++    static final LongAdder missed = new LongAdder();
++    static final LongAdder noSubscriber = new LongAdder();
++    static final LongAdder invalidGrant = new LongAdder();
++    private static final List<Map<String,Object>> events = new ArrayList<>();
++    private static final java.util.TreeMap<Long,Integer> queueUs = new java.util.TreeMap<>();
++    static boolean recording;
++    static synchronized void queued(long startNs) {
++        if(recording)queueUs.merge((System.nanoTime()-startNs)/1000,1,Integer::sum);
++    }
++    static synchronized Map<Long,Integer> queueHistogram() { return Map.copyOf(queueUs); }
++    static synchronized void mark(String kind, LocalPhotoRelay.Ticket ticket) {
++        if (recording) events.add(Map.of("kind",kind,"id",ticket.id,"ms",System.currentTimeMillis()));
++    }
++    static synchronized void begin() { events.clear(); queueUs.clear(); recording=true; }
++    static synchronized List<Map<String,Object>> finish() {
++        recording=false;
++        var result=List.copyOf(events); events.clear(); return result;
++    }
++}
+diff --git a/backend/src/test/java/com/runnershigh/service/evidence/LocalPhotoRelayHttpTest.java b/backend/src/test/java/com/runnershigh/service/evidence/LocalPhotoRelayHttpTest.java
+--- a/backend/src/test/java/com/runnershigh/service/evidence/LocalPhotoRelayHttpTest.java
++++ b/backend/src/test/java/com/runnershigh/service/evidence/LocalPhotoRelayHttpTest.java
+@@ -65,10 +65,14 @@
+
+     @DynamicPropertySource
+     static void database(DynamicPropertyRegistry properties) {
++        if ("1".equals(System.getenv("RHV_PHOTO_BROWSER_STUDY"))) {
++            properties.add("rhv.devices.connection-lease", () -> "12h");
++            properties.add("server.servlet.session.timeout", () -> "12h");
++        }
+         properties.add("spring.datasource.url", MYSQL::getJdbcUrl);
+         properties.add("spring.datasource.username", MYSQL::getUsername);
+         properties.add("spring.datasource.password", MYSQL::getPassword);
+-        properties.add("rhv.local-photos.request-ttl", () -> System.getenv("RHV_LOCAL_PHOTO_RELAY_BROWSER_OUTPUT") == null ? "5s" : "18s");
++        properties.add("rhv.local-photos.request-ttl", () -> System.getenv("RHV_LOCAL_PHOTO_RELAY_BROWSER_OUTPUT") == null ? "5s" : "1".equals(System.getenv("RHV_PHOTO_BROWSER_STUDY")) ? "35s" : "18s");
+     }
+
+     private static final String API = "/api/local-photos";
+@@ -147,7 +151,7 @@
+         assertThat(upload(student, cancelledId, photo).statusCode()).isEqualTo(404);
+
+         String offlineId = create(admin);
+-        assertError(view(admin, offlineId).get(22, TimeUnit.SECONDS), 504, "device_unavailable");
++        assertError(view(admin, offlineId).get("1".equals(System.getenv("RHV_PHOTO_BROWSER_STUDY")) ? 44 : 22, TimeUnit.SECONDS), 504, "device_unavailable");
+         assertThat(upload(student, offlineId, photo).statusCode()).isEqualTo(404);
+
+         verifyLiveScope(admin, teacher, student, device, otherBrowser, otherDevice, photo);
+@@ -334,7 +338,7 @@
+             jdbc.update("INSERT INTO rhv_supervision_classroom VALUES ('browser-classroom','facility','Browser Class','active',?,?)", now, now);
+             jdbc.update("UPDATE rhv_student SET supervision_classroom_id='browser-classroom',supervision_assigned_at=? WHERE student_id='student'", now);
+             boolean compareSse = "1".equals(System.getenv("RHV_LOCAL_PHOTO_RELAY_COMPARE_SSE"));
+-            assertThat(fixture.waitFor(compareSse ? 160 : 60, TimeUnit.SECONDS)).isTrue();
++            assertThat(fixture.waitFor("1".equals(System.getenv("RHV_PHOTO_BROWSER_STUDY")) ? 3600 : compareSse ? 160 : 60, TimeUnit.SECONDS)).isTrue();
+             assertThat(fixture.exitValue()).isZero();
+             if (compareSse) {
+                 var result = JSON.readTree(Files.readString(out.resolve("browser-result.json")));
+diff --git a/backend/src/test/java/com/runnershigh/service/evidence/PhotoRelayStudyMysqlTest.java b/backend/src/test/java/com/runnershigh/service/evidence/PhotoRelayStudyMysqlTest.java
+new file mode 100644
+--- /dev/null
++++ b/backend/src/test/java/com/runnershigh/service/evidence/PhotoRelayStudyMysqlTest.java
+@@ -0,0 +1,164 @@
++package com.runnershigh.service.evidence;
++
++import java.lang.management.ManagementFactory;
++import java.nio.file.*;
++import java.sql.*;
++import java.time.*;
++import java.util.*;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.ConcurrentSkipListMap;
++import java.util.concurrent.atomic.LongAdder;
++import com.zaxxer.hikari.HikariDataSource;
++import com.zaxxer.hikari.metrics.IMetricsTracker;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.beans.factory.annotation.Value;
++import org.springframework.boot.test.context.SpringBootTest;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.security.crypto.password.PasswordEncoder;
++import org.springframework.test.context.DynamicPropertyRegistry;
++import org.springframework.test.context.DynamicPropertySource;
++import org.testcontainers.junit.jupiter.*;
++import org.testcontainers.mysql.MySQLContainer;
++import tools.jackson.databind.json.JsonMapper;
++import static org.junit.jupiter.api.Assertions.*;
++
++@Testcontainers
++@EnabledIfEnvironmentVariable(named="RHV_PHOTO_FLEET",matches="1")
++@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT, properties={
++ "server.servlet.session.cookie.secure=false","rhv.bootstrap.enabled=false","rhv.supervision.sweep-enabled=false",
++ "rhv.messaging.enabled=false","rhv.auth.login-max-attempts=10000","rhv.auth.login-window=1m",
++ "rhv.auth.login-max-tracked-origins=100","rhv.auth.login-max-concurrent=4","rhv.devices.connection-lease=12h",
++ "server.servlet.session.timeout=12h","rhv.local-photos.request-ttl=35s"
++})
++@org.springframework.test.annotation.DirtiesContext(classMode=org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
++class PhotoRelayStudyMysqlTest {
++    @Container static final MySQLContainer MYSQL=new MySQLContainer("mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902")
++            .withCommand("--skip-log-bin").withDatabaseName("photo_relay_study").withUsername("test").withPassword("test");
++    @DynamicPropertySource static void database(DynamicPropertyRegistry r) {
++        r.add("spring.datasource.url",MYSQL::getJdbcUrl);r.add("spring.datasource.username",MYSQL::getUsername);
++        r.add("spring.datasource.password",MYSQL::getPassword);
++    }
++    @Value("${local.server.port}") int port;
++    @Autowired JdbcTemplate jdbc;
++    @Autowired PasswordEncoder encoder;
++    @Autowired HikariDataSource pool;
++    @Autowired LocalPhotoRelayEvents studyEvents;
++    static final JsonMapper JSON=JsonMapper.builder().build();
++    static final com.sun.management.OperatingSystemMXBean OS=(com.sun.management.OperatingSystemMXBean)ManagementFactory.getOperatingSystemMXBean();
++    private volatile ConcurrentSkipListMap<Long,LongAdder> waits;
++    private long t0, cpu0, mysql0, q0, missed0, noSubscriber0, invalidGrant0;
++    private Connection monitor;
++    private org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext recoveryServer;
++    private int recoveryPort;
++    private void restartRecoveryServer() {
++        if(recoveryServer!=null)recoveryServer.close();
++        var app=new org.springframework.boot.builder.SpringApplicationBuilder(com.runnershigh.service.ServiceApplication.class)
++                .registerShutdownHook(false);
++        recoveryServer=(org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext)app.run(
++                "--server.port="+recoveryPort, "--server.address=127.0.0.1",
++                "--spring.datasource.url="+MYSQL.getJdbcUrl(), "--spring.datasource.username="+MYSQL.getUsername(),
++                "--spring.datasource.password="+MYSQL.getPassword(), "--rhv.bootstrap.enabled=false",
++                "--rhv.supervision.sweep-enabled=false", "--rhv.messaging.enabled=false",
++                "--server.servlet.session.cookie.secure=false","--rhv.auth.login-max-attempts=10000",
++                "--rhv.auth.login-window=1m","--rhv.auth.login-max-concurrent=4","--rhv.auth.login-max-tracked-origins=100",
++                "--server.servlet.session.timeout=12h","--rhv.devices.connection-lease=12h","--rhv.local-photos.request-ttl=35s");
++        recoveryPort=recoveryServer.getWebServer().getPort();
++    }
++
++
++    private void seed(int count) {
++        jdbc.update("INSERT INTO rhv_facility VALUES ('facility','Photo fixture','active')");
++        var hash=encoder.encode("synthetic-photo-bench");var now=Timestamp.from(Instant.now().minusSeconds(60));
++        for (int i=-2;i<count;i++) {
++            String id=i<0?"admin"+(-i):"p"+i;
++            jdbc.update("INSERT INTO rhv_account VALUES (?,?,?,'active',1,?)",id,id+".login",hash,now);
++            if(i>=0)jdbc.update("INSERT INTO rhv_student VALUES (?,'facility',?,'active')",id,id);
++            jdbc.update("INSERT INTO rhv_access_grant(grant_kind,membership_id,account_id,facility_id,role,student_id,valid_from) VALUES ('membership',?,?,'facility',?,?,?)",
++                    "m-"+id,id,i<0?"facility_admin":"student",i<0?null:id,now);
++        }
++    }
++    private void seedPhoto(String id,String device) throws Exception {
++        var at=Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS).minusSeconds(5);
++        var stamp=Timestamp.from(at);
++        String alert="a-"+id,capture="c-"+id,session="s-"+id,report="r-"+id;
++        jdbc.update("INSERT INTO rhv_study_session(session_id,facility_id,student_id,revision,record_json) VALUES (?,'facility',?,1,?)",
++                session,id,JSON.writeValueAsString(Map.of("session",Map.of("deviceId",device,"sessionId",session,"state","ended"))));
++        jdbc.update("INSERT INTO rhv_supervision_status_sample(facility_id,student_id,report_id,session_id,captured_at,received_at,analysis_status,frame_state,evidence_ref,outcome) VALUES ('facility',?,?,?, ?,?,'ok','PHONE_USAGE',?,'applied')",id,report,session,stamp,stamp,capture);
++        jdbc.update("INSERT INTO rhv_supervision_alert(alert_id,facility_id,student_id,session_id,kind,behavior,started_at,confirmed_at,notified,evidence_json,created_at) VALUES (?,'facility',?,?,'NON_FOCUS','PHONE_USAGE',?,?,TRUE,?,?)",
++                alert,id,session,stamp,stamp,JSON.writeValueAsString(List.of(Map.of("type","START","reportId",report,"evidenceRef",capture,"capturedAt",at.toString()))),stamp);
++    }
++    private long questions() throws Exception {
++        try(var st=monitor.createStatement();var rs=st.executeQuery("SHOW GLOBAL STATUS LIKE 'Questions'")){assertTrue(rs.next());return rs.getLong(2);}
++    }
++    private long mysqlCpu() throws Exception {
++        var result=MYSQL.execInContainer("cat","/sys/fs/cgroup/cpu.stat");
++        for(var line:result.getStdout().lines().toList())if(line.startsWith("usage_usec "))return Long.parseLong(line.substring(11));
++        throw new IllegalStateException("missing container CPU reading");
++    }
++    private Map<String,Object> boundary(boolean start) throws Exception {
++        if(start){
++            PhotoRelayBenchMeters.begin();waits=new ConcurrentSkipListMap<>();
++            missed0=PhotoRelayBenchMeters.missed.sum();noSubscriber0=PhotoRelayBenchMeters.noSubscriber.sum();invalidGrant0=PhotoRelayBenchMeters.invalidGrant.sum();
++            mysql0=mysqlCpu();cpu0=OS.getProcessCpuTime();q0=questions();t0=System.nanoTime();
++            return Map.of("streams",PhotoRelayBenchMeters.streams.get());
++        }
++        long elapsed=System.nanoTime()-t0, q=questions()-q0-1, cpu=OS.getProcessCpuTime()-cpu0;
++        long mysql=mysqlCpu()-mysql0;
++        var bins=waits;waits=null;
++        var mem=ManagementFactory.getMemoryMXBean().getHeapMemoryUsage();
++        var rc=new LinkedHashMap<String,Object>();
++        rc.put("seconds",elapsed/1e9);rc.put("questions",q);rc.put("jvmCpuPct",100.0*cpu/elapsed);
++        rc.put("mysqlCpuPct",100000.0*mysql/elapsed);rc.put("heapUsedBytes",mem.getUsed());
++        var ps=new ProcessBuilder("/bin/ps","-o","rss=","-p",String.valueOf(ProcessHandle.current().pid())).start();
++        rc.put("rssBytes",Long.parseLong(new String(ps.getInputStream().readAllBytes()).trim())*1024L);
++        rc.put("streams",PhotoRelayBenchMeters.streams.get());rc.put("notifyFailures",PhotoRelayBenchMeters.missed.sum()-missed0);
++        rc.put("noSubscribedOwner",PhotoRelayBenchMeters.noSubscriber.sum()-noSubscriber0);rc.put("notAuthorizedToWake",PhotoRelayBenchMeters.invalidGrant.sum()-invalidGrant0);
++        rc.put("dbAcquireMsHistogram",bins);rc.put("notificationQueueUsHistogram",PhotoRelayBenchMeters.queueHistogram());rc.put("offerEvents",PhotoRelayBenchMeters.finish());return rc;
++    }
++    @Test void runStudy() throws Exception {
++        var out=Path.of(System.getenv("RHV_PHOTO_OUT")).toRealPath();
++        int count=Integer.parseInt(System.getenv("RHV_PHOTO_COUNT"));assertTrue(Set.of(1,64,256).contains(count));
++        seed(count);
++        var jpeg=new java.awt.image.BufferedImage(576,576,java.awt.image.BufferedImage.TYPE_INT_RGB);
++        var random=new Random(20261210);
++        for(int y=0;y<576;y++)for(int x=0;x<576;x++)jpeg.setRGB(x,y,random.nextInt());
++        javax.imageio.ImageIO.write(jpeg,"jpeg",out.resolve("base.jpg").toFile());
++        pool.setMetricsTrackerFactory((name,stats)-> new IMetricsTracker(){
++            public void recordConnectionAcquiredNanos(long ns){var bins=waits;if(bins!=null)bins.computeIfAbsent(ns/1_000_000,k->new LongAdder()).increment();}
++        });
++        try(var db=DriverManager.getConnection(MYSQL.getJdbcUrl(),MYSQL.getUsername(),MYSQL.getPassword())){
++            monitor=db;
++            boolean recovery="recovery".equals(System.getenv("RHV_PHOTO_PHASE"));
++            if(recovery)restartRecoveryServer();
++            var cmd=new ProcessBuilder(System.getenv("RHV_CHROME_NODE"),Path.of("../experiments/photo-relay-sse/fleet.mjs").toRealPath().toString(),
++                String.valueOf(recovery?recoveryPort:port),out.toString(),String.valueOf(count));
++            var child=cmd.redirectOutput(out.resolve("fleet.log").toFile()).redirectErrorStream(true).start();
++            try {
++                int seq=0;
++                while(child.isAlive()){
++                    var req=out.resolve("control-"+seq+".json");
++                    if(!Files.isRegularFile(req)){Thread.sleep(40);continue;}
++                    var m=JSON.readTree(Files.readString(req));
++                    Map<String,Object> result;
++                    if(m.path("op").asText().equals("seed")){
++                        for(var entry:m.path("owners"))seedPhoto(entry.path("student").asText(),entry.path("device").asText());
++                        result=Map.of("seeded",count);
++                    } else if(m.path("op").asText().equals("groupClosed")){
++                        studyEvents.completeForStudy();result=Map.of("closed",true);
++                    } else if(m.path("op").asText().equals("clean") && recovery){
++                        recoveryServer.getBean(LocalPhotoRelayEvents.class).completeForStudy();result=Map.of("closed",true);
++                    } else if(m.path("op").asText().equals("restart") && recovery){
++                        long start=System.nanoTime();restartRecoveryServer();
++                        result=Map.of("serviceRestartMs",(System.nanoTime()-start)/1e6);
++                    } else result=boundary(m.path("op").asText().equals("start"));
++                    var tmp=out.resolve("ack.tmp");
++                    Files.writeString(tmp,JSON.writeValueAsString(result));Files.move(tmp,out.resolve("ack-"+seq+".json"),StandardCopyOption.ATOMIC_MOVE);
++                    seq++;
++                }
++                assertEquals(0,child.waitFor(),"local synthetic fixture failed; see fleet.log");
++            } finally { if(child.isAlive())child.destroy();if(recoveryServer!=null)recoveryServer.close();studyEvents.completeForStudy(); }
++        }
++    }
++}
+diff --git a/backend/src/test/browser/local-photo-relay-rehearsal.mjs b/backend/src/test/browser/local-photo-relay-rehearsal.mjs
+--- a/backend/src/test/browser/local-photo-relay-rehearsal.mjs
++++ b/backend/src/test/browser/local-photo-relay-rehearsal.mjs
+@@ -5,6 +5,10 @@
+ import { setTimeout as delay } from "node:timers/promises";
+ import { pathToFileURL } from "node:url";
+
++import { comparisonPlugin, compareBrowser, observePage } from "./photo-relay-comparison.mjs";
++const protocol = process.env.RHV_PHOTO_BROWSER_STUDY === "1";
++const large = process.env.RHV_PHOTO_LARGE === "1";
++const target200k = large && process.env.RHV_PHOTO_DOM_TIMING === "1";
+ const [frontend, springPort, output] = process.argv.slice(2);
+ const { chromium } = await import(pathToFileURL(process.env.RHV_PLAYWRIGHT_MODULE));
+ const { createServer } = await import(pathToFileURL(resolve(frontend, "node_modules/vite/dist/node/index.js")));
+@@ -28,7 +32,7 @@
+ }
+
+ const vite = await createServer({
+-  root: frontend, configFile: resolve(frontend, "vite.config.ts"),
++  root: frontend, plugins: protocol ? [comparisonPlugin()] : [], configFile: resolve(frontend, "vite.config.ts"),
+   cacheDir: resolve(output, "vite-cache"),
+   server: { host: "127.0.0.1", port: 0, strictPort: true, hmr: false,
+     proxy: { "/api": { target: `http://127.0.0.1:${springPort}`, changeOrigin: false } } },
+@@ -40,6 +44,7 @@
+   const chrome = { executablePath: process.env.RHV_CHROME_PATH, headless: true };
+   studentBrowser = await chromium.launch(chrome);
+   const student = await studentBrowser.newPage();
++  if(protocol) await student.addInitScript(observePage);
+   let blockEvents = false;
+   let wakeEvents = 0;
+   if (compareSse) {
+@@ -86,7 +91,7 @@
+     throw error;
+   }
+
+-  const photo = await student.evaluate(async deviceId => {
++  const photo = await student.evaluate(async ({deviceId,large,target200k}) => {
+     const { openLocalPhotoIndex } = await import("/lib/capture/indexed-db.ts");
+     const { createLocalPhotoStore } = await import("/lib/capture/photo-store.ts");
+     const { createBrowserCaptureLocks } = await import("/lib/capture/browser-locks.ts");
+@@ -103,7 +108,17 @@
+     ctx.fillStyle = "#ffffff";
+     ctx.font = "22px sans-serif";
+     ctx.fillText("Synthetic capture", 22, 70);
+-    const image = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg"));
++    if (large) {
++      canvas.width=target200k?640:560;canvas.height=target200k?576:480;
++      const frame=ctx.createImageData(canvas.width,canvas.height);
++      let seed=20261210;
++      for(let i=0;i<frame.data.length;i+=4) {
++        seed=(Math.imul(seed,1664525)+1013904223)>>>0;
++        frame.data[i]=seed>>>24;frame.data[i+1]=seed>>>16;frame.data[i+2]=seed>>>8;frame.data[i+3]=255;
++      }
++      ctx.putImageData(frame,0,0);
++    }
++    const image = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", large?0.87:undefined));
+     const bytes = new Uint8Array(await image.arrayBuffer());
+     const contentHash = await digest(bytes);
+     const capturedAt = new Date(Date.now() - 86_400_000).toISOString();
+@@ -124,7 +139,7 @@
+         analysisEligibility: "eligible", clockSyncId: null, clockUncertaintyMs: null,
+         targetScope: "assigned_study_place", imageRef: { evidenceId, contentHash },
+       }, evidenceId, captureTimeTrust: "unverified", bytes, mimeType: "image/jpeg", folderId,
+-      policy: { version: "fixture-retention", retentionDays: 7, maxLocalImageBytes: 100_000,
++      policy: { version: "fixture-retention", retentionDays: 7, maxLocalImageBytes: large ? 2_000_000 : 100_000,
+         minFreeBytes: 0, maxTransferGraceMs: 0 } };
+       const saved = await store.save(snapshot);
+       const liveEvidence = "browser-live-evidence";
+@@ -170,18 +185,23 @@
+       } finally { upgraded.close(); }
+       return { deviceId, capturedAt, contentHash, byteSize: bytes.length };
+     } finally { index.close(); }
+-  }, deviceId);
++  }, {deviceId,large,target200k});
+   await writeFile(resolve(output, "ready.tmp"), JSON.stringify(photo));
+   await rename(resolve(output, "ready.tmp"), resolve(output, "ready.json"));
+
+   const uploads = [];
++  let referenceBytes;
+   student.on("request", request => {
+-    if (new URL(request.url()).pathname.startsWith("/api/local-photos/device/") && request.url().endsWith("/image"))
+-      uploads.push({ contentType: request.headers()["content-type"], length: request.postDataBuffer()?.length });
++    if (new URL(request.url()).pathname.startsWith("/api/local-photos/device/") && request.url().endsWith("/image")) {
++      const bytes=request.postDataBuffer();
++      if(protocol && !referenceBytes)referenceBytes=bytes;
++      uploads.push({ contentType: request.headers()["content-type"], length: bytes?.length });
++    }
+   });
+
+   adminBrowser = await chromium.launch(chrome);
+   const admin = await adminBrowser.newPage();
++  if(protocol) await admin.addInitScript(observePage);
+   await login(admin, "admin", "/supervisor");
+   await admin.goto(origin + "/supervisor/alerts");
+   await admin.getByRole("button", { name: /Student.*근거 사진 1장/ }).last().click();
+@@ -197,9 +217,10 @@
+     return { src: htmlImage.src, hash, width: htmlImage.naturalWidth };
+   });
+   assert.equal(rendered.hash, photo.contentHash);
+-  assert.equal(rendered.width, 240);
++  assert.equal(rendered.width, target200k ? 640 : large ? 560 : 240);
+   assert.match(rendered.src, /^blob:/);
+   assert.deepEqual(uploads, [{ contentType: "image/jpeg", length: photo.byteSize }]);
++  if(protocol)await writeFile(resolve(output,"reference.jpg"),referenceBytes);
+   await row.getByRole("button", { name: "사진 닫기", exact: true }).click();
+   assert.equal(await image.count(), 0);
+   assert.equal(await admin.evaluate(url => fetch(url).then(() => true, () => false), rendered.src), false);
+@@ -218,7 +239,11 @@
+   await manual;
+   assert.equal(uploads.length, 3);
+   let latencyComparison;
+-  if (compareSse) {
++  if (protocol) {
++    await admin.goto(origin+"/supervisor/alerts");
++    await admin.getByRole("button",{name:/Student.*근거 사진 1장/}).last().click();
++    latencyComparison=await compareBrowser({student,admin,row,image,photo,output,uploads,large});
++  } else if (compareSse) {
+     await admin.goto(origin + "/supervisor/alerts");
+     await admin.getByRole("button", { name: /Student.*근거 사진 1장/ }).last().click();
+
+@@ -290,6 +315,8 @@
+     blobRevokedOnClose: true, migratedV1TimeIndexExactBytes: true, automaticLivePhoto: true, manualLivePhoto: true,
+     ...(latencyComparison ? { latencyComparison } : {}),
+   }, null, 2));
++} catch(error) {
++  console.error(error);throw error;
+ } finally {
+   await adminBrowser?.close();
+   await studentBrowser?.close();
+diff --git a/backend/src/test/browser/photo-relay-comparison.mjs b/backend/src/test/browser/photo-relay-comparison.mjs
+new file mode 100644
+--- /dev/null
++++ b/backend/src/test/browser/photo-relay-comparison.mjs
+@@ -0,0 +1,147 @@
++import assert from "node:assert/strict";
++import { appendFile } from "node:fs/promises";
++import { resolve } from "node:path";
++import { setTimeout as delay } from "node:timers/promises";
++
++function seeded(seed) {
++  return () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
++}
++function shuffle(values, random) {
++  for (let i=values.length-1;i>0;i--) {
++    const j=Math.floor(random()*(i+1));
++    [values[i],values[j]]=[values[j],values[i]];
++  }
++  return values;
++}
++
++// Installed by the rehearsal only, before the student opens the workspace.
++export function comparisonPlugin() {
++  return { name: "photo-rehearsal-interval", enforce: "pre", transform(source,id) {
++    if (!id.split("?")[0].endsWith("/src/capture/photo-relay.ts")) return;
++    const check='if (lifetime.signal.aborted || typeof EventSource === "undefined") return;';
++    const idle='handled ? 150 : 7_000 + Math.random() * 2_000';
++    assert(source.includes(check) && source.includes(idle));
++    const hook='export function useLocalPhotoRelay(controller: CaptureWorkspaceController | null) {';
++    assert(source.includes(hook)&&source.includes('}, [controller]);'));
++    const toggle=hook+`
++    const [testMode,setTestMode]=useState(sessionStorage.getItem("rhv-test-mode")??"sse");
++    useEffect(()=>{const sync=()=>setTestMode(sessionStorage.getItem("rhv-test-mode")??"sse");
++      window.addEventListener("rhv-study-mode",sync);return ()=>window.removeEventListener("rhv-study-mode",sync);},[]);`;
++    return source.replace('import { useEffect }','import { useEffect, useState }')
++      .replace(hook,toggle).replace('}, [controller]);','}, [controller, testMode]);').replace(check,'if (sessionStorage.getItem("rhv-test-mode") && sessionStorage.getItem("rhv-test-mode") !== "sse") return;\n      '+check)
++      .replace(idle,'handled ? 150 : sessionStorage.getItem("rhv-test-mode") === "oneSecond" ? 1000 : 7_000 + Math.random() * 2_000');
++  }};
++}
++
++export function observePage() {
++  const stamp=()=>performance.timeOrigin+performance.now();
++  window.__relayTiming=[];
++  window.__relayPolls=0;
++  const Native=window.EventSource;
++  window.EventSource=class extends Native {constructor(...args){super(...args);if(String(args[0]).includes('/local-photos/device/events'))window.__relayStream=this;}};
++
++  const original=window.fetch.bind(window);
++  window.fetch=async function(input,init) {
++    const response=await original(input,init);
++    const path=new URL(response.url).pathname;
++    if(path==='/api/local-photos/device/poll'&&response.status===204)window.__relayPolls++;
++    if(path==='/api/local-photos/requests' && response.status===201)
++      window.__relayTiming.push({type:'accepted',time:stamp()});
++    if(path==='/api/local-photos/device/poll' && response.status===200)
++      window.__relayTiming.push({type:'found',time:stamp()});
++    if(path.startsWith('/api/local-photos/device/') && path.endsWith('/image') && response.status===204)
++      window.__relayTiming.push({type:'uploaded',time:stamp()});
++    return response;
++  };
++}
++
++export async function compareBrowser({student,admin,row,image,photo,output,uploads,large}) {
++  const seed=20261210, timing=seeded(seed), ordering=seeded(seed+1);
++  const offsets=Array.from({length:30},()=>Math.floor(timing()*9001));
++  const counts={studentApi:0, adminApi:0, poll:0, events:0};
++  for(const [page,key] of [[student,"studentApi"],[admin,"adminApi"]]) page.on("request",req=>{
++    const path=new URL(req.url()).pathname;
++    if(path.startsWith('/api/')) counts[key]++;
++    if(path.endsWith('/local-photos/device/poll')) counts.poll++;
++    if(path.endsWith('/local-photos/device/events')) counts.events++;
++  });
++  const results=[];
++  const preflight=process.env.RHV_PHOTO_PREFLIGHT==="1";
++  const modes=large?["sse"]:["baseline","oneSecond","sse"];
++  const warmed=new Set();
++  async function setMode(mode) {
++    const before=await student.evaluate(m=>{
++      const old=window.__relayPolls;sessionStorage.setItem('rhv-test-mode',m);
++      window.dispatchEvent(new Event('rhv-study-mode'));return old;
++    },mode);
++    await student.waitForFunction(({before,mode})=>window.__relayPolls>before&&
++      (mode==='sse'?window.__relayStream?.readyState===EventSource.OPEN:
++       (!window.__relayStream||window.__relayStream.readyState===EventSource.CLOSED)),{before,mode},{timeout:80000});
++    // Decouple the first click from the connection check without observing subsequent empty polls.
++    await delay(Math.floor(ordering()*7801)+200);
++  }
++  async function sample(mode,index,warmup,offset) {
++    await delay(offset);
++    await Promise.all([student,admin].map(p=>p.evaluate(()=>{window.__relayTiming.length=0;})));
++    const before=uploads.length;
++    const domTiming=process.env.RHV_PHOTO_DOM_TIMING==='1';
++    if(domTiming)await row.evaluate(element=>{
++      window.__firstPhotoFrame=new Promise((resolve,reject)=>{
++        const observer=new MutationObserver(()=>{
++          const selector='img[alt="학생 촬영 단말의 선택한 근거 사진"]';
++          const img=element.querySelector(selector)??Array.from(document.querySelectorAll(selector))
++            .find(node=>node.closest('li')?.textContent.includes('browser-capture'));
++          if(!img)return;
++          observer.disconnect();clearTimeout(timeout);
++          img.decode().then(()=>requestAnimationFrame(()=>{
++            if(!img.isConnected||!img.getClientRects().length){reject(new Error('detached image'));return;}
++            resolve(performance.timeOrigin+performance.now());
++          }),reject);
++        });
++        const timeout=setTimeout(()=>{observer.disconnect();reject(new Error('photo frame timeout'));},40000);
++        observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});
++      });
++    });
++    const button=row.getByRole('button',{name:'사진 열기',exact:true});
++    await button.evaluate(e=>e.addEventListener('click',()=>{
++      window.__relayTiming.push({type:'click',time:performance.timeOrigin+performance.now()});
++    },{once:true}));
++    await button.click();
++    await image.waitFor({timeout:40000});
++    const {displayTime:observedTime,hash}=await image.evaluate(async e=>{
++      await e.decode();await new Promise(requestAnimationFrame);
++      const displayTime=performance.timeOrigin+performance.now();
++      const body=await (await fetch(e.src)).arrayBuffer();
++      const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",body)),v=>v.toString(16).padStart(2,"0")).join("");
++      return {displayTime,hash};
++    });
++    await student.waitForFunction(()=>window.__relayTiming.some(x=>x.type==='uploaded'),{},{timeout:5000});
++    const all=(await Promise.all([admin,student].map(p=>p.evaluate(()=>window.__relayTiming)))).flat();
++    const stamp=t=>{const xs=all.filter(x=>x.type===t);assert.equal(xs.length,1,t);return xs[0].time;};
++    const displayTime=domTiming?await admin.evaluate(()=>window.__firstPhotoFrame):observedTime;
++    const click=stamp('click'),accepted=stamp('accepted'),found=stamp('found'),uploaded=stamp('uploaded');
++    assert.equal(hash,photo.contentHash);assert.equal(uploads.length-before,1);
++    const result={mode,index,warmup,offset,bytes:photo.byteSize,hash,uploads:uploads.length-before,
++      clickToDisplay:displayTime-click,observerToPageFrameMs:observedTime-displayTime,clickToAccepted:accepted-click,acceptedToDiscovery:found-accepted,
++      discoveryToUploadAck:uploaded-found,uploadAckToDisplay:displayTime-uploaded,clickToDiscovery:found-click};
++    await row.getByRole('button',{name:'사진 닫기',exact:true}).click();
++    await appendFile(resolve(output,'trials.ndjson'),JSON.stringify(result)+'\n');
++    return result;
++  }
++  for(let block=0;block<(large||preflight?1:3);block++) {
++    for(const mode of shuffle([...modes],ordering)) {
++      await setMode(mode);
++      if(!warmed.has(mode)){await sample(mode,-1,true,2500);warmed.add(mode);}
++      if(preflight)continue;
++      const start=Date.now(), before={...counts};
++      for(let i=0;i<10;i++){
++        const index=block*10+i;
++        results.push(await sample(mode,index,false,offsets[index]));
++      }
++      const elapsedMs=Date.now()-start;
++      await appendFile(resolve(output,'blocks.ndjson'),JSON.stringify({block,mode,elapsedMs,
++        counts:Object.fromEntries(Object.keys(before).map(k=>[k,counts[k]-before[k]]))})+'\n');
++    }
++  }
++  return {seed,offsets,results};
++}

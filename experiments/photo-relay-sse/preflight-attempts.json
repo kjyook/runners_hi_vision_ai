@@ -1,0 +1,25 @@
+[
+  {
+    "run": "browser-preflight",
+    "state": "excluded",
+    "reason": "패키지는 있었으나 앱 내장 Node의 코드 서명 제약으로 Rolldown 기본 모듈을 로드하지 못했다.",
+    "correction": "저장소 지정 Node 24.19.0으로 Vite 8.3.5 로딩 확인."
+  },
+  {
+    "run": "browser-preflight-2",
+    "state": "excluded",
+    "reason": "탭을 다시 불러오는 방식 전환에서 연결 확인이 끝나기 전에 페이지가 닫혔다.",
+    "correction": "같은 탭에서 시험 전용 React 효과를 재시작하고 실제 SSE 개설 및 빈 조회 응답을 확인하도록 변경했다."
+  },
+  {
+    "run": "browser-preflight-3",
+    "state": "functional_only",
+    "reason": "세 방식 각각 예열 1회. 로컬 부하 측정이 진행 중이어서 성능 분석에서 제외했다."
+  },
+  {
+    "run": "slot-clean/regression",
+    "state": "build_failed",
+    "reason": "계측을 제거한 재알림 패치 첫 추출본에 시험용 카운터 참조 한 줄이 남아 컴파일이 중단됐다.",
+    "correction": "참조를 제거한 뒤 동일 기준 소스에서 regression-clean을 별도 실행했다."
+  }
+]

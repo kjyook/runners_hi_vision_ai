@@ -1,0 +1,7 @@
+gradle.afterProject { project ->
+    if (!project.plugins.hasPlugin('java')) return
+    project.tasks.register('writePlanSwitchClasspath') {
+        dependsOn(project.tasks.named('testClasses'))
+        doLast { new File(project.property('runtimePath')).text=project.sourceSets.test.runtimeClasspath.asPath }
+    }
+}

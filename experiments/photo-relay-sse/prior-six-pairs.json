@@ -1,0 +1,57 @@
+{
+  "status": "pass",
+  "originalMime": "image/jpeg",
+  "exactBytes": 3955,
+  "renderedWidth": 240,
+  "originalStorage": "isolated Chrome origin-private directory with IndexedDB handle",
+  "browserContexts": 2,
+  "server": "real Spring Boot / MySQL fixture",
+  "console": [
+    "/supervisor/alerts",
+    "/supervisor/monitoring"
+  ],
+  "previousDayAlert": true,
+  "blobRevokedOnClose": true,
+  "migratedV1TimeIndexExactBytes": true,
+  "automaticLivePhoto": true,
+  "manualLivePhoto": true,
+  "latencyComparison": {
+    "unit": "ms",
+    "metric": "admin DOM click to decoded image and next animation frame",
+    "pairedOffsetsAfterIdlePollMs": [
+      350,
+      2750,
+      5500,
+      1250,
+      6400,
+      4000
+    ],
+    "sse": {
+      "samplesMs": [
+        798,
+        285,
+        197,
+        197,
+        289,
+        182
+      ],
+      "minMs": 182,
+      "medianMs": 241,
+      "maxMs": 798
+    },
+    "polling": {
+      "samplesMs": [
+        8326,
+        6322,
+        3300,
+        6324,
+        1291,
+        4811
+      ],
+      "minMs": 1291,
+      "medianMs": 5566.5,
+      "maxMs": 8326
+    },
+    "sseRecoveredMs": 198
+  }
+}

@@ -1,0 +1,26 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><title>엎드림 분류기 v7 웹 검증</title>
+<style>body{font:16px system-ui;max-width:900px;margin:48px auto;color:#202124}button{font:inherit;padding:12px 20px;margin-right:10px}pre{white-space:pre-wrap;background:#f4f4f4;padding:20px}</style>
+<h1>엎드림 분류기 v7 웹 검증</h1><p>같은 사진으로 v6 네 출력과 v7 다섯 출력을 비교합니다. 학습된 고정 모델을 사용합니다.</p>
+<button id="wasm">WASM 비교 실행</button><button id="webgpu">WebGPU 비교 실행</button><pre id="status">준비됨</pre>
+<script type="module">
+const status=document.querySelector('#status');let active=false;
+for(const provider of ['wasm','webgpu'])document.querySelector('#'+provider).onclick=async()=>{
+ if(active)return;active=true;document.querySelectorAll('button').forEach(b=>b.disabled=true);
+ const worker=new Worker('/worker.mjs',{type:'module'});let visibility=[];
+ const handler=()=>visibility.push({at:new Date().toISOString(),state:document.visibilityState});document.addEventListener('visibilitychange',handler);
+ worker.onmessage=async({data})=>{
+  if(data.kind==='progress')status.textContent=data.message;
+  else if(data.kind==='result'){
+   try{
+    data.result.visibility=visibility;data.result.visibleAtEnd=document.visibilityState;
+    const response=await fetch('/results',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data.result)});
+    if(!response.ok)throw Error(await response.text());
+    status.textContent='완료: '+JSON.stringify(await response.json(),null,2);
+   }catch(e){status.textContent='저장 오류: '+e.message;}
+   finally{worker.terminate();active=false;document.removeEventListener('visibilitychange',handler);document.querySelectorAll('button').forEach(b=>b.disabled=false);}
+  }else{status.textContent='실행 오류: '+data.message;worker.terminate();active=false;document.removeEventListener('visibilitychange',handler);document.querySelectorAll('button').forEach(b=>b.disabled=false);}
+ };
+ worker.onerror=e=>{status.textContent='Worker 오류: '+e.message;worker.terminate();active=false;document.querySelectorAll('button').forEach(b=>b.disabled=false);};
+ worker.postMessage({provider,visibleAtStart:document.visibilityState});
+};
+</script></html>

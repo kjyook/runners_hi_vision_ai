@@ -16,7 +16,9 @@
     "check": "node scripts/check.mjs",
     "pre-pr": "node scripts/pre-pr.mjs",
     "vision:assets": "node scripts/vision/fetch-assets.mjs",
-    "vision:serve": "node scripts/vision/serve-assets.mjs"
+    "vision:serve": "node scripts/vision/serve-assets.mjs",
+    "service:dev": "node scripts/service/backend.mjs dev",
+    "service:check": "node scripts/service/backend.mjs check"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",

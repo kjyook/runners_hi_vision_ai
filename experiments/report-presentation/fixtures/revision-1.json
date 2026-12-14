@@ -1,0 +1,954 @@
+{
+  "status": "available",
+  "report": {
+    "reports": [
+      {
+        "reportId": "student-report-e109dc6ddb51b6705260b30f8a03d53754d188035075285de5360b97a3b2ae19",
+        "revision": 1,
+        "facts": {
+          "studentId": "dohyeon",
+          "quality": "sufficient"
+        },
+        "findings": [
+          {
+            "kind": "repeated_across_periods",
+            "text": "휴대전화 상호작용이 서로 다른 시간대에 반복됐습니다."
+          }
+        ],
+        "summary": "여러 시간대에 반복된 관찰이 있어 확인이 필요합니다.",
+        "timeline": {
+          "entries": [
+            {
+              "at": "2026-11-11T06:25:00.000Z",
+              "kind": "study_start"
+            },
+            {
+              "at": "2026-11-11T06:25:00.502Z",
+              "kind": "capture_start"
+            },
+            {
+              "at": "2026-11-11T06:25:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T06:25:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T06:25:40.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T06:26:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T06:26:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T06:26:40.002Z",
+              "kind": "capture_stop"
+            },
+            {
+              "at": "2026-11-11T06:26:40.202Z",
+              "kind": "study_end"
+            },
+            {
+              "at": "2026-11-11T09:25:00.000Z",
+              "kind": "study_start"
+            },
+            {
+              "at": "2026-11-11T09:25:00.502Z",
+              "kind": "capture_start"
+            },
+            {
+              "at": "2026-11-11T09:25:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:25:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:25:40.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:26:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:26:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:26:40.002Z",
+              "kind": "capture_stop"
+            },
+            {
+              "at": "2026-11-11T09:26:40.202Z",
+              "kind": "study_end"
+            }
+          ]
+        },
+        "content": {
+          "supportingFacts": {
+            "counts": {
+              "capturesReceived": 10,
+              "observationsReceived": 10
+            }
+          }
+        }
+      },
+      {
+        "reportId": "student-report-be58fa113a04a595ee148fa1cd08c624f192102ef24bef5823363195b976094e",
+        "revision": 1,
+        "facts": {
+          "studentId": "haneul",
+          "quality": "limited"
+        },
+        "findings": [
+          {
+            "kind": "limited_observation",
+            "text": "자료가 부족해 하루 종합 판단을 유보합니다."
+          }
+        ],
+        "summary": "자료가 부족해 하루 종합 판단을 유보합니다.",
+        "timeline": {
+          "entries": [
+            {
+              "at": "2026-11-11T10:17:00.000Z",
+              "kind": "study_start"
+            },
+            {
+              "at": "2026-11-11T10:17:00.502Z",
+              "kind": "capture_start"
+            },
+            {
+              "at": "2026-11-11T10:17:00.502Z",
+              "kind": "empty_seat"
+            },
+            {
+              "at": "2026-11-11T10:17:20.502Z",
+              "kind": "empty_seat"
+            },
+            {
+              "at": "2026-11-11T10:17:40.002Z",
+              "kind": "capture_stop"
+            },
+            {
+              "at": "2026-11-11T10:17:40.202Z",
+              "kind": "study_end"
+            }
+          ]
+        },
+        "content": {
+          "supportingFacts": {
+            "counts": {
+              "capturesReceived": 2,
+              "observationsReceived": 2
+            }
+          }
+        }
+      },
+      {
+        "reportId": "student-report-e26dc160df2c0efeffcac3f4c1b54cc29bb10ae02f392e57f02176346fa55d58",
+        "revision": 1,
+        "facts": {
+          "studentId": "harin",
+          "quality": "sufficient"
+        },
+        "findings": [
+          {
+            "kind": "stable_study_observation",
+            "text": "오늘 관찰된 학습 모습은 안정적입니다."
+          }
+        ],
+        "summary": "오늘 관찰된 학습 모습은 안정적입니다.",
+        "timeline": {
+          "entries": [
+            {
+              "at": "2026-11-11T09:42:00.000Z",
+              "kind": "study_start"
+            },
+            {
+              "at": "2026-11-11T09:42:00.502Z",
+              "kind": "capture_start"
+            },
+            {
+              "at": "2026-11-11T09:42:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:42:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:42:40.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:43:00.002Z",
+              "kind": "capture_stop"
+            },
+            {
+              "at": "2026-11-11T09:43:00.202Z",
+              "kind": "study_end"
+            },
+            {
+              "at": "2026-11-11T11:12:00.000Z",
+              "kind": "study_start"
+            },
+            {
+              "at": "2026-11-11T11:12:00.502Z",
+              "kind": "capture_start"
+            },
+            {
+              "at": "2026-11-11T11:12:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T11:12:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T11:12:40.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T11:13:00.002Z",
+              "kind": "capture_stop"
+            },
+            {
+              "at": "2026-11-11T11:13:00.202Z",
+              "kind": "study_end"
+            }
+          ]
+        },
+        "content": {
+          "supportingFacts": {
+            "counts": {
+              "capturesReceived": 6,
+              "observationsReceived": 6
+            }
+          }
+        }
+      },
+      {
+        "reportId": "student-report-5b4f6a06d2df451a92889e6349cf95750abe3d5f4a30ec9aa2188582c1a97a2d",
+        "revision": 1,
+        "facts": {
+          "studentId": "jiho",
+          "quality": "sufficient"
+        },
+        "findings": [
+          {
+            "kind": "repeated_across_periods",
+            "text": "엎드린 모습이 서로 다른 시간대에 반복됐습니다."
+          }
+        ],
+        "summary": "여러 시간대에 반복된 관찰이 있어 확인이 필요합니다.",
+        "timeline": {
+          "entries": [
+            {
+              "at": "2026-11-11T06:15:00.000Z",
+              "kind": "study_start"
+            },
+            {
+              "at": "2026-11-11T06:15:00.502Z",
+              "kind": "capture_start"
+            },
+            {
+              "at": "2026-11-11T06:15:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T06:15:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T06:15:40.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T06:16:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T06:16:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T06:16:40.002Z",
+              "kind": "capture_stop"
+            },
+            {
+              "at": "2026-11-11T06:16:40.202Z",
+              "kind": "study_end"
+            },
+            {
+              "at": "2026-11-11T09:15:00.000Z",
+              "kind": "study_start"
+            },
+            {
+              "at": "2026-11-11T09:15:00.502Z",
+              "kind": "capture_start"
+            },
+            {
+              "at": "2026-11-11T09:15:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:15:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:15:40.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:16:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:16:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:16:40.002Z",
+              "kind": "capture_stop"
+            },
+            {
+              "at": "2026-11-11T09:16:40.202Z",
+              "kind": "study_end"
+            }
+          ]
+        },
+        "content": {
+          "supportingFacts": {
+            "counts": {
+              "capturesReceived": 10,
+              "observationsReceived": 10
+            }
+          }
+        }
+      },
+      {
+        "reportId": "student-report-b0b50a4ef261eb0746aebc92bdadb8ba1fe7b164e12104e783acd104764ad1f3",
+        "revision": 1,
+        "facts": {
+          "studentId": "jiwoo",
+          "quality": "limited"
+        },
+        "findings": [
+          {
+            "kind": "limited_observation",
+            "text": "자료가 부족해 하루 종합 판단을 유보합니다."
+          }
+        ],
+        "summary": "자료가 부족해 하루 종합 판단을 유보합니다.",
+        "timeline": {
+          "entries": [
+            {
+              "at": "2026-11-11T10:24:00.000Z",
+              "kind": "study_start"
+            },
+            {
+              "at": "2026-11-11T10:24:00.502Z",
+              "kind": "capture_start"
+            },
+            {
+              "at": "2026-11-11T10:24:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T10:24:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T10:24:40.002Z",
+              "kind": "capture_stop"
+            },
+            {
+              "at": "2026-11-11T10:24:40.202Z",
+              "kind": "study_end"
+            }
+          ]
+        },
+        "content": {
+          "supportingFacts": {
+            "counts": {
+              "capturesReceived": 2,
+              "observationsReceived": 2
+            }
+          }
+        }
+      },
+      {
+        "reportId": "student-report-f22aca9f172de0ab0f618e41a9e4acfdeaf64cebb35d55ddee826dedfa4d1ba7",
+        "revision": 1,
+        "facts": {
+          "studentId": "junho",
+          "quality": "sufficient"
+        },
+        "findings": [
+          {
+            "kind": "repeated_across_periods",
+            "text": "엎드린 모습이 서로 다른 시간대에 반복됐습니다."
+          }
+        ],
+        "summary": "여러 시간대에 반복된 관찰이 있어 확인이 필요합니다.",
+        "timeline": {
+          "entries": [
+            {
+              "at": "2026-11-11T09:49:00.000Z",
+              "kind": "study_start"
+            },
+            {
+              "at": "2026-11-11T09:49:00.502Z",
+              "kind": "capture_start"
+            },
+            {
+              "at": "2026-11-11T09:49:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:49:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:49:40.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:50:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:50:20.002Z",
+              "kind": "capture_stop"
+            },
+            {
+              "at": "2026-11-11T09:50:20.202Z",
+              "kind": "study_end"
+            },
+            {
+              "at": "2026-11-11T11:19:00.000Z",
+              "kind": "study_start"
+            },
+            {
+              "at": "2026-11-11T11:19:00.502Z",
+              "kind": "capture_start"
+            },
+            {
+              "at": "2026-11-11T11:19:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T11:19:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T11:19:40.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T11:20:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T11:20:20.002Z",
+              "kind": "capture_stop"
+            },
+            {
+              "at": "2026-11-11T11:20:20.202Z",
+              "kind": "study_end"
+            }
+          ]
+        },
+        "content": {
+          "supportingFacts": {
+            "counts": {
+              "capturesReceived": 8,
+              "observationsReceived": 8
+            }
+          }
+        }
+      },
+      {
+        "reportId": "student-report-1d6888e3f11bcce9c8c407759dba223b6faf02e7b8b23c7b5063a5267f3b8c98",
+        "revision": 1,
+        "facts": {
+          "studentId": "minjae",
+          "quality": "sufficient"
+        },
+        "findings": [],
+        "summary": "관찰 결과를 요약했습니다. 하루 학습 태도를 단정할 근거는 부족합니다.",
+        "timeline": {
+          "entries": [
+            {
+              "at": "2026-11-11T10:10:00.000Z",
+              "kind": "study_start"
+            },
+            {
+              "at": "2026-11-11T10:10:00.502Z",
+              "kind": "capture_start"
+            },
+            {
+              "at": "2026-11-11T10:10:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T10:10:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T10:10:40.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T10:11:00.002Z",
+              "kind": "capture_stop"
+            },
+            {
+              "at": "2026-11-11T10:11:00.202Z",
+              "kind": "study_end"
+            },
+            {
+              "at": "2026-11-11T11:40:00.000Z",
+              "kind": "study_start"
+            },
+            {
+              "at": "2026-11-11T11:40:00.502Z",
+              "kind": "capture_start"
+            },
+            {
+              "at": "2026-11-11T11:40:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T11:40:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T11:40:40.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T11:41:00.002Z",
+              "kind": "capture_stop"
+            },
+            {
+              "at": "2026-11-11T11:41:00.202Z",
+              "kind": "study_end"
+            }
+          ]
+        },
+        "content": {
+          "supportingFacts": {
+            "counts": {
+              "capturesReceived": 6,
+              "observationsReceived": 6
+            }
+          }
+        }
+      },
+      {
+        "reportId": "student-report-071988c6556b829c5e737d0d0c7ba9f98446a751d060ffea589786fed4da6fcd",
+        "revision": 1,
+        "facts": {
+          "studentId": "minseo",
+          "quality": "sufficient"
+        },
+        "findings": [
+          {
+            "kind": "stable_study_observation",
+            "text": "오늘 관찰된 학습 모습은 안정적입니다."
+          }
+        ],
+        "summary": "오늘 관찰된 학습 모습은 안정적입니다.",
+        "timeline": {
+          "entries": [
+            {
+              "at": "2026-11-11T06:05:00.000Z",
+              "kind": "study_start"
+            },
+            {
+              "at": "2026-11-11T06:05:00.502Z",
+              "kind": "capture_start"
+            },
+            {
+              "at": "2026-11-11T06:05:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T06:05:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T06:05:40.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T06:06:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T06:06:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T06:06:40.002Z",
+              "kind": "capture_stop"
+            },
+            {
+              "at": "2026-11-11T06:06:40.202Z",
+              "kind": "study_end"
+            },
+            {
+              "at": "2026-11-11T09:05:00.000Z",
+              "kind": "study_start"
+            },
+            {
+              "at": "2026-11-11T09:05:00.502Z",
+              "kind": "capture_start"
+            },
+            {
+              "at": "2026-11-11T09:05:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:05:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:05:40.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:06:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:06:40.002Z",
+              "kind": "capture_stop"
+            },
+            {
+              "at": "2026-11-11T09:06:40.202Z",
+              "kind": "study_end"
+            }
+          ]
+        },
+        "content": {
+          "supportingFacts": {
+            "counts": {
+              "capturesReceived": 10,
+              "observationsReceived": 9
+            }
+          }
+        }
+      },
+      {
+        "reportId": "student-report-b1d8e69ec45efd3baa597f2b9a90a9fb3047983c13cd1e43a329b9bfc41c697e",
+        "revision": 1,
+        "facts": {
+          "studentId": "seojun",
+          "quality": "sufficient"
+        },
+        "findings": [
+          {
+            "kind": "stable_study_observation",
+            "text": "오늘 관찰된 학습 모습은 안정적입니다."
+          }
+        ],
+        "summary": "오늘 관찰된 학습 모습은 안정적입니다.",
+        "timeline": {
+          "entries": [
+            {
+              "at": "2026-11-11T09:35:00.000Z",
+              "kind": "study_start"
+            },
+            {
+              "at": "2026-11-11T09:35:00.502Z",
+              "kind": "capture_start"
+            },
+            {
+              "at": "2026-11-11T09:35:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:35:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:35:40.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:36:00.002Z",
+              "kind": "capture_stop"
+            },
+            {
+              "at": "2026-11-11T09:36:00.202Z",
+              "kind": "study_end"
+            },
+            {
+              "at": "2026-11-11T11:05:00.000Z",
+              "kind": "study_start"
+            },
+            {
+              "at": "2026-11-11T11:05:00.502Z",
+              "kind": "capture_start"
+            },
+            {
+              "at": "2026-11-11T11:05:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T11:05:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T11:05:40.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T11:06:00.002Z",
+              "kind": "capture_stop"
+            },
+            {
+              "at": "2026-11-11T11:06:00.202Z",
+              "kind": "study_end"
+            }
+          ]
+        },
+        "content": {
+          "supportingFacts": {
+            "counts": {
+              "capturesReceived": 6,
+              "observationsReceived": 6
+            }
+          }
+        }
+      },
+      {
+        "reportId": "student-report-2437eea7f49fa18e20d2c1bda2078d2ba6394e3ecff12fc059f292c00ae8e552",
+        "revision": 1,
+        "facts": {
+          "studentId": "soeun",
+          "quality": "sufficient"
+        },
+        "findings": [
+          {
+            "kind": "repeated_across_periods",
+            "text": "휴대전화 상호작용이 서로 다른 시간대에 반복됐습니다."
+          }
+        ],
+        "summary": "여러 시간대에 반복된 관찰이 있어 확인이 필요합니다.",
+        "timeline": {
+          "entries": [
+            {
+              "at": "2026-11-11T09:56:00.000Z",
+              "kind": "study_start"
+            },
+            {
+              "at": "2026-11-11T09:56:00.502Z",
+              "kind": "capture_start"
+            },
+            {
+              "at": "2026-11-11T09:56:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:56:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:56:40.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:57:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T09:57:20.002Z",
+              "kind": "capture_stop"
+            },
+            {
+              "at": "2026-11-11T09:57:20.202Z",
+              "kind": "study_end"
+            },
+            {
+              "at": "2026-11-11T11:26:00.000Z",
+              "kind": "study_start"
+            },
+            {
+              "at": "2026-11-11T11:26:00.502Z",
+              "kind": "capture_start"
+            },
+            {
+              "at": "2026-11-11T11:26:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T11:26:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T11:26:40.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T11:27:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T11:27:20.002Z",
+              "kind": "capture_stop"
+            },
+            {
+              "at": "2026-11-11T11:27:20.202Z",
+              "kind": "study_end"
+            }
+          ]
+        },
+        "content": {
+          "supportingFacts": {
+            "counts": {
+              "capturesReceived": 8,
+              "observationsReceived": 8
+            }
+          }
+        }
+      },
+      {
+        "reportId": "student-report-888e45ad3953547a60e7cea4426e6cf405cab54020bdb864f552864b1185ba30",
+        "revision": 1,
+        "facts": {
+          "studentId": "yujin",
+          "quality": "sufficient"
+        },
+        "findings": [],
+        "summary": "관찰 결과를 요약했습니다. 하루 학습 태도를 단정할 근거는 부족합니다.",
+        "timeline": {
+          "entries": [
+            {
+              "at": "2026-11-11T10:03:00.000Z",
+              "kind": "study_start"
+            },
+            {
+              "at": "2026-11-11T10:03:00.502Z",
+              "kind": "capture_start"
+            },
+            {
+              "at": "2026-11-11T10:03:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T10:03:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T10:03:40.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T10:04:00.002Z",
+              "kind": "capture_stop"
+            },
+            {
+              "at": "2026-11-11T10:04:00.202Z",
+              "kind": "study_end"
+            },
+            {
+              "at": "2026-11-11T11:33:00.000Z",
+              "kind": "study_start"
+            },
+            {
+              "at": "2026-11-11T11:33:00.502Z",
+              "kind": "capture_start"
+            },
+            {
+              "at": "2026-11-11T11:33:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T11:33:20.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T11:33:40.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T11:34:00.002Z",
+              "kind": "capture_stop"
+            },
+            {
+              "at": "2026-11-11T11:34:00.202Z",
+              "kind": "study_end"
+            }
+          ]
+        },
+        "content": {
+          "supportingFacts": {
+            "counts": {
+              "capturesReceived": 6,
+              "observationsReceived": 6
+            }
+          }
+        }
+      },
+      {
+        "reportId": "student-report-61f4a462bba767a85d0b2c0f899f4e8680731f02f473668e61e30b20c6aa7b97",
+        "revision": 1,
+        "facts": {
+          "studentId": "yuna",
+          "quality": "limited"
+        },
+        "findings": [
+          {
+            "kind": "limited_observation",
+            "text": "자료가 부족해 하루 종합 판단을 유보합니다."
+          }
+        ],
+        "summary": "자료가 부족해 하루 종합 판단을 유보합니다.",
+        "timeline": {
+          "entries": [
+            {
+              "at": "2026-11-11T06:35:00.000Z",
+              "kind": "study_start"
+            },
+            {
+              "at": "2026-11-11T06:35:00.502Z",
+              "kind": "capture_start"
+            },
+            {
+              "at": "2026-11-11T06:35:00.502Z",
+              "kind": "observation"
+            },
+            {
+              "at": "2026-11-11T06:35:20.002Z",
+              "kind": "capture_stop"
+            },
+            {
+              "at": "2026-11-11T06:35:20.202Z",
+              "kind": "study_end"
+            }
+          ]
+        },
+        "content": {
+          "supportingFacts": {
+            "counts": {
+              "capturesReceived": 1,
+              "observationsReceived": 1
+            }
+          }
+        }
+      }
+    ],
+    "evidenceAvailability": []
+  }
+}

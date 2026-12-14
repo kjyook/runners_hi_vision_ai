@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>학습관 모니터링 · 러너스하이</title>
+  <link rel="stylesheet" href="./board.css">
+  <script src="./board.js" defer></script>
+</head>
+<body>
+  <header class="shell">
+    <div class="brand"><span class="mark" aria-hidden="true">r</span><span>러너스하이</span><span class="division">교사 콘솔</span></div>
+    <a class="link" href="/">일일 보고서 화면 ↗</a>
+  </header>
+  <main class="shell">
+    <section class="intro" aria-labelledby="page-title">
+      <div>
+        <div class="eyebrow"><span class="dot"></span> 시연 학습관 · A 학습실</div>
+        <h1 id="page-title">학습실 모니터링</h1>
+        <p>학생의 사진과 확인 사유를 보고, 좌석을 눌러 하루 기록을 열 수 있습니다.</p>
+      </div>
+      <label class="edition">11월 11일 운영일 <select id="revision" aria-label="보고서 발행본">
+        <option value="2">02:00 보완본</option><option value="1">22:00 최초본</option>
+      </select></label>
+    </section>
+    <nav id="filters" aria-label="학생 상태 필터" hidden></nav>
+    <p id="status" role="status">보고서를 불러오는 중입니다.</p>
+    <section class="tiles" id="tiles" aria-label="좌석별 학생 사진"></section>
+    <footer><span>가상 학생 · 합성 사진</span><span>상태는 선택한 일일 발행본 기준</span></footer>
+  </main>
+  <dialog id="detail" aria-labelledby="detail-title">
+    <div class="dialog-head">
+      <div><p id="detail-seat" class="eyebrow"></p><h2 id="detail-title"></h2></div>
+      <form method="dialog"><button aria-label="상세 닫기" class="close">×</button></form>
+    </div>
+    <div id="detail-body"></div>
+  </dialog>
+</body>
+</html>
