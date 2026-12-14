@@ -56,10 +56,10 @@
 
 ## 기능 전체 완료 기록
 
-- 마지막 통합 workitem과 검증·리뷰 결과 링크: [작업 기록](workitem/wi-01.md)에서 추적
-- 모든 workitem 완료 확인: 병합 확인 전
-- 기능 AC별 최종 충족 여부·남은 제한: 검증과 리뷰 결과는 작업 기록과 PR 참조
-- 부모 세션의 완료 판단·일시·공유 위치: 게시 전
+- 마지막 통합 workitem과 검증·리뷰 결과 링크: [SPEC-042-WI-01](workitem/wi-01.md) · [PR #139](https://github.com/kjyook/runners_hi_vision_ai/pull/139)
+- 모든 workitem 완료 확인: WI-01 완료, develop 병합 확인
+- 기능 AC별 최종 충족 여부·남은 제한: AC-01, AC-02, AC-03 통과. 실제 학생 사진의 정확도는 평가하지 않았다. 보정 적용에는 별도 manifest와 정책 해시 등록이 필요하다.
+- 부모 세션의 완료 판단·일시·공유 위치: 2026-12-14 20:46 KST · develop `6e5e2f4394f028e7687424061ee54c6fc0396edb`에서 검증 대상과 파일 일치 확인
 
 ## 변경 영향과 승인
 
