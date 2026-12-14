@@ -1,0 +1,30 @@
+{
+  "baseCommit": "0c345395624ebc2c0bf06a5f69934a223a51d117",
+  "seed": 20261210,
+  "model": "Apple M5 Pro",
+  "logicalCores": 15,
+  "hostRamBytes": 25769803776,
+  "macOS": "27.2.1",
+  "dockerServer": "29.7.2",
+  "dockerLogicalCores": 15,
+  "dockerRamBytes": 8320815104,
+  "chrome": "158.0.8127.108",
+  "node": "24.19.0",
+  "java": "Homebrew OpenJDK 21.0.11",
+  "mysqlImage": "mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a9a2a6e0108f7ea71b0902",
+  "poolSize": 5,
+  "requestTtlSeconds": 35,
+  "streamsMaxAgeSeconds": 45,
+  "simultaneousPhotos": 4,
+  "idleSettleSeconds": 60,
+  "idleSampleSeconds": 300,
+  "idleRounds": 3,
+  "timezone": "Asia/Seoul",
+  "nodeFunctionalPilot": "24.22.3",
+  "fleetBaseJpegBytes": 199997,
+  "fleetPerDeviceJpegBytesRange": [
+    200022,
+    200024
+  ],
+  "fleetUniqueDigests": 256
+}

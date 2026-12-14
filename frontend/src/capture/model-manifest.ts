@@ -1,4 +1,5 @@
 import { behaviorV15AssetPins, behaviorV15Model } from "./behavior-v15-policy.ts";
+import { deskMarginModel } from "./desk-resting-policy.ts";
 import { captureJsonSnapshot } from "./transport.ts";
 import type { ModelProvenance } from "@runners-high/contracts";
 
@@ -21,13 +22,18 @@ function path(value: unknown): value is string {
     && value.split("/").slice(1).every(p => p !== "" && p !== "." && p !== "..");
 }
 export function isStudyModelPath(value: unknown): value is string { return path(value); }
+function knownBehavior(value: unknown) {
+  return keys(value, Object.keys(behaviorV15Model)) &&
+    [behaviorV15Model, deskMarginModel].some(model =>
+      Object.entries(model).every(([name, expected]) => value[name] === expected));
+}
 export function validateStudentModelManifest(input: unknown): StudentModelManifest {
   try {
     const v = captureJsonSnapshot(input);
     if (!keys(v,["schemaVersion","manifestVersion","researchOnly","behavior","provider","assets","limits","focus"])
       || v.schemaVersion !== 1 || v.researchOnly !== true || v.provider !== "wasm"
       || typeof v.manifestVersion !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(v.manifestVersion) || /[^A-Za-z0-9._:-]/.test(v.manifestVersion)
-      || !keys(v.behavior,Object.keys(behaviorV15Model)) || Object.entries(behaviorV15Model).some(([k,val]) => (v.behavior as Record<string,unknown>)[k] !== val)
+      || !knownBehavior(v.behavior)
       || !keys(v.assets,["model","runtimeModule","runtimeLoader","runtimeWasm"])
       || !keys(v.limits,["maxImageBytes","maxImagePixels","prepareTimeoutMs","inferenceTimeoutMs"])
       || !Object.values(v.limits).every(x => typeof x === "number" && Number.isSafeInteger(x) && x > 0)

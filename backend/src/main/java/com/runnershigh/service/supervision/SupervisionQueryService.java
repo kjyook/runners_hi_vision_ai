@@ -11,7 +11,6 @@ import com.runnershigh.service.supervision.SupervisionRepository.StudySession;
 import com.runnershigh.service.supervision.engine.BehaviorProgress;
 import com.runnershigh.service.supervision.engine.MonitoringEngine;
 import com.runnershigh.service.supervision.engine.MonitoringStatus;
-import com.runnershigh.service.supervision.engine.Observation;
 import com.runnershigh.service.supervision.engine.StudyFactors;
 import com.runnershigh.service.supervision.metrics.FocusMetrics;
 import com.runnershigh.service.supervision.metrics.FocusMetrics.Frame;
@@ -111,7 +110,7 @@ public class SupervisionQueryService {
             if (rows.isEmpty()) return SupervisionResult.notFound();
             Instant dayStart = StudyMetrics.dayRange(LocalDate.ofInstant(now, StudyMetrics.ZONE))[0];
             List<Frame> frames = repo.appliedSamples(facilityId, studentId, dayStart, now).stream()
-                    .map(s -> new Frame(s.capturedAt(), s.frameState())).toList();
+                    .map(Sample::scoringFrame).toList();
             Map<String, Object> body = base(now);
             body.put("student", rows.get(0));
             body.put("timeline", timeline(frames, dayStart, now));
@@ -184,7 +183,7 @@ public class SupervisionQueryService {
             List<String> ids = v.filter(repo.classroomStudentIds(c.classroomId()));
             Map<String, List<Frame>> byStudent = new HashMap<>();
             for (StudentSample x : repo.appliedSamples(facilityId, ids, now.minus(Duration.ofMinutes(10)), now))
-                byStudent.computeIfAbsent(x.studentId(), k -> new ArrayList<>()).add(new Frame(x.sample().capturedAt(), x.sample().frameState()));
+                byStudent.computeIfAbsent(x.studentId(), k -> new ArrayList<>()).add(x.sample().scoringFrame());
             List<Double> rates = new ArrayList<>();
             for (List<Frame> f : byStudent.values()) {
                 Double r = FocusMetrics.focusRate(f, now.minus(Duration.ofMinutes(10)), now, REPORT_INTERVAL);
@@ -204,7 +203,7 @@ public class SupervisionQueryService {
         Instant dayStart = StudyMetrics.dayRange(LocalDate.ofInstant(now, StudyMetrics.ZONE))[0];
         Map<String, List<Frame>> byStudent = new HashMap<>();
         for (StudentSample x : repo.appliedSamples(facilityId, ids, dayStart, now))
-            byStudent.computeIfAbsent(x.studentId(), k -> new ArrayList<>()).add(new Frame(x.sample().capturedAt(), x.sample().frameState()));
+            byStudent.computeIfAbsent(x.studentId(), k -> new ArrayList<>()).add(x.sample().scoringFrame());
         List<Map<String, Object>> out = new ArrayList<>();
         for (int h = 8; h < 22; h += 2) {
             Instant from = dayStart.plus(Duration.ofHours(h)), to = from.plus(Duration.ofHours(2));
@@ -263,7 +262,7 @@ public class SupervisionQueryService {
         Map<String, List<Frame>> currentFrames = new HashMap<>();
         for (StudentSample s : repo.appliedSamples(facilityId, found, dayStart, now)) {
             Sample sample = s.sample();
-            Frame frame = new Frame(sample.capturedAt(), sample.frameState());
+            Frame frame = sample.scoringFrame();
             frames.computeIfAbsent(s.studentId(), k -> new ArrayList<>()).add(frame);
             StudySession session = sessions.get(s.studentId());
             if (session != null && session.sessionId().equals(sample.sessionId())) {
@@ -308,14 +307,14 @@ public class SupervisionQueryService {
         return m;
     }
 
-    /** 재석이 확인된 판단 보류 프레임에는 화면에만 재석을 표시한다. */
+    /** 몰입률 계산과 별개로 재석 라벨은 원래 프레임 상태를 기준으로 표시한다. */
     private static String label(String sessionState, MonitoringStatus status, FrameState last, StudyFactors observed) {
         if (!"active".equals(sessionState) && !"paused".equals(sessionState)) return "INACTIVE";
         if ("paused".equals(sessionState)) return "PAUSED";
         if (status == MonitoringStatus.CHECK_REQUIRED) return "CHECK_NEEDED";
         if (last == null) return null;
         if (last == FrameState.UNDETERMINED) {
-            return observed != null && observed.personVisible() == Observation.YES ? "PRESENT" : "CHECK_NEEDED";
+            return FocusMetrics.presentOnly(last, observed) ? "PRESENT" : "CHECK_NEEDED";
         }
         return last.name();
     }
@@ -411,6 +410,6 @@ public class SupervisionQueryService {
     }
 
     static List<Frame> frames(List<Sample> samples) {
-        return samples.stream().map(s -> new Frame(s.capturedAt(), s.frameState())).toList();
+        return samples.stream().map(Sample::scoringFrame).toList();
     }
 }

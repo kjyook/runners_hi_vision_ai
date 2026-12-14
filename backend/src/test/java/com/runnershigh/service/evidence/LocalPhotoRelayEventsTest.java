@@ -33,6 +33,7 @@ class LocalPhotoRelayEventsTest {
         try {
             var first = owner("first");
             var second = owner("second");
+            assertThat(events.photoRequested(first)).isFalse();
             var firstWoken = new CountDownLatch(1);
             var secondWoken = new CountDownLatch(1);
             events.subscribe(first, 60_000, () -> {
@@ -44,13 +45,13 @@ class LocalPhotoRelayEventsTest {
                 return true;
             });
 
-            events.photoRequested(first);
+            assertThat(events.photoRequested(first)).isTrue();
             assertThat(firstWoken.await(2, TimeUnit.SECONDS)).isTrue();
             assertThat(secondWoken.getCount()).isEqualTo(1);
             await().untilAsserted(() ->
                     assertThat(events.subscribe(first, 60_000, () -> true).getTimeout()).isEqualTo(45_000L));
 
-            events.photoRequested(second);
+            assertThat(events.photoRequested(second)).isTrue();
             assertThat(secondWoken.await(2, TimeUnit.SECONDS)).isTrue();
         } finally {
             events.stop();
@@ -69,7 +70,7 @@ class LocalPhotoRelayEventsTest {
 
         events.stop();
         events.stop();
-        events.photoRequested(first);
+        assertThat(events.photoRequested(first)).isFalse();
 
         assertThatExceptionOfType(LocalPhotoRelay.Failure.class)
                 .isThrownBy(() -> events.subscribe(first, 60_000, () -> true))

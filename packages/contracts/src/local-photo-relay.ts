@@ -22,8 +22,7 @@ export type LocalPhotoRelaySource = (ReportPhotoContext & { readonly kind: "repo
 
 export type LocalPhotoRelayRequest =
   | (LocalPhotoRelaySource & { readonly evidenceId: string })
-  | (ReportPhotoContext & { readonly kind: "timeline"; readonly segment: number; readonly at: string })
-  | { readonly kind: "live"; readonly facilityId: string; readonly studentId: string; readonly after?: string };
+  | (ReportPhotoContext & { readonly kind: "timeline" | "observation"; readonly segment: number; readonly at: string });
 
 export interface LocalPhotoRelayWindow {
   readonly sessionId: string;

@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.UUID;
 import java.util.concurrent.Semaphore;
 import org.springframework.beans.factory.annotation.Value;
@@ -28,6 +29,8 @@ final class LocalPhotoRelay {
     private final Duration offerLease;
     private final LinkedHashMap<String, Ticket> tickets = new LinkedHashMap<>();
     private final Semaphore uploads = new Semaphore(4);
+    private final LinkedHashSet<Ticket> waitingForSlot = new LinkedHashSet<>();
+    private final LocalPhotoRelayEvents events;
 
     static final class Failure extends RuntimeException {
         final int status;
@@ -69,7 +72,7 @@ final class LocalPhotoRelay {
     }
 
     LocalPhotoRelay(Clock clock, @Value("${rhv.local-photos.request-ttl:35s}") Duration wait,
-                    @Value("${rhv.local-photos.offer-lease:8s}") Duration offerLease) {
+                    @Value("${rhv.local-photos.offer-lease:8s}") Duration offerLease, LocalPhotoRelayEvents events) {
         if (wait.compareTo(Duration.ofSeconds(2)) < 0 || wait.compareTo(Duration.ofSeconds(60)) > 0) {
             throw new IllegalArgumentException("Local photo relay request TTL must be between 2s and 60s");
         }
@@ -79,6 +82,7 @@ final class LocalPhotoRelay {
         this.clock = clock;
         this.wait = wait;
         this.offerLease = offerLease;
+        this.events = events;
     }
 
     synchronized Ticket create(AccountPrincipal admin, HttpSession session, LocalPhotoRelayTargets.Request source,
@@ -125,7 +129,11 @@ final class LocalPhotoRelay {
         releaseExpiredOffers();
         if (!waiting(ticket) || ticket.uploading) return false;
         if (ticket.offeredUntil != null) return true;
-        if (!uploads.tryAcquire()) return false;
+        if (!uploads.tryAcquire()) {
+            waitingForSlot.add(ticket);
+            return false;
+        }
+        waitingForSlot.remove(ticket);
         var deadline = clock.instant().plus(offerLease);
         ticket.offeredUntil = deadline.isBefore(ticket.expiresAt) ? deadline : ticket.expiresAt;
         return true;
@@ -144,6 +152,11 @@ final class LocalPhotoRelay {
         if (ticket.offeredUntil == null) return;
         ticket.offeredUntil = null;
         uploads.release();
+        // A notice prompts a normal poll. Never hold the permit for a disconnected tablet.
+        while (!waitingForSlot.isEmpty()) {
+            var next = waitingForSlot.removeFirst();
+            if (waiting(next) && events.photoRequested(next.photo.owner())) break;
+        }
     }
 
     synchronized Ticket waiting(String id) {
@@ -168,6 +181,7 @@ final class LocalPhotoRelay {
 
     synchronized boolean complete(Ticket ticket, ResponseEntity<?> response) {
         if (tickets.get(ticket.id) != ticket || ticket.view == null || ticket.delivering) return false;
+        waitingForSlot.remove(ticket);
         ticket.delivering = true;
         ticket.viewSession = null;
         return ticket.view.setResult(response);
@@ -192,6 +206,7 @@ final class LocalPhotoRelay {
     }
 
     private synchronized void close(Ticket ticket) {
+        waitingForSlot.remove(ticket);
         tickets.remove(ticket.id, ticket);
         ticket.viewSession = null;
         // A cancelled socket may still be reading. Keep its slot until that request unwinds.

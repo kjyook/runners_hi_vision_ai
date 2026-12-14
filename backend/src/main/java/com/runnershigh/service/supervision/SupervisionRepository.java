@@ -5,6 +5,8 @@ import com.runnershigh.service.supervision.engine.Behavior;
 import com.runnershigh.service.supervision.engine.MonitoringSnapshot;
 import com.runnershigh.service.supervision.engine.Observation;
 import com.runnershigh.service.supervision.engine.StudyFactors;
+import com.runnershigh.service.supervision.metrics.FocusMetrics;
+import com.runnershigh.service.supervision.metrics.FocusMetrics.Frame;
 import com.runnershigh.service.supervision.metrics.FocusMetrics.FrameState;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -172,6 +174,9 @@ public class SupervisionRepository {
 
     public record Sample(String reportId, String sessionId, Instant capturedAt, Instant receivedAt, boolean analysisOk,
                          StudyFactors factors, FrameState frameState, String evidenceRef, String outcome) {
+        public Frame scoringFrame() {
+            return new Frame(capturedAt, FocusMetrics.scoringState(frameState, analysisOk ? factors : null));
+        }
     }
 
     record DeliveryKey(String facilityId, String studentId, String reportId) {}

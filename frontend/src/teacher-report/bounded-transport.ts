@@ -4,7 +4,7 @@ import { isServiceId, isServiceInstant, isServiceRecord, hasServiceKeys,
 import type { BoundedReportIndexPage, BoundedReportDetail, BoundedReportTarget, EndReportDetail, EndReportIndex } from "@runners-high/contracts";
 import type { DayTarget, ReadFailure, StudentTarget } from "./contract.ts";
 export const BOUNDED_REPORT_READ_MAX_BYTES=8_388_608;
-const dayTimelineView = { "X-RHV-Report-View": "day-timeline-v1" };
+const dayTimelineView = { "X-RHV-Report-View": "day-timeline-v1", "X-RHV-Report-Observations": "1" };
 export interface BoundedPageQuery extends DayTarget { facilityRevision?:number; facilityReportId?:string; afterStudentId?:string; limit?:number; }
 export type BoundedStudentQuery=Omit<BoundedReportTarget,"facilityRevision">&{facilityRevision?:number};
 export type BoundedReadFailure={status:ReadFailure;reason?:string;directoryVersion?:string};

@@ -61,11 +61,13 @@ final class LocalPhotoRelayEvents {
         }
     }
 
-    void photoRequested(LocalPhotoRelayTargets.Owner owner) {
+    // True means a subscription was present. Authorization and delivery run on the writer.
+    boolean photoRequested(LocalPhotoRelayTargets.Owner owner) {
         var stream = subscriptions.get(owner);
-        if (stream == null || stopping) return;
+        if (stream == null || stopping) return false;
         stream.pending().set(true);
         dispatch(stream);
+        return true;
     }
 
     private void dispatch(Subscription stream) {

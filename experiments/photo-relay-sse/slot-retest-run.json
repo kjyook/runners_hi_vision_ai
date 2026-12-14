@@ -1,0 +1,34 @@
+{
+  "phase": "retest",
+  "commit": "0c345395624ebc2c0bf06a5f69934a223a51d117",
+  "seed": 20261210,
+  "started": "2026-12-11T00:23:57.409148+09:00",
+  "plan": [
+    {
+      "n": 64,
+      "mode": "sse",
+      "k": 10,
+      "slow": true
+    },
+    {
+      "n": 256,
+      "mode": "sse",
+      "k": 10,
+      "slow": false
+    },
+    {
+      "n": 64,
+      "mode": "sse",
+      "k": 10,
+      "slow": false
+    },
+    {
+      "n": 256,
+      "mode": "sse",
+      "k": 10,
+      "slow": true
+    }
+  ],
+  "stopped": "2026-12-11T00:35:15.123893+09:00",
+  "exit": 0
+}

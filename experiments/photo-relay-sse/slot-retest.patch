@@ -1,0 +1,304 @@
+diff --git a/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelay.java b/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelay.java
+--- a/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelay.java
++++ b/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelay.java
+@@ -6,6 +6,7 @@
+ import java.time.Duration;
+ import java.time.Instant;
+ import java.util.LinkedHashMap;
++import java.util.LinkedHashSet;
+ import java.util.UUID;
+ import java.util.concurrent.Semaphore;
+ import org.springframework.beans.factory.annotation.Value;
+@@ -28,6 +29,20 @@
+     private final Duration offerLease;
+     private final LinkedHashMap<String, Ticket> tickets = new LinkedHashMap<>();
+     private final Semaphore uploads = new Semaphore(4);
++
++    private final LinkedHashSet<Ticket> waitingForSlot = new LinkedHashSet<>();
++    private LocalPhotoRelayEvents events;
++    private boolean wakeOnRelease = true;
++
++    @org.springframework.beans.factory.annotation.Autowired
++    void attachEvents(LocalPhotoRelayEvents events) { this.events = events; }
++
++    // Only the isolated test harness switches behavior between completed batches.
++    synchronized void setStudyVariant(boolean enabled) {
++        if (!tickets.isEmpty()) throw new IllegalStateException("unfinished photo requests");
++        waitingForSlot.clear();
++        wakeOnRelease = enabled;
++    }
+
+     static final class Failure extends RuntimeException {
+         final int status;
+@@ -126,9 +141,11 @@
+         if (!waiting(ticket) || ticket.uploading) return false;
+         if (ticket.offeredUntil != null) return true;
+         if (!uploads.tryAcquire()) {
++            if (wakeOnRelease && events != null) waitingForSlot.add(ticket);
+             PhotoRelayBenchMeters.mark("full", ticket);
+             return false;
+         }
++        waitingForSlot.remove(ticket);
+         PhotoRelayBenchMeters.mark("offered", ticket);
+         var deadline = clock.instant().plus(offerLease);
+         ticket.offeredUntil = deadline.isBefore(ticket.expiresAt) ? deadline : ticket.expiresAt;
+@@ -148,6 +165,14 @@
+         if (ticket.offeredUntil == null) return;
+         ticket.offeredUntil = null;
+         uploads.release();
++        // Each free slot sends at most one notice. No permit is held for an offline device.
++        var queued = waitingForSlot.iterator();
++        while (queued.hasNext()) {
++            var next = queued.next();
++            queued.remove();
++            if (waiting(next) && !next.uploading && next.offeredUntil == null
++                    && events.wakeIfConnected(next.photo.owner())) break;
++        }
+         PhotoRelayBenchMeters.mark("released", ticket);
+     }
+
+@@ -197,6 +222,7 @@
+     }
+
+     private synchronized void close(Ticket ticket) {
++        waitingForSlot.remove(ticket);
+         tickets.remove(ticket.id, ticket);
+         ticket.viewSession = null;
+         // A cancelled socket may still be reading. Keep its slot until that request unwinds.
+diff --git a/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelayEvents.java b/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelayEvents.java
+--- a/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelayEvents.java
++++ b/backend/src/main/java/com/runnershigh/service/evidence/LocalPhotoRelayEvents.java
+@@ -63,13 +63,15 @@
+     }
+
+     void photoRequested(LocalPhotoRelayTargets.Owner owner) {
++        wakeIfConnected(owner);
++    }
++
++    boolean wakeIfConnected(LocalPhotoRelayTargets.Owner owner) {
+         var stream = subscriptions.get(owner);
+-        if (stream == null || stopping) {
+-            PhotoRelayBenchMeters.noSubscriber.increment();
+-            return;
+-        }
++        if (stream == null || stopping) return false;
+         stream.pending().set(true);
+         dispatch(stream);
++        return true;
+     }
+
+     private void dispatch(Subscription stream) {
+@@ -91,7 +93,6 @@
+         try {
+             if (!current(stream) || !stream.pending().getAndSet(false)) return;
+             if (!stream.authorized().getAsBoolean()) {
+-                PhotoRelayBenchMeters.invalidGrant.increment();
+                 close(stream);
+                 return;
+             }
+diff --git a/backend/src/main/java/com/runnershigh/service/evidence/PhotoRelayBenchMeters.java b/backend/src/main/java/com/runnershigh/service/evidence/PhotoRelayBenchMeters.java
+--- a/backend/src/main/java/com/runnershigh/service/evidence/PhotoRelayBenchMeters.java
++++ b/backend/src/main/java/com/runnershigh/service/evidence/PhotoRelayBenchMeters.java
+@@ -10,8 +10,6 @@
+ final class PhotoRelayBenchMeters {
+     static final AtomicInteger streams = new AtomicInteger();
+     static final LongAdder missed = new LongAdder();
+-    static final LongAdder noSubscriber = new LongAdder();
+-    static final LongAdder invalidGrant = new LongAdder();
+     private static final List<Map<String,Object>> events = new ArrayList<>();
+     private static final java.util.TreeMap<Long,Integer> queueUs = new java.util.TreeMap<>();
+     static boolean recording;
+diff --git a/backend/src/test/java/com/runnershigh/service/evidence/PhotoRelayStudyMysqlTest.java b/backend/src/test/java/com/runnershigh/service/evidence/PhotoRelayStudyMysqlTest.java
+--- a/backend/src/test/java/com/runnershigh/service/evidence/PhotoRelayStudyMysqlTest.java
++++ b/backend/src/test/java/com/runnershigh/service/evidence/PhotoRelayStudyMysqlTest.java
+@@ -45,10 +45,11 @@
+     @Autowired PasswordEncoder encoder;
+     @Autowired HikariDataSource pool;
+     @Autowired LocalPhotoRelayEvents studyEvents;
++    @Autowired LocalPhotoRelay measuredRelay;
+     static final JsonMapper JSON=JsonMapper.builder().build();
+     static final com.sun.management.OperatingSystemMXBean OS=(com.sun.management.OperatingSystemMXBean)ManagementFactory.getOperatingSystemMXBean();
+     private volatile ConcurrentSkipListMap<Long,LongAdder> waits;
+-    private long t0, cpu0, mysql0, q0, missed0, noSubscriber0, invalidGrant0;
++    private long t0, cpu0, mysql0, q0, missed0;
+     private Connection monitor;
+     private org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext recoveryServer;
+     private int recoveryPort;
+@@ -100,7 +101,7 @@
+     private Map<String,Object> boundary(boolean start) throws Exception {
+         if(start){
+             PhotoRelayBenchMeters.begin();waits=new ConcurrentSkipListMap<>();
+-            missed0=PhotoRelayBenchMeters.missed.sum();noSubscriber0=PhotoRelayBenchMeters.noSubscriber.sum();invalidGrant0=PhotoRelayBenchMeters.invalidGrant.sum();
++            missed0=PhotoRelayBenchMeters.missed.sum();
+             mysql0=mysqlCpu();cpu0=OS.getProcessCpuTime();q0=questions();t0=System.nanoTime();
+             return Map.of("streams",PhotoRelayBenchMeters.streams.get());
+         }
+@@ -114,7 +115,6 @@
+         var ps=new ProcessBuilder("/bin/ps","-o","rss=","-p",String.valueOf(ProcessHandle.current().pid())).start();
+         rc.put("rssBytes",Long.parseLong(new String(ps.getInputStream().readAllBytes()).trim())*1024L);
+         rc.put("streams",PhotoRelayBenchMeters.streams.get());rc.put("notifyFailures",PhotoRelayBenchMeters.missed.sum()-missed0);
+-        rc.put("noSubscribedOwner",PhotoRelayBenchMeters.noSubscriber.sum()-noSubscriber0);rc.put("notAuthorizedToWake",PhotoRelayBenchMeters.invalidGrant.sum()-invalidGrant0);
+         rc.put("dbAcquireMsHistogram",bins);rc.put("notificationQueueUsHistogram",PhotoRelayBenchMeters.queueHistogram());rc.put("offerEvents",PhotoRelayBenchMeters.finish());return rc;
+     }
+     @Test void runStudy() throws Exception {
+@@ -145,6 +145,11 @@
+                     if(m.path("op").asText().equals("seed")){
+                         for(var entry:m.path("owners"))seedPhoto(entry.path("student").asText(),entry.path("device").asText());
+                         result=Map.of("seeded",count);
++                    } else if(m.path("op").asText().equals("variant")){
++                        boolean enabled=m.path("enabled").asBoolean();
++                        org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(3)).ignoreException(IllegalStateException.class)
++                                .until(() -> { measuredRelay.setStudyVariant(enabled); return true; });
++                        result=Map.of("ok",true);
+                     } else if(m.path("op").asText().equals("groupClosed")){
+                         studyEvents.completeForStudy();result=Map.of("closed",true);
+                     } else if(m.path("op").asText().equals("clean") && recovery){
+diff --git a/backend/src/test/java/com/runnershigh/service/evidence/LocalPhotoRelayTest.java b/backend/src/test/java/com/runnershigh/service/evidence/LocalPhotoRelayTest.java
+--- a/backend/src/test/java/com/runnershigh/service/evidence/LocalPhotoRelayTest.java
++++ b/backend/src/test/java/com/runnershigh/service/evidence/LocalPhotoRelayTest.java
+@@ -74,6 +74,40 @@
+         relay.endUpload(ticket, false);
+     }
+
++    @Test
++    void releasingASlotWakesOneStillWaitingOwnerInOrder() {
++        var clock = new AdvanceableClock();
++        var relay = new LocalPhotoRelay(clock, Duration.ofSeconds(35), Duration.ofSeconds(8));
++        var events = org.mockito.Mockito.mock(LocalPhotoRelayEvents.class);
++        org.mockito.Mockito.when(events.wakeIfConnected(org.mockito.ArgumentMatchers.any())).thenReturn(true);
++        relay.attachEvents(events);
++        var admin = new AccountPrincipal("admin", "admin", 1, clock.instant());
++        var session = new MockHttpSession();
++        var tickets = new ArrayList<LocalPhotoRelay.Ticket>();
++        for (int i = 0; i < 7; i++) {
++            var owner = new LocalPhotoRelayTargets.Owner("facility", "student-" + i, "device-" + i);
++            var photo = new LocalPhotoRelayTargets.Photo(owner, "capture", null, clock.instant().toString(), null, null);
++            var request = new LocalPhotoRelayTargets.Request("facility", owner.studentId(), "alert", "capture", null, null, null, "alert");
++            var ticket = relay.create(admin, session, request, photo);
++            relay.waitForPhoto(ticket, session);
++            tickets.add(ticket);
++            assertThat(relay.reserveOffer(ticket)).isEqualTo(i < 4);
++        }
++        assertThat(relay.reserveOffer(tickets.get(5))).isFalse();
++        relay.cancel(tickets.get(4));
++
++        for (int i = 0; i < 2; i++) {
++            var offered = tickets.get(i);
++            assertThat(relay.startUpload(offered)).isTrue();
++            relay.cancel(offered);
++            relay.endUpload(offered, false);
++            var next = tickets.get(5 + i);
++            org.mockito.Mockito.verify(events).wakeIfConnected(next.photo.owner());
++            org.mockito.Mockito.verifyNoMoreInteractions(events);
++            assertThat(relay.reserveOffer(next)).isTrue();
++        }
++    }
++
+     private static final class AdvanceableClock extends Clock {
+         private Instant now = Instant.parse("2026-12-03T00:00:00Z");
+         @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+diff --git a/experiments/photo-relay-sse/fleet.mjs b/experiments/photo-relay-sse/fleet.mjs
+--- a/experiments/photo-relay-sse/fleet.mjs
++++ b/experiments/photo-relay-sse/fleet.mjs
+@@ -73,7 +73,7 @@
+   }
+   async events(generation){
+     while(this.active&&this.generation===generation){
+-      while(this.active&&(this.networkBackAt>now()||this.endingCleanly))await sleep(20);
++      while(this.active&&this.networkBackAt>now())await sleep(40);
+       if(!this.active||generation!==this.generation)return;
+       let gap=1000;
+       this.aborter=new AbortController();
+@@ -88,7 +88,7 @@
+             let i;while((i=buf.indexOf('\n\n'))>=0){const msg=buf.slice(0,i);buf=buf.slice(i+2);if(msg.includes('event:photo-request')&&msg.includes('data:ready'))this.wake();}
+           }
+         }
+-      }catch(e){if(!this.active||this.generation!==generation)return;if(e.name!=='AbortError'&&recording)stats.openErrors++;gap=e.name==='AbortError'&&recoveryCycle?.op==='clean'?0:7000+this.rng()*2000;}
++      }catch(e){if(!this.active||this.generation!==generation)return;if(e.name!=='AbortError'&&recording)stats.openErrors++;gap=7000+this.rng()*2000;}
+       const next=Date.now()+gap;
+       while(this.active&&this.generation===generation&&Date.now()<next)await sleep(Math.min(200,next-Date.now()));
+     }
+@@ -143,7 +143,7 @@
+ }
+ async function windowEnd(start){
+  recording=false;const elapsedMs=now()-start.start;
+- return {startedAtEpochMs:start.start,elapsedMs,http:{...stats},errorStatus:{...statusCounts},streamsAtStart:start.server.streams,server:await control('stop')};
++ return {elapsedMs,http:{...stats},errorStatus:{...statusCounts},streamsAtStart:start.server.streams,server:await control('stop')};
+ }
+ const admins=[new Client('admin1'),new Client('admin2')];
+ const smallCalibration=process.env.RHV_PHOTO_REFERENCE_SMALL==='1';
+@@ -163,8 +163,8 @@
+  for(let i=0;i<n;i++){const at=startTime+spread*i/n;await sleep(Math.max(0,at-now()));current[i].start(mode);}
+  await until(()=>current.every(t=>t.polled>0&&(mode!=='sse'||t.opened>0)),85000);
+ }
+-async function photoRound(n,mode,k,repeat,phase,slow=false){
+- const group=shuffle([...current]).slice(0,k);
++async function photoRound(n,mode,k,repeat,phase,slow=false,variant=null,pairSeed=null){
++ const group=shuffle([...current],pairSeed===null?sequence:random(pairSeed)).slice(0,k);
+  const items=group.map((t,index)=>({t,index,admin:admins[index%2],pollTimes:[]}));
+  const byName=new Map(items.map(e=>[e.t.name,e]));activeBatch={byName,slow};
+  const start=await windowStart();const launch=now();
+@@ -192,25 +192,34 @@
+     const retry=release&&e.pollTimes.find(v=>v>=release.ms);
+     return retry===undefined?[]:[retry-release.ms];
+    });
+-   return {ordinal:e.index,student:e.t.name,...(phase==='recovery'?{createdAt:e.clicked,acceptedAt:e.accepted}:{}),jpegBytes:e.t.bytes.length,offerRank:offered.indexOf(e.id)+1,created:e.createStatus,view:e.viewStatus,
+-    totalMs:e.received&&e.received-e.clicked,discoveryMs:e.found&&e.found-e.clicked,requestPostMs:e.accepted&&e.accepted-e.clicked,
+-    acceptToDiscoveryMs:e.found&&e.accepted&&e.found-e.accepted,discoveryToUploadAckMs:e.ack&&e.found&&e.ack-e.found,
+-    discoveryToReadMs:e.received&&e.found&&e.received-e.found,uploadStatus:e.uploadStatus,uploads:e.uploads??0,
++   return {ordinal:e.index,student:e.t.name,jpegBytes:e.t.bytes.length,offerRank:offered.indexOf(e.id)+1,created:e.createStatus,view:e.viewStatus,
++    totalMs:e.received&&e.received-e.clicked,discoveryMs:e.found&&e.found-e.clicked,uploadStatus:e.uploadStatus,uploads:e.uploads??0,
+     exact:e.exact??false,slotDenials:misses.length,releaseToNextPollMs:waits};
+  });
+- await write({phase,n,mode,k,repeat,slow,baseBytes:base.length,launch,groupMs:Math.max(0,...items.map(e=>e.received??launch))-launch,timing,...obs});
++ await write({phase,n,mode,k,repeat,slow,variant,pairSeed,baseBytes:base.length,launch,groupMs:Math.max(0,...items.map(e=>e.received??launch))-launch,timing,...obs});
+ }
+ try{
+  const phase=process.env.RHV_PHOTO_PHASE;
+  const modes=['baseline','oneSecond','sse'];
+- if(phase==='priority'||phase==='active'||phase==='calibration'||phase==='retest'){
++ if(phase==='retest'){
++   for(const {n,mode,k,slow} of JSON.parse(process.env.RHV_PHOTO_PLAN)){
++     await switchGroup(n,mode);
++     for(let r=0;r<10;r++){
++       const pairSeed=seed+n*1000+(slow?100:0)+r;
++       for(const enabled of shuffle([true,false])){
++         await control('variant',{enabled});
++         await photoRound(n,mode,k,r+1,phase,slow,enabled?'queue':'original',pairSeed);
++       }
++     }
++   }
++ }else if(phase==='priority'||phase==='active'||phase==='calibration'){
+    const plan=JSON.parse(process.env.RHV_PHOTO_PLAN);
+    for(const {n,mode,k,repeats,slow=false} of plan){
+      await switchGroup(n,mode);await sleep(500);
+      const offsets=random(seed);
+      for(let r=0;r<repeats;r++){
+        if(n===1&&k===1)await sleep(Math.floor(offsets()*9001));
+-       await photoRound(n,mode,k,r+1,smallCalibration?'calibration-small':process.env.RHV_PHOTO_EXTRA_LABEL||phase,slow);
++       await photoRound(n,mode,k,r+1,smallCalibration?'calibration-small':phase,slow);
+      }
+    }
+  }else if(phase==='recovery'){
+@@ -221,20 +230,13 @@
+      await sleep(Math.max(0,tablets[0].lastOpen+wait-now()));
+      const cycle={op,repeat:i+1,wait,attempts:[],status:[],ioFailures:0};
+      recoveryCycle=cycle;cycle.trigger=now();
+-     if(op==='clean'){
+-       tablets[0].endingCleanly=true;
+-       tablets[0].aborter?.abort();
+-     }
+      if(op==='offline')tablets[0].networkBackAt=cycle.trigger+5000;
+      cycle.operation=await control(op==='offline'?'clean':op);
+-     tablets[0].endingCleanly=false;
+      cycle.photoStarted=now();
+      await photoRound(1,'sse',1,i+1,phase);
+      await until(()=>Boolean(cycle.open),65000);
+      cycle.photoDone=rows.at(-1).timing[0].totalMs;
+-     const photo=rows.at(-1).timing[0];
+-     cycle.photoStarted=photo.createdAt;cycle.photoAccepted=photo.acceptedAt;
+-     cycle.pendingAtReconnect=cycle.photoAccepted!=null && cycle.photoAccepted<cycle.open;
++     cycle.pendingAtReconnect=cycle.photoStarted<cycle.open;
+      cycle.delivered=rows.at(-1).timing[0].exact;
+      await appendFile(resolve(dir,'recovery.ndjson'),JSON.stringify(cycle)+'\n');recoveryCycle=null;
+    }

@@ -4,6 +4,7 @@ import com.runnershigh.service.supervision.engine.Behavior;
 import com.runnershigh.service.supervision.engine.StudyFactors;
 import com.runnershigh.service.supervision.engine.FrameClassifier;
 import com.runnershigh.service.supervision.engine.FrameStatus;
+import com.runnershigh.service.supervision.engine.Observation;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -28,7 +29,7 @@ public final class FocusMetrics {
     /** 프레임 한 장의 상태 */
     public enum FrameState {
         FOCUSED, LYING_DOWN, PHONE_USAGE, ABSENCE,
-        /** 애매(손 미검출)·unknown·분석 불가 — 몰입률 분모에서 뺀다 */
+        /** 보관 시 판단 보류. 재석이 확인된 경우만 조회 집계에서 몰입으로 전환한다. */
         UNDETERMINED;
 
         public boolean nonFocused() {
@@ -59,6 +60,15 @@ public final class FocusMetrics {
             return FrameState.LYING_DOWN;
         }
         return c.detected().isEmpty() && c.undetermined().isEmpty() ? FrameState.FOCUSED : FrameState.UNDETERMINED;
+    }
+
+    public static boolean presentOnly(FrameState state, StudyFactors factors) {
+        return state == FrameState.UNDETERMINED && factors != null && factors.personVisible() == Observation.YES;
+    }
+
+    /** 재석이 확인되고 감지된 이탈·폰 사용·엎드림이 없으면 몰입 관찰로 집계한다. */
+    public static FrameState scoringState(FrameState state, StudyFactors factors) {
+        return presentOnly(state, factors) ? FrameState.FOCUSED : state;
     }
 
     /**
