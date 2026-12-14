@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash, randomUUID } from "node:crypto";
 import { behaviorV15AssetPins, behaviorV15Model, behaviorV15PolicyJson } from "../../frontend/src/capture/behavior-v15-policy.ts";
+import { deskMarginModel, decisionPolicyJson } from "../../frontend/src/capture/desk-resting-policy.ts";
 import { validateStudentModelManifest } from "../../frontend/src/capture/model-manifest.ts";
 
 const workspaceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -30,7 +31,7 @@ const safeVersion = value => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-
 export function parseStudentModelAssetArgs(argv) {
   try {
     if (!Array.isArray(argv) || argv.length % 2 !== 0) failure("invalid_asset_arguments");
-    const names = { "--source-root": "sourceRoot", "--output": "output", "--manifest-version": "manifestVersion",
+    const names = { "--source-root": "sourceRoot", "--output": "output", "--manifest-version": "manifestVersion", "--decision-policy": "decisionPolicy",
       "--max-image-bytes": "maxImageBytes", "--max-image-pixels": "maxImagePixels",
       "--prepare-timeout-ms": "prepareTimeoutMs", "--inference-timeout-ms": "inferenceTimeoutMs" };
     const values = {};
@@ -49,9 +50,10 @@ export function parseStudentModelAssetArgs(argv) {
       limits[key] = value;
     }
     const manifestVersion = values.manifestVersion ?? "behavior-v15-local-research-v1";
+    if (values.decisionPolicy !== undefined && values.decisionPolicy !== "desk-margin-v2") failure("invalid_asset_arguments");
     if (!safeVersion(manifestVersion)) failure("invalid_asset_arguments");
     return Object.freeze({ sourceRoot: path.resolve(values.sourceRoot), output: path.resolve(values.output),
-      manifestVersion, limits: Object.freeze(limits) });
+      ...(values.decisionPolicy ? {decisionPolicy: values.decisionPolicy} : {}), manifestVersion, limits: Object.freeze(limits) });
   } catch { failure("invalid_asset_arguments"); }
 }
 
@@ -122,7 +124,9 @@ export async function installVerifiedModelFile(directory, name, bytes, expectedS
 export async function prepareStudentModelAssets(options, context = {}) {
   try {
     const names = ["sourceRoot", "output", "manifestVersion", "limits"];
-    if (!exact(options, names) || !safePath(options.sourceRoot) || !safePath(options.output) || !safeVersion(options.manifestVersion)
+    const useMargin = Object.hasOwn(options ?? {}, "decisionPolicy");
+    if (useMargin) names.push("decisionPolicy");
+    if (!exact(options, names) || (useMargin && options.decisionPolicy !== "desk-margin-v2") || !safePath(options.sourceRoot) || !safePath(options.output) || !safeVersion(options.manifestVersion)
       || !exact(options.limits, limitKeys) || !limitKeys.every(key => Number.isSafeInteger(options.limits[key]) && options.limits[key] > 0)
       || options.limits.prepareTimeoutMs > 2147483647 || options.limits.inferenceTimeoutMs > 2147483647) failure("invalid_asset_arguments");
     if (!exact(context, Object.hasOwn(context, "workspaceRoot") ? ["workspaceRoot"] : [])) failure("invalid_asset_arguments");
@@ -131,6 +135,8 @@ export async function prepareStudentModelAssets(options, context = {}) {
     if (!safePath(root) || output !== path.join(root, "frontend/public/study-models")) failure("unsafe_asset_output");
     await assertDirectoryChain(root); await assertDirectoryChain(sourceRoot); await assertDirectoryChain(output, true);
     if (digest(Buffer.from(behaviorV15PolicyJson, "utf8")) !== behaviorV15Model.decisionPolicyHash) failure("invalid_asset_policy");
+    const behavior = useMargin ? deskMarginModel : behaviorV15Model;
+    if (useMargin && digest(Buffer.from(decisionPolicyJson(behavior.decisionPolicyHash))) !== behavior.decisionPolicyHash) failure("invalid_asset_policy");
     const policy = JSON.parse(behaviorV15PolicyJson);
     if (policy.schemaVersion !== 1 || policy.modelId !== behaviorV15Model.modelId || Object.keys(policy.sources).length !== 7) failure("invalid_asset_policy");
     for (const [relative, sha256] of Object.entries(policy.sources)) {
@@ -150,7 +156,7 @@ export async function prepareStudentModelAssets(options, context = {}) {
       assets[key] = { url: `/study-models/${pin.sha256}-${labels[key]}`, ...pin };
     }
     const manifest = validateStudentModelManifest({ schemaVersion: 1, manifestVersion,
-      researchOnly: true, behavior: behaviorV15Model, provider: "wasm", assets, limits,
+      researchOnly: true, behavior, provider: "wasm", assets, limits,
       focus: { status: "unavailable", reason: "model_unavailable" } });
     const manifestBytes = Buffer.from(JSON.stringify(manifest, null, 2) + "\n", "utf8");
     const manifestSha256 = digest(manifestBytes), manifestName = `${manifestSha256}-manifest.json`;

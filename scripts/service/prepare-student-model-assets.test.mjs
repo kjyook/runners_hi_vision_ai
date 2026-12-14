@@ -102,3 +102,12 @@ test("native install failure after temporary write leaves no published or partia
  await assert.rejects(installVerifiedModelFile(f.output,name,bytes,sha),/^Error: asset_output_conflict$/);
  assert.deepEqual(await fs.readdir(f.output),[]);
 });
+
+test("desk margin requires the explicit pinned policy and rejects arbitrary thresholds", async t => {
+  const flag = "--decision-policy";
+  assert.equal(parseStudentModelAssetArgs([...baseArgs,flag,"desk-margin-v2"]).decisionPolicy,"desk-margin-v2");
+  assert.throws(()=>parseStudentModelAssetArgs([...baseArgs,flag,"0.7"]), /invalid_asset_arguments/);
+  const f = await fixture(t);
+  await assert.rejects(prepareStudentModelAssets({...f.options,decisionPolicy:"unknown"},{workspaceRoot:f.workspace}), /invalid_asset_arguments/);
+  await noOutput(f);
+});

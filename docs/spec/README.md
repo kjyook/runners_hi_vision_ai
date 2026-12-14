@@ -54,6 +54,7 @@ SPEC-001의 승인 대상은 버전 1의 목적·범위·관찰/평가 계약·A
 | [SPEC-039](039-end-report-drain/spec.md) | 학습 종료 보고서 직렬 발행. v1 네 묶음 보류, v2 호출당 128건 최종 p95 28.3% 단축. 채택 기준 충족 |
 | [SPEC-040](040-photo-slot-notification/spec.md) | 사진 전송 자리 반환 후 다음 단말에 재알림 |
 | [SPEC-041](041-report-observation-photo/spec.md) | 일일 보고의 행동 구간에서 사진 한 장을 바로 연다 |
+| [SPEC-042](042-present-desk-observation/spec.md) | 재석 관찰을 몰입률에 반영하고 약한 엎드림 판정을 보류한다 |
 
 승인 내용은 각 스펙의 사람 승인 기록, 현재 우선순위·배정·단계는 [TODO](todo.md), 수행 근거는 각 WI와 [보고서](../reports/README.md)를 확인합니다. 이 안내는 별도 승인·상태 원본이 아닙니다.
 

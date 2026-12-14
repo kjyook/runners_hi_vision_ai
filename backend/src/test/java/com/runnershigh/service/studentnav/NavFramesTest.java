@@ -40,10 +40,26 @@ class NavFramesTest {
         assertEquals(FrameState.PHONE_USAGE, NavFrames.state("eligible", code("yes", "yes", "no", "no", "no")));
         assertEquals(FrameState.LYING_DOWN, NavFrames.state("eligible", code("yes", "no", "yes", "no", "yes")));
         assertEquals(FrameState.ABSENCE, NavFrames.state("eligible", code("no", "unknown", "unknown", "unknown", "unknown")));
-        assertEquals(FrameState.UNDETERMINED, NavFrames.state("unknown", code("yes", "unknown", "no", "no", "no")));
+        assertEquals(FrameState.FOCUSED, NavFrames.state("eligible", code("yes", "unknown", "yes", "unknown", "unknown")));
+        assertEquals(FrameState.UNDETERMINED, NavFrames.state("unknown", code("unknown", "unknown", "no", "no", "no")));
+        assertEquals(FrameState.UNDETERMINED, NavFrames.state("inconsistent", code("yes", "unknown", "yes", "unknown", "unknown")));
         assertEquals(FrameState.UNDETERMINED, NavFrames.state("failed", null), "분석 실패는 의심");
         assertEquals(null, NavFrames.state("missing", null), "누락은 관찰 없음");
         assertEquals(null, NavFrames.state("skipped", null));
+    }
+
+    @Test
+    void 판독_코드가_남아도_제외와_실패는_몰입률_분모에_넣지_않는다() {
+        int focused = code("yes", "no", "yes", "yes", "no");
+        int present = code("yes", "unknown", "yes", "unknown", "unknown");
+        for (int value : List.of(focused, present)) {
+            for (String status : List.of("unknown", "failed", "inconsistent")) {
+                assertEquals(FrameState.UNDETERMINED, NavFrames.state(status, value), status);
+            }
+            for (String status : List.of("excluded", "pending", "skipped")) {
+                assertEquals(null, NavFrames.state(status, value), status);
+            }
+        }
     }
 
     @Test
