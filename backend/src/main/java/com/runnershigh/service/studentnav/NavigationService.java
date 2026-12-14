@@ -20,6 +20,7 @@ import com.runnershigh.service.studentnav.NavViews.StudySessionView;
 import com.runnershigh.service.studentnav.NavViews.TotalEtaView;
 import com.runnershigh.service.studentnav.StudentNavAccess.Me;
 import com.runnershigh.service.supervision.SupervisionRepository;
+import com.runnershigh.service.supervision.SupervisionRepository.Sample;
 import com.runnershigh.service.supervision.metrics.FocusMetrics.Frame;
 import com.runnershigh.service.supervision.metrics.FocusMetrics.FrameState;
 import com.runnershigh.service.supervision.metrics.StudyMetrics;
@@ -150,7 +151,7 @@ public class NavigationService {
     private double[] window(Me me, SessionSpan span, Instant from, Instant to) {
         List<Frame> fs = live.appliedSamples(me.facilityId(), me.studentId(), from, to).stream()
                 .filter(x -> x.sessionId().equals(span.sessionId()) && x.capturedAt().isBefore(to) && !span.paused(x.capturedAt()))
-                .map(x -> new Frame(x.capturedAt(), x.frameState())).toList();
+                .map(Sample::scoringFrame).toList();
         long breakSec = 0;
         for (Span p : span.pauses()) breakSec += StudyMetrics.overlapSeconds(p.from(), p.to(), from, to);
         long net = Math.max(0, Duration.between(from, to).toSeconds() - breakSec);

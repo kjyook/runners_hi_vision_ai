@@ -1,5 +1,6 @@
 import { behaviorImageDimensions } from "./model-image.ts";
 import { behaviorRaster, behaviorFactors } from "./model-math.ts";
+import { decisionPolicyJson } from "./desk-resting-policy.ts";
 import { behaviorV15PolicyJson, behaviorV15Model } from "./behavior-v15-policy.ts";
 import { validateStudentModelManifest, type StudentModelManifest, type ModelAssetKey } from "./model-manifest.ts";
 
@@ -51,6 +52,9 @@ export function createBehaviorWorkerHandler(ports:BehaviorWorkerPorts):{receive(
         await release();if(run!==generation)return;
         const checked=validateStudentModelManifest(message.manifest),assets=message.assets as Record<ModelAssetKey,ArrayBuffer>;
         if(await hash(new TextEncoder().encode(behaviorV15PolicyJson).buffer)!==behaviorV15Model.decisionPolicyHash)throw Error("model_error");
+        const policyHash = checked.behavior.decisionPolicyHash;
+        if (policyHash !== behaviorV15Model.decisionPolicyHash &&
+            await hash(new TextEncoder().encode(decisionPolicyJson(policyHash)).buffer) !== policyHash) throw Error("model_error");
         for(const key of Object.keys(checked.assets) as ModelAssetKey[]){
           if(!(assets?.[key] instanceof ArrayBuffer)||assets[key].byteLength!==checked.assets[key].byteLength||await hash(assets[key])!==checked.assets[key].sha256)throw Error("model_error");
           if(run!==generation)return;
@@ -76,7 +80,7 @@ export function createBehaviorWorkerHandler(ports:BehaviorWorkerPorts):{receive(
         const output=await session.run({images,details});tensors.push(...Object.values(output));if(run!==generation)return;
         if(Object.keys(output).length!==1||!output.logits||output.logits.type!=="float32"||JSON.stringify(output.logits.dims)!=="[1,68]"
           ||!(output.logits.data instanceof Float32Array))throw Error("model_error");
-        ports.post({kind:"result",id,captureId,factors:behaviorFactors(output.logits.data)});
+        ports.post({kind:"result",id,captureId,factors:behaviorFactors(output.logits.data, manifest.behavior.decisionPolicyHash)});
       }else throw Error("unsupported_input");
     }catch(error){
       if(run===generation){const reason=error instanceof Error&&["resource_limit","unsupported_input","model_unavailable"].includes(error.message)?error.message:"model_error";

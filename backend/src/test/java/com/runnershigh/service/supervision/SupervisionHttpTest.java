@@ -351,7 +351,10 @@ class SupervisionHttpTest {
         assertEquals("PRESENT", row.get("label"));
         assertEquals(false, row.get("attention"));
         assertEquals(factors, row.get("factors"));
-        assertNull(row.get("focusRateToday"));
+        assertNull(row.get("focusRate10m"), "한 건으로는 10분 비율을 표시하지 않는다");
+        var oneMinute = get(teacher, "/api/supervision/facility/students/student/report?minutes=1");
+        assertEquals(200, oneMinute.statusCode(), oneMinute.body());
+        assertEquals(1.0, json(oneMinute).get("focusRate"));
         var summary = (Map<?, ?>) json(overview).get("summary");
         assertEquals(0, summary.get("attentionCount"));
 
@@ -371,6 +374,29 @@ class SupervisionHttpTest {
         detail = (Map<?, ?>) json(get(teacher, detailPath)).get("student");
         assertEquals("CHECK_REQUIRED", detail.get("status"));
         assertEquals("CHECK_NEEDED", detail.get("label"));
+    }
+
+    @Test
+    void 몰입률은_재석과_몰입을_합산하고_재석_판독_불가는_제외한다() throws Exception {
+        Client student = login("student");
+        Instant start = Instant.now().minusSeconds(310);
+        var present = Map.of("person_visible", "yes", "phone_interaction", "unknown",
+                "head_down", "yes", "reading_or_writing", "unknown", "desk_resting", "unknown");
+        for (int i = 0; i < 6; i++) {
+            var record = report("student", "focus-" + i, start.plusSeconds(60L * i), i == 4, null);
+            if (i < 3) record.put("factors", present);
+            if (i == 5) {
+                var unknown = new LinkedHashMap<>(present);
+                unknown.put("person_visible", "unknown");
+                record.put("factors", unknown);
+            }
+            assertEquals("applied", json(post(student, "/api/supervision/live-status", record)).get("status"));
+        }
+        assertEquals(4, jdbc.queryForObject("SELECT COUNT(*) FROM rhv_supervision_status_sample WHERE frame_state='UNDETERMINED'", Integer.class),
+                "이미 보관된 원래 판독 분류에서 조회 시 점수를 계산한다");
+        var response = get(login("teacher"), "/api/supervision/facility/students/student/report?minutes=10");
+        assertEquals(200, response.statusCode(), response.body());
+        assertEquals(0.8, json(response).get("focusRate"), "재석 3건 + 몰입 1건 / 판정 가능 5건");
     }
 
     @Test

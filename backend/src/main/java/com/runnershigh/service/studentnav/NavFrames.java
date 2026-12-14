@@ -18,8 +18,8 @@ import java.util.Map;
  * 팀 15분 구간(runs) → 관찰별 프레임 상태(ADR-0011 결정 5·13, SPEC-018 Q-01).
  * <ul>
  *   <li>code 는 다섯 값의 3진수(yes=0·no=1·unknown=2, studyFactorKeys 순서, 첫 항목이 가장 낮은 자리)다.</li>
- *   <li>code 가 있으면 판정 엔진과 같은 규칙으로 상태를 정한다(unknown 이면 의심).</li>
- *   <li>분석 실패(failed·inconsistent)는 의심(UNDETERMINED), 건너뜀·대기·제외·누락은 관찰 없음으로 둔다.</li>
+ *   <li>판정 대상(eligible)만 상태로 해석한다. 재석이 확인되고 문제 행동이 감지되지 않으면 몰입 관찰로 집계한다.</li>
+ *   <li>재석 미판정·분석 실패·불일치는 판단 보류, 건너뜀·대기·제외·누락은 관찰 없음으로 둔다.</li>
  * </ul>
  */
 public final class NavFrames {
@@ -54,9 +54,14 @@ public final class NavFrames {
     }
 
     static FrameState state(String status, Object code) {
-        if (code instanceof Number n) return FocusMetrics.stateOf(FrameStatus.OK, decode(n.intValue()));
+        // 제외된 관찰도 원래 판독 코드를 담을 수 있으므로 상태를 먼저 확인한다.
+        if ("eligible".equals(status) && code instanceof Number n) {
+            StudyFactors factors = decode(n.intValue());
+            FrameState state = FocusMetrics.stateOf(FrameStatus.OK, factors);
+            return FocusMetrics.scoringState(state, factors);
+        }
         return switch (status) {
-            case "failed", "inconsistent" -> FrameState.UNDETERMINED;
+            case "unknown", "failed", "inconsistent" -> FrameState.UNDETERMINED;
             default -> null;
         };
     }

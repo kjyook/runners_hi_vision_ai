@@ -139,9 +139,13 @@ node --experimental-transform-types scripts/service/prepare-student-model-assets
 
 명령은 v15 ONNX·고정 runtime 세 파일과 정책/순수 코드 SHA를 확인하고 해시가 포함된 이름으로 자산을 저장한 뒤 manifest를 마지막에 기록한다. `frontend/public/study-models`는 Git 제외다. 기존의 다른 내용이나 symlink를 덮어쓰지 않는다. 이 명령은 서버/브라우저를 실행하거나 환경 변수를 활성화하지 않는다.
 
+엎드림 오판을 줄이는 연구용 보정본은 위 명령에 `--decision-policy desk-margin-v2 --manifest-version v15-desk-margin-v2`를 추가해 만든다. 옵션을 생략하면 기존 v15 정책을 사용한다. 보정본은 가시성 검사를 통과한 엎드림 양성 중 시그모이드 점수가 0.50 이상 0.80 미만인 경우만 `unknown`으로 보류한다. 이 값은 로컬 실험용이며 실제 엎드릴 확률로 해석할 수 없다. 다른 네 항목과 기존 보류는 유지한다.
+
+보정본의 `behavior`에는 새 `decisionPolicyHash`가 들어간다. 검증한 로컬 환경에서는 이 항목을 서버 모델 레지스트리에 별도로 추가하고 레지스트리 버전을 올린다. 기존 항목은 보존한다. 새 manifest로 전환할 때 진행 중인 학습이 끝났는지 확인한다. 기존 관찰값과 발행본은 소급해서 수정하지 않는다.
+
 실행 결과의 `manifestUrl`을 개발자의 `frontend/.env.local`의 `VITE_STUDY_MODEL_MANIFEST_URL`로 명시하고 이후 Vite를 시작할 수 있다. 이 작업에서는 해당 변수를 설정하지 않았다. 설정이 없으면 모델 미설정으로 표시하며 성공/빈자리/집중도0으로 채우지 않는다. 설정 후에도 학생의 명시적 촬영 준비 동작에서만 모델을 읽는다. 모델·runtime bytes는 공개된 같은 origin의 `/study-models/` 경로만 요청하며 사진·계정 인증정보를 보내지 않는다.
 
-현재 A는 두 입력 영역과 v11~v15의 고정 판정 코드를 사용하는 `v15-spatial-repair`다. manifest의 단순 모델 해시뿐 아니라 `behavior-v15-policy.ts`에 있는 `preprocessVersion`·`decisionPolicyHash`까지 같아야 한다. 서버 model registry는 별도 권한이며 현재 기본 unverified를 바꾸지 않았다. schema 호환·과거 수치 parity와 실학생 품질·새 B 채택은 별도다. 새 B가 없으면 focus not_run/model_unavailable와 null 값을 기록하고 머리/시선/가시성이나 점수를 만들어내지 않는다.
+현재 A는 두 입력 영역과 v11~v15의 고정 판정 코드를 사용하는 `v15-spatial-repair`다. manifest의 모델 해시와 `preprocessVersion`은 기존 값으로 고정한다. `decisionPolicyHash`는 기본 정책(`behavior-v15-policy.ts`) 또는 별도 보정 정책(`desk-resting-policy.ts`)의 값과 일치해야 한다. 서버 model registry는 별도 권한이며 현재 기본 unverified를 바꾸지 않았다. schema 호환·과거 수치 parity와 실학생 품질·새 B 채택은 별도다. 새 B가 없으면 focus not_run/model_unavailable와 null 값을 기록하고 머리/시선/가시성이나 점수를 만들어내지 않는다.
 
 학생 흐름은 원본 저장 시도 → 촬영 metadata 대기열 → 같은 Blob의 A 판독 → 독립 B 상태 → 분석 metadata 대기열이다. 폴더/용량 실패에도 가능한 A 결과 전송을 계속하며 대기열 저장 실패·권한/학습 중단 때 새 작업을 막는다. 전송 응답 유실은 같은 payload·ID·시각·TTL로 재확인한다. 단계별 모델 시간 제한과 전체 촬영 `processingTimeoutMs`는 별도이며 총 처리 예산은 저장·해시·A/B·대기열 시간을 포함해야 한다. 예제 수치의 실제 기기 적합성은 미검증이다.
 

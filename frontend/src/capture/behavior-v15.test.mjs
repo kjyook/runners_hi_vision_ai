@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {setImmediate} from "node:timers/promises";
 import {createBrowserBehaviorModelRunner} from "./behavior-v15.ts";
+import {deskMarginModel,decisionPolicyJson} from "./desk-resting-policy.ts";
+import {validateStudentModelManifest} from "./model-manifest.ts";
 import {behaviorImageDimensions} from "./model-image.ts";
 import {behaviorFactors,behaviorRaster} from "./model-math.ts";
 import {behaviorV15Model,behaviorV15PolicyJson,behaviorV15AssetPins} from "./behavior-v15-policy.ts";
@@ -92,4 +94,38 @@ test("destroy closes authority before resource and idle callbacks can prepare ag
  worker.terminate=()=>{f.calls.terminated++;restarted=f.runner.prepare();};
  f.runner.subscribe(()=>{notices++;void f.runner.prepare();});const fetched=f.calls.fetch.length;
  f.runner.destroy();assert.equal(await restarted,false);await turn();assert.equal(f.runner.getSnapshot().phase,"destroyed");assert.equal(f.calls.fetch.length,fetched);assert.equal(f.calls.workers.length,1);assert.equal(f.calls.terminated,1);assert.equal(notices,0);assert.equal(f.timers.size,0);assert.equal(await f.runner.prepare(),false);
+});
+
+test("desk margin is separately pinned and cannot be selected by changing the manifest label", async () => {
+  const hash = deskMarginModel.decisionPolicyHash;
+  const policy = decisionPolicyJson(hash);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(policy));
+  assert.equal(Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join(""), hash);
+  assert.equal(JSON.parse(policy).parentPolicyHash, behaviorV15Model.decisionPolicyHash);
+  assert.notEqual(hash, behaviorV15Model.decisionPolicyHash);
+  const original = manifest();
+  original.manifestVersion = "v15-desk-margin-v2";
+  assert.deepEqual(validateStudentModelManifest(original).behavior, behaviorV15Model);
+  assert.deepEqual(validateStudentModelManifest({...original,behavior: deskMarginModel}).behavior, deskMarginModel);
+  assert.throws(() => decisionPolicyJson("0".repeat(64)));
+  assert.throws(() => validateStudentModelManifest({...original,behavior: {...deskMarginModel,modelId:"other"}}));
+});
+
+test("only weak visible desk positives are deferred, including when writing is not detected", () => {
+  const hash = deskMarginModel.decisionPolicyHash;
+  for (const writing of [-2, 2]) {
+    for (const [score, expected] of [[-1,"no"],[0,"unknown"],[0.75,"unknown"],[1.38,"unknown"],[1.39,"yes"],[7,"yes"]]) {
+      const p = new Float32Array(68);
+      p[3] = p[40] = writing;
+      p[4] = p[19] = 5;
+      p[47] = -1;
+      p[53] = score - 4;
+      const before = behaviorFactors(p);
+      assert.equal(before.desk_resting, score < 0 ? "no" : "yes");
+      assert.equal(before.reading_or_writing, writing > 0 ? "yes" : "no");
+      assert.deepEqual(behaviorFactors(p,hash), {...before,desk_resting:expected});
+      p[61] = -8;
+      assert.equal(behaviorFactors(p,hash).desk_resting, "unknown");
+    }
+  }
 });

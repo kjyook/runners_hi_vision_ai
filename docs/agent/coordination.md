@@ -19,6 +19,7 @@
 | 작업 | 요청 근거 | 도구·세션·역할 | 수정 영역 | 배정 상태·다음 행동 |
 | --- | --- | --- | --- | --- |
 | END-REPORT-DRAIN-20261211 | 사용자 SPEC-039 v2 / WI-01 승인 | 부모 제품·문서, regression 시험, measurement 실측, verify·review 독립 확인 | 128건 상한 최종 비교 및 인계 완료, 채택 기준 충족 | [작업 기록](../spec/039-end-report-drain/workitem/wi-01.md) |
+| SPEC-042-WI-01 | 2026-12-14 사용자의 구현과 develop 병합 지시 | 부모 세션 통합과 문서, 독립 검증·리뷰 | supervision, studentnav, capture, 학생 자산 준비 스크립트와 연관 시험·안내 | [작업 기록](../spec/042-present-desk-observation/workitem/wi-01.md) |
 | SPEC-041-WI-01 | 2026-12-14 사용자의 구현과 develop 병합 지시 | 부모 세션 통합과 문서, 독립 검증·리뷰 | teacher-report, supervision-ui, photo-relay, reports, evidence, 공통 계약과 회귀 시험 | [작업 기록](../spec/041-report-observation-photo/workitem/wi-01.md) |
 | SPEC-040-WI-01 | 2026-12-11 사용자 v1 전체 승인과 develop 병합 지시 | 부모가 사진 중계·결과 기록 담당, photo_verify와 photo_review가 각각 독립 검증·리뷰 | codex/measure-photo-relay의 사진 중계, 시험, 사진 실험 및 SPEC-040 관련 문서 | [작업 기록](../spec/040-photo-slot-notification/workitem/wi-01.md) · [PR #135](https://github.com/kjyook/runners_hi_vision_ai/pull/135) develop 반영 확인, 구현 배정 종료 |
 | SPEC-038-WI-01 | 2026-12-10 사용자 두 범위와 순차 병합 승인 | 부모 세션 조율, verifier·reviewer 독립 확인 | 확인 조회의 조인 순서와 접근 경로, 단계별 기본 크기 128, 연계 회귀와 합성 측정 | [작업 기록](../spec/038-retention-confirmation-lookup/workitem/wi-01.md) |
