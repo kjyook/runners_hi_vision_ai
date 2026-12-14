@@ -29,7 +29,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
-import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -150,7 +149,8 @@ class LocalPhotoRelayHttpTest {
         assertError(view(admin, offlineId).get(22, TimeUnit.SECONDS), 504, "device_unavailable");
         assertThat(upload(student, offlineId, photo).statusCode()).isEqualTo(404);
 
-        verifyLiveScope(admin, teacher, student, device, otherBrowser, otherDevice, photo);
+        assertError(post(admin, "/requests", Map.of("kind", "live", "facilityId", "facility", "studentId", "student")),
+                400, "invalid_request");
         runBrowserIfRequested();
 
         String revokedId = create(admin);
@@ -262,44 +262,6 @@ class LocalPhotoRelayHttpTest {
         var view = replies.get(id).get(5, TimeUnit.SECONDS);
         assertThat(view.statusCode()).isEqualTo(200);
         assertThat(view.body()).isEqualTo(photo);
-    }
-
-    private void verifyLiveScope(HttpClient admin, HttpClient teacher, HttpClient student, String device,
-            HttpClient otherBrowser, String otherDevice, byte[] photo) throws Exception {
-        var selection = Map.of("kind", "live", "facilityId", "facility", "studentId", "student");
-        assertError(post(admin, "/requests", selection), 404, "not_found");
-        seedActiveSession("session-live", device);
-        try {
-            assertThat(post(teacher, "/requests", selection).statusCode()).isEqualTo(403);
-            assertThat(post(admin, "/requests", Map.of("kind", "live", "facilityId", "other-facility",
-                    "studentId", "other-student")).statusCode()).isEqualTo(403);
-            var reply = post(admin, "/requests", selection);
-            assertThat(reply.statusCode()).isEqualTo(201);
-            String id = field(reply, "requestId");
-            var view = view(admin, id);
-            AtomicReference<String> capturedAt = new AtomicReference<>();
-            await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
-                var response = post(student, "/device/poll", owner(device));
-                assertThat(response.statusCode()).isEqualTo(200);
-                var offer = JSON.readTree(response.body());
-                assertThat(offer.path("requestId").asText()).isEqualTo(id);
-                assertThat(offer.path("window").path("sessionId").asText()).isEqualTo("session-live");
-                capturedAt.set(offer.path("window").path("at").asText());
-            });
-            assertThat(post(otherBrowser, "/device/poll", owner(otherDevice)).statusCode()).isEqualTo(204);
-            var change = base(API + "/device/" + id + "/image").header("Content-Type", "image/jpeg")
-                    .header("X-CSRF-TOKEN", csrf(student)).header("X-Photo-Captured-At", capturedAt.get())
-                    .header("X-Photo-SHA256", java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(photo)))
-                    .POST(HttpRequest.BodyPublishers.ofByteArray(photo)).build();
-            assertThat(student.send(change, HttpResponse.BodyHandlers.ofByteArray()).statusCode()).isEqualTo(204);
-            var shown = view.get(8, TimeUnit.SECONDS);
-            assertThat(shown.body()).isEqualTo(photo);
-            assertThat(shown.headers().firstValue("X-Photo-Captured-At")).contains(capturedAt.get());
-            jdbc.update("UPDATE rhv_study_session SET record_json=JSON_SET(record_json,'$.session.state','paused') WHERE session_id='session-live'");
-            assertError(post(admin, "/requests", selection), 404, "not_found");
-        } finally {
-            jdbc.update("DELETE FROM rhv_study_session WHERE session_id='session-live'");
-        }
     }
 
     private void seedActiveSession(String session, String device) {

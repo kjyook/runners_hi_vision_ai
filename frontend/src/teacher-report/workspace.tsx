@@ -54,7 +54,7 @@ export function TeacherReportWorkspace({ session }: { session: LoginSessionView 
   useLayoutEffect(() => () => evidence?.cancelPending(), [evidence]);
   if (memberships.length === 0) return null;
   if (mode === "checking") return <p role="status">일일 학습 보고를 불러오는 중입니다.</p>;
-  return <>
+  return <div className="report-workspace">
     {mode === "enabled" && <nav aria-label="일일 학습 보고 유형" className="teacher-report-actions">
       <button type="button" aria-pressed={!historical} onClick={() => setHistorical(false)}>학생별 종료 보고</button>
       <button type="button" aria-pressed={historical} onClick={() => setHistorical(true)}>기존 학습관 발행본</button>
@@ -67,5 +67,5 @@ export function TeacherReportWorkspace({ session }: { session: LoginSessionView 
     createAssignmentCheck={createAssignmentCheck} confirmationScope={confirmationScope} />
       : <StudentEndReports key={generation} source={ended} confirmations={source} facilities={facilities}
           initialDate={currentDate} scope={confirmationScope} assignment={createAssignmentCheck} />}
-  </>;
+  </div>;
 }

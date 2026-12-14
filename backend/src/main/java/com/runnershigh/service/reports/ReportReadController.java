@@ -16,6 +16,7 @@ import static com.runnershigh.service.observations.ObservationValues.map;
 public final class ReportReadController {
     private static final String REPORT_VIEW_HEADER = "X-RHV-Report-View";
     private static final String DAY_TIMELINE_VIEW = "day-timeline-v1";
+    private static final String REPORT_OBSERVATIONS_HEADER = "X-RHV-Report-Observations";
     private final SessionReportReadService reports;
     private final SessionBoundedReportReadService bounded;
     public ReportReadController(SessionReportReadService reports){this(reports,null);}
@@ -65,9 +66,10 @@ public final class ReportReadController {
         if (!params.isEmpty()) return invalid();
         if (bounded != null) {
             boolean dayTimeline = DAY_TIMELINE_VIEW.equals(request.getHeader(REPORT_VIEW_HEADER));
+            boolean showObservations = "1".equals(request.getHeader(REPORT_OBSERVATIONS_HEADER));
             var value = bounded.detail(actor, request.getSession(false), facilityId, serviceDate, studentId,
-                    reportId, revision(reportRevision), dayTimeline);
-            if (!"legacy".equals(value.get("status"))) return response(value, REPORT_VIEW_HEADER);
+                    reportId, revision(reportRevision), dayTimeline, showObservations);
+            if (!"legacy".equals(value.get("status"))) return response(value, REPORT_VIEW_HEADER, REPORT_OBSERVATIONS_HEADER);
         }
         return response(reports.readStudentRevision(actor, request.getSession(false), facilityId, serviceDate,
                 studentId, reportId, revision(reportRevision)), REPORT_VIEW_HEADER);

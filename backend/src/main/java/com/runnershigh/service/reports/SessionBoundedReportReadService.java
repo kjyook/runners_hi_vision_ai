@@ -40,16 +40,16 @@ public final class SessionBoundedReportReadService {
         return execute(actor,session,facility,null,c->queries.index(c,facility,date,revision,after,limit));
     }
     public Map<String,Object> detail(AccountPrincipal actor,HttpSession session,String facility,String date,String student,String reportId,Long revision){
-        return detail(actor, session, facility, date, student, reportId, revision, false);
+        return detail(actor, session, facility, date, student, reportId, revision, false, false);
     }
 
     Map<String,Object> detail(AccountPrincipal actor, HttpSession session, String facility, String date, String student,
-            String reportId, Long revision, boolean dayTimeline) {
+            String reportId, Long revision, boolean dayTimeline, boolean showObservations) {
         if(!day(facility,date)||!id(student)||!id(reportId)||!count(revision,1))return map("status","invalid_request");
         return execute(actor,session,facility,student,c->{
             var result = detail(c, facility, date, student, reportId, revision);
             if (!dayTimeline || !hasTimeline(result)) return result;
-            var projected = timeline.read(c, result, student);
+            var projected = timeline.read(c, result, student, showObservations);
             if (retention.detailExpired(date, c.now())) return detail(c, facility, date, student, reportId, revision);
             if (projected.isEmpty()) return result;
             var segments = projected.orElseThrow();
@@ -64,7 +64,7 @@ public final class SessionBoundedReportReadService {
     }
 
     public Map<String,Object> photoSegment(AccountPrincipal actor, HttpSession session, String facility,
-            String date, String student, String reportId, long revision, long index, long at) {
+            String date, String student, String reportId, long revision, long index, long at, boolean observationOnly) {
         if (!day(facility,date) || !id(student) || !id(reportId) || !count(revision,1) || index < 0)
             return map("status","invalid_request");
         return execute(actor, session, facility, student, context -> {
@@ -72,12 +72,14 @@ public final class SessionBoundedReportReadService {
             if (!hasTimeline(report)) {
                 return "available".equals(report.get("status")) ? map("status", "not_found") : report;
             }
-            var projected = timeline.read(context, report, student);
+            // Refine the same projection the caller used because observation splits change segment indices.
+            var projected = timeline.read(context, report, student, observationOnly);
             if (projected.isEmpty() || retention.detailExpired(date, context.now())) return map("status", "not_found");
             var segments = projected.orElseThrow();
             if (index >= segments.size()) return map("status", "not_found");
             var segment = segments.get((int) index);
-            if (segment.photo() == null || at < segment.start() || at >= segment.end()) return map("status", "not_found");
+            if (segment.photo() == null || at < segment.start() || at >= segment.end()
+                    || (observationOnly && segment.observations().isEmpty())) return map("status", "not_found");
             return map("status", "available", "deviceId", segment.photo().deviceId(), "sessionId", segment.photo().sessionId(),
                     "start", iso(segment.start()), "end", iso(segment.end()));
         });

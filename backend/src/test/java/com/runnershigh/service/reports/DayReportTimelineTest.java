@@ -45,6 +45,33 @@ class DayReportTimelineTest {
     }
 
     @Test
+    void marksUnconfirmedPhoneRestAndShortAbsenceIndependentlyOfFindings() {
+        var batches = List.of(batch(0, 160_000, "device-1", List.of(
+                run(0, 2, 90, true),
+                run(40_000, 1, 27, true),
+                run(60_000, 1, 30, true),
+                run(80_000, 1, 121, true),
+                run(100_000, 1, 240, true),
+                run(140_000, 1, null, false))));
+        var legacy = DayReportTimeline.project(window(0, 160_000), Map.of(), batches);
+        assertTrue(legacy.stream().noneMatch(segment -> segment.wire(0).containsKey("observations")));
+
+        var marked = DayReportTimeline.project(window(0, 160_000), Map.of(), batches, List.of(), true);
+        assertEquals(List.of(
+                List.of("phone_interaction_observed"),
+                List.of("phone_interaction_observed", "desk_resting_observed"),
+                List.of("desk_resting_observed"),
+                List.of("absence_observed"),
+                List.of(),
+                List.of()), marked.stream().map(DayReportTimeline.Segment::observations).toList());
+        assertTrue(marked.stream().allMatch(segment -> "unknown".equals(segment.status()) && segment.reason() == null));
+        assertEquals(AT + 40_000, marked.getFirst().end());
+        assertEquals(AT + 120_000, marked.getLast().start());
+        assertEquals(List.of("phone_interaction_observed", "desk_resting_observed"),
+                marked.get(1).wire(1).get("observations"));
+    }
+
+    @Test
     void anUnobservedSpanBeforeTheFirstLifecycleEventStaysUnknown() {
         var events = List.of(new DayReportTimeline.Lifecycle(AT + 20_000, "previous-day-session", "end"),
                 new DayReportTimeline.Lifecycle(AT + 40_000, "new-session", "start"),

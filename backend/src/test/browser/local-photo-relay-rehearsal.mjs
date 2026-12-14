@@ -127,14 +127,6 @@ try {
       policy: { version: "fixture-retention", retentionDays: 7, maxLocalImageBytes: 100_000,
         minFreeBytes: 0, maxTransferGraceMs: 0 } };
       const saved = await store.save(snapshot);
-      const liveEvidence = "browser-live-evidence";
-      const liveTime = new Date().toISOString();
-      const live = await store.save({ ...snapshot, evidenceId: liveEvidence, capture: {
-        ...snapshot.capture, sessionId: "session-browser-live", captureId: "browser-live",
-        captureSequence: 2, capturedAt: liveTime, analysisSlotId: "slot-1",
-        imageRef: { evidenceId: liveEvidence, contentHash },
-      } });
-      if (live.status !== "stored") throw new Error("Live fixture not saved: " + live.reason);
       if (saved.status !== "stored") throw new Error("Synthetic file not saved: " + saved.reason);
       const priorRow = await index.get(evidenceId);
       const priorName = name + "-v1-fixture";
@@ -203,20 +195,23 @@ try {
   await row.getByRole("button", { name: "사진 닫기", exact: true }).click();
   assert.equal(await image.count(), 0);
   assert.equal(await admin.evaluate(url => fetch(url).then(() => true, () => false), rendered.src), false);
-  await admin.goto(origin + "/supervisor/monitoring");
-  const panel = admin.getByRole("region", { name: "Student", exact: true });
-  const liveImage = panel.getByRole("img", { name: "학생 단말에서 가져온 최근 사진" });
-  await liveImage.waitFor({ timeout: 22_000 });
-  const liveHash = await liveImage.evaluate(async element => {
-    const bytes = await fetch(element.src).then(response => response.arrayBuffer());
-    return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), byte => byte.toString(16).padStart(2, "0")).join("");
+  const photoRequests = [];
+  admin.on("request", req => {
+    if (new URL(req.url()).pathname.startsWith("/api/local-photos/")) photoRequests.push(req.method());
   });
-  assert.equal(liveHash, photo.contentHash);
-  assert.equal(uploads.length, 2, "initial live photo is shared between tile and detail");
-  const manual = admin.waitForResponse(response => new URL(response.url()).pathname.endsWith("/view") && response.ok());
-  await panel.getByRole("button", { name: "사진 요청", exact: true }).click();
-  await manual;
-  assert.equal(uploads.length, 3);
+  await admin.goto(origin + "/supervisor/monitoring");
+  await admin.getByRole("button", { name: /^Student / }).click();
+  const panel = admin.getByRole("region", { name: "Student", exact: true });
+  await panel.getByRole("button", { name: "이상행동 기록 보기", exact: true }).waitFor();
+  assert.equal(await panel.locator("img").count(), 0);
+  assert.equal(await panel.getByRole("button", { name: /사진 요청|사진 열기/ }).count(), 0);
+
+  await admin.goto(origin + "/supervisor");
+  await admin.getByRole("row").filter({ has: admin.getByRole("cell", {name:"Student", exact:true}) }).click();
+  await panel.getByRole("button", { name: "이상행동 기록 보기", exact: true }).waitFor();
+  assert.equal(await panel.locator("img").count(), 0);
+  assert.deepEqual(photoRequests, []);
+  assert.equal(uploads.length, 1, "only the selected alert photo reaches the server");
   let latencyComparison;
   if (compareSse) {
     await admin.goto(origin + "/supervisor/alerts");
@@ -286,8 +281,8 @@ try {
   await writeFile(resolve(output, "browser-result.json"), JSON.stringify({
     status: "pass", originalMime: "image/jpeg", exactBytes: photo.byteSize, renderedWidth: rendered.width,
     originalStorage: "isolated Chrome origin-private directory with IndexedDB handle", browserContexts: 2,
-    server: "real Spring Boot / MySQL fixture", console: ["/supervisor/alerts", "/supervisor/monitoring"], previousDayAlert: true,
-    blobRevokedOnClose: true, migratedV1TimeIndexExactBytes: true, automaticLivePhoto: true, manualLivePhoto: true,
+    server: "real Spring Boot / MySQL fixture", console: ["/supervisor/alerts", "/supervisor/monitoring", "/supervisor"], previousDayAlert: true,
+    blobRevokedOnClose: true, migratedV1TimeIndexExactBytes: true, livePhotoRequests: 0, alertPhotoUploads: uploads.length,
     ...(latencyComparison ? { latencyComparison } : {}),
   }, null, 2));
 } finally {

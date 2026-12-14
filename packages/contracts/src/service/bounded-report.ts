@@ -27,6 +27,7 @@ export interface ReportDaySegment {
   readonly status: 'normal' | 'attention' | 'inactive' | 'unknown';
   readonly reason: keyof BoundedReportCounts['byReason'] | null;
   readonly photo: boolean;
+  readonly observations?: readonly (keyof BoundedReportCounts['byReason'])[];
 }
 export interface BoundedIntervalTimeline {readonly schemaVersion:2;readonly resolution:'interval-v1';readonly status:'available'|'limited';
   readonly entries:readonly {readonly window:{readonly start:string;readonly end:string};
@@ -109,7 +110,15 @@ function dayTimeline(value: unknown, period: Record<string, unknown>, hasInterva
   let cursor = period.start as string;
   segments.forEach((raw, index) => {
     const segment = object(raw);
-    requireValue(keys(segment, ['index', 'start', 'end', 'status', 'reason', 'photo'])
+    const fields = ['index', 'start', 'end', 'status', 'reason', 'photo'];
+    if ('observations' in segment) {
+      fields.push('observations');
+      const observed = array(segment.observations);
+      requireValue(hasIntervals && segment.photo === true && segment.status !== 'inactive'
+        && observed.length > 0 && observed.length <= reasons.length && new Set(observed).size === observed.length
+        && observed.every(value => oneOf(value, reasons)));
+    }
+    requireValue(keys(segment, fields)
       && segment.index === index && segment.start === cursor && instant(segment.end) && segment.end > cursor
       && oneOf(segment.status, ['normal', 'attention', 'inactive', 'unknown'])
       && typeof segment.photo === 'boolean'

@@ -9,7 +9,6 @@ const password = process.env.RHV_BROWSER_FIXTURE_PASSWORD;
 assert.ok(password && process.env.RHV_PLAYWRIGHT_MODULE && process.env.RHV_CHROME_PATH);
 const { chromium } = await import(pathToFileURL(process.env.RHV_PLAYWRIGHT_MODULE));
 const { createServer } = await import(pathToFileURL(resolve(frontend, "node_modules/vite/dist/node/index.js")));
-const { cookies, ...studentFixture } = await readStudentFixture();
 const server = await createServer({
   root: frontend, configFile: resolve(frontend, "vite.config.ts"), cacheDir: resolve(output, "vite-cache"),
   server: { host: "127.0.0.1", port: 0, strictPort: true, hmr: false, proxy: {
@@ -37,8 +36,14 @@ async function readStudentFixture() {
 }
 
 async function verifyAdministratorTimeline(origin) {
+  const { cookies, ...studentFixture } = await readStudentFixture();
   const student = await browser.newPage();
   const admin = await browser.newPage();
+  const requests = [];
+  admin.on("request", request => {
+    if (request.url().endsWith("/api/local-photos/requests") && request.method() === "POST")
+      requests.push(request.postDataJSON());
+  });
   try {
     await student.context().addCookies(cookies.map(cookie => ({ ...cookie, domain: "127.0.0.1" })))
       .catch(() => { throw new Error("Unable to set isolated student fixture cookies"); });
@@ -60,7 +65,11 @@ async function verifyAdministratorTimeline(origin) {
     const selectedSegment = timeline.getByRole("button", { name: /학습 단서 확인/ }).first();
     await selectedSegment.focus();
     await selectedSegment.press("Enter");
-    const photo = timeline.getByRole("button", { name: "이 시각 사진 요청", exact: true });
+    await timeline.getByText(/선택 시각/).waitFor();
+    assert.equal(await timeline.locator("img").count(), 0);
+    const photo = timeline.getByRole("group").getByRole("button", { name: /휴대전화 사용 관찰/ });
+    await photo.hover();
+    assert.deepEqual(requests, [], "opening, non-event selection and hover must not request a photo");
     const studentTransfer = student.evaluate(async ({ deviceId, sessionId, capturedAt }) => {
       const { openLocalPhotoIndex } = await import("/lib/capture/indexed-db.ts");
       const { createLocalPhotoStore } = await import("/lib/capture/photo-store.ts");
@@ -117,10 +126,23 @@ async function verifyAdministratorTimeline(origin) {
         byte => byte.toString(16).padStart(2, "0")).join("");
       return { contentHash, byteSize: bytes.byteLength };
     });
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].kind, "observation");
+    assert.equal(requests[0].revision, 3);
     assert.deepEqual(actual, { contentHash: expected.contentHash, byteSize: expected.byteSize });
     assert.equal(await timeline.locator(`time[datetime="${expected.capturedAt}"]`).count(), 1);
     await timeline.getByRole("button", { name: "사진 닫기", exact: true }).click();
     await image.waitFor({ state: "detached" });
+    await timeline.getByText(/행동 관찰 구간/).click();
+    const [ticket] = await Promise.all([
+      admin.waitForResponse(response => response.url().endsWith("/api/local-photos/requests")
+        && response.request().method() === "POST"),
+      timeline.locator(".study-day-observations").getByRole("button", { name: /휴대전화 사용 관찰/ }).click(),
+    ]);
+    assert.equal(ticket.status(), 201);
+    assert.equal(requests[1].segment, requests[0].segment);
+    await timeline.getByRole("button", { name: "요청 취소" }).click();
+    assert.equal(requests.length, 2);
     checks.push("Administrator's selected timeline range relays the exact JPEG from the original student's Chrome folder through Spring");
   } finally {
     await admin.context().close();
@@ -177,11 +199,12 @@ try {
   await detail.getByText(/내 확인 완료/).waitFor();
   const timeline = detail.getByRole("region", {name: "하루 학습 타임라인", exact: true});
   const normal = timeline.getByRole("button", {name: /학습 단서 확인/});
-  assert.equal(await normal.count(), 2);
+  assert.equal(await normal.count(), 1);
   await normal.last().focus();
   await normal.last().press("Enter");
   await timeline.getByText(/선택 시각/).waitFor();
-  assert.equal(await timeline.getByRole("button", {name: "이 시각 사진 요청"}).count(), 0);
+  await timeline.getByRole("group").getByRole("button", {name: /휴대전화 사용 관찰/}).press("Enter");
+  assert.equal(await timeline.getByRole("button", {name: /사진 열기|사진 요청/}).count(), 0);
   await detail.getByText("선정 근거 사진", {exact: true}).click();
   await detail.getByText("end-fixture-local-photo", { exact: true }).waitFor();
   assert.equal(await detail.getByRole("img").count(), 0);

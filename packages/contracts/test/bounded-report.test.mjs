@@ -9,7 +9,7 @@ import {boundedReportHash,validateBoundedStoredStudent,validateBoundedReportDeta
 const corpus=JSON.parse(readFileSync(new URL('../../../backend/src/test/resources/bounded-report-golden.json',import.meta.url),'utf8'));
 const clone=v=>JSON.parse(JSON.stringify(v));
 function counts(){return {rosterStudents:1,managementStudents:0,limitedStudents:1,processingFailedStudents:0,noDataStudents:1,byReason:{absence_observed:0,phone_interaction_observed:0,desk_resting_observed:0}};}
-function detail(){const p=clone(corpus.cases.find(c=>c.name==='no-data').payload),t=p.target,at=new Date(Date.parse(p.sourceManifest.dataCutoff)+1000).toISOString();
+function detail(name='no-data'){const p=clone(corpus.cases.find(c=>c.name===name).payload),t=p.target,at=new Date(Date.parse(p.sourceManifest.dataCutoff)+1000).toISOString();
   const header={schemaVersion:1,facilityReportId:'facility-report-'+boundedReportHash([t.facilityId,t.serviceDate,null]),facilityRevision:t.facilityRevision,period:p.facts.period,publicationSlot:'first_22',publicationState:'limited',dataCutoff:p.sourceManifest.dataCutoff,publishedAt:at,policyHash:'a'.repeat(64),preparationVersion:p.preparationVersion,semanticVersion:p.semanticVersion,publicationKind:'first',supersedes:null,counts:counts()};
   return {schemaVersion:2,status:'available',header,target:t,supersedes:p.supersedes,document:{sourceKind:p.sourceKind,ruleVersion:p.ruleVersion,facts:p.facts,content:p.content,timeline:p.timeline,sourceManifest:p.sourceManifest,generatedAt:at,publishedAt:at}};}
 test('portable hash agrees with SHA-256 over canonical Unicode and numeric JSON',()=>{
@@ -49,6 +49,23 @@ test('day timeline covers the whole report period without overlap, gaps, or inac
     const changed = clone(report);
     change(changed.document.dayTimeline);
     assert.equal(validateBoundedReportDetail(changed).ok, false);
+  }
+});
+test('report timeline accepts multiple captured behavior observations independently of a management reason', () => {
+  const report = detail('legacy:repeated-phone-in-distinct-periods');
+  const { start, end } = report.header.period;
+  const observations = ['phone_interaction_observed', 'desk_resting_observed'];
+  report.document.dayTimeline = [{ index: 0, start, end, status: 'unknown', reason: null, photo: true, observations }];
+  assert.equal(validateBoundedReportDetail(report).ok, true);
+  for (const change of [
+    part => { part.photo = false; },
+    part => { part.observations = []; },
+    part => { part.observations = [observations[0], observations[0]]; },
+    part => { part.observations = ['sleeping']; },
+  ]) {
+    const invalid = clone(report);
+    change(invalid.document.dayTimeline[0]);
+    assert.equal(validateBoundedReportDetail(invalid).ok, false);
   }
 });
 test('index exposes a bounded typed list and never hides failed members',()=>{
